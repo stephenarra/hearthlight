@@ -643,6 +643,7 @@ body,
   flex-direction: column;
   align-items: flex-end;
   gap: 5px;
+  width: clamp(190px, 18vw, 228px);
   min-width: 0;
 }
 
@@ -1484,6 +1485,9 @@ body,
   .hl-squad-card {
     width: 62px;
   }
+  .hl-dock-right {
+    width: 184px;
+  }
   .hl-hover-card {
     width: 184px;
   }
@@ -1517,6 +1521,7 @@ body,
   }
   .hl-dock-right {
     grid-area: right;
+    width: auto;
   }
   .hl-top-center {
     max-width: 34vw;
