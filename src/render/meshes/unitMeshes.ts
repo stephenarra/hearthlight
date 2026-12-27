@@ -790,6 +790,8 @@ export function buildEnemyVisual(shared: HearthlightUniforms, enemy: EnemyState)
   });
   const cloakMat = createHearthlightMaterial(shared, {
     color: PALETTE.enemyViolet,
+    emissive: '#8A5FA8',
+    emissiveStrength: 0.28,
     isEnemy: true,
     inkBias: 0.22,
   });
@@ -808,7 +810,7 @@ export function buildEnemyVisual(shared: HearthlightUniforms, enemy: EnemyState)
   const eyeMat = createHearthlightMaterial(shared, {
     color: eyeColor,
     emissive: eyeColor,
-    emissiveStrength: 1.55,
+    emissiveStrength: 2.1,
     alwaysLit: true,
   });
   eyeMats.push(eyeMat);

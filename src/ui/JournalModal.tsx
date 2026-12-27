@@ -5,8 +5,10 @@ import {
   ENEMY_SPECS,
   LANDMARK_SPECS,
   SQUAD_SPECS,
+  TILE_SPECS,
 } from '../game/constants';
-import type { BoonId, EnemyKind, LandmarkKind, SquadSpecies } from '../game/types';
+import type { BoonId, CardTileKind, EnemyKind, LandmarkKind, SquadSpecies } from '../game/types';
+import { BoonCardEffects, KeywordGlossaryStrip, TILE_CARD_COPY, TileCardEffects } from './cardCopy';
 import {
   BoonIcon,
   BossCrownIcon,
@@ -14,7 +16,9 @@ import {
   JournalIcon,
   LandmarkIcon,
   SquadPortrait,
+  StagIcon,
   StoatIcon,
+  TileCardArt,
   WeaselIcon,
 } from './icons';
 
@@ -25,10 +29,17 @@ export interface JournalModalProps {
   activeBoons: BoonId[];
 }
 
-type JournalTab = 'squads' | 'raiders' | 'landmarks' | 'boons';
+type JournalTab = 'squads' | 'raiders' | 'tiles' | 'landmarks' | 'boons';
 
 const SQUAD_ORDER: SquadSpecies[] = ['badger', 'hare', 'otter', 'squirrel'];
 const ENEMY_ORDER: EnemyKind[] = ['weasel', 'stoat', 'crow', 'stoat_boss', 'briarback_boss'];
+const TILE_CARD_ORDER: CardTileKind[] = [
+  'cobble_path',
+  'lantern_post',
+  'squirrel_belfry',
+  'berry_patch',
+  'bramble_hedge',
+];
 const LANDMARK_ORDER: LandmarkKind[] = [
   'abandoned_watermill',
   'ancient_hollow_oak',
@@ -37,26 +48,39 @@ const LANDMARK_ORDER: LandmarkKind[] = [
   'old_apiary',
 ];
 
+const PRIORITY_LABELS: Record<'hearth' | 'lantern' | 'berry', string> = {
+  hearth: 'Central Hearth',
+  lantern: 'Lantern Posts',
+  berry: 'Berry Patches',
+};
+
+function formatMoveSpeed(speed: number): string {
+  if (speed >= 2.1) return 'Swift';
+  if (speed >= 1.6) return 'Brisk';
+  if (speed >= 1.35) return 'Steady';
+  return 'Sturdy';
+}
+
 const SYNERGY_ENTRIES = [
   {
     id: 'irrigated_berry',
     name: 'Irrigated Patch',
     tag: '+1 Berry / Dawn',
-    rule: 'Place a Berry Patch adjacent to a Creek tile.',
+    rule: 'Place a Berry Patch adjacent to a Creek or Bridge tile.',
     accent: '#578275',
   },
   {
     id: 'choke_bramble',
     name: 'Choke Bramble',
     tag: '50% Slow',
-    rule: 'Place a Bramble Hedge adjacent to a Bridge or Cobble Path.',
+    rule: 'Place a Bramble Hedge adjacent to a Bridge.',
     accent: '#7E9A54',
   },
   {
     id: 'high_watch_belfry',
     name: 'High Watch',
     tag: '+0.5 Range',
-    rule: 'Place a Squirrel Belfry on elevated ground.',
+    rule: 'Place a Squirrel Belfry within 1.5 tiles of the Hearth or Ancient Hollow Oak.',
     accent: '#D47D44',
   },
   {
@@ -73,7 +97,7 @@ function renderEnemyGlyph(kind: EnemyKind, size = 28) {
   if (kind === 'stoat') return <StoatIcon size={size} />;
   if (kind === 'crow') return <CrowIcon size={size} />;
   if (kind === 'stoat_boss') return <StoatIcon size={size} />;
-  return <BossCrownIcon size={size} />;
+  return <StagIcon size={size} />;
 }
 
 export const JournalModal: React.FC<JournalModalProps> = ({
@@ -122,9 +146,21 @@ export const JournalModal: React.FC<JournalModalProps> = ({
 
   const isDiscovered = (id: string) => discoveredIds.includes(id);
 
+  const totalEntries =
+    SQUAD_ORDER.length +
+    ENEMY_ORDER.length +
+    LANDMARK_ORDER.length +
+    ALL_BOON_IDS.length;
+  const discoveredCount =
+    SQUAD_ORDER.filter((s) => isDiscovered(s) || s === 'badger' || s === 'hare').length +
+    ENEMY_ORDER.filter((e) => isDiscovered(e)).length +
+    LANDMARK_ORDER.filter((l) => isDiscovered(l)).length +
+    ALL_BOON_IDS.filter((b) => activeBoons.includes(b) || isDiscovered(b)).length;
+
   const tabs: { id: JournalTab; label: string }[] = [
     { id: 'squads', label: 'Squads' },
     { id: 'raiders', label: 'Raiders' },
+    { id: 'tiles', label: 'Tiles' },
     { id: 'landmarks', label: 'Landmarks' },
     { id: 'boons', label: 'Boons & Synergies' },
   ];
@@ -161,7 +197,7 @@ export const JournalModal: React.FC<JournalModalProps> = ({
             <div>
               <h2 className="hl-fg-title">Field Guide &amp; Almanac</h2>
               <span className="hl-fg-sub">
-                {discoveredIds.length} entries recorded in ink
+                {discoveredCount} of {totalEntries} entries recorded in ink
               </span>
             </div>
           </div>
@@ -172,7 +208,7 @@ export const JournalModal: React.FC<JournalModalProps> = ({
             onClick={onClose}
             aria-label="Close Field Guide"
             autoFocus
-            style={{ width: 34, height: 34, fontSize: 15 }}
+            style={{ width: 38, height: 38, fontSize: 16 }}
           >
             ✕
           </button>
@@ -208,7 +244,7 @@ export const JournalModal: React.FC<JournalModalProps> = ({
                   <article key={species} className={`hl-fg-entry${seen ? '' : ' is-unseen'}`}>
                     <div className="hl-fg-entry-icon">
                       {seen ? (
-                        <SquadPortrait species={species} size={46} />
+                        <SquadPortrait species={species} size={50} />
                       ) : (
                         <div className="hl-fg-silhouette">?</div>
                       )}
@@ -216,13 +252,13 @@ export const JournalModal: React.FC<JournalModalProps> = ({
                     <div className="hl-fg-entry-content">
                       <div className="hl-fg-entry-head">
                         <h3>{seen ? spec.name : 'Unknown Kin'}</h3>
-                        <span className="hl-fg-badge">{spec.role}</span>
+                        <span className="hl-fg-badge">{seen ? spec.role : 'Unseen'}</span>
                       </div>
                       {seen ? (
                         <>
                           <p className="hl-fg-desc">{spec.trait}</p>
                           <p className="hl-fg-meta">
-                            HP {spec.hp} · DMG {spec.damage} · SPD {spec.moveSpeed} · Ability:{' '}
+                            HP {spec.hp} · DMG {spec.damage} · {formatMoveSpeed(spec.moveSpeed)} · Ability:{' '}
                             <strong>{spec.abilityName}</strong>
                           </p>
                         </>
@@ -266,7 +302,7 @@ export const JournalModal: React.FC<JournalModalProps> = ({
                       {seen ? (
                         <>
                           <p className="hl-fg-desc">
-                            Priority: <strong>{spec.priority}</strong>
+                            Targets: <strong>{PRIORITY_LABELS[spec.priority]}</strong>
                             {spec.isFlying ? ' · Flying' : ' · Ground'}
                           </p>
                           <p className="hl-fg-meta">
@@ -280,6 +316,43 @@ export const JournalModal: React.FC<JournalModalProps> = ({
                   </article>
                 );
               })}
+            </div>
+          )}
+
+          {tab === 'tiles' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div className="hl-fg-grid">
+                {TILE_CARD_ORDER.map((tileId) => {
+                  const spec = TILE_SPECS[tileId];
+                  return (
+                    <article key={tileId} className="hl-fg-entry">
+                      <div className="hl-fg-entry-icon">
+                        <TileCardArt tileId={tileId} size={50} />
+                      </div>
+                      <div className="hl-fg-entry-content">
+                        <div className="hl-fg-entry-head">
+                          <h3>{spec.name}</h3>
+                          <span className={`hl-tile-type hl-tile-type--${TILE_CARD_COPY[tileId].typeClass}`}>
+                            {TILE_CARD_COPY[tileId].typeLabel}
+                          </span>
+                        </div>
+                        <p className="hl-fg-desc">
+                          <TileCardEffects tileId={tileId} className="hl-fg-tile-effects" />
+                        </p>
+                        <p className="hl-fg-meta">
+                          {spec.baseLightRadius > 0 ? `Light ${spec.baseLightRadius}` : ''}
+                          {spec.baseLightRadius > 0 && spec.maxHp > 0 && spec.maxHp < 900 ? ' · ' : ''}
+                          {spec.maxHp > 0 && spec.maxHp < 900 ? `HP ${spec.maxHp}` : ''}
+                        </p>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+              <div>
+                <h3 className="hl-fg-section-title">Card Keywords</h3>
+                <KeywordGlossaryStrip />
+              </div>
             </div>
           )}
 
@@ -352,7 +425,9 @@ export const JournalModal: React.FC<JournalModalProps> = ({
                               <p className="hl-fg-tagline" style={{ color: spec.accent }}>
                                 {spec.tagline}
                               </p>
-                              <p className="hl-fg-desc">{spec.description}</p>
+                              <p className="hl-fg-desc">
+                                <BoonCardEffects boonId={boonId} className="hl-fg-boon-effects" />
+                              </p>
                             </>
                           ) : (
                             <p className="hl-fg-unseen">Unseen in the wilds</p>

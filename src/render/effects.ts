@@ -439,6 +439,14 @@ export class EffectsManager {
   });
 
   // Reusable placement preview objects
+  private validTilesGroup = new THREE.Group();
+  private validTileMat: THREE.MeshBasicMaterial | null = null;
+  private validTileGeo: THREE.PlaneGeometry | null = null;
+  private validBarHGeo: THREE.PlaneGeometry | null = null;
+  private validBarVGeo: THREE.PlaneGeometry | null = null;
+  private validBracketMat: THREE.MeshBasicMaterial | null = null;
+  private validLinkMat: THREE.MeshBasicMaterial | null = null;
+  private lastValidKey = '';
   private ghostGroup = new THREE.Group();
   private ghostOutline: THREE.LineSegments;
   private ghostFill: THREE.Mesh;
@@ -470,9 +478,15 @@ export class EffectsManager {
     const gGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(0.92, 0.03, 0.92));
     this.ghostOutline = new THREE.LineSegments(
       gGeo,
-      new THREE.LineBasicMaterial({ color: new THREE.Color('#6DA35D'), transparent: true, opacity: 0.32 })
+      new THREE.LineBasicMaterial({
+        color: new THREE.Color('#6DA35D'),
+        transparent: true,
+        opacity: 0.85,
+        depthTest: false,
+      })
     );
     this.ghostOutline.visible = false;
+    this.ghostOutline.renderOrder = 14;
     this.ghostOutline.raycast = () => {};
     const ghostFillMat = new THREE.MeshBasicMaterial({
       map: this.placementBrushTex,
@@ -486,10 +500,44 @@ export class EffectsManager {
     this.ghostFill = new THREE.Mesh(new THREE.PlaneGeometry(1.18, 1.18), ghostFillMat);
     this.ghostFill.rotation.x = -Math.PI * 0.5;
     this.ghostFill.position.y = 0.01;
+    this.ghostFill.renderOrder = 13;
     this.ghostFill.userData.sharedTexture = true;
     this.ghostFill.raycast = () => {};
     this.ghostGroup.add(this.ghostOutline, this.ghostFill);
     this.ghostGroup.visible = false;
+
+    this.validTileMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color('#6DB359'),
+      transparent: true,
+      opacity: 0.28,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      depthTest: false,
+    });
+    this.validTileGeo = new THREE.PlaneGeometry(0.84, 0.84);
+
+    // Bold hand-inked corner-bracket quads (visible at Retina DPI, unlike 1px GL lines)
+    this.validBarHGeo = new THREE.PlaneGeometry(0.22, 0.065);
+    this.validBarVGeo = new THREE.PlaneGeometry(0.065, 0.22);
+    this.validBracketMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color('#3C7A33'),
+      transparent: true,
+      opacity: 0.92,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      depthTest: false,
+    });
+    this.validLinkMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color('#E89A24'),
+      transparent: true,
+      opacity: 0.98,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      depthTest: false,
+    });
+
+    this.validTilesGroup.visible = false;
+    this.previewLayer.add(this.validTilesGroup);
 
     this.radiusRingGroup.visible = false;
     this.previewTetherGroup.visible = false;
@@ -845,7 +893,10 @@ export class EffectsManager {
         const counts = Object.entries(g.enemyCounts)
           .map(([k, v]) => `${k}:${v}`)
           .join(',');
-        return `${g.spawnTile.x},${g.spawnTile.y}:${counts}`;
+        const paths = Object.entries(g.previewPaths)
+          .map(([k, pts]) => `${k}=${(pts ?? []).map((p) => `${p.x}.${p.y}`).join('-')}`)
+          .join(',');
+        return `${g.spawnTile.x},${g.spawnTile.y}:${counts}:${paths}`;
       })
       .join(';')}`;
 
@@ -913,7 +964,9 @@ export class EffectsManager {
           badgeLabel = `×${crowCount}`;
         }
         const badge = this.createSpawnBadgeSprite(badgeLabel, hasBoss);
-        badge.sprite.position.set(spawnW.x, spawnY + 0.72, spawnW.z);
+        badge.sprite.position.set(spawnW.x, spawnY + 1.38, spawnW.z);
+        badge.sprite.renderOrder = 20;
+        (badge.sprite.material as THREE.SpriteMaterial).depthTest = false;
         this.waveLayer.add(badge.sprite);
         this.waveBadgeTextures.push(badge.texture);
 
@@ -1023,6 +1076,85 @@ export class EffectsManager {
   // ---------------------------------------------------------------------------
   // 3. Tile Placement Ghost, Radius Ring, Preview Tethers & Ability Arcs
   // ---------------------------------------------------------------------------
+
+  public updateValidTilesOverlay(
+    validTiles: GridPos[],
+    linkTiles: GridPos[],
+    grid: TileNode[][],
+    time: number,
+    visible: boolean
+  ): void {
+    if (
+      !visible ||
+      validTiles.length === 0 ||
+      !this.validTileMat ||
+      !this.validTileGeo ||
+      !this.validBarHGeo ||
+      !this.validBarVGeo ||
+      !this.validBracketMat ||
+      !this.validLinkMat
+    ) {
+      this.validTilesGroup.visible = false;
+      this.lastValidKey = '';
+      return;
+    }
+
+    this.validTilesGroup.visible = true;
+    const pulse = Math.sin(time * 3.4);
+    this.validTileMat.opacity = 0.24 + pulse * 0.08;
+    this.validBracketMat.opacity = 0.8 + pulse * 0.14;
+    this.validLinkMat.opacity = 0.9 + pulse * 0.09;
+
+    const linkSet = new Set(linkTiles.map((p) => `${p.x},${p.y}`));
+    const key = `${validTiles.map((p) => `${p.x},${p.y}`).join('|')}#${linkTiles.map((p) => `${p.x},${p.y}`).join('|')}`;
+    if (key === this.lastValidKey) return;
+    this.lastValidKey = key;
+
+    // Clear previous meshes without disposing shared geometries/materials
+    while (this.validTilesGroup.children.length > 0) {
+      this.validTilesGroup.remove(this.validTilesGroup.children[0]);
+    }
+
+    const half = 0.42;
+    const inset = 0.34;
+    const corners: Array<[number, number, number, number]> = [
+      // [hx, hz, vx, vz]
+      [-inset, -half, -half, -inset], // NW
+      [inset, -half, half, -inset],   // NE
+      [-inset, half, -half, inset],   // SW
+      [inset, half, half, inset],     // SE
+    ];
+
+    for (const pos of validTiles) {
+      const w = gridToWorld(pos.x, pos.y);
+      const y = this.getTileTopY(grid, pos.x, pos.y) + 0.06;
+      const isLandmarkLink = linkSet.has(`${pos.x},${pos.y}`);
+      const mat = isLandmarkLink ? this.validLinkMat : this.validBracketMat;
+
+      const dab = new THREE.Mesh(this.validTileGeo, this.validTileMat);
+      dab.rotation.x = -Math.PI * 0.5;
+      dab.position.set(w.x, y, w.z);
+      dab.renderOrder = 25;
+      dab.raycast = () => {};
+      this.validTilesGroup.add(dab);
+
+      for (const [hx, hz, vx, vz] of corners) {
+        const barH = new THREE.Mesh(this.validBarHGeo, mat);
+        barH.rotation.x = -Math.PI * 0.5;
+        barH.position.set(w.x + hx, y + 0.015, w.z + hz);
+        barH.renderOrder = isLandmarkLink ? 27 : 26;
+        barH.raycast = () => {};
+        this.validTilesGroup.add(barH);
+
+        const barV = new THREE.Mesh(this.validBarVGeo, mat);
+        barV.rotation.x = -Math.PI * 0.5;
+        barV.position.set(w.x + vx, y + 0.015, w.z + vz);
+        barV.renderOrder = isLandmarkLink ? 27 : 26;
+        barV.raycast = () => {};
+        this.validTilesGroup.add(barV);
+      }
+    }
+  }
 
   public updatePlacementPreview(
     pos: GridPos | null,
@@ -2424,6 +2556,12 @@ export class EffectsManager {
     this.trailBeadGeo.dispose();
     this.bloomTex.dispose();
     this.placementBrushTex.dispose();
+    this.validTileMat?.dispose();
+    this.validTileGeo?.dispose();
+    this.validBarHGeo?.dispose();
+    this.validBarVGeo?.dispose();
+    this.validBracketMat?.dispose();
+    this.validLinkMat?.dispose();
     this.washDiscTex.dispose();
     this.smokeDabTex.dispose();
     this.acornBodyMat.dispose();

@@ -1382,4 +1382,60 @@ describe('Hearthlight v2.0 GameSim', () => {
     const movedAutumn = Math.hypot(stoatAut.pos.x - axBefore, stoatAut.pos.y - ayBefore);
     expect(movedFrost).toBeLessThan(movedAutumn);
   });
+
+  it('Cobble Path allows building over with other cards and boosts squad speed', () => {
+    const sim = makeTestSim(42);
+    const cobbleSpot = (() => {
+      for (let y = 0; y < GRID_SIZE; y++) {
+        for (let x = 0; x < GRID_SIZE; x++) {
+          if (sim.grid[y][x].tileId === 'cobble_path') return { x, y };
+        }
+      }
+      return null;
+    })();
+    expect(cobbleSpot).not.toBeNull();
+
+    // Cannot place cobble on cobble, can place other structures over it.
+    expect(canPlaceTile(sim.grid, cobbleSpot!, 'cobble_path').valid).toBe(false);
+    const lanternCheck = canPlaceTile(sim.grid, cobbleSpot!, 'lantern_post');
+    expect(lanternCheck.valid).toBe(true);
+    expect(lanternCheck.reason).toBe('Replaces cobble path');
+
+    // Speed boost on cobble vs plain grass/village tile.
+    const simCobble = makeTestSim(42);
+    simCobble.ringDuskBell();
+    const squadC = simCobble.squads[0];
+    const startTile = { x: 4, y: 5 };
+    simCobble.grid[startTile.y][startTile.x].tileId = 'cobble_path';
+    simCobble.grid[startTile.y][startTile.x].placed = true;
+    simCobble.grid[startTile.y][startTile.x].terrain = 'village';
+    squadC.pos = { x: startTile.x, y: startTile.y };
+    squadC.currentTile = { ...startTile };
+    squadC.path = [{ x: startTile.x + 1, y: startTile.y }];
+    squadC.shieldwallActive = false;
+    advance(simCobble, 0.2);
+    const cobbleDist = Math.hypot(squadC.pos.x - startTile.x, squadC.pos.y - startTile.y);
+
+    const simPlain = makeTestSim(42);
+    simPlain.ringDuskBell();
+    const squadP = simPlain.squads[0];
+    simPlain.grid[startTile.y][startTile.x].tileId = 'empty';
+    simPlain.grid[startTile.y][startTile.x].placed = true;
+    simPlain.grid[startTile.y][startTile.x].terrain = 'village';
+    squadP.pos = { x: startTile.x, y: startTile.y };
+    squadP.currentTile = { ...startTile };
+    squadP.path = [{ x: startTile.x + 1, y: startTile.y }];
+    squadP.shieldwallActive = false;
+    advance(simPlain, 0.2);
+    const plainDist = Math.hypot(squadP.pos.x - startTile.x, squadP.pos.y - startTile.y);
+
+    expect(cobbleDist).toBeGreaterThan(plainDist * 1.25);
+
+    // Actually building a lantern over cobble replaces the tile cleanly.
+    const lanternCard = sim.hand.find((c) => c.tileId === 'lantern_post');
+    expect(lanternCard).toBeDefined();
+    sim.selectCard(lanternCard!.uid);
+    expect(sim.placeCardAt(cobbleSpot!)).toBe(true);
+    expect(sim.grid[cobbleSpot!.y][cobbleSpot!.x].tileId).toBe('lantern_post');
+  });
 });
