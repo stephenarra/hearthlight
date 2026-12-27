@@ -1,0 +1,382 @@
+import type {
+  CardTileKind,
+  EnemyKind,
+  GridPos,
+  LandmarkKind,
+  SquadSpecies,
+  TileKind,
+} from './types';
+
+export const GRID_SIZE = 10;
+export const TILE_SIZE = 1.0;
+export const HEARTH_POS: GridPos = { x: 5, y: 5 };
+export const MAX_DAYS = 10;
+export const MAX_SQUADS = 4;
+export const MAX_LIGHTS = 32;
+
+export const TETHER_RANGE = 2.5;
+export const HEARTH_LIGHT_RADIUS = 3.0;
+export const LANTERN_LIGHT_RADIUS = 2.5;
+export const BELFRY_LIGHT_RADIUS = 1.0;
+export const BELFRY_RANGE = 2.5;
+export const OAK_RANGE = 3.5;
+export const HARE_PERSONAL_LIGHT = 1.5;
+
+export const STARTING_BERRIES = 14;
+export const PLACEMENTS_PER_DAY = 2;
+export const REROLL_COST = 2;
+export const EXTRA_TILE_COST = 4;
+export const REPAIR_COST = 3;
+export const UPGRADE_COST = 7;
+
+export const SLOW_MO_SCALE = 0.2;
+export const BRAMBLE_SLOW_FACTOR = 0.35;
+export const ACORN_VOLLEY_SLOW_FACTOR = 0.5;
+export const ACORN_VOLLEY_SLOW_DURATION = 3.0;
+
+export const PALETTE = {
+  parchment: '#E8D5B7',
+  parchmentLight: '#F4E8D1',
+  parchmentEdge: '#D2BC96',
+  inkBrown: '#2B1E16',
+  inkSoft: '#4B3626',
+  twilightIndigo: '#2A2E45',
+  twilightDeep: '#1B1E2E',
+  amberGlow: '#FFB85C',
+  amberWarm: '#FF9838',
+  creamLight: '#FFF1C9',
+  grassLit: '#8FAE62',
+  grassDeep: '#6B8B47',
+  creekLit: '#6CA6B0',
+  creekDeep: '#487C87',
+  cobbleLit: '#BFA98B',
+  woodBridge: '#9E6E46',
+  roofThatch: '#D1AC66',
+  brickHearth: '#9A634C',
+  berryRed: '#B63D41',
+  enemyCharcoal: '#241D2E',
+  enemyViolet: '#4D3562',
+  enemyEye: '#FF6B5B',
+  validGreen: '#6DA35D',
+  invalidRed: '#B84A39',
+  goldHighlight: '#F2C14E',
+};
+
+export interface TileSpec {
+  id: TileKind;
+  name: string;
+  category: 'core' | 'path' | 'terrain' | 'utility' | 'tower' | 'economy' | 'defense' | 'decor';
+  shortDesc: string;
+  maxHp: number;
+  baseLightRadius: number;
+  placeable: boolean;
+}
+
+export const TILE_SPECS: Record<TileKind, TileSpec> = {
+  empty: {
+    id: 'empty',
+    name: 'Meadow',
+    category: 'terrain',
+    shortDesc: 'Open woodland clearing.',
+    maxHp: 0,
+    baseLightRadius: 0,
+    placeable: false,
+  },
+  hearth: {
+    id: 'hearth',
+    name: 'Central Hearth',
+    category: 'core',
+    shortDesc: 'Root of the Color Network. Keep it lit!',
+    maxHp: 10,
+    baseLightRadius: HEARTH_LIGHT_RADIUS,
+    placeable: false,
+  },
+  cobble_path: {
+    id: 'cobble_path',
+    name: 'Cobble Path',
+    category: 'path',
+    shortDesc: 'Guides raiders. Becomes a Bridge on Creek tiles.',
+    maxHp: 999,
+    baseLightRadius: 0,
+    placeable: true,
+  },
+  bridge: {
+    id: 'bridge',
+    name: 'Timber Bridge',
+    category: 'terrain',
+    shortDesc: 'Spans the creek. Natural chokepoint for squads.',
+    maxHp: 999,
+    baseLightRadius: 0,
+    placeable: false,
+  },
+  lantern_post: {
+    id: 'lantern_post',
+    name: 'Lantern Post',
+    category: 'utility',
+    shortDesc: 'Extends String-Light Tethers & watercolor bloom (2.5).',
+    maxHp: 45,
+    baseLightRadius: LANTERN_LIGHT_RADIUS,
+    placeable: true,
+  },
+  squirrel_belfry: {
+    id: 'squirrel_belfry',
+    name: 'Squirrel Belfry',
+    category: 'tower',
+    shortDesc: 'Fires acorns in 2.5 range (requires Light).',
+    maxHp: 50,
+    baseLightRadius: BELFRY_LIGHT_RADIUS,
+    placeable: true,
+  },
+  berry_patch: {
+    id: 'berry_patch',
+    name: 'Berry Patch',
+    category: 'economy',
+    shortDesc: '+2 Berries at Dawn (+1 bonus if undamaged & lit).',
+    maxHp: 35,
+    baseLightRadius: 0,
+    placeable: true,
+  },
+  bramble_hedge: {
+    id: 'bramble_hedge',
+    name: 'Bramble Hedge',
+    category: 'defense',
+    shortDesc: 'Slows raiders on adjacent tiles by 35%.',
+    maxHp: 60,
+    baseLightRadius: 0,
+    placeable: true,
+  },
+  cottage: {
+    id: 'cottage',
+    name: 'Thatch Cottage',
+    category: 'decor',
+    shortDesc: 'Cozy village home with a warm hearth window.',
+    maxHp: 60,
+    baseLightRadius: 1.1,
+    placeable: false,
+  },
+};
+
+export const DECK_WEIGHTS: Record<CardTileKind, number> = {
+  cobble_path: 28,
+  lantern_post: 24,
+  squirrel_belfry: 16,
+  berry_patch: 17,
+  bramble_hedge: 15,
+};
+
+export const LANDMARK_SPECS: Record<
+  LandmarkKind,
+  { name: string; description: string; berryYield: number; lightRange?: number }
+> = {
+  abandoned_watermill: {
+    name: 'Abandoned Watermill',
+    description: '+5 Berries/day while lit by the network.',
+    berryYield: 5,
+  },
+  ancient_hollow_oak: {
+    name: 'Ancient Hollow Oak',
+    description: 'Long-range 3.5-tile Squirrel Belfry while lit.',
+    berryYield: 0,
+    lightRange: OAK_RANGE,
+  },
+  wild_blackberry_thicket: {
+    name: 'Wild Blackberry Thicket',
+    description: 'Heals all squads at Dawn & +15% max HP while lit.',
+    berryYield: 0,
+  },
+};
+
+export interface SquadSpec {
+  species: SquadSpecies;
+  name: string;
+  role: string;
+  hp: number;
+  damage: number;
+  attackInterval: number;
+  moveSpeed: number;
+  creekSpeedMultiplier: number;
+  range: number;
+  personalLightRadius: number;
+  critterCount: number;
+  trait: string;
+  abilityName: string;
+  abilityDesc: string;
+  abilityCooldown: number;
+  recruitCost: number;
+}
+
+export const SQUAD_SPECS: Record<SquadSpecies, SquadSpec> = {
+  badger: {
+    species: 'badger',
+    name: 'Badgers',
+    role: 'Frontline Tank',
+    hp: 140,
+    damage: 14,
+    attackInterval: 0.95,
+    moveSpeed: 1.25,
+    creekSpeedMultiplier: 0.75,
+    range: 0.85,
+    personalLightRadius: 0,
+    critterCount: 3,
+    trait: '-20% melee damage taken',
+    abilityName: 'Oak Shieldwall',
+    abilityDesc: 'Locks on tile 5s; blocks all raiders & -60% damage.',
+    abilityCooldown: 15,
+    recruitCost: 0,
+  },
+  hare: {
+    species: 'hare',
+    name: 'Hares',
+    role: 'Runner / Support',
+    hp: 75,
+    damage: 9,
+    attackInterval: 0.85,
+    moveSpeed: 2.35,
+    creekSpeedMultiplier: 0.95,
+    range: 0.85,
+    personalLightRadius: HARE_PERSONAL_LIGHT,
+    critterCount: 3,
+    trait: 'Carries 1.5-tile lantern aura',
+    abilityName: 'Kindle Dash',
+    abilityDesc: 'Sprints to relight snuffed Lantern Post & +30% tower rate 5s.',
+    abilityCooldown: 15,
+    recruitCost: 0,
+  },
+  otter: {
+    species: 'otter',
+    name: 'Otters',
+    role: 'Creek Skirmisher',
+    hp: 95,
+    damage: 19,
+    attackInterval: 0.82,
+    moveSpeed: 1.7,
+    creekSpeedMultiplier: 1.5,
+    range: 0.9,
+    personalLightRadius: 0,
+    critterCount: 3,
+    trait: 'Swims Creeks at 150% speed',
+    abilityName: 'River Ambush',
+    abilityDesc: 'Lunges to deal burst damage & knock raiders back 1 tile.',
+    abilityCooldown: 15,
+    recruitCost: 8,
+  },
+  squirrel: {
+    species: 'squirrel',
+    name: 'Squirrels',
+    role: 'Ranged Archers',
+    hp: 68,
+    damage: 16,
+    attackInterval: 1.05,
+    moveSpeed: 1.55,
+    creekSpeedMultiplier: 0.85,
+    range: 2.5,
+    personalLightRadius: 0,
+    critterCount: 3,
+    trait: 'Fires over Creeks & Bridges (2.5)',
+    abilityName: 'Acorn Volley',
+    abilityDesc: 'Rains 6 acorns on target tile; slows raiders 50% for 3s.',
+    abilityCooldown: 15,
+    recruitCost: 10,
+  },
+};
+
+export interface EnemySpec {
+  kind: EnemyKind;
+  name: string;
+  hp: number;
+  damage: number;
+  attackInterval: number;
+  moveSpeed: number;
+  hearthDamage: number;
+  isFlying: boolean;
+  priority: 'hearth' | 'lantern' | 'berry';
+}
+
+export const ENEMY_SPECS: Record<EnemyKind, EnemySpec> = {
+  weasel: {
+    kind: 'weasel',
+    name: 'Weasel Runner',
+    hp: 38,
+    damage: 10,
+    attackInterval: 0.95,
+    moveSpeed: 1.12,
+    hearthDamage: 1,
+    isFlying: false,
+    priority: 'hearth',
+  },
+  stoat: {
+    kind: 'stoat',
+    name: 'Stoat Bruiser',
+    hp: 118,
+    damage: 17,
+    attackInterval: 1.15,
+    moveSpeed: 0.68,
+    hearthDamage: 2,
+    isFlying: false,
+    priority: 'lantern',
+  },
+  crow: {
+    kind: 'crow',
+    name: 'Crow Swooper',
+    hp: 42,
+    damage: 11,
+    attackInterval: 0.95,
+    moveSpeed: 1.08,
+    hearthDamage: 1,
+    isFlying: true,
+    priority: 'berry',
+  },
+};
+
+export function gridToWorld(gx: number, gy: number): { x: number; z: number } {
+  return {
+    x: (gx - (GRID_SIZE - 1) / 2) * TILE_SIZE,
+    z: (gy - (GRID_SIZE - 1) / 2) * TILE_SIZE,
+  };
+}
+
+export function worldToGrid(wx: number, wz: number): GridPos {
+  return {
+    x: Math.floor(wx / TILE_SIZE + GRID_SIZE / 2),
+    y: Math.floor(wz / TILE_SIZE + GRID_SIZE / 2),
+  };
+}
+
+export function isInBounds(x: number, y: number): boolean {
+  return x >= 0 && x < GRID_SIZE && y >= 0 && y < GRID_SIZE;
+}
+
+export function tileKey(x: number, y: number): string {
+  return `${x},${y}`;
+}
+
+export function gridDist(a: GridPos, b: GridPos): number {
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+export function manhattan(a: GridPos, b: GridPos): number {
+  return Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+}
+
+export function sameTile(a: GridPos | null | undefined, b: GridPos | null | undefined): boolean {
+  if (!a || !b) return false;
+  return a.x === b.x && a.y === b.y;
+}
+
+export const CARDINAL_DIRS: GridPos[] = [
+  { x: 1, y: 0 },
+  { x: -1, y: 0 },
+  { x: 0, y: 1 },
+  { x: 0, y: -1 },
+];
+
+export const NEIGHBOR_8_DIRS: GridPos[] = [
+  { x: 1, y: 0 },
+  { x: -1, y: 0 },
+  { x: 0, y: 1 },
+  { x: 0, y: -1 },
+  { x: 1, y: 1 },
+  { x: 1, y: -1 },
+  { x: -1, y: 1 },
+  { x: -1, y: -1 },
+];
