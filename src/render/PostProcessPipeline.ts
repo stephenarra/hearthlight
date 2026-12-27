@@ -457,11 +457,13 @@ export class PostProcessPipeline {
 
   private width = 1;
   private height = 1;
+  private isMobile = false;
 
-  constructor(renderer: THREE.WebGLRenderer, width: number, height: number) {
+  constructor(renderer: THREE.WebGLRenderer, width: number, height: number, isMobile = false) {
     this.renderer = renderer;
     this.width = Math.max(1, width);
     this.height = Math.max(1, height);
+    this.isMobile = isMobile;
 
     const rtOpts: THREE.RenderTargetOptions = {
       type: THREE.HalfFloatType,
@@ -685,10 +687,12 @@ export class PostProcessPipeline {
     this.blurMat.uniforms.uInput.value = this.aoBlurRT.texture;
     this.blurMat.uniforms.uDirection.value.set(0, 1);
     this.renderPass(this.blurMat, this.aoRT);
-    // Copy smoothed AO into aoBlurRT reference swap via horizontal slight soften
-    this.blurMat.uniforms.uInput.value = this.aoRT.texture;
-    this.blurMat.uniforms.uDirection.value.set(0.6, 0.6);
-    this.renderPass(this.blurMat, this.aoBlurRT);
+    if (!this.isMobile) {
+      // Extra diagonal soften pass on desktop; mobile skips it to save fillrate
+      this.blurMat.uniforms.uInput.value = this.aoRT.texture;
+      this.blurMat.uniforms.uDirection.value.set(0.6, 0.6);
+      this.renderPass(this.blurMat, this.aoBlurRT);
+    }
 
     // 3. Multi-level HDR Bloom pyramid (tight soft-knee hugs only flames & lantern glass)
     this.bloomBrightMat.uniforms.uThreshold.value = THREE.MathUtils.lerp(1.08, 1.00, nightFactor);
@@ -709,15 +713,19 @@ export class PostProcessPipeline {
       prevTex = rtB.texture;
     }
 
-    // 4. Velocity-based Motion Blur
-    this.motionBlurMat.uniforms.uInvCurrVP.value = this.invCurrVP;
-    this.motionBlurMat.uniforms.uPrevVP.value = this.prevVP;
-    this.renderPass(this.motionBlurMat, this.motionRT);
+    // 4. Velocity-based Motion Blur (desktop only; saves a full-res HDR pass on mobile)
+    let taaInputTex: THREE.Texture = this.sceneRT.texture;
+    if (!this.isMobile) {
+      this.motionBlurMat.uniforms.uInvCurrVP.value = this.invCurrVP;
+      this.motionBlurMat.uniforms.uPrevVP.value = this.prevVP;
+      this.renderPass(this.motionBlurMat, this.motionRT);
+      taaInputTex = this.motionRT.texture;
+    }
 
     // 5. Temporal Anti-Aliasing (ping-pong history)
     const readIdx = this.taaIndex;
     const writeIdx = 1 - this.taaIndex;
-    this.taaMat.uniforms.uCurrent.value = this.motionRT.texture;
+    this.taaMat.uniforms.uCurrent.value = taaInputTex;
     this.taaMat.uniforms.uHistory.value = this.taaRTs[readIdx].texture;
     this.taaMat.uniforms.uHasHistory.value = this.hasHistory ? 1.0 : 0.0;
     this.taaMat.uniforms.uInvCurrVP.value = this.invCurrVP;
@@ -728,6 +736,7 @@ export class PostProcessPipeline {
 
     // 6. Final Watercolor-Cinematic Composite -> Screen
     this.compositeMat.uniforms.uScene.value = this.taaRTs[writeIdx].texture;
+    this.compositeMat.uniforms.uAo.value = this.isMobile ? this.aoRT.texture : this.aoBlurRT.texture;
     this.compositeMat.uniforms.uNightFactor.value = nightFactor;
     this.compositeMat.uniforms.uExposure.value = THREE.MathUtils.lerp(0.95, 1.00, nightFactor);
     this.compositeMat.uniforms.uBloomStrength.value = THREE.MathUtils.lerp(0.16, 0.28, nightFactor);

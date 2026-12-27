@@ -108,9 +108,10 @@ const DEFAULT_TARGET = new THREE.Vector3(0, 0.12, 0.46);
 const ISO_OFFSET_DIR = new THREE.Vector3(0.34, 0.56, 0.42).normalize();
 const PORTRAIT_OFFSET_DIR = new THREE.Vector3(0.24, 0.66, 0.34).normalize();
 const MIN_ZOOM = 0.68;
+const MIN_ZOOM_TOUCH = 0.56;
 const MAX_ZOOM = 1.42;
 const MAX_PAN = 2.6;
-const TOUCH_CARD_OFFSET_PX = 52;
+const MAX_PAN_TOUCH = 3.2;
 
 type LightMapUniforms = HearthlightUniforms & {
   uLightMap?: { value: THREE.Texture };
@@ -210,7 +211,7 @@ export class DioramaEngine {
 
     this.isCoarsePointer =
       typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches);
-    const maxDpr = this.isCoarsePointer ? 1.75 : 2.0;
+    const maxDpr = this.isCoarsePointer ? 1.5 : 2.0;
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
@@ -241,7 +242,12 @@ export class DioramaEngine {
     this.shadowPass = new ShadowMapPass(this.isCoarsePointer);
 
     const drawSize = this.renderer.getDrawingBufferSize(new THREE.Vector2());
-    this.postProcess = new PostProcessPipeline(this.renderer, drawSize.x, drawSize.y);
+    this.postProcess = new PostProcessPipeline(
+      this.renderer,
+      drawSize.x,
+      drawSize.y,
+      this.isCoarsePointer
+    );
 
     this.sharedUniforms.uEnvMapDay.value = this.envMaps.dayTex;
     this.sharedUniforms.uEnvMapNight.value = this.envMaps.nightTex;
@@ -296,9 +302,9 @@ export class DioramaEngine {
     const aspect = Math.max(0.42, this.camera.aspect);
     if (aspect < 0.85) {
       // Frame the 10x10 island comfortably across narrow portrait phone viewports
-      const desiredWidth = 11.4;
+      const desiredWidth = 9.2;
       const tanHalfFov = Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5));
-      return Math.min(58, Math.max(36, desiredWidth / (2 * tanHalfFov * aspect)));
+      return Math.min(52, Math.max(30, desiredWidth / (2 * tanHalfFov * aspect)));
     }
     // Widescreen 16:9 uses ~33.2 so the entire 10x10 island breathes cleanly above the card dock
     const scale = aspect < 1.55 ? 1.55 / aspect : 1.0;
@@ -340,10 +346,10 @@ export class DioramaEngine {
         : 0;
     this.tempOffsetDir.copy(ISO_OFFSET_DIR).lerp(PORTRAIT_OFFSET_DIR, portraitBlend).normalize();
 
-    const targetX = DEFAULT_TARGET.x + this.camPan.x + shakeX + portraitBlend * 0.28;
+    const targetX = DEFAULT_TARGET.x + this.camPan.x + shakeX + portraitBlend * 0.18;
     const targetY = DEFAULT_TARGET.y + shakeY;
-    // Shift target slightly +Z on portrait so the Hearth sits cleanly above the bottom card tray
-    const targetZ = DEFAULT_TARGET.z + this.camPan.y + shakeZ + portraitBlend * 1.45;
+    // Shift target slightly +Z on portrait so the Hearth sits cleanly above the compact card tray
+    const targetZ = DEFAULT_TARGET.z + this.camPan.y + shakeZ + portraitBlend * 0.72;
     this.camera.position.set(
       targetX + this.tempOffsetDir.x * dist + swayX,
       targetY + this.tempOffsetDir.y * dist,
@@ -358,7 +364,7 @@ export class DioramaEngine {
     const height = Math.max(1, this.container.clientHeight);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
-    const maxDpr = this.isCoarsePointer ? 1.75 : 2.0;
+    const maxDpr = this.isCoarsePointer ? 1.5 : 2.0;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
     this.renderer.setSize(width, height, false);
     const drawSize = this.renderer.getDrawingBufferSize(new THREE.Vector2());
@@ -698,8 +704,9 @@ export class DioramaEngine {
     if (this.keysDown.has('s') || this.keysDown.has('arrowdown')) this.camPan.y += panSpeed;
     if (this.keysDown.has('a') || this.keysDown.has('arrowleft')) this.camPan.x -= panSpeed;
     if (this.keysDown.has('d') || this.keysDown.has('arrowright')) this.camPan.x += panSpeed;
-    this.camPan.x = Math.max(-MAX_PAN, Math.min(MAX_PAN, this.camPan.x));
-    this.camPan.y = Math.max(-MAX_PAN, Math.min(MAX_PAN, this.camPan.y));
+    const maxPan = this.isCoarsePointer ? MAX_PAN_TOUCH : MAX_PAN;
+    this.camPan.x = Math.max(-maxPan, Math.min(maxPan, this.camPan.x));
+    this.camPan.y = Math.max(-maxPan, Math.min(maxPan, this.camPan.y));
 
     // Check seed change (new game / restart)
     if (this.sim.seed !== this.currentSeed) {
@@ -971,14 +978,9 @@ export class DioramaEngine {
     this.pointerNdc.y = -((e.clientY + offsetY - rect.top) / rect.height) * 2 + 1;
   }
 
-  private getPointerCardOffsetY(e: PointerEvent): number {
-    if (
-      e.pointerType === 'touch' &&
-      this.sim.phase === 'DAY_PHASE' &&
-      Boolean(this.sim.selectedCardUid)
-    ) {
-      return -TOUCH_CARD_OFFSET_PX;
-    }
+  private getPointerCardOffsetY(_e: PointerEvent): number {
+    // Keep touch raycasts 1:1 with the tapped tile so card placement and inspection
+    // always hit exactly where the player touches.
     return 0;
   }
 
@@ -1055,21 +1057,24 @@ export class DioramaEngine {
       const dist = this.getTwoPointerDistance();
       if (this.pinchStartDist > 12 && dist > 12) {
         const ratio = this.pinchStartDist / dist;
-        this.camZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, this.pinchStartZoom * ratio));
+        const minZoom = this.isCoarsePointer ? MIN_ZOOM_TOUCH : MIN_ZOOM;
+        this.camZoom = Math.max(minZoom, Math.min(MAX_ZOOM, this.pinchStartZoom * ratio));
       }
       return;
     }
 
     const offsetY = this.getPointerCardOffsetY(e);
+    const maxPan = this.isCoarsePointer ? MAX_PAN_TOUCH : MAX_PAN;
+    const distScale = Math.max(1, this.getBaseCameraDistance() / 33.2);
 
-    // Touch single-finger drag panning (>8px threshold) vs preview tracking
+    // Touch single-finger drag panning (>10px threshold) vs tap
     if (e.pointerType === 'touch' && tracked && this.activePointers.size === 1) {
       const dx = e.clientX - this.pointerDownPos.x;
       const dy = e.clientY - this.pointerDownPos.y;
       const dist = Math.hypot(dx, dy);
       this.pointerMovedDist = Math.max(this.pointerMovedDist, dist);
 
-      if (!this.isPanning && dist > 8) {
+      if (!this.isPanning && dist > 10) {
         this.isPanning = true;
         this.panPointerId = e.pointerId;
         this.panStart = { x: e.clientX, y: e.clientY };
@@ -1079,13 +1084,9 @@ export class DioramaEngine {
       if (this.isPanning && this.panPointerId === e.pointerId) {
         const panDx = e.clientX - this.panStart.x;
         const panDy = e.clientY - this.panStart.y;
-        const panFactor = 0.015 * this.camZoom;
-        this.camPan.x = Math.max(-MAX_PAN, Math.min(MAX_PAN, this.panOrigin.x - panDx * panFactor));
-        this.camPan.y = Math.max(-MAX_PAN, Math.min(MAX_PAN, this.panOrigin.y - panDy * panFactor));
-      }
-
-      if (offsetY !== 0) {
-        this.sim.setHoveredTile(this.raycastGridTile(e, offsetY));
+        const panFactor = 0.015 * this.camZoom * distScale;
+        this.camPan.x = Math.max(-maxPan, Math.min(maxPan, this.panOrigin.x - panDx * panFactor));
+        this.camPan.y = Math.max(-maxPan, Math.min(maxPan, this.panOrigin.y - panDy * panFactor));
       }
       return;
     }
@@ -1094,9 +1095,9 @@ export class DioramaEngine {
       const dx = e.clientX - this.panStart.x;
       const dy = e.clientY - this.panStart.y;
       this.pointerMovedDist = Math.max(this.pointerMovedDist, Math.hypot(dx, dy));
-      const panFactor = 0.015 * this.camZoom;
-      this.camPan.x = Math.max(-MAX_PAN, Math.min(MAX_PAN, this.panOrigin.x - dx * panFactor));
-      this.camPan.y = Math.max(-MAX_PAN, Math.min(MAX_PAN, this.panOrigin.y - dy * panFactor));
+      const panFactor = 0.015 * this.camZoom * distScale;
+      this.camPan.x = Math.max(-maxPan, Math.min(maxPan, this.panOrigin.x - dx * panFactor));
+      this.camPan.y = Math.max(-maxPan, Math.min(maxPan, this.panOrigin.y - dy * panFactor));
       return;
     }
 
@@ -1131,10 +1132,6 @@ export class DioramaEngine {
     this.pointerMovedDist = 0;
 
     if (e.pointerType === 'touch') {
-      const offsetY = this.getPointerCardOffsetY(e);
-      if (offsetY !== 0) {
-        this.sim.setHoveredTile(this.raycastGridTile(e, offsetY));
-      }
       try {
         this.renderer.domElement.setPointerCapture(e.pointerId);
       } catch {
@@ -1204,6 +1201,7 @@ export class DioramaEngine {
       if (this.sim.phase === 'DAY_PHASE' && this.sim.selectedCardUid) {
         const tile = this.raycastGridTile(e, offsetY);
         if (tile) {
+          this.sim.setHoveredTile(tile);
           this.sim.handleTileLeftClick(tile);
           this.forceSnapshot();
           return;
@@ -1219,6 +1217,7 @@ export class DioramaEngine {
       }
 
       const tile = this.raycastGridTile(e, offsetY);
+      this.sim.setHoveredTile(tile);
       if (tile) {
         this.sim.handleTileLeftClick(tile);
       } else {
