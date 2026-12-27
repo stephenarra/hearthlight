@@ -7,6 +7,7 @@ import {
   toSrgbColor,
   type HearthlightUniforms,
 } from '../shaders/hearthlightShader';
+import { getGlowHaloTexture, getSoftShadowTexture } from '../textures';
 
 export interface CritterVisual {
   group: THREE.Group;
@@ -14,6 +15,7 @@ export interface CritterVisual {
   selectionRing?: THREE.Mesh;
   shieldDome?: THREE.Group;
   lanternLightBulb?: THREE.Mesh;
+  lanternHalo?: THREE.Sprite;
   critterNodes: THREE.Group[];
   hitBox: THREE.Mesh;
 }
@@ -155,17 +157,21 @@ function buildSelectionRing(radius: number): THREE.Mesh {
   return ring;
 }
 
-function buildGroundShadowDisc(radius: number, opacity = 0.34): THREE.Mesh {
-  const geo = new THREE.CircleGeometry(radius, 18);
+function buildGroundShadowDisc(radius: number, opacity = 0.48): THREE.Mesh {
+  const geo = new THREE.PlaneGeometry(radius * 2.25, radius * 2.25);
   geo.rotateX(-Math.PI * 0.5);
   const mat = new THREE.MeshBasicMaterial({
+    map: getSoftShadowTexture(),
     color: new THREE.Color('#241A13'),
     transparent: true,
     opacity,
     depthWrite: false,
   });
+  mat.userData.sharedTexture = true;
   const disc = new THREE.Mesh(geo, mat);
-  disc.position.y = 0.02;
+  disc.position.y = 0.018;
+  disc.renderOrder = 3;
+  disc.userData.sharedTexture = true;
   disc.raycast = () => {};
   return disc;
 }
@@ -276,7 +282,7 @@ function buildHareCritter(
   flashMats: THREE.ShaderMaterial[],
   scale = 1.0,
   carryLantern = false
-): { group: THREE.Group; bulb?: THREE.Mesh } {
+): { group: THREE.Group; bulb?: THREE.Mesh; halo?: THREE.Sprite } {
   const g = new THREE.Group();
 
   const furMat = createHearthlightMaterial(shared, { color: '#DCC6A8', inkBias: 0.1 });
@@ -335,6 +341,7 @@ function buildHareCritter(
   }
 
   let bulb: THREE.Mesh | undefined;
+  let halo: THREE.Sprite | undefined;
   if (carryLantern) {
     // Brass-framed glowing amber lantern on a curved stick!
     const stick = makeMesh(new THREE.CylinderGeometry(0.012, 0.015, 0.42, 6), woodMat, 0.006);
@@ -356,13 +363,30 @@ function buildHareCritter(
     bulb.position.set(0.18, 0.395, 0.09);
     g.add(bulb);
 
+    const haloMat = new THREE.SpriteMaterial({
+      map: getGlowHaloTexture(),
+      color: new THREE.Color('#FFB85C'),
+      transparent: true,
+      opacity: 0.4,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    haloMat.userData.sharedTexture = true;
+    halo = new THREE.Sprite(haloMat);
+    halo.position.set(0.18, 0.395, 0.09);
+    halo.scale.set(0.72, 0.72, 1);
+    halo.renderOrder = 14;
+    halo.userData.sharedTexture = true;
+    halo.raycast = () => {};
+    g.add(halo);
+
     const cap = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.038, 6), brassMat);
     cap.position.set(0.18, 0.438, 0.09);
     g.add(cap);
   }
 
   g.scale.setScalar(scale);
-  return { group: g, bulb };
+  return { group: g, bulb, halo };
 }
 
 function buildOtterCritter(
@@ -540,6 +564,7 @@ export function buildSquadVisual(shared: HearthlightUniforms, squad: SquadState)
   ];
 
   let lanternLightBulb: THREE.Mesh | undefined;
+  let lanternHalo: THREE.Sprite | undefined;
   let shieldDome: THREE.Group | undefined;
 
   for (let i = 0; i < 3; i++) {
@@ -551,6 +576,7 @@ export function buildSquadVisual(shared: HearthlightUniforms, squad: SquadState)
       const built = buildHareCritter(shared, flashMats, sc, i === 0);
       node = built.group;
       if (built.bulb) lanternLightBulb = built.bulb;
+      if (built.halo) lanternHalo = built.halo;
     } else if (squad.species === 'otter') {
       node = buildOtterCritter(shared, flashMats, sc);
     } else {
@@ -658,6 +684,7 @@ export function buildSquadVisual(shared: HearthlightUniforms, squad: SquadState)
     selectionRing,
     shieldDome,
     lanternLightBulb,
+    lanternHalo,
     critterNodes,
     hitBox,
   };
@@ -824,21 +851,40 @@ export function buildEnemyVisual(shared: HearthlightUniforms, enemy: EnemyState)
     tailFan.rotation.x = 0.22;
     bodyGroup.add(tailFan);
 
-    // Left & right wing pivot groups stored in critterNodes[0], critterNodes[1]
-    const wingGeo = new THREE.BoxGeometry(0.28, 0.022, 0.16);
-    wingGeo.translate(0.14, 0, -0.02);
+    // Tapered feathered left & right wing silhouettes (primary feather tips)
+    const makeWingGeometry = (sign: 1 | -1): THREE.ExtrudeGeometry => {
+      const shape = new THREE.Shape();
+      shape.moveTo(0, 0.055);
+      shape.quadraticCurveTo(sign * 0.14, 0.088, sign * 0.30, 0.032);
+      shape.lineTo(sign * 0.34, 0.008);
+      shape.lineTo(sign * 0.27, -0.022);
+      shape.lineTo(sign * 0.29, -0.052);
+      shape.lineTo(sign * 0.21, -0.068);
+      shape.lineTo(sign * 0.17, -0.095);
+      shape.quadraticCurveTo(sign * 0.08, -0.075, 0, -0.055);
+      shape.closePath();
+
+      const geo = new THREE.ExtrudeGeometry(shape, {
+        depth: 0.014,
+        bevelEnabled: true,
+        bevelThickness: 0.003,
+        bevelSize: 0.002,
+        bevelSegments: 1,
+      });
+      geo.rotateX(Math.PI * 0.5);
+      geo.translate(0, 0.007, 0);
+      return geo;
+    };
 
     const leftWing = new THREE.Group();
     leftWing.position.set(0.05, 0.03, 0.02);
-    const lMesh = makeMesh(wingGeo, cloakMat, 0.012, '#140F1C');
+    const lMesh = makeMesh(makeWingGeometry(1), cloakMat, 0.011, '#140F1C');
     leftWing.add(lMesh);
     bodyGroup.add(leftWing);
 
-    const rightWingGeo = new THREE.BoxGeometry(0.28, 0.022, 0.16);
-    rightWingGeo.translate(-0.14, 0, -0.02);
     const rightWing = new THREE.Group();
     rightWing.position.set(-0.05, 0.03, 0.02);
-    const rMesh = makeMesh(rightWingGeo, cloakMat, 0.012, '#140F1C');
+    const rMesh = makeMesh(makeWingGeometry(-1), cloakMat, 0.011, '#140F1C');
     rightWing.add(rMesh);
     bodyGroup.add(rightWing);
 
@@ -883,11 +929,13 @@ export function updateSquadVisual(
   squad: SquadState,
   terrain: TerrainKind,
   time: number,
-  isSelected: boolean
+  isSelected: boolean,
+  dt = 1 / 60,
+  nightFactor = 0.5
 ): void {
-  const { group, flashMats, selectionRing, shieldDome, critterNodes } = vis;
+  const { group, flashMats, selectionRing, shieldDome, lanternHalo, critterNodes } = vis;
 
-  // Detect movement smoothly from position delta
+  // Detect movement smoothly from position delta (frame-rate independent dt-normalized smoothing)
   const lastX = (group.userData.lastPosX as number) ?? squad.pos.x;
   const lastY = (group.userData.lastPosY as number) ?? squad.pos.y;
   const movedDist = Math.hypot(squad.pos.x - lastX, squad.pos.y - lastY);
@@ -895,8 +943,22 @@ export function updateSquadVisual(
   group.userData.lastPosY = squad.pos.y;
 
   const targetMoving = movedDist > 0.0025 || squad.path.length > 0 ? 1 : 0;
-  const moveSmooth = ((group.userData.isMovingSmooth as number) ?? 0) * 0.82 + targetMoving * 0.18;
+  const smoothAlpha = 1 - Math.exp(-10.5 * Math.min(0.1, Math.max(0.001, dt)));
+  const prevSmooth = (group.userData.isMovingSmooth as number) ?? 0;
+  const moveSmooth = prevSmooth + (targetMoving - prevSmooth) * smoothAlpha;
   group.userData.isMovingSmooth = moveSmooth;
+
+  // Hare personal lantern additive glow halo
+  if (lanternHalo) {
+    lanternHalo.visible = !squad.isKnockedOut;
+    if (lanternHalo.visible) {
+      const flicker = 0.92 + Math.sin(time * 7.8 + squad.pos.x * 2.1) * 0.08;
+      const strength = (0.28 + nightFactor * 0.72) * flicker;
+      (lanternHalo.material as THREE.SpriteMaterial).opacity = 0.42 * strength;
+      const sc = (0.66 + nightFactor * 0.28) * (0.95 + flicker * 0.05);
+      lanternHalo.scale.set(sc, sc, 1);
+    }
+  }
 
   // Face direction
   group.rotation.y = squad.facingAngle;

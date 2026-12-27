@@ -19,7 +19,9 @@ type TextureKey =
   | 'brick'
   | 'thatch'
   | 'bark'
-  | 'parchmentGrain';
+  | 'parchmentGrain'
+  | 'softShadow'
+  | 'glowHalo';
 
 const textureCache = new Map<TextureKey, THREE.Texture>();
 
@@ -1030,6 +1032,43 @@ export function getParchmentGrainTexture(): THREE.Texture {
     ctx.putImageData(img, 0, 0);
 
     return finalizeTexture(canvas);
+  });
+}
+
+/** Soft dark-brown ink radial fade for feathered contact shadows. */
+export function getSoftShadowTexture(): THREE.Texture {
+  return getOrCreate('softShadow', '#241A13', () => {
+    const size = 128;
+    const { canvas, ctx } = makeCanvas(size, size);
+    const half = size * 0.5;
+    const grad = ctx.createRadialGradient(half, half, 0, half, half, half);
+    grad.addColorStop(0.0, 'rgba(36, 26, 19, 0.88)');
+    grad.addColorStop(0.42, 'rgba(36, 26, 19, 0.58)');
+    grad.addColorStop(0.72, 'rgba(36, 26, 19, 0.22)');
+    grad.addColorStop(1.0, 'rgba(36, 26, 19, 0.0)');
+    ctx.clearRect(0, 0, size, size);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+    return finalizeTexture(canvas, THREE.ClampToEdgeWrapping, THREE.ClampToEdgeWrapping);
+  });
+}
+
+/** Warm cream-to-amber-to-transparent radial bloom for additive glow halo sprites. */
+export function getGlowHaloTexture(): THREE.Texture {
+  return getOrCreate('glowHalo', '#FFB85C', () => {
+    const size = 128;
+    const { canvas, ctx } = makeCanvas(size, size);
+    const half = size * 0.5;
+    const grad = ctx.createRadialGradient(half, half, 0, half, half, half);
+    grad.addColorStop(0.0, 'rgba(255, 244, 212, 0.95)');
+    grad.addColorStop(0.24, 'rgba(255, 204, 118, 0.62)');
+    grad.addColorStop(0.54, 'rgba(255, 160, 68, 0.24)');
+    grad.addColorStop(0.82, 'rgba(255, 132, 48, 0.06)');
+    grad.addColorStop(1.0, 'rgba(255, 120, 40, 0.0)');
+    ctx.clearRect(0, 0, size, size);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+    return finalizeTexture(canvas, THREE.ClampToEdgeWrapping, THREE.ClampToEdgeWrapping);
   });
 }
 

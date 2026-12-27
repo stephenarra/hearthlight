@@ -792,3 +792,58 @@ export const ResetCameraIcon: React.FC<SmallIconProps> = ({ size = 18, className
     <circle cx="12" cy="12" r="2.2" fill="#E39D3E" stroke="#2B1E16" strokeWidth="1.3" />
   </svg>
 );
+
+export interface AbilityIconProps extends SmallIconProps {
+  species: SquadSpecies;
+}
+
+export const AbilityIcon: React.FC<AbilityIconProps> = ({ species, size = 16, className, style }) => {
+  if (species === 'badger') {
+    return <ShieldIcon size={size} className={className} style={style} />;
+  }
+
+  if (species === 'hare') {
+    // Kindle Lantern-Bolt
+    return (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
+        <path
+          d="M13.8 2.4 L5.8 13.2 L11.4 13.2 L10.2 21.6 L18.4 10.8 L12.8 10.8 Z"
+          fill="#FFD166"
+          stroke="#2B1E16"
+          strokeWidth="1.8"
+          strokeLinejoin="round"
+        />
+        <path d="M12.6 6.2 L8.8 11.4 L12.2 11.4" fill="#FFF7D1" />
+        <circle cx="18.2" cy="5.5" r="1.4" fill="#FFF3B0" stroke="#2B1E16" strokeWidth="0.9" />
+      </svg>
+    );
+  }
+
+  if (species === 'otter') {
+    // Spear & Creek Ripple Wave
+    return (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
+        <line x1="4" y1="19" x2="17" y2="6" stroke="#7A4F2C" strokeWidth="2.6" strokeLinecap="round" />
+        <path d="M14.5 6.5 L20.5 3.5 L17.5 9.5 Z" fill="#C4D4DB" stroke="#2B1E16" strokeWidth="1.5" strokeLinejoin="round" />
+        <path d="M3 16.5 Q7 13.2 11 16.5 T19 16.5" stroke="#4B96A6" strokeWidth="2.2" strokeLinecap="round" />
+        <path d="M5.5 20 Q9.5 17.4 13.5 20 T20.5 20" stroke="#7EC4D1" strokeWidth="1.6" strokeLinecap="round" />
+      </svg>
+    );
+  }
+
+  // Squirrel Acorn Volley
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
+      <g transform="translate(8, 13) rotate(-24)">
+        <ellipse cx="0" cy="1.2" rx="3.4" ry="4.2" fill="#E3A43B" stroke="#2B1E16" strokeWidth="1.5" />
+        <path d="M-3.9 -1.2 Q0 -4.8 3.9 -1.2 Z" fill="#6F492A" stroke="#2B1E16" strokeWidth="1.3" />
+      </g>
+      <g transform="translate(15.5, 8.5) rotate(18)">
+        <ellipse cx="0" cy="1.2" rx="3.2" ry="3.8" fill="#F2C14E" stroke="#2B1E16" strokeWidth="1.4" />
+        <path d="M-3.7 -1 Q0 -4.3 3.7 -1 Z" fill="#6F492A" stroke="#2B1E16" strokeWidth="1.2" />
+      </g>
+      <path d="M4 6 Q7.5 3.5 10.5 5" stroke="#B47633" strokeWidth="1.4" strokeLinecap="round" strokeDasharray="2 2" />
+      <path d="M12.5 18 Q16.5 16 19.5 13" stroke="#B47633" strokeWidth="1.4" strokeLinecap="round" strokeDasharray="2 2" />
+    </svg>
+  );
+};

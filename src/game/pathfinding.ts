@@ -65,10 +65,12 @@ function getStepCost(
   let baseCost: number;
   if (mode === 'enemy_ground') {
     if (!isGoal && tile.terrain === 'creek' && tile.tileId !== 'bridge') return Infinity;
-    if (!isGoal && (tile.tileId === 'cottage' || tile.tileId === 'bramble_hedge')) {
+    if (!isGoal && tile.tileId === 'cottage') {
       return Infinity;
     }
-    if (tile.tileId === 'cobble_path' || tile.tileId === 'bridge' || tile.tileId === 'hearth') {
+    if (tile.tileId === 'bramble_hedge') {
+      baseCost = 2.2;
+    } else if (tile.tileId === 'cobble_path' || tile.tileId === 'bridge' || tile.tileId === 'hearth') {
       baseCost = 1.0;
     } else if (tile.placed) {
       baseCost = 1.8;
@@ -343,12 +345,13 @@ export function findNearestSnuffedLantern(grid: TileNode[][], from: GridPos): Gr
 }
 
 /**
- * Returns true if any orthogonal or diagonal neighbor around the rounded tile
- * `(Math.round(x), Math.round(y))` contains a `bramble_hedge`.
+ * Returns true if the rounded tile `(Math.round(x), Math.round(y))` is a `bramble_hedge`
+ * OR any orthogonal/diagonal neighbor around it contains a `bramble_hedge`.
  */
 export function isAdjacentToBramble(grid: TileNode[][], x: number, y: number): boolean {
   const gx = Math.round(x);
   const gy = Math.round(y);
+  if (isInBounds(gx, gy) && grid[gy][gx].tileId === 'bramble_hedge') return true;
   for (const dir of NEIGHBOR_8_DIRS) {
     const nx = gx + dir.x;
     const ny = gy + dir.y;

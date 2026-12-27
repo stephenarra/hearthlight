@@ -112,7 +112,16 @@ void main() {
 
   vec4 worldPos = modelMatrix * vec4(pos, 1.0);
   vWorldPos = worldPos.xyz;
-  vWorldNormal = normalize(mat3(modelMatrix) * normal);
+  // Safe inverse-transpose normal transform for diagonal non-uniform scales (GLSL ES 1.00 & 3.00)
+  vec3 invScaleSq = 1.0 / max(
+    vec3(0.0001),
+    vec3(
+      dot(modelMatrix[0].xyz, modelMatrix[0].xyz),
+      dot(modelMatrix[1].xyz, modelMatrix[1].xyz),
+      dot(modelMatrix[2].xyz, modelMatrix[2].xyz)
+    )
+  );
+  vWorldNormal = normalize(mat3(modelMatrix) * (normal * invScaleSq));
   vUv = uv;
   vViewDir = normalize(cameraPosition - worldPos.xyz);
 
@@ -264,9 +273,10 @@ void main() {
   float ndotv = clamp(dot(N, V), 0.0, 1.0);
   float rim = pow(max(1.0 - ndotv, 0.0), 2.8);
 
-  // 5. Delicate diagonal ink cross-hatch shading in shadows & unlit parchment
-  float h1 = sin((gl_FragCoord.x * 0.78 + gl_FragCoord.y * 0.62) * 0.92 + paperSample.a * 1.4);
-  float h2 = sin((gl_FragCoord.x * 0.62 - gl_FragCoord.y * 0.78) * 0.92 - paperSample.a * 1.1);
+  // 5. Delicate world-anchored diagonal ink cross-hatch shading (no swimming on pan/zoom)
+  vec2 hatchCoord = (vWorldPos.xz + vec2(vWorldPos.y * 0.65, vWorldPos.y * 0.65)) * 11.5;
+  float h1 = sin((hatchCoord.x * 0.78 + hatchCoord.y * 0.62) * 1.05 + paperSample.a * 1.4);
+  float h2 = sin((hatchCoord.x * 0.62 - hatchCoord.y * 0.78) * 1.05 - paperSample.a * 1.1);
   float hatchLineA = smoothstep(0.74, 0.96, h1);
   float hatchLineB = smoothstep(0.80, 0.98, h2);
   float shadowDepth = clamp(1.0 - softStep, 0.0, 1.0);
@@ -350,7 +360,14 @@ void main() {
   float grainMult = mix(1.0, clamp(0.84 + 0.24 * paperGrain, 0.86, 1.06), 0.52);
   finalColor *= grainMult;
 
-  // 13. Clean warm ivory hit flash on damage
+  // 13. Radial parchment / twilight distance fade so far edges dissolve like watercolor
+  float distFade = smoothstep(10.5, 25.0, length(vWorldPos.xz));
+  vec3 dayPage = vec3(0.9098, 0.8353, 0.7176);   // #E8D5B7
+  vec3 nightPage = vec3(0.1059, 0.1176, 0.1804); // #1B1E2E
+  vec3 pageFadeCol = mix(dayPage, nightPage, uNightFactor);
+  finalColor = mix(finalColor, pageFadeCol, distFade * 0.92);
+
+  // 14. Clean warm ivory hit flash on damage
   vec3 flashIvory = vec3(1.0, 0.96, 0.87);
   finalColor = mix(finalColor, flashIvory, clamp(uFlash, 0.0, 1.0));
 
@@ -395,7 +412,7 @@ export function createHearthlightMaterial(
     vertexShader: VERTEX_SHADER,
     fragmentShader: FRAGMENT_SHADER,
     transparent: isTransparent,
-    depthWrite: !isTransparent || opts.isWater === true,
+    depthWrite: !isTransparent && opts.isWater !== true,
     side: opts.doubleSided ? THREE.DoubleSide : THREE.FrontSide,
   });
   return mat;
@@ -410,9 +427,11 @@ uniform float uThickness;
 
 void main() {
   // View-space normal extrusion avoids distortion on non-uniformly scaled meshes.
+  // Scale gently with distance so hand-inked contours hold consistent visual weight across zoom levels.
   vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
   vec3 mvNormal = normalize(normalMatrix * normal);
-  mvPosition.xyz += mvNormal * uThickness;
+  float distScale = clamp(-mvPosition.z / 20.0, 0.72, 1.45);
+  mvPosition.xyz += mvNormal * (uThickness * distScale);
   gl_Position = projectionMatrix * mvPosition;
 }
 `;

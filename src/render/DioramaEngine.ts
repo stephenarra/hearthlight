@@ -28,6 +28,7 @@ import { EffectsManager } from './effects';
 import {
   buildDioramaBase,
   buildTileMesh,
+  clearTileMaterialCache,
   disposeObject3D,
   updateTileVisualState,
   type BuiltTileVisual,
@@ -129,7 +130,9 @@ export class DioramaEngine {
   private lastFrameMs = 0;
   private elapsedTime = 0;
   private snapshotAccum = 0;
+  private lastSnapshotPhase: GamePhase | null = null;
   private disposed = false;
+  private contextLost = false;
   private resizeObserver: ResizeObserver | null = null;
 
   constructor(
@@ -228,6 +231,7 @@ export class DioramaEngine {
     const height = Math.max(1, this.container.clientHeight);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setSize(width, height, false);
   }
 
@@ -332,10 +336,12 @@ export class DioramaEngine {
     const gx = Math.max(0, Math.min(GRID_SIZE - 1, Math.round(x)));
     const gy = Math.max(0, Math.min(GRID_SIZE - 1, Math.round(y)));
     const tile = this.sim.grid[gy][gx];
-    return tile.terrain === 'creek' ? 0.03 : Math.max(0.08, tile.elevation || 0.12);
+    if (tile.terrain === 'creek') return 0.03;
+    const base = Math.max(0.08, tile.elevation || 0.12);
+    return tile.tileId === 'cobble_path' ? base + 0.042 : base;
   }
 
-  private syncSquads(time: number): void {
+  private syncSquads(time: number, dt: number): void {
     const activeIds = new Set<string>();
     for (const squad of this.sim.squads) {
       activeIds.add(squad.id);
@@ -352,7 +358,15 @@ export class DioramaEngine {
       const gx = Math.max(0, Math.min(GRID_SIZE - 1, Math.round(squad.pos.x)));
       const gy = Math.max(0, Math.min(GRID_SIZE - 1, Math.round(squad.pos.y)));
       const terrain = this.sim.grid[gy][gx].terrain;
-      updateSquadVisual(vis, squad, terrain, time, squad.id === this.sim.selectedSquadId);
+      updateSquadVisual(
+        vis,
+        squad,
+        terrain,
+        time,
+        squad.id === this.sim.selectedSquadId,
+        dt,
+        this.sim.nightFactor
+      );
     }
 
     for (const [id, vis] of this.squadVisuals.entries()) {
@@ -525,7 +539,7 @@ export class DioramaEngine {
 
     // Sync world visuals
     this.syncTiles(this.elapsedTime);
-    this.syncSquads(this.elapsedTime);
+    this.syncSquads(this.elapsedTime, realDt);
     this.syncEnemies(this.elapsedTime);
 
     // Effects layers
@@ -570,13 +584,38 @@ export class DioramaEngine {
     );
 
     this.updateCameraTransform(this.elapsedTime);
-    this.renderer.render(this.scene, this.camera);
+    if (!this.contextLost) {
+      this.renderer.render(this.scene, this.camera);
+    }
 
-    // Throttled snapshot emission (~15 Hz, or immediate when discrete events occurred)
+    // Snapshot churn gating: skip 15 Hz churn on static screens unless phase/events change
     this.snapshotAccum += realDt;
-    if (events.length > 0 || this.snapshotAccum >= 0.066) {
+    const isStaticPhase =
+      this.sim.phase === 'TITLE' ||
+      this.sim.phase === 'VICTORY' ||
+      this.sim.phase === 'GAME_OVER';
+    const phaseChanged = this.sim.phase !== this.lastSnapshotPhase;
+    const hasMajorEvent = events.some(
+      (ev) =>
+        ev.type === 'TILE_PLACED' ||
+        ev.type === 'LANTERN_RELIT' ||
+        ev.type === 'LANTERN_SNUFFED' ||
+        ev.type === 'LANDMARK_LIT' ||
+        ev.type === 'HEARTH_DAMAGED' ||
+        ev.type === 'DAWN_CHIME' ||
+        ev.type === 'DUSK_BELL'
+    );
+
+    if (phaseChanged || hasMajorEvent) {
       this.snapshotAccum = 0;
+      this.lastSnapshotPhase = this.sim.phase;
       this.callbacks.onSnapshot(this.sim.getSnapshot());
+    } else if (!isStaticPhase) {
+      const interval = events.length > 0 ? 0.05 : 0.08;
+      if (this.snapshotAccum >= interval) {
+        this.snapshotAccum = 0;
+        this.callbacks.onSnapshot(this.sim.getSnapshot());
+      }
     }
   };
 
@@ -593,10 +632,23 @@ export class DioramaEngine {
   private raycastGridTile(e: PointerEvent): GridPos | null {
     this.updatePointerNdc(e);
     this.raycaster.setFromCamera(this.pointerNdc, this.camera);
+    // Pass 1: intersect nominal ground plane to pick candidate tile
+    this.groundPlane.constant = -0.12;
     if (!this.raycaster.ray.intersectPlane(this.groundPlane, this.tempIntersect)) {
       return null;
     }
-    const g = worldToGrid(this.tempIntersect.x, this.tempIntersect.z);
+    let g = worldToGrid(this.tempIntersect.x, this.tempIntersect.z);
+    if (isInBounds(g.x, g.y)) {
+      // Pass 2: refine against the candidate tile's actual top surface height (e.g. cobble/creek)
+      const elev = this.getElevationAtContinuous(g.x, g.y);
+      this.groundPlane.constant = -elev;
+      if (this.raycaster.ray.intersectPlane(this.groundPlane, this.tempIntersect)) {
+        const refined = worldToGrid(this.tempIntersect.x, this.tempIntersect.z);
+        if (isInBounds(refined.x, refined.y)) {
+          g = refined;
+        }
+      }
+    }
     return isInBounds(g.x, g.y) ? g : null;
   }
 
@@ -707,6 +759,17 @@ export class DioramaEngine {
     e.preventDefault();
   };
 
+  private onWebGLContextLost = (e: Event): void => {
+    e.preventDefault();
+    this.contextLost = true;
+  };
+
+  private onWebGLContextRestored = (): void => {
+    this.contextLost = false;
+    this.handleResize();
+    this.rebuildWorld();
+  };
+
   private onKeyDown = (e: KeyboardEvent): void => {
     const k = e.key.toLowerCase();
     if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
@@ -725,6 +788,8 @@ export class DioramaEngine {
     el.addEventListener('pointerup', this.onPointerUp);
     el.addEventListener('wheel', this.onWheel, { passive: false });
     el.addEventListener('contextmenu', this.onContextMenu);
+    el.addEventListener('webglcontextlost', this.onWebGLContextLost);
+    el.addEventListener('webglcontextrestored', this.onWebGLContextRestored);
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
   }
@@ -740,6 +805,8 @@ export class DioramaEngine {
     el.removeEventListener('pointerup', this.onPointerUp);
     el.removeEventListener('wheel', this.onWheel);
     el.removeEventListener('contextmenu', this.onContextMenu);
+    el.removeEventListener('webglcontextlost', this.onWebGLContextLost);
+    el.removeEventListener('webglcontextrestored', this.onWebGLContextRestored);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
 
@@ -760,6 +827,7 @@ export class DioramaEngine {
     this.enemyVisuals.clear();
 
     this.effects.dispose();
+    clearTileMaterialCache();
     disposeOutlineMaterials();
     this.renderer.dispose();
 

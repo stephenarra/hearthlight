@@ -70,6 +70,7 @@ export interface LandmarkNode {
   isLit: boolean;
   berryYield: number;
   fireCooldown: number; // Ancient Hollow Oak acts as 3.5-tile Squirrel Belfry while lit
+  raidedThisNight?: boolean; // Set when a Crow raids the Abandoned Watermill
 }
 
 export interface TetherEdge {
@@ -274,9 +275,11 @@ export interface HudSnapshot {
   rerollCost: number;
   extraTileCost: number;
   repairCost: number;
+  needsRepair: boolean;
   availableRecruits: SquadSpecies[];
   recruitCosts: Record<SquadSpecies, number>;
   upgradeCost: number;
+  squadUpgradeCosts: Record<string, number>;
   objectiveText: string;
   nightProgress: number; // 0..1
   muted: boolean;

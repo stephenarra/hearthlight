@@ -22,7 +22,7 @@ export const BELFRY_RANGE = 2.5;
 export const OAK_RANGE = 3.5;
 export const HARE_PERSONAL_LIGHT = 1.5;
 
-export const STARTING_BERRIES = 14;
+export const STARTING_BERRIES = 12;
 export const PLACEMENTS_PER_DAY = 2;
 export const REROLL_COST = 2;
 export const EXTRA_TILE_COST = 4;
@@ -33,6 +33,15 @@ export const SLOW_MO_SCALE = 0.2;
 export const BRAMBLE_SLOW_FACTOR = 0.35;
 export const ACORN_VOLLEY_SLOW_FACTOR = 0.5;
 export const ACORN_VOLLEY_SLOW_DURATION = 3.0;
+export const ACORN_VOLLEY_RANGE = 4.0;
+export const LIT_SQUAD_ATTACK_SPEED_BONUS = 0.15;
+export const WATERMILL_RAID_PENALTY = 2;
+
+export function getUpgradeCostForLevel(currentLevel: number): number {
+  if (currentLevel <= 1) return UPGRADE_COST;
+  if (currentLevel === 2) return 11;
+  return 16 + Math.max(0, currentLevel - 3) * 5;
+}
 
 export const PALETTE = {
   parchment: '#E8D5B7',
@@ -140,7 +149,7 @@ export const TILE_SPECS: Record<TileKind, TileSpec> = {
     id: 'bramble_hedge',
     name: 'Bramble Hedge',
     category: 'defense',
-    shortDesc: 'Slows raiders on adjacent tiles by 35%.',
+    shortDesc: 'Passable thorns; slows raiders crossing or adjacent by 35%.',
     maxHp: 60,
     baseLightRadius: 0,
     placeable: true,

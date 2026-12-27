@@ -40,10 +40,10 @@ const DAY_WAVE_TABLE: Record<number, DayWaveTemplate> = {
   },
   3: {
     edges: 1,
-    weasels: 13,
-    stoats: 0,
+    weasels: 11,
+    stoats: 1,
     crows: 0,
-    flavorText: 'Hungry shadows press hard against the lantern line.',
+    flavorText: 'A lone Stoat Bruiser stalks the pack—guard your lanterns!',
   },
   4: {
     edges: 2,
