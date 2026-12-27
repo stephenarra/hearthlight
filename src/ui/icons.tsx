@@ -454,6 +454,8 @@ const TILE_WATERCOLOR_ART: Record<CardTileKind, string> = {
   squirrel_belfry: '/art/tiles/squirrel_belfry.jpg',
   berry_patch: '/art/tiles/berry_patch.jpg',
   bramble_hedge: '/art/tiles/bramble_hedge.jpg',
+  hearth_brazier: '/art/tiles/hearth_brazier.jpg',
+  bee_hive: '/art/tiles/bee_hive.jpg',
 };
 
 export const TileCardArt: React.FC<TileCardArtProps> = ({
@@ -998,6 +1000,40 @@ export const SeasonIcon: React.FC<SeasonIconProps> = ({ theme, size = 16, classN
 export interface BoonIconProps extends SmallIconProps {
   boonId: BoonId;
 }
+
+const BOON_WATERCOLOR_ART: Partial<Record<BoonId, string>> = {
+  stained_glass: '/art/boons/stained_glass.jpg',
+  crows_tithe: '/art/boons/crows_tithe.jpg',
+  gilded_feast: '/art/boons/gilded_feast.jpg',
+};
+
+export interface BoonCardArtProps {
+  boonId: BoonId;
+  size?: number;
+  className?: string;
+}
+
+export const BoonCardArt: React.FC<BoonCardArtProps> = ({
+  boonId,
+  size = 96,
+  className,
+}) => {
+  const artUrl = BOON_WATERCOLOR_ART[boonId];
+  if (!artUrl) {
+    return <BoonIcon boonId={boonId} size={38} className={className} />;
+  }
+  return (
+    <img
+      src={artUrl}
+      alt=""
+      width={size}
+      height={size}
+      aria-hidden="true"
+      draggable={false}
+      className={className ? `hl-watercolor-art ${className}` : 'hl-watercolor-art'}
+    />
+  );
+};
 
 export const BoonIcon: React.FC<BoonIconProps> = ({ boonId, size = 20, className, style }) => {
   switch (boonId) {

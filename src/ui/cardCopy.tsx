@@ -20,7 +20,11 @@ export const TILE_CARD_COPY: Record<CardTileKind, TileCardCopySpec> = {
     typeLabel: 'Path',
     typeClass: 'path',
     lines: [
-      [{ text: 'Guides raiders.' }],
+      [
+        { text: '1st/day ' },
+        { text: 'free', tone: 'nature', bold: true },
+        { text: '.' },
+      ],
       [
         { text: 'Creek', tone: 'water', bold: true },
         { text: ' → ' },
@@ -101,6 +105,43 @@ export const TILE_CARD_COPY: Record<CardTileKind, TileCardCopySpec> = {
       ],
     ],
   },
+  hearth_brazier: {
+    typeLabel: 'Light',
+    typeClass: 'light',
+    lines: [
+      [
+        { text: 'Heals ' },
+        { text: '+5 HP/s', tone: 'nature', bold: true },
+        { text: ' · ' },
+        { text: 'Light', tone: 'light', bold: true },
+        { text: ' 1.6.' },
+      ],
+      [
+        { text: 'Towers nearby ' },
+        { text: '+25%', tone: 'num', bold: true },
+        { text: ' rate.' },
+      ],
+    ],
+  },
+  bee_hive: {
+    typeLabel: 'Tower',
+    typeClass: 'tower',
+    lines: [
+      [
+        { text: '16', tone: 'dmg', bold: true },
+        { text: ' dmg · ' },
+        { text: '×1.5', tone: 'light', bold: true },
+        { text: ' vs. ' },
+        { text: 'Crows', tone: 'dmg', bold: true },
+        { text: '.' },
+      ],
+      [
+        { text: '×2 bees by ' },
+        { text: 'Berry Patch', tone: 'nature', bold: true },
+        { text: '.' },
+      ],
+    ],
+  },
 };
 
 export const TileCardEffects: React.FC<{ tileId: CardTileKind; className?: string }> = ({
@@ -144,7 +185,7 @@ export const BOON_CARD_COPY: Record<BoonId, CopyToken[][]> = {
   ],
   stained_glass: [
     [
-      { text: 'Tether range ' },
+      { text: 'Light line reach ' },
       { text: '2.5', tone: 'num', bold: true },
       { text: ' → ' },
       { text: '3.2', tone: 'light', bold: true },
@@ -154,10 +195,10 @@ export const BOON_CARD_COPY: Record<BoonId, CopyToken[][]> = {
   briar_apiaries: [
     [
       { text: 'Lit', tone: 'light', bold: true },
-      { text: ' Berry Patches release bees' },
+      { text: ' Berry Patches send bees' },
     ],
     [
-      { text: 'that sting nearby ' },
+      { text: 'to sting nearby ' },
       { text: 'Crows', tone: 'dmg', bold: true },
       { text: '.' },
     ],
@@ -165,7 +206,7 @@ export const BOON_CARD_COPY: Record<BoonId, CopyToken[][]> = {
   river_current: [
     [
       { text: 'Otters heal ' },
-      { text: '+6 HP/s', tone: 'nature', bold: true },
+      { text: '+9 HP/s', tone: 'nature', bold: true },
     ],
     [
       { text: 'while in ' },
@@ -175,7 +216,7 @@ export const BOON_CARD_COPY: Record<BoonId, CopyToken[][]> = {
   ],
   twin_bellringers: [
     [
-      { text: 'Belfries & Oak fire ' },
+      { text: 'Towers & Oak fire ' },
       { text: '2', tone: 'dmg', bold: true },
       { text: ' acorns' },
     ],
@@ -192,12 +233,12 @@ export const BOON_CARD_COPY: Record<BoonId, CopyToken[][]> = {
       { text: ' to raiders' },
     ],
     [
-      { text: '& mends nearby tiles.' },
+      { text: '& heals nearby tiles.' },
     ],
   ],
   briar_blood: [
     [
-      { text: 'Brambles: ' },
+      { text: 'Hedges: ' },
       { text: '2×', tone: 'dmg', bold: true },
       { text: ' dmg & ' },
       { text: '50% Slow', tone: 'nature', bold: true },
@@ -211,21 +252,21 @@ export const BOON_CARD_COPY: Record<BoonId, CopyToken[][]> = {
   ],
   crows_tithe: [
     [
-      { text: 'Slaying a ' },
+      { text: 'Defeating a ' },
       { text: 'Crow', tone: 'dmg', bold: true },
-      { text: ' grants ' },
-      { text: '+1', tone: 'nature', bold: true },
-      { text: ' Berry.' },
+      { text: ' gives ' },
+      { text: '+2', tone: 'nature', bold: true },
+      { text: ' Berries.' },
     ],
   ],
   gilded_feast: [
     [
-      { text: 'Harvest goal ' },
+      { text: 'Goal needs ' },
       { text: '-15', tone: 'nature', bold: true },
       { text: ' Berries.' },
     ],
     [
-      { text: 'Offers grant ' },
+      { text: 'Offerings give ' },
       { text: '+2', tone: 'light', bold: true },
       { text: ' at ' },
       { text: 'Dawn', tone: 'light', bold: true },
@@ -291,7 +332,7 @@ export const BoonCardEffects: React.FC<{ boonId: BoonId; className?: string }> =
 };
 
 export const KEYWORD_GLOSSARY: Array<{ term: string; tone: KeywordTone; def: string }> = [
-  { term: 'Light / Lit', tone: 'light', def: 'Connected to the Hearth by String-Light Tethers.' },
+  { term: 'Light / Lit', tone: 'light', def: 'Connected to the Hearth by a light line.' },
   { term: 'Snuffed', tone: 'dmg', def: 'Darkened Lantern Post; relight with a card or Hare.' },
   { term: 'Bridge', tone: 'water', def: 'Cobble Path placed onto a Creek tile.' },
   { term: 'Slow', tone: 'nature', def: 'Reduces raider movement speed.' },
@@ -334,7 +375,7 @@ export const CHARTER_CARD_COPY: Record<CharterId, { frameClass: string; lines: C
       [
         { text: 'More ' },
         { text: 'Paths', tone: 'num', bold: true },
-        { text: ' & Belfries.' },
+        { text: ' & Towers.' },
       ],
     ],
   },
@@ -348,7 +389,7 @@ export const CHARTER_CARD_COPY: Record<CharterId, { frameClass: string; lines: C
       [
         { text: 'More ' },
         { text: 'Berries', tone: 'dmg', bold: true },
-        { text: ' & Brambles.' },
+        { text: ' & Hedges.' },
       ],
     ],
   },

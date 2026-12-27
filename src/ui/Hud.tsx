@@ -201,7 +201,7 @@ const TopLeftCluster = React.memo<TopLeftProps>(({
         <span
           className="hl-hide-mobile"
           style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
-          title="Glowing String-Light Tethers connected to the Hearth"
+          title="Glowing light lines connected to the Hearth"
         >
           <TetherIcon size={16} />
           <span>{tethersLitCount} Lit</span>
@@ -1172,16 +1172,22 @@ const BottomCenterDeck = React.memo<BottomCenterProps>(({
     <div className="hl-dock-center">
       {isDay && (
         <>
-          <div className="hl-center-top-chips" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', justifyContent: 'center', marginBottom: 4 }}>
+          <div className="hl-center-top-chips" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
             <div
               className="hl-placement-pips hl-interactive"
               role="status"
-              aria-label={`Placements remaining: ${snapshot.placementsLeft} of ${snapshot.maxPlacementsPerDay}`}
-              title={`${snapshot.placementsLeft} of ${snapshot.maxPlacementsPerDay} tile placements left today`}
+              aria-label={`Cards left to play today: ${snapshot.placementsLeft} of ${Math.max(snapshot.maxPlacementsPerDay, snapshot.placementsLeft)}`}
+              title={`${snapshot.placementsLeft} of ${Math.max(snapshot.maxPlacementsPerDay, snapshot.placementsLeft)} card plays left today`}
             >
-              <span className="hl-placement-label">Place</span>
+              <span className="hl-placement-label">
+                {snapshot.placementsLeft > 0
+                  ? `${snapshot.placementsLeft} ${snapshot.placementsLeft === 1 ? 'card' : 'cards'} left`
+                  : 'No cards left'}
+              </span>
               <span className="hl-pips-row" aria-hidden="true">
-                {Array.from({ length: snapshot.maxPlacementsPerDay }).map((_, i) => (
+                {Array.from({
+                  length: Math.max(snapshot.maxPlacementsPerDay, snapshot.placementsLeft),
+                }).map((_, i) => (
                   <span
                     key={i}
                     className={`hl-pip${i < snapshot.placementsLeft ? ' is-lit' : ''}`}
@@ -1911,7 +1917,7 @@ export const Hud: React.FC<HudProps> = ({
   const autoSlowMoActive = slowActive && snapshot.selectedSquadId !== null;
 
   return (
-    <div className={`hl-hud-root${isNight ? ' is-night' : ''}`} role="region" aria-label="Hearthlight HUD">
+    <div className={`hl-hud-root${isNight ? ' is-night' : ''}`} role="region" aria-label="The Unfaded Wood HUD">
       <div
         className={`hl-slowmo-vignette${isNight && slowActive ? ' is-active' : ''}`}
         aria-hidden="true"

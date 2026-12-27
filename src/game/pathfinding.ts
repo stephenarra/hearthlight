@@ -72,7 +72,9 @@ function getStepCost(
     if (!isGoal && tile.tileId === 'cottage') {
       return Infinity;
     }
-    if (tile.tileId === 'bramble_hedge') {
+    if (tile.landmarkId && tile.landmarkId !== 'wild_blackberry_thicket') {
+      baseCost = 8.5; // steer ground routes around solid landmark buildings
+    } else if (tile.tileId === 'bramble_hedge') {
       baseCost = 2.2;
     } else if (tile.tileId === 'cobble_path' || tile.tileId === 'bridge' || tile.tileId === 'hearth') {
       baseCost = 1.0;
@@ -438,6 +440,47 @@ export function getTileSynergies(
     if (preview.neighborPositions.length >= 1 && preview.wouldLightLandmarks.length >= 1) {
       tags.push({ id: 'lantern_chain', label: 'Links Landmark!' });
     }
+  } else if (tileId === 'bee_hive') {
+    let nearBerry = false;
+    for (let y = Math.max(0, pos.y - 1); y <= Math.min(GRID_SIZE - 1, pos.y + 1); y++) {
+      for (let x = Math.max(0, pos.x - 1); x <= Math.min(GRID_SIZE - 1, pos.x + 1); x++) {
+        if (x === pos.x && y === pos.y) continue;
+        if (grid[y][x].tileId === 'berry_patch') {
+          nearBerry = true;
+          break;
+        }
+      }
+      if (nearBerry) break;
+    }
+    if (nearBerry) {
+      tags.push({ id: 'berry_beehive', label: '×2 Bees!' });
+    }
+  } else if (tileId === 'hearth_brazier') {
+    let nearTower = false;
+    for (let y = 0; y < GRID_SIZE; y++) {
+      for (let x = 0; x < GRID_SIZE; x++) {
+        const t = grid[y][x];
+        if (
+          (t.tileId === 'squirrel_belfry' || t.tileId === 'bee_hive') &&
+          gridDist(pos, { x, y }) <= 1.6 + 1e-6
+        ) {
+          nearTower = true;
+          break;
+        }
+      }
+      if (nearTower) break;
+    }
+    if (
+      !nearTower &&
+      landmarks.some(
+        (lm) => lm.landmarkId === 'ancient_hollow_oak' && gridDist(pos, lm.gridPos) <= 1.6 + 1e-6,
+      )
+    ) {
+      nearTower = true;
+    }
+    if (nearTower) {
+      tags.push({ id: 'brazier_warmth', label: '+25% Tower Rate' });
+    }
   }
 
   return tags;
@@ -491,7 +534,9 @@ export function canPlaceTile(
     tile.tileId === 'lantern_post' ||
     tile.tileId === 'squirrel_belfry' ||
     tile.tileId === 'berry_patch' ||
-    tile.tileId === 'bramble_hedge'
+    tile.tileId === 'bramble_hedge' ||
+    tile.tileId === 'hearth_brazier' ||
+    tile.tileId === 'bee_hive'
   ) {
     return { valid: false, reason: 'Tile is already occupied' };
   }

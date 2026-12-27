@@ -10,6 +10,8 @@ export type VictoryPath = 'hearthkeeper' | 'illumination' | 'harvest';
 
 export type CharterId = 'hearthwardens' | 'riverfolk' | 'foragers' | 'lampliters';
 
+export type PactId = 'deep_fog' | 'costly_mending' | 'lean_harvest' | 'night_swarm';
+
 export type WaveArchetype =
   | 'runner_pack'
   | 'lantern_raiders'
@@ -30,6 +32,8 @@ export type TileKind =
   | 'squirrel_belfry'
   | 'berry_patch'
   | 'bramble_hedge'
+  | 'hearth_brazier'
+  | 'bee_hive'
   | 'cottage'; // decorative village cottage (also optional light anchor visual)
 
 export type CardTileKind =
@@ -37,7 +41,9 @@ export type CardTileKind =
   | 'lantern_post'
   | 'squirrel_belfry'
   | 'berry_patch'
-  | 'bramble_hedge';
+  | 'bramble_hedge'
+  | 'hearth_brazier'
+  | 'bee_hive';
 
 export type LandmarkKind =
   | 'abandoned_watermill'
@@ -74,7 +80,9 @@ export type SynergyKind =
   | 'irrigated_berry'
   | 'choke_bramble'
   | 'high_watch_belfry'
-  | 'lantern_chain';
+  | 'lantern_chain'
+  | 'berry_beehive'
+  | 'brazier_warmth';
 
 export interface SynergyTag {
   id: SynergyKind;
@@ -374,6 +382,7 @@ export interface HudSnapshot {
   } | null;
   dawnReport: DawnReport | null;
   activeBoons: BoonId[];
+  activePacts: PactId[];
   pendingBoonChoices: BoonId[];
   seasonTheme: SeasonTheme;
   mapArchetype?: MapArchetype;
