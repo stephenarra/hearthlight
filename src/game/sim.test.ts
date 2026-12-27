@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  APIARY_DAMAGE_BONUS,
   BRAMBLE_SLOW_FACTOR,
   EXTRA_TILE_COST,
   GRID_SIZE,
@@ -7,7 +8,10 @@ import {
   HEARTH_POS,
   LANDMARK_SPECS,
   LANTERN_LIGHT_RADIUS,
+  SHRINE_DAMAGE,
+  SHRINE_STUN_DURATION,
   SLOW_MO_SCALE,
+  STAINED_GLASS_TETHER_RANGE,
   STARTING_BERRIES,
   TETHER_RANGE,
   WATERMILL_RAID_PENALTY,
@@ -16,10 +20,10 @@ import {
   isInBounds,
 } from './constants';
 import { recomputeNetwork } from './network';
-import { canPlaceTile, findPath, isAdjacentToBramble } from './pathfinding';
+import { canPlaceTile, findPath, getBrambleSlowAt, getTileSynergies, isAdjacentToBramble } from './pathfinding';
 import { GameSim } from './sim';
 import type { EnemyState, GridPos, SimEvent, TileNode } from './types';
-import { buildWavePlan } from './waves';
+import { buildWavePlan, expandWaveSpawnQueue } from './waves';
 
 function makeTestSim(seed = 42): GameSim {
   const sim = new GameSim(seed);
@@ -556,6 +560,10 @@ describe('Hearthlight v2.0 GameSim', () => {
 
       if (d < 10) {
         expect(sim.phase).toBe('DAWN_PHASE');
+        if (sim.pendingBoonChoices.length > 0) {
+          expect(sim.continueFromDawn()).toBe(false);
+          expect(sim.pickBoon(sim.pendingBoonChoices[0])).toBe(true);
+        }
         expect(sim.continueFromDawn()).toBe(true);
       } else {
         expect(sim.phase).toBe('VICTORY');
@@ -822,5 +830,219 @@ describe('Hearthlight v2.0 GameSim', () => {
     const plan = buildWavePlan(3, sim.grid, sim.landmarks, sim.seed);
     const totalStoats = plan.groups.reduce((sum, g) => sum + (g.enemyCounts.stoat ?? 0), 0);
     expect(totalStoats).toBe(1);
+  });
+
+  // -------------------------------------------------------------------------
+  // Hearthlight v2.0 Depth: Synergies, Boons, Landmarks, Weather, Bosses, Endless
+  // -------------------------------------------------------------------------
+  it('computes adjacency synergies and applies choke bramble 50% slow', () => {
+    const sim = makeTestSim(1);
+    // Find a dry tile orthogonally adjacent to a bridge -> choke_bramble + irrigated_berry.
+    let bridgeAdj: GridPos | null = null;
+    for (let y = 0; y < GRID_SIZE && !bridgeAdj; y++) {
+      for (let x = 0; x < GRID_SIZE && !bridgeAdj; x++) {
+        const t = sim.grid[y][x];
+        if (t.terrain !== 'creek' && t.tileId === 'empty') {
+          for (const d of [
+            { x: 1, y: 0 },
+            { x: -1, y: 0 },
+            { x: 0, y: 1 },
+            { x: 0, y: -1 },
+          ]) {
+            const nx = x + d.x;
+            const ny = y + d.y;
+            if (isInBounds(nx, ny) && sim.grid[ny][nx].tileId === 'bridge') {
+              bridgeAdj = { x, y };
+              break;
+            }
+          }
+        }
+      }
+    }
+    expect(bridgeAdj).not.toBeNull();
+    const berryTags = getTileSynergies(sim.grid, sim.landmarks, bridgeAdj!, 'berry_patch');
+    expect(berryTags.some((t) => t.id === 'irrigated_berry')).toBe(true);
+    const brambleTags = getTileSynergies(sim.grid, sim.landmarks, bridgeAdj!, 'bramble_hedge');
+    expect(brambleTags.some((t) => t.id === 'choke_bramble')).toBe(true);
+
+    // Place choke bramble and verify 50% slow.
+    placeStructureDirect(sim, bridgeAdj!, 'bramble_hedge', 60);
+    expect(getBrambleSlowAt(sim.grid, bridgeAdj!.x, bridgeAdj!.y)).toBe(0.5);
+
+    // High-watch belfry near Hearth.
+    const belfryTags = getTileSynergies(sim.grid, sim.landmarks, { x: 4, y: 5 }, 'squirrel_belfry');
+    expect(belfryTags.some((t) => t.id === 'high_watch_belfry')).toBe(true);
+
+    // Lantern chain preview linking an unlit landmark.
+    const lm = sim.landmarks[0];
+    const besideLm = {
+      x: Math.max(0, Math.min(GRID_SIZE - 1, lm.gridPos.x + (lm.gridPos.x > 5 ? -1 : 1))),
+      y: lm.gridPos.y,
+    };
+    const chainTags = getTileSynergies(
+      sim.grid,
+      sim.landmarks,
+      besideLm,
+      'lantern_post',
+      10, // force a connected relay in range to isolate the landmark-link tag check
+    );
+    expect(chainTags.some((t) => t.id === 'lantern_chain')).toBe(true);
+  });
+
+  it('Day 3 Dawn offers 3 Boon choices; Stained Glass expands tether range & Braided Wick saves lantern at 1 HP', () => {
+    const sim = makeTestSim(1);
+    sim.day = 3;
+    sim.ringDuskBell();
+    clearNightEnemiesAndQueue(sim);
+    advance(sim, 0.1);
+
+    expect(sim.phase).toBe('DAWN_PHASE');
+    expect(sim.pendingBoonChoices.length).toBe(3);
+    expect(sim.dawnReport!.boonChoicesOffered?.length).toBe(3);
+    expect(sim.continueFromDawn()).toBe(false);
+
+    const chosen = sim.pendingBoonChoices[0];
+    expect(sim.pickBoon(chosen)).toBe(true);
+    expect(sim.activeBoons).toContain(chosen);
+    expect(sim.pendingBoonChoices.length).toBe(0);
+    expect(sim.continueFromDawn()).toBe(true);
+
+    // Test Stained Glass tether range directly.
+    sim.activeBoons.push('stained_glass');
+    expect(sim.getTetherRange()).toBe(STAINED_GLASS_TETHER_RANGE);
+    const farLantern: GridPos = { x: HEARTH_POS.x + 3, y: HEARTH_POS.y };
+    placeStructureDirect(sim, farLantern, 'lantern_post', 10);
+    sim.tethers = recomputeNetwork(
+      sim.grid,
+      sim.landmarks,
+      sim.tethers,
+      sim.simTime,
+      sim.getTetherRange(),
+    ).tethers;
+    expect(sim.grid[farLantern.y][farLantern.x].isConnectedToHearth).toBe(true);
+
+    // Test Braided Wick saves a lantern post once per night at 1 HP.
+    sim.activeBoons.push('braided_wick');
+    sim.ringDuskBell();
+    clearNightEnemiesAndQueue(sim);
+    for (const s of sim.squads) {
+      s.pos = { x: 0, y: 0 };
+      s.currentTile = { x: 0, y: 0 };
+    }
+    sim.grid[farLantern.y][farLantern.x].hp = 5;
+    injectEnemy(sim, {
+      kind: 'stoat',
+      pos: { x: farLantern.x, y: farLantern.y },
+      hp: 300,
+      maxHp: 300,
+      damage: 25,
+      attackInterval: 1.0,
+      targetTile: { ...farLantern },
+    });
+    advance(sim, 0.25);
+    expect(sim.grid[farLantern.y][farLantern.x].isSnuffed).toBe(false);
+    expect(sim.grid[farLantern.y][farLantern.x].hp).toBe(1);
+    expect(sim.grid[farLantern.y][farLantern.x].wickSavedThisNight).toBe(true);
+    expect(sim.drainEvents().some((e) => e.type === 'FLOATING_TEXT' && e.text === 'WICK SAVED!')).toBe(true);
+  });
+
+  it('Sunken Bell Shrine tolls & stuns raiders once per night while lit', () => {
+    const sim = makeTestSim(1);
+    sim.landmarks.push({
+      gridPos: { x: 2, y: 5 },
+      landmarkId: 'sunken_bell_shrine',
+      name: 'Sunken Bell Shrine',
+      description: LANDMARK_SPECS.sunken_bell_shrine.description,
+      isLit: true,
+      berryYield: 0,
+      fireCooldown: 0,
+      shrineReady: true,
+    });
+    sim.grid[5][2].landmarkId = 'sunken_bell_shrine';
+
+    sim.ringDuskBell();
+    clearNightEnemiesAndQueue(sim);
+    for (const s of sim.squads) {
+      s.pos = { x: 9, y: 9 };
+      s.currentTile = { x: 9, y: 9 };
+    }
+
+    const r1 = injectEnemy(sim, { kind: 'weasel', pos: { x: 2.5, y: 5 }, hp: 100, maxHp: 100, moveSpeed: 0 });
+    const r2 = injectEnemy(sim, { kind: 'weasel', pos: { x: 1.5, y: 5 }, hp: 100, maxHp: 100, moveSpeed: 0 });
+
+    advance(sim, 0.1);
+    expect(sim.landmarks.find((l) => l.landmarkId === 'sunken_bell_shrine')!.shrineReady).toBe(false);
+    expect(r1.hp).toBe(100 - SHRINE_DAMAGE);
+    expect(r2.hp).toBe(100 - SHRINE_DAMAGE);
+    expect(r1.stunTimer).toBeCloseTo(SHRINE_STUN_DURATION, 1);
+    expect(sim.drainEvents().some((e) => e.type === 'BELL_TOLL')).toBe(true);
+  });
+
+  it('Old Apiary boosts friendly squad damage while lit', () => {
+    const sim = makeTestSim(1);
+    sim.landmarks.push({
+      gridPos: { x: 4, y: 5 },
+      landmarkId: 'old_apiary',
+      name: 'Old Apiary',
+      description: LANDMARK_SPECS.old_apiary.description,
+      isLit: true,
+      berryYield: 0,
+      fireCooldown: 0,
+    });
+    sim.grid[5][4].landmarkId = 'old_apiary';
+    // Put a lantern beside hearth/apiary so network keeps it lit.
+    placeStructureDirect(sim, { x: 4, y: 4 }, 'lantern_post');
+
+    sim.ringDuskBell();
+    clearNightEnemiesAndQueue(sim);
+    const badger = sim.squads.find((s) => s.species === 'badger')!;
+    const hare = sim.squads.find((s) => s.species === 'hare')!;
+    hare.pos = { x: 9, y: 9 };
+    hare.currentTile = { x: 9, y: 9 };
+    badger.pos = { x: 5, y: 4 };
+    badger.currentTile = { x: 5, y: 4 };
+
+    const target = injectEnemy(sim, { kind: 'weasel', pos: { x: 5.4, y: 4 }, hp: 200, maxHp: 200, moveSpeed: 0 });
+    const expectedDmg = Math.round(badger.damage * (1 + APIARY_DAMAGE_BONUS));
+    advance(sim, 0.1);
+    expect(target.hp).toBe(200 - expectedDmg);
+  });
+
+  it('schedules Fog on Day 4, stoat_boss on Day 6, murmuration on Day 8, and briarback_boss on Day 10', () => {
+    const sim = makeTestSim(1);
+
+    const day4 = buildWavePlan(4, sim.grid, sim.landmarks, sim.seed);
+    expect(day4.weather).toBe('fog');
+    expect(day4.nightTitle).toBe('Foggy Dusk');
+
+    const day6 = buildWavePlan(6, sim.grid, sim.landmarks, sim.seed);
+    expect(day6.weather).toBe('boss_night');
+    expect(day6.bossKind).toBe('stoat_boss');
+    expect(expandWaveSpawnQueue(day6).some((s) => s.kind === 'stoat_boss')).toBe(true);
+
+    const day8 = buildWavePlan(8, sim.grid, sim.landmarks, sim.seed);
+    expect(day8.weather).toBe('murmuration');
+    const crows8 = day8.groups.reduce((sum, g) => sum + (g.enemyCounts.crow ?? 0), 0);
+    expect(crows8).toBe(10);
+
+    const day10 = buildWavePlan(10, sim.grid, sim.landmarks, sim.seed);
+    expect(day10.weather).toBe('boss_night');
+    expect(day10.bossKind).toBe('briarback_boss');
+    expect(expandWaveSpawnQueue(day10).some((s) => s.kind === 'briarback_boss')).toBe(true);
+  });
+
+  it('continueEndless transitions cleanly from Day 10 VICTORY into Day 11 DAY_PHASE', () => {
+    const sim = makeTestSim(1);
+    sim.day = 10;
+    sim.ringDuskBell();
+    clearNightEnemiesAndQueue(sim);
+    advance(sim, 0.1);
+    expect(sim.phase).toBe('VICTORY');
+
+    expect(sim.continueEndless()).toBe(true);
+    expect(sim.endlessMode).toBe(true);
+    expect(sim.day).toBe(11);
+    expect(sim.phase).toBe('DAY_PHASE');
+    expect(sim.wavePlan.day).toBe(11);
   });
 });

@@ -2,11 +2,15 @@ import {
   ACORN_VOLLEY_RANGE,
   ACORN_VOLLEY_SLOW_DURATION,
   ACORN_VOLLEY_SLOW_FACTOR,
+  ALL_BOON_IDS,
+  APIARY_DAMAGE_BONUS,
+  APIARY_SPEED_BONUS,
   BELFRY_RANGE,
-  BRAMBLE_SLOW_FACTOR,
+  CARDINAL_DIRS,
   DECK_WEIGHTS,
   ENEMY_SPECS,
   EXTRA_TILE_COST,
+  FOG_LIGHT_MULTIPLIER,
   GRID_SIZE,
   HEARTH_POS,
   LANDMARK_SPECS,
@@ -17,9 +21,14 @@ import {
   PLACEMENTS_PER_DAY,
   REPAIR_COST,
   REROLL_COST,
+  SHRINE_DAMAGE,
+  SHRINE_STUN_DURATION,
+  SHRINE_STUN_RADIUS,
   SLOW_MO_SCALE,
   SQUAD_SPECS,
+  STAINED_GLASS_TETHER_RANGE,
   STARTING_BERRIES,
+  TETHER_RANGE,
   TILE_SPECS,
   UPGRADE_COST,
   WATERMILL_RAID_PENALTY,
@@ -27,11 +36,13 @@ import {
   gridDist,
   isInBounds,
   sameTile,
+  tileKey,
 } from './constants';
 import { createRng, generateMap } from './mapGen';
 import {
   computeLightSources,
   isTileLitByPosition,
+  previewPlacementLinks,
   recomputeNetwork,
   type NetworkUpdateResult,
 } from './network';
@@ -41,9 +52,11 @@ import {
   findNearestLitLantern,
   findNearestSnuffedLantern,
   findPath,
-  isAdjacentToBramble,
+  getBrambleSlowAt,
+  getTileSynergies,
 } from './pathfinding';
 import type {
+  BoonId,
   CardTileKind,
   DawnReport,
   EnemyKind,
@@ -54,6 +67,7 @@ import type {
   LandmarkNode,
   LightSource,
   Projectile,
+  SeasonTheme,
   SimEvent,
   SquadSpecies,
   SquadState,
@@ -134,6 +148,7 @@ export class GameSim {
     groups: [],
     totalEnemies: 0,
     flavorText: '',
+    weather: 'clear',
   };
 
   public simTime = 0;
@@ -158,12 +173,20 @@ export class GameSim {
   public dawnReport: DawnReport | null = null;
   public muted = false;
 
+  public activeBoons: BoonId[] = [];
+  public pendingBoonChoices: BoonId[] = [];
+  public seasonTheme: SeasonTheme = 'autumn';
+  public endlessMode = false;
+  public discoveredIds: Set<string> = new Set();
+
   private spawnQueue: QueuedSpawn[] = [];
   private events: SimEvent[] = [];
   private nextUid = 1;
   private cardRng: () => number = createRng(1);
   private thicketWasLit = false;
   private lastBlockEventAt = new Map<string, number>();
+  private hearthPulseTimer = 0;
+  private apiaryCooldowns = new Map<string, number>();
 
   constructor(seed?: number) {
     this.initRun(seed, 'TITLE');
@@ -205,8 +228,16 @@ export class GameSim {
     this.hearthMaxHp = TILE_SPECS.hearth.maxHp;
     this.hearthHp = this.hearthMaxHp;
     this.dawnReport = null;
+    this.activeBoons = [];
+    this.pendingBoonChoices = [];
+    this.endlessMode = false;
+    this.discoveredIds = new Set();
+    this.hearthPulseTimer = 4.5;
+    this.apiaryCooldowns.clear();
     for (const lm of this.landmarks) {
       lm.raidedThisNight = false;
+      lm.shrineReady = lm.landmarkId === 'sunken_bell_shrine' ? true : undefined;
+      this.discoveredIds.add(lm.landmarkId);
     }
 
     this.enemies = [];
@@ -216,7 +247,14 @@ export class GameSim {
     this.lastBlockEventAt.clear();
     this.tethers = [];
 
-    const netResult = recomputeNetwork(this.grid, this.landmarks, [], this.simTime);
+    const netResult = recomputeNetwork(
+      this.grid,
+      this.landmarks,
+      [],
+      this.simTime,
+      this.getTetherRange(),
+      1.0,
+    );
     this.tethers = netResult.tethers;
     this.thicketWasLit = this.isThicketLit();
 
@@ -231,8 +269,10 @@ export class GameSim {
     this.squads = [];
     const badgerSpawn = this.findStarterSquadTile([]);
     this.squads.push(this.createSquad('badger', badgerSpawn));
+    this.discoveredIds.add('badger');
     const hareSpawn = this.findStarterSquadTile([badgerSpawn]);
     this.squads.push(this.createSquad('hare', hareSpawn));
+    this.discoveredIds.add('hare');
     this.syncThicketBonus(false);
 
     this.hand = OPENING_HAND.map((tileId) => this.makeCard(tileId));
@@ -274,7 +314,102 @@ export class GameSim {
   }
 
   public getLightSources(): LightSource[] {
-    return computeLightSources(this.grid, this.squads, this.landmarks);
+    return computeLightSources(
+      this.grid,
+      this.squads,
+      this.landmarks,
+      this.getLightRadiusMultiplier(),
+    );
+  }
+
+  public getTetherRange(): number {
+    return this.activeBoons.includes('stained_glass') ? STAINED_GLASS_TETHER_RANGE : TETHER_RANGE;
+  }
+
+  private getLightRadiusMultiplier(): number {
+    return this.phase === 'NIGHT_PHASE' && this.wavePlan.weather === 'fog'
+      ? FOG_LIGHT_MULTIPLIER
+      : 1.0;
+  }
+
+  private hasBoon(boonId: BoonId): boolean {
+    return this.activeBoons.includes(boonId);
+  }
+
+  private isApiaryLit(): boolean {
+    const lm = this.landmarks.find((l) => l.landmarkId === 'old_apiary');
+    return Boolean(lm?.isLit);
+  }
+
+  private isBerryIrrigated(pos: GridPos): boolean {
+    return CARDINAL_DIRS.some((d) => {
+      const nx = pos.x + d.x;
+      const ny = pos.y + d.y;
+      if (!isInBounds(nx, ny)) return false;
+      const t = this.grid[ny][nx];
+      return t.terrain === 'creek' || t.tileId === 'bridge';
+    });
+  }
+
+  private isBelfryHighWatch(pos: GridPos): boolean {
+    if (gridDist(pos, HEARTH_POS) <= 1.5 + 1e-6) return true;
+    return this.landmarks.some(
+      (lm) => lm.landmarkId === 'ancient_hollow_oak' && gridDist(pos, lm.gridPos) <= 1.5 + 1e-6,
+    );
+  }
+
+  public setSeasonTheme(theme: SeasonTheme): void {
+    this.seasonTheme = theme;
+  }
+
+  public pickBoon(boonId: BoonId): boolean {
+    if (!this.pendingBoonChoices.includes(boonId)) return false;
+    if (this.activeBoons.includes(boonId)) return false;
+
+    this.activeBoons.push(boonId);
+    this.pendingBoonChoices = [];
+    this.discoveredIds.add(boonId);
+    this.emit({ type: 'BOON_CHOSEN', boonId });
+    this.emit({
+      type: 'FLOATING_TEXT',
+      pos: { x: HEARTH_POS.x, y: HEARTH_POS.y },
+      text: 'BOON GRANTED!',
+      color: '#F2C14E',
+    });
+
+    if (boonId === 'stained_glass') {
+      this.runNetworkUpdate();
+    }
+    return true;
+  }
+
+  public continueEndless(): boolean {
+    if (this.phase !== 'VICTORY') return false;
+    this.endlessMode = true;
+    this.day += 1;
+    this.phase = 'DAY_PHASE';
+    this.dawnReport = null;
+    this.placementsLeft = PLACEMENTS_PER_DAY;
+    this.extraTilesBoughtToday = 0;
+    this.hand = this.drawHand(4);
+    this.selectedCardUid = null;
+    this.selectedSquadId = null;
+    this.manualSlowMo = false;
+    this.isPaused = false;
+    this.enemies = [];
+    this.projectiles = [];
+    this.spawnQueue = [];
+    this.wavePlan = buildWavePlan(this.day, this.grid, this.landmarks, this.seed);
+    this.updateTimeScale();
+    this.emit({ type: 'DAWN_CHIME', day: this.day });
+    return true;
+  }
+
+  public getPreviewLinks(
+    pos: GridPos,
+    tileId: CardTileKind,
+  ): { neighborPositions: GridPos[]; wouldLightLandmarks: string[] } {
+    return previewPlacementLinks(this.grid, this.landmarks, pos, tileId, this.getTetherRange());
   }
 
   public setMuted(muted: boolean): void {
@@ -450,7 +585,14 @@ export class GameSim {
   }
 
   private runNetworkUpdate(): NetworkUpdateResult {
-    const result = recomputeNetwork(this.grid, this.landmarks, this.tethers, this.simTime);
+    const result = recomputeNetwork(
+      this.grid,
+      this.landmarks,
+      this.tethers,
+      this.simTime,
+      this.getTetherRange(),
+      this.getLightRadiusMultiplier(),
+    );
     this.tethers = result.tethers;
 
     for (const edge of result.newlyConnectedTethers) {
@@ -459,7 +601,11 @@ export class GameSim {
     for (const edge of result.newlySnappedTethers) {
       this.emit({ type: 'TETHER_SNAPPED', from: edge.from, to: edge.to });
     }
+    if (result.newlySnappedTethers.length > 0) {
+      this.emit({ type: 'CAMERA_SHAKE', intensity: 0.25, duration: 0.22 });
+    }
     for (const lm of result.newlyLitLandmarks) {
+      this.discoveredIds.add(lm.landmarkId);
       this.emit({
         type: 'LANDMARK_LIT',
         landmarkId: lm.landmarkId,
@@ -682,6 +828,7 @@ export class GameSim {
     const spawn = this.findStarterSquadTile(occupied);
     const squad = this.createSquad(species, spawn);
     this.squads.push(squad);
+    this.discoveredIds.add(species);
     this.syncThicketBonus(false);
     if (this.isThicketLit()) {
       squad.hp = squad.maxHp;
@@ -735,12 +882,19 @@ export class GameSim {
     for (let y = 0; y < GRID_SIZE; y++) {
       for (let x = 0; x < GRID_SIZE; x++) {
         this.grid[y][x].wasDamagedThisNight = false;
+        this.grid[y][x].wickSavedThisNight = false;
       }
     }
     for (const lm of this.landmarks) {
       lm.raidedThisNight = false;
+      if (lm.landmarkId === 'sunken_bell_shrine') {
+        lm.shrineReady = true;
+      }
     }
 
+    this.hearthPulseTimer = 4.5;
+    this.apiaryCooldowns.clear();
+    this.runNetworkUpdate();
     this.wavePlan = recomputeWavePreviews(this.wavePlan, this.grid, this.landmarks);
     this.spawnQueue = expandWaveSpawnQueue(this.wavePlan);
     this.enemies = [];
@@ -752,6 +906,7 @@ export class GameSim {
 
   public continueFromDawn(): boolean {
     if (this.phase !== 'DAWN_PHASE') return false;
+    if (this.pendingBoonChoices.length > 0) return false;
 
     this.day += 1;
     this.phase = 'DAY_PHASE';
@@ -1172,12 +1327,13 @@ export class GameSim {
     this.nightFactor += (nightTarget - this.nightFactor) * (1 - Math.exp(-nightRate * dtReal));
 
     // Smoothly tween every tile's currentLightRadius using realDt.
+    const lightMult = this.getLightRadiusMultiplier();
     for (let y = 0; y < GRID_SIZE; y++) {
       for (let x = 0; x < GRID_SIZE; x++) {
         const tile = this.grid[y][x];
         const target =
           tile.isConnectedToHearth && !tile.isSnuffed && tile.baseLightRadius > 0
-            ? tile.baseLightRadius
+            ? tile.baseLightRadius * lightMult
             : 0;
         const diff = target - tile.currentLightRadius;
         if (Math.abs(diff) < 0.002) {
@@ -1222,8 +1378,11 @@ export class GameSim {
     // 3. Step enemies (movement, blocking, attacks).
     this.stepEnemies(dt);
 
-    // 4. Step towers (Squirrel Belfries & Ancient Hollow Oak).
+    // 4. Step towers (Squirrel Belfries, Ancient Hollow Oak, Sunken Bell Shrine).
     this.stepTowers(dt);
+
+    // 4b. Step boon effects (Hearth Embers & Briar Apiaries).
+    this.stepBoonEffects(dt);
 
     // 5. Step projectiles.
     this.stepProjectiles(dt);
@@ -1239,7 +1398,8 @@ export class GameSim {
     }
 
     if (this.spawnQueue.length === 0 && this.enemies.length === 0) {
-      if (this.day >= this.maxDays) {
+      this.emit({ type: 'HITSTOP', duration: 0.08 });
+      if (!this.endlessMode && this.day >= this.maxDays) {
         this.phase = 'VICTORY';
         this.selectedSquadId = null;
         this.updateTimeScale();
@@ -1250,10 +1410,85 @@ export class GameSim {
     }
   }
 
+  private stepBoonEffects(dt: number): void {
+    // Hearth Embers: pulse every 4.5s scorching close raiders & mending neighbors.
+    if (this.hasBoon('hearth_embers')) {
+      this.hearthPulseTimer -= dt;
+      if (this.hearthPulseTimer <= 0) {
+        this.hearthPulseTimer = 4.5;
+        const pulseRadius = 2.4;
+        this.emit({ type: 'HEARTH_PULSE', radius: pulseRadius });
+        for (let i = this.enemies.length - 1; i >= 0; i--) {
+          const e = this.enemies[i];
+          if (gridDist(e.pos, HEARTH_POS) <= pulseRadius) {
+            this.damageEnemy(e, 8);
+          }
+        }
+        for (let y = 0; y < GRID_SIZE; y++) {
+          for (let x = 0; x < GRID_SIZE; x++) {
+            const t = this.grid[y][x];
+            if (t.tileId === 'hearth' || t.maxHp <= 0 || t.isSnuffed) continue;
+            if (gridDist(t.gridPos, HEARTH_POS) <= 1.55 && t.hp < t.maxHp) {
+              t.hp = Math.min(t.maxHp, t.hp + 5);
+            }
+          }
+        }
+      }
+    }
+
+    // Briar Apiaries: lit Berry Patches sting nearest Crow within 2.0 tiles every 1.4s.
+    if (this.hasBoon('briar_apiaries')) {
+      for (let y = 0; y < GRID_SIZE; y++) {
+        for (let x = 0; x < GRID_SIZE; x++) {
+          const t = this.grid[y][x];
+          if (t.tileId !== 'berry_patch') continue;
+          if (!t.isConnectedToHearth && !isTileLitByPosition(this.grid, t.gridPos, this.squads)) {
+            continue;
+          }
+          const key = tileKey(x, y);
+          const nextCd = (this.apiaryCooldowns.get(key) ?? 0) - dt;
+          if (nextCd > 0) {
+            this.apiaryCooldowns.set(key, nextCd);
+            continue;
+          }
+          let nearestCrow: EnemyState | null = null;
+          let bestDist = 2.0 + 1e-6;
+          for (const e of this.enemies) {
+            if (e.kind !== 'crow' || e.hp <= 0) continue;
+            const d = Math.hypot(e.pos.x - x, e.pos.y - y);
+            if (d <= bestDist) {
+              bestDist = d;
+              nearestCrow = e;
+            }
+          }
+          if (nearestCrow) {
+            this.apiaryCooldowns.set(key, 1.4);
+            this.emit({
+              type: 'APIARY_STING',
+              from: { x, y },
+              to: { x: nearestCrow.pos.x, y: nearestCrow.pos.y },
+            });
+            this.damageEnemy(nearestCrow, 14);
+          } else {
+            this.apiaryCooldowns.set(key, 0);
+          }
+        }
+      }
+    }
+  }
+
   private spawnEnemy(kind: EnemyKind, spawnTile: GridPos): void {
     const spec = ENEMY_SPECS[kind];
+    this.discoveredIds.add(kind);
     const hpScale = 1 + (this.day - 1) * 0.08;
     const maxHp = Math.round(spec.hp * hpScale);
+
+    let speedMult = 1.0;
+    if (kind === 'weasel' && this.day === 1) speedMult = 0.82;
+    else if (kind === 'weasel' && this.day === 2) speedMult = 0.9;
+    if (kind === 'crow' && this.wavePlan.weather === 'murmuration') speedMult = 1.2;
+
+    const isBoss = kind === 'stoat_boss' || kind === 'briarback_boss';
 
     const enemy: EnemyState = {
       id: this.allocId(kind),
@@ -1264,7 +1499,7 @@ export class GameSim {
       hp: maxHp,
       maxHp,
       damage: spec.damage,
-      moveSpeed: spec.moveSpeed,
+      moveSpeed: spec.moveSpeed * speedMult,
       attackCooldown: 0,
       attackInterval: spec.attackInterval,
       targetTile: null,
@@ -1277,10 +1512,17 @@ export class GameSim {
       isFlying: spec.isFlying,
       knockbackTimer: 0,
       knockbackVel: { x: 0, y: 0 },
+      isBoss: isBoss || undefined,
+      summonTimer: kind === 'briarback_boss' ? 8.0 : undefined,
     };
 
     this.assignEnemyTargetAndPath(enemy);
     this.enemies.push(enemy);
+
+    if (kind === 'stoat_boss' || kind === 'briarback_boss') {
+      this.emit({ type: 'BOSS_SPAWNED', kind, pos: { ...spawnTile } });
+      this.emit({ type: 'CAMERA_SHAKE', intensity: 0.4, duration: 0.4 });
+    }
   }
 
   private assignEnemyTargetAndPath(enemy: EnemyState): void {
@@ -1289,7 +1531,7 @@ export class GameSim {
       y: Math.max(0, Math.min(GRID_SIZE - 1, Math.round(enemy.pos.y))),
     };
 
-    if (enemy.kind === 'stoat') {
+    if (enemy.kind === 'stoat' || enemy.kind === 'stoat_boss') {
       const lantern = findNearestLitLantern(this.grid, from);
       const goal = lantern ?? HEARTH_POS;
       enemy.targetTile = { x: goal.x, y: goal.y };
@@ -1357,6 +1599,15 @@ export class GameSim {
 
       if (squad.isKnockedOut) continue;
 
+      // River Current boon: Otters regen 6 HP/s while swimming in Creek tiles.
+      if (squad.species === 'otter' && this.hasBoon('river_current') && squad.hp < squad.maxHp) {
+        const sx = Math.max(0, Math.min(GRID_SIZE - 1, Math.round(squad.pos.x)));
+        const sy = Math.max(0, Math.min(GRID_SIZE - 1, Math.round(squad.pos.y)));
+        if (this.grid[sy][sx].terrain === 'creek') {
+          squad.hp = Math.min(squad.maxHp, squad.hp + 6 * dt);
+        }
+      }
+
       // Move along path.
       if (squad.path.length > 0 && !squad.shieldwallActive) {
         const next = squad.path[0];
@@ -1385,7 +1636,8 @@ export class GameSim {
         }
       }
 
-      // Auto-attack nearest enemy in range (lit tiles grant +LIT_SQUAD_ATTACK_SPEED_BONUS attack speed).
+      // Auto-attack nearest enemy in range (lit tiles grant +LIT_SQUAD_ATTACK_SPEED_BONUS,
+      // lit Old Apiary grants +APIARY_DAMAGE_BONUS & +APIARY_SPEED_BONUS).
       squad.attackCooldown = Math.max(0, squad.attackCooldown - dt);
       if (squad.attackCooldown <= 0) {
         const target = this.findNearestEnemy(squad.pos, squad.range);
@@ -1395,9 +1647,12 @@ export class GameSim {
           const onLitTile =
             this.grid[sy][sx].isConnectedToHearth ||
             isTileLitByPosition(this.grid, { x: sx, y: sy }, this.squads);
-          squad.attackCooldown = onLitTile
-            ? squad.attackInterval / (1 + LIT_SQUAD_ATTACK_SPEED_BONUS)
-            : squad.attackInterval;
+          const apiaryLit = this.isApiaryLit();
+          const speedMult =
+            (onLitTile ? 1 + LIT_SQUAD_ATTACK_SPEED_BONUS : 1) *
+            (apiaryLit ? 1 + APIARY_SPEED_BONUS : 1);
+          const dmg = Math.round(squad.damage * (apiaryLit ? 1 + APIARY_DAMAGE_BONUS : 1));
+          squad.attackCooldown = squad.attackInterval / speedMult;
           squad.attackAnimTimer = 0.25;
           squad.facingAngle = Math.atan2(target.pos.x - squad.pos.x, target.pos.y - squad.pos.y);
 
@@ -1410,7 +1665,7 @@ export class GameSim {
               progress: 0,
               duration: Math.max(0.18, Math.min(0.45, Math.hypot(target.pos.x - squad.pos.x, target.pos.y - squad.pos.y) * 0.16)),
               arcHeight: 0.75,
-              damage: squad.damage,
+              damage: dmg,
               targetEnemyId: target.id,
               slowFactor: 0,
               slowDuration: 0,
@@ -1423,7 +1678,7 @@ export class GameSim {
               to: { x: Math.round(target.pos.x), y: Math.round(target.pos.y) },
             });
           } else {
-            this.damageEnemy(target, squad.damage);
+            this.damageEnemy(target, dmg);
           }
         }
       }
@@ -1441,6 +1696,30 @@ export class GameSim {
       if (enemy.slowTimer > 0) {
         enemy.slowTimer = Math.max(0, enemy.slowTimer - dt);
         if (enemy.slowTimer === 0) enemy.slowFactor = 0;
+      }
+
+      // Stunned enemies (e.g., Sunken Bell Shrine toll) cannot move or attack.
+      if (enemy.stunTimer && enemy.stunTimer > 0) {
+        enemy.stunTimer = Math.max(0, enemy.stunTimer - dt);
+        continue;
+      }
+
+      // Briarback Boss summons 2 Weasels every 8s while marching.
+      if (enemy.kind === 'briarback_boss' && enemy.summonTimer !== undefined) {
+        enemy.summonTimer -= dt;
+        if (enemy.summonTimer <= 0) {
+          enemy.summonTimer = 8.0;
+          const bx = Math.max(0, Math.min(GRID_SIZE - 1, Math.round(enemy.pos.x)));
+          const by = Math.max(0, Math.min(GRID_SIZE - 1, Math.round(enemy.pos.y)));
+          this.spawnEnemy('weasel', { x: bx, y: by });
+          this.spawnEnemy('weasel', { x: Math.max(0, Math.min(GRID_SIZE - 1, bx + 1)), y: by });
+          this.emit({
+            type: 'FLOATING_TEXT',
+            pos: { x: enemy.pos.x, y: enemy.pos.y },
+            text: 'SUMMON!',
+            color: '#C78BFF',
+          });
+        }
       }
 
       // Knockback overrides normal movement briefly.
@@ -1560,7 +1839,7 @@ export class GameSim {
         const t = enemy.targetTile;
         const distToTarget = Math.hypot(t.x - enemy.pos.x, t.y - enemy.pos.y);
 
-        if (enemy.kind === 'stoat' && !sameTile(t, HEARTH_POS)) {
+        if ((enemy.kind === 'stoat' || enemy.kind === 'stoat_boss') && !sameTile(t, HEARTH_POS)) {
           const targetTileNode = this.grid[t.y][t.x];
           if (targetTileNode.tileId !== 'lantern_post' || targetTileNode.isSnuffed || !targetTileNode.isConnectedToHearth) {
             this.assignEnemyTargetAndPath(enemy);
@@ -1573,17 +1852,31 @@ export class GameSim {
               targetTileNode.hp -= enemy.damage;
               targetTileNode.wasDamagedThisNight = true;
               if (targetTileNode.hp <= 0) {
-                targetTileNode.hp = 0;
-                targetTileNode.isSnuffed = true;
-                this.emit({ type: 'LANTERN_SNUFFED', gridPos: { ...t } });
-                this.emit({
-                  type: 'FLOATING_TEXT',
-                  pos: { x: t.x, y: t.y },
-                  text: 'SNUFFED!',
-                  color: '#FF7A66',
-                });
-                this.runNetworkUpdate();
-                this.assignEnemyTargetAndPath(enemy);
+                if (this.hasBoon('braided_wick') && !targetTileNode.wickSavedThisNight) {
+                  targetTileNode.hp = 1;
+                  targetTileNode.wickSavedThisNight = true;
+                  this.emit({
+                    type: 'FLOATING_TEXT',
+                    pos: { x: t.x, y: t.y },
+                    text: 'WICK SAVED!',
+                    color: '#FFD97D',
+                  });
+                  this.emit({ type: 'CAMERA_SHAKE', intensity: 0.22, duration: 0.2 });
+                } else {
+                  targetTileNode.hp = 0;
+                  targetTileNode.isSnuffed = true;
+                  this.emit({ type: 'LANTERN_SNUFFED', gridPos: { ...t } });
+                  this.emit({ type: 'CAMERA_SHAKE', intensity: 0.3, duration: 0.25 });
+                  this.emit({ type: 'HITSTOP', duration: 0.035 });
+                  this.emit({
+                    type: 'FLOATING_TEXT',
+                    pos: { x: t.x, y: t.y },
+                    text: 'SNUFFED!',
+                    color: '#FF7A66',
+                  });
+                  this.runNetworkUpdate();
+                  this.assignEnemyTargetAndPath(enemy);
+                }
               }
             }
             continue;
@@ -1632,16 +1925,21 @@ export class GameSim {
             maxHp: this.hearthMaxHp,
             pos: { x: HEARTH_POS.x, y: HEARTH_POS.y },
           });
+          this.emit({ type: 'CAMERA_SHAKE', intensity: 0.35, duration: 0.28 });
+          this.emit({ type: 'HITSTOP', duration: 0.035 });
           this.enemies.splice(i, 1);
           this.lastBlockEventAt.delete(enemy.id);
           continue;
         }
       }
 
-      // Compute movement with Bramble / Volley slow.
+      // Compute movement with Bramble (35% or 50% choke) / Volley slow.
       let effectiveSlow = enemy.slowTimer > 0 ? enemy.slowFactor : 0;
-      if (!enemy.isFlying && isAdjacentToBramble(this.grid, enemy.pos.x, enemy.pos.y)) {
-        effectiveSlow = Math.max(effectiveSlow, BRAMBLE_SLOW_FACTOR);
+      if (!enemy.isFlying) {
+        const brambleSlow = getBrambleSlowAt(this.grid, enemy.pos.x, enemy.pos.y);
+        if (brambleSlow > 0) {
+          effectiveSlow = Math.max(effectiveSlow, brambleSlow);
+        }
       }
       const speed = enemy.moveSpeed * (1 - Math.min(0.85, effectiveSlow));
       const stepDist = speed * dt;
@@ -1698,18 +1996,20 @@ export class GameSim {
         if (tile.isSnuffed || !isTileLitByPosition(this.grid, tile.gridPos, this.squads)) continue;
         if (tile.fireCooldown > 0) continue;
 
-        const target = this.findNearestEnemy(tile.gridPos, BELFRY_RANGE);
+        const range = BELFRY_RANGE + (this.isBelfryHighWatch(tile.gridPos) ? 0.5 : 0);
+        const target = this.findNearestEnemy(tile.gridPos, range);
         if (!target) continue;
 
         const buff = this.getTowerBuffMultiplier(tile.gridPos);
         tile.fireCooldown = BELFRY_INTERVAL / buff;
+        const duration = Math.max(0.2, Math.min(0.42, Math.hypot(target.pos.x - tile.gridPos.x, target.pos.y - tile.gridPos.y) * 0.14));
         this.projectiles.push({
           id: this.allocId('proj'),
           kind: 'acorn',
           from: { x: tile.gridPos.x, y: tile.gridPos.y },
           to: { x: target.pos.x, y: target.pos.y },
           progress: 0,
-          duration: Math.max(0.2, Math.min(0.42, Math.hypot(target.pos.x - tile.gridPos.x, target.pos.y - tile.gridPos.y) * 0.14)),
+          duration,
           arcHeight: 0.9,
           damage: BELFRY_DAMAGE,
           targetEnemyId: target.id,
@@ -1717,6 +2017,22 @@ export class GameSim {
           slowDuration: 0,
           aoeRadius: 0,
         });
+        if (this.hasBoon('twin_bellringers') && buff > 1) {
+          this.projectiles.push({
+            id: this.allocId('proj'),
+            kind: 'acorn',
+            from: { x: tile.gridPos.x, y: tile.gridPos.y },
+            to: { x: target.pos.x, y: target.pos.y },
+            progress: -0.18,
+            duration,
+            arcHeight: 1.05,
+            damage: BELFRY_DAMAGE,
+            targetEnemyId: target.id,
+            slowFactor: 0,
+            slowDuration: 0,
+            aoeRadius: 0,
+          });
+        }
         this.emit({
           type: 'PROJECTILE_FIRED',
           kind: 'acorn',
@@ -1727,7 +2043,35 @@ export class GameSim {
     }
 
     // Ancient Hollow Oak Landmark (long-range 3.5 Belfry while lit!)
+    // & Sunken Bell Shrine (tolls once per night while lit, stunning nearby raiders!)
     for (const lm of this.landmarks) {
+      if (lm.landmarkId === 'sunken_bell_shrine') {
+        if (!lm.shrineReady) continue;
+        if (!lm.isLit && !isTileLitByPosition(this.grid, lm.gridPos, this.squads)) continue;
+        const nearby = this.enemies.filter(
+          (e) => e.hp > 0 && gridDist(e.pos, lm.gridPos) <= SHRINE_STUN_RADIUS,
+        );
+        const shouldToll =
+          nearby.length >= 2 || nearby.some((e) => gridDist(e.pos, lm.gridPos) <= 1.6);
+        if (shouldToll) {
+          lm.shrineReady = false;
+          this.emit({ type: 'BELL_TOLL', gridPos: { ...lm.gridPos }, radius: SHRINE_STUN_RADIUS });
+          this.emit({ type: 'CAMERA_SHAKE', intensity: 0.35, duration: 0.35 });
+          this.emit({ type: 'HITSTOP', duration: 0.05 });
+          this.emit({
+            type: 'FLOATING_TEXT',
+            pos: { x: lm.gridPos.x, y: lm.gridPos.y },
+            text: 'GONNNG!',
+            color: '#FFE08A',
+          });
+          for (const e of nearby) {
+            e.stunTimer = Math.max(e.stunTimer ?? 0, SHRINE_STUN_DURATION);
+            this.damageEnemy(e, SHRINE_DAMAGE);
+          }
+        }
+        continue;
+      }
+
       if (lm.landmarkId !== 'ancient_hollow_oak') continue;
       lm.fireCooldown = Math.max(0, lm.fireCooldown - dt);
       if (!lm.isLit && !isTileLitByPosition(this.grid, lm.gridPos, this.squads)) continue;
@@ -1738,13 +2082,14 @@ export class GameSim {
 
       const buff = this.getTowerBuffMultiplier(lm.gridPos);
       lm.fireCooldown = OAK_INTERVAL / buff;
+      const duration = Math.max(0.24, Math.min(0.48, Math.hypot(target.pos.x - lm.gridPos.x, target.pos.y - lm.gridPos.y) * 0.12));
       this.projectiles.push({
         id: this.allocId('proj'),
         kind: 'acorn',
         from: { x: lm.gridPos.x, y: lm.gridPos.y },
         to: { x: target.pos.x, y: target.pos.y },
         progress: 0,
-        duration: Math.max(0.24, Math.min(0.48, Math.hypot(target.pos.x - lm.gridPos.x, target.pos.y - lm.gridPos.y) * 0.12)),
+        duration,
         arcHeight: 1.2,
         damage: OAK_DAMAGE,
         targetEnemyId: target.id,
@@ -1752,6 +2097,22 @@ export class GameSim {
         slowDuration: 0,
         aoeRadius: 0,
       });
+      if (this.hasBoon('twin_bellringers') && buff > 1) {
+        this.projectiles.push({
+          id: this.allocId('proj'),
+          kind: 'acorn',
+          from: { x: lm.gridPos.x, y: lm.gridPos.y },
+          to: { x: target.pos.x, y: target.pos.y },
+          progress: -0.18,
+          duration,
+          arcHeight: 1.35,
+          damage: OAK_DAMAGE,
+          targetEnemyId: target.id,
+          slowFactor: 0,
+          slowDuration: 0,
+          aoeRadius: 0,
+        });
+      }
       this.emit({
         type: 'PROJECTILE_FIRED',
         kind: 'acorn',
@@ -1818,6 +2179,7 @@ export class GameSim {
     let berryPatchCount = 0;
     let berryPatchYield = 0;
     let berryPatchBonus = 0;
+    let irrigatedBerryBonus = 0;
 
     for (let y = 0; y < GRID_SIZE; y++) {
       for (let x = 0; x < GRID_SIZE; x++) {
@@ -1825,12 +2187,19 @@ export class GameSim {
         if (tile.tileId !== 'berry_patch') continue;
         berryPatchCount += 1;
         berryPatchYield += 2;
+        let patchTotal = 2;
         if (
           !tile.wasDamagedThisNight &&
           (tile.isConnectedToHearth || isTileLitByPosition(this.grid, tile.gridPos, this.squads))
         ) {
           berryPatchBonus += 1;
+          patchTotal += 1;
         }
+        if (this.isBerryIrrigated(tile.gridPos)) {
+          irrigatedBerryBonus += 1;
+          patchTotal += 1;
+        }
+        this.emit({ type: 'BERRY_ORB', from: { x, y }, count: patchTotal });
       }
     }
 
@@ -1842,6 +2211,13 @@ export class GameSim {
         ? Math.max(0, rawWatermillYield - WATERMILL_RAID_PENALTY)
         : rawWatermillYield;
     if (watermill) {
+      if (watermillYield > 0) {
+        this.emit({
+          type: 'BERRY_ORB',
+          from: { x: watermill.gridPos.x, y: watermill.gridPos.y },
+          count: watermillYield,
+        });
+      }
       watermill.raidedThisNight = false;
     }
 
@@ -1866,8 +2242,24 @@ export class GameSim {
       squad.towerBuffRemaining = 0;
     }
 
-    const totalBerriesEarned = baseBerryBonus + berryPatchYield + berryPatchBonus + watermillYield;
+    const totalBerriesEarned =
+      baseBerryBonus + berryPatchYield + berryPatchBonus + irrigatedBerryBonus + watermillYield;
     this.berries += totalBerriesEarned;
+
+    // Offer 3 unowned Dawn Boons after Day 3 and Day 6.
+    let boonChoicesOffered: BoonId[] | undefined;
+    if (this.day === 3 || this.day === 6) {
+      const pool = ALL_BOON_IDS.filter((id) => !this.activeBoons.includes(id));
+      for (let i = pool.length - 1; i > 0; i--) {
+        const j = Math.floor(this.cardRng() * (i + 1));
+        [pool[i], pool[j]] = [pool[j], pool[i]];
+      }
+      const choices = pool.slice(0, Math.min(3, pool.length));
+      if (choices.length > 0) {
+        this.pendingBoonChoices = choices;
+        boonChoicesOffered = choices;
+      }
+    }
 
     const tethersLit = this.tethers.filter((t) => t.isLit).length;
     const tethersSnapped = this.tethers.filter((t) => !t.isLit).length;
@@ -1880,12 +2272,14 @@ export class GameSim {
       berryPatchYield,
       berryPatchBonus,
       watermillYield,
+      irrigatedBerryBonus,
       thicketHealed: thicketLit,
       recoveredSquads,
       totalBerriesEarned,
       tethersLit,
       tethersSnapped,
       landmarksLit,
+      boonChoicesOffered,
     };
 
     this.phase = 'DAWN_PHASE';
@@ -1893,6 +2287,8 @@ export class GameSim {
     this.manualSlowMo = false;
     this.isPaused = false;
     this.updateTimeScale();
+    // Recompute network with full light radius so Fog lifts cleanly at Dawn.
+    this.runNetworkUpdate();
     this.emit({ type: 'DAWN_CHIME', day: this.day });
   }
 
@@ -1911,6 +2307,9 @@ export class GameSim {
           !tile.wasDamagedThisNight &&
           (tile.isConnectedToHearth || isTileLitByPosition(this.grid, tile.gridPos, this.squads))
         ) {
+          total += 1;
+        }
+        if (this.isBerryIrrigated(tile.gridPos)) {
           total += 1;
         }
       }
@@ -1966,6 +2365,8 @@ export class GameSim {
       let canPlaceSelectedCard = false;
       let placeReason: string | undefined;
       let willAutoBridge: boolean | undefined;
+      let synergies: ReturnType<typeof getTileSynergies> | undefined;
+      let wouldLightLandmarks: string[] | undefined;
 
       if (this.phase === 'DAY_PHASE' && this.selectedCardUid) {
         const card = this.hand.find((c) => c.uid === this.selectedCardUid);
@@ -1974,6 +2375,22 @@ export class GameSim {
           canPlaceSelectedCard = check.valid && (this.placementsLeft > 0 || card.cost > 0);
           placeReason = check.reason;
           willAutoBridge = check.willAutoBridge;
+          if (check.valid) {
+            const tetherRange = this.getTetherRange();
+            synergies = getTileSynergies(
+              this.grid,
+              this.landmarks,
+              this.hoveredTile,
+              card.tileId,
+              tetherRange,
+            );
+            if (card.tileId === 'lantern_post') {
+              const preview = this.getPreviewLinks(this.hoveredTile, card.tileId);
+              if (preview.wouldLightLandmarks.length > 0) {
+                wouldLightLandmarks = preview.wouldLightLandmarks;
+              }
+            }
+          }
         }
       }
 
@@ -1989,6 +2406,8 @@ export class GameSim {
         canPlaceSelectedCard,
         placeReason,
         willAutoBridge,
+        synergies,
+        wouldLightLandmarks,
       };
     }
 
@@ -2033,7 +2452,20 @@ export class GameSim {
       isSlowMo: this.phase === 'NIGHT_PHASE' && (this.manualSlowMo || this.selectedSquadId !== null),
       hoveredTile: this.hoveredTile ? { ...this.hoveredTile } : null,
       hoveredTileInfo,
-      dawnReport: this.dawnReport ? { ...this.dawnReport, recoveredSquads: [...this.dawnReport.recoveredSquads] } : null,
+      dawnReport: this.dawnReport
+        ? {
+            ...this.dawnReport,
+            recoveredSquads: [...this.dawnReport.recoveredSquads],
+            boonChoicesOffered: this.dawnReport.boonChoicesOffered
+              ? [...this.dawnReport.boonChoicesOffered]
+              : undefined,
+          }
+        : null,
+      activeBoons: [...this.activeBoons],
+      pendingBoonChoices: [...this.pendingBoonChoices],
+      seasonTheme: this.seasonTheme,
+      endlessMode: this.endlessMode,
+      discoveredIds: Array.from(this.discoveredIds),
       rerollCost: REROLL_COST,
       extraTileCost: this.getExtraTileCost(),
       repairCost: REPAIR_COST,

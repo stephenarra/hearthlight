@@ -178,7 +178,8 @@ function chooseLandmarkPositions(
   creekSet: Set<string>,
   starterLantern: GridPos,
   rng: () => number,
-): Record<LandmarkKind, GridPos> {
+  landmarkOrder: LandmarkKind[],
+): Record<string, GridPos> {
   const minHearthDist = 3.16; // strictly outside Hearth's 3.0 + 0.15 radius
   const maxHearthDist = 4.6;
   const minLanternDist = LANTERN_LIGHT_RADIUS + 0.25; // strictly dormant at start
@@ -206,7 +207,7 @@ function chooseLandmarkPositions(
     return out;
   };
 
-  const findTriple = (requireInner: boolean): Record<LandmarkKind, GridPos> | null => {
+  const findTriple = (requireInner: boolean): Record<string, GridPos> | null => {
     const candidates: GridPos[] = [];
     for (let y = 0; y < GRID_SIZE; y++) {
       for (let x = 0; x < GRID_SIZE; x++) {
@@ -220,25 +221,27 @@ function chooseLandmarkPositions(
     );
     const otherCandidates = shuffle(candidates);
 
+    const [lm0, lm1, lm2] = landmarkOrder;
+
     // First pass: prefer all 3 landmarks in distinct quadrants.
     for (const distinctAll of [true, false]) {
       for (const wm of watermillCandidates) {
         const wmQuad = quadrantOf(wm);
-        for (const oak of otherCandidates) {
-          if (gridDist(wm, oak) < minPairDist) continue;
-          const oakQuad = quadrantOf(oak);
-          if (distinctAll && oakQuad === wmQuad) continue;
+        for (const p1 of otherCandidates) {
+          if (gridDist(wm, p1) < minPairDist) continue;
+          const q1 = quadrantOf(p1);
+          if (distinctAll && q1 === wmQuad) continue;
 
-          for (const thicket of otherCandidates) {
-            if (gridDist(wm, thicket) < minPairDist) continue;
-            if (gridDist(oak, thicket) < minPairDist) continue;
-            const thQuad = quadrantOf(thicket);
-            if (thQuad === wmQuad || thQuad === oakQuad) continue;
+          for (const p2 of otherCandidates) {
+            if (gridDist(wm, p2) < minPairDist) continue;
+            if (gridDist(p1, p2) < minPairDist) continue;
+            const q2 = quadrantOf(p2);
+            if (q2 === wmQuad || q2 === q1) continue;
 
             return {
-              abandoned_watermill: wm,
-              ancient_hollow_oak: oak,
-              wild_blackberry_thicket: thicket,
+              [lm0]: wm,
+              [lm1]: p1,
+              [lm2]: p2,
             };
           }
         }
@@ -253,9 +256,9 @@ function chooseLandmarkPositions(
 
   // Deterministic ultimate fallback guaranteed to satisfy adjacency on template 0.
   return {
-    abandoned_watermill: { x: 8, y: 2 },
-    ancient_hollow_oak: { x: 2, y: 2 },
-    wild_blackberry_thicket: { x: 2, y: 8 },
+    [landmarkOrder[0]]: { x: 8, y: 2 },
+    [landmarkOrder[1]]: { x: 2, y: 2 },
+    [landmarkOrder[2]]: { x: 2, y: 8 },
   };
 }
 
@@ -399,13 +402,34 @@ export function generateMap(seed?: number): {
     applyStructure(extraCottage, 'cottage');
   }
 
-  // Place 3 Dormant Landmarks in the outer sepia ring.
-  const lmPositions = chooseLandmarkPositions(grid, creekSet, template.starterLantern, rng);
-  const landmarkOrder: LandmarkKind[] = [
-    'abandoned_watermill',
+  // Place 3 Dormant Landmarks in the outer sepia ring:
+  // Always include abandoned_watermill (creekside) + 2 from the 4 optional landmarks.
+  // Keep seed 1 as the classic trio for consistent default previews.
+  const optionalPool: LandmarkKind[] = [
     'ancient_hollow_oak',
     'wild_blackberry_thicket',
+    'sunken_bell_shrine',
+    'old_apiary',
   ];
+  let chosenOptional: LandmarkKind[];
+  if (resolvedSeed === 1) {
+    chosenOptional = ['ancient_hollow_oak', 'wild_blackberry_thicket'];
+  } else {
+    const shuffled = optionalPool.slice();
+    for (let i = shuffled.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    }
+    chosenOptional = shuffled.slice(0, 2);
+  }
+  const landmarkOrder: LandmarkKind[] = ['abandoned_watermill', chosenOptional[0], chosenOptional[1]];
+  const lmPositions = chooseLandmarkPositions(
+    grid,
+    creekSet,
+    template.starterLantern,
+    rng,
+    landmarkOrder,
+  );
 
   const landmarks: LandmarkNode[] = landmarkOrder.map((landmarkId) => {
     const pos = lmPositions[landmarkId];
@@ -427,6 +451,7 @@ export function generateMap(seed?: number): {
       isLit: false,
       berryYield: spec.berryYield,
       fireCooldown: 0,
+      shrineReady: landmarkId === 'sunken_bell_shrine' ? true : undefined,
     };
   });
 

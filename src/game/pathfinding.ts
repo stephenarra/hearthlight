@@ -1,14 +1,18 @@
 import {
+  BRAMBLE_SLOW_FACTOR,
   CARDINAL_DIRS,
   GRID_SIZE,
+  HEARTH_POS,
   NEIGHBOR_8_DIRS,
+  TETHER_RANGE,
   gridDist,
   isInBounds,
   manhattan,
   sameTile,
   tileKey,
 } from './constants';
-import type { CardTileKind, GridPos, LandmarkNode, TileNode } from './types';
+import { previewPlacementLinks } from './network';
+import type { CardTileKind, GridPos, LandmarkNode, SynergyTag, TileNode } from './types';
 
 export type PathMode = 'enemy_ground' | 'enemy_flying' | 'squad' | 'otter';
 
@@ -359,6 +363,84 @@ export function isAdjacentToBramble(grid: TileNode[][], x: number, y: number): b
     if (grid[ny][nx].tileId === 'bramble_hedge') return true;
   }
   return false;
+}
+
+/**
+ * Returns the bramble slow factor applied to a ground raider at `(x, y)`.
+ * Choke brambles orthogonally adjacent to a Timber Bridge apply 50% slow;
+ * standard brambles apply BRAMBLE_SLOW_FACTOR (35%).
+ */
+export function getBrambleSlowAt(grid: TileNode[][], x: number, y: number): number {
+  const gx = Math.round(x);
+  const gy = Math.round(y);
+  let foundStandard = false;
+
+  const checkBramble = (bx: number, by: number): boolean => {
+    if (!isInBounds(bx, by) || grid[by][bx].tileId !== 'bramble_hedge') return false;
+    foundStandard = true;
+    return CARDINAL_DIRS.some((d) => {
+      const nx = bx + d.x;
+      const ny = by + d.y;
+      return isInBounds(nx, ny) && grid[ny][nx].tileId === 'bridge';
+    });
+  };
+
+  if (checkBramble(gx, gy)) return 0.5;
+  for (const dir of NEIGHBOR_8_DIRS) {
+    if (checkBramble(gx + dir.x, gy + dir.y)) return 0.5;
+  }
+  return foundStandard ? BRAMBLE_SLOW_FACTOR : 0;
+}
+
+/**
+ * Returns live adjacency/placement synergies for placing `tileId` at `pos`.
+ */
+export function getTileSynergies(
+  grid: TileNode[][],
+  landmarks: LandmarkNode[],
+  pos: GridPos,
+  tileId: CardTileKind,
+  tetherRange: number = TETHER_RANGE,
+): SynergyTag[] {
+  if (!isInBounds(pos.x, pos.y)) return [];
+  const tags: SynergyTag[] = [];
+
+  if (tileId === 'berry_patch') {
+    const nearWater = CARDINAL_DIRS.some((d) => {
+      const nx = pos.x + d.x;
+      const ny = pos.y + d.y;
+      if (!isInBounds(nx, ny)) return false;
+      const t = grid[ny][nx];
+      return t.terrain === 'creek' || t.tileId === 'bridge';
+    });
+    if (nearWater) {
+      tags.push({ id: 'irrigated_berry', label: '+1 Berry/day' });
+    }
+  } else if (tileId === 'bramble_hedge') {
+    const nearBridge = CARDINAL_DIRS.some((d) => {
+      const nx = pos.x + d.x;
+      const ny = pos.y + d.y;
+      return isInBounds(nx, ny) && grid[ny][nx].tileId === 'bridge';
+    });
+    if (nearBridge) {
+      tags.push({ id: 'choke_bramble', label: 'Choke: 50% Slow' });
+    }
+  } else if (tileId === 'squirrel_belfry') {
+    const nearHearth = gridDist(pos, HEARTH_POS) <= 1.5 + 1e-6;
+    const nearOak = landmarks.some(
+      (lm) => lm.landmarkId === 'ancient_hollow_oak' && gridDist(pos, lm.gridPos) <= 1.5 + 1e-6,
+    );
+    if (nearHearth || nearOak) {
+      tags.push({ id: 'high_watch_belfry', label: '+0.5 Range' });
+    }
+  } else if (tileId === 'lantern_post') {
+    const preview = previewPlacementLinks(grid, landmarks, pos, tileId, tetherRange);
+    if (preview.neighborPositions.length >= 1 && preview.wouldLightLandmarks.length >= 1) {
+      tags.push({ id: 'lantern_chain', label: 'Links Landmark!' });
+    }
+  }
+
+  return tags;
 }
 
 function isOrthogonallyAdjacentToPlaced(grid: TileNode[][], pos: GridPos): boolean {

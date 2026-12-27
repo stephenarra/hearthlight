@@ -1,13 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AudioEngine } from './game/audio';
 import { GameSim } from './game/sim';
-import type { GamePhase, HudSnapshot, SquadSpecies } from './game/types';
+import type { BoonId, GamePhase, HudSnapshot, SeasonTheme, SquadSpecies } from './game/types';
 import { DioramaEngine } from './render/DioramaEngine';
 import { Hud } from './ui/Hud';
+import { JournalModal } from './ui/JournalModal';
 import { type BestStats, Overlays } from './ui/Overlays';
 
 const STORAGE_MUTED_KEY = 'hearthlight_muted_v1';
 const STORAGE_STATS_KEY = 'hearthlight_stats_v1';
+const STORAGE_SEASON_KEY = 'hearthlight_season_v1';
+const STORAGE_DISCOVERED_KEY = 'hearthlight_discovered_v1';
 
 const DEFAULT_STATS: BestStats = {
   bestDay: 1,
@@ -56,6 +59,45 @@ function saveBestStats(stats: BestStats): void {
   }
 }
 
+function loadSeasonTheme(): SeasonTheme {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_SEASON_KEY);
+    if (raw === 'autumn' || raw === 'frost' || raw === 'spring') {
+      return raw;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return 'autumn';
+}
+
+function saveSeasonTheme(theme: SeasonTheme): void {
+  try {
+    window.localStorage.setItem(STORAGE_SEASON_KEY, theme);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function loadDiscoveredIds(): string[] {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_DISCOVERED_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveDiscoveredIds(ids: string[]): void {
+  try {
+    window.localStorage.setItem(STORAGE_DISCOVERED_KEY, JSON.stringify(ids));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export function App() {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const simRef = useRef<GameSim | null>(null);
@@ -63,10 +105,17 @@ export function App() {
   const engineRef = useRef<DioramaEngine | null>(null);
   const prevPhaseRef = useRef<GamePhase | null>(null);
   const prevSnuffedRef = useRef<number>(0);
+  const journalOpenRef = useRef<boolean>(false);
 
   const [snapshot, setSnapshot] = useState<HudSnapshot | null>(null);
   const [bestStats, setBestStats] = useState<BestStats>(() => loadBestStats());
   const [liveMessage, setLiveMessage] = useState<string>('');
+  const [journalOpen, setJournalOpen] = useState<boolean>(false);
+  const [persistedDiscovered, setPersistedDiscovered] = useState<string[]>(() => loadDiscoveredIds());
+
+  useEffect(() => {
+    journalOpenRef.current = journalOpen;
+  }, [journalOpen]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -75,7 +124,9 @@ export function App() {
     const sim = new GameSim();
     const audio = new AudioEngine();
     const initialMuted = loadMutedPref();
+    const initialSeason = loadSeasonTheme();
     sim.setMuted(initialMuted);
+    sim.setSeasonTheme(initialSeason);
     audio.setMuted(initialMuted);
 
     simRef.current = sim;
@@ -117,8 +168,23 @@ export function App() {
 
       if (key === 'escape') {
         e.preventDefault();
+        if (journalOpenRef.current) {
+          setJournalOpen(false);
+          return;
+        }
         sim.handleEscape();
         engine.forceSnapshot();
+        return;
+      }
+
+      if (key === 'j' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        setJournalOpen((open) => !open);
+        return;
+      }
+
+      if (journalOpenRef.current) {
+        // Do not let Space/Enter or gameplay shortcuts fire while Journal is open
         return;
       }
 
@@ -261,8 +327,73 @@ export function App() {
     prevSnuffedRef.current = snapshot.snuffedLanternCount;
   }, [snapshot]);
 
+  // Persist newly discovered Codex entries across runs.
+  useEffect(() => {
+    if (!snapshot || !snapshot.discoveredIds.length) return;
+    setPersistedDiscovered((prev) => {
+      const merged = new Set(prev);
+      let changed = false;
+      for (const id of snapshot.discoveredIds) {
+        if (!merged.has(id)) {
+          merged.add(id);
+          changed = true;
+        }
+      }
+      if (!changed) return prev;
+      const next = Array.from(merged);
+      saveDiscoveredIds(next);
+      return next;
+    });
+  }, [snapshot?.discoveredIds]);
+
+  const mergedDiscoveredIds = useMemo(() => {
+    const set = new Set(persistedDiscovered);
+    if (snapshot?.discoveredIds) {
+      for (const id of snapshot.discoveredIds) {
+        set.add(id);
+      }
+    }
+    return Array.from(set);
+  }, [persistedDiscovered, snapshot?.discoveredIds]);
+
   const sync = useCallback(() => {
     engineRef.current?.forceSnapshot();
+  }, []);
+
+  const handlePickBoon = useCallback(
+    (boonId: BoonId) => {
+      audioRef.current?.playUi('click');
+      simRef.current?.pickBoon(boonId);
+      sync();
+    },
+    [sync],
+  );
+
+  const handleContinueEndless = useCallback(() => {
+    audioRef.current?.unlock();
+    audioRef.current?.playUi('click');
+    simRef.current?.continueEndless();
+    sync();
+  }, [sync]);
+
+  const handleSetSeasonTheme = useCallback(
+    (theme: SeasonTheme) => {
+      audioRef.current?.playUi('click');
+      simRef.current?.setSeasonTheme(theme);
+      saveSeasonTheme(theme);
+      sync();
+    },
+    [sync],
+  );
+
+  const handleOpenJournal = useCallback(() => {
+    audioRef.current?.playUi('click');
+    setJournalOpen(true);
+  }, []);
+
+  const handleCloseJournal = useCallback(() => {
+    audioRef.current?.playUi('click');
+    setJournalOpen(false);
   }, []);
 
   const handleStartGame = useCallback(() => {
@@ -441,6 +572,8 @@ export function App() {
             onSetSpeed={handleSetSpeed}
             onToggleMute={handleToggleMute}
             onResetCamera={handleResetCamera}
+            onSetSeasonTheme={handleSetSeasonTheme}
+            onOpenJournal={handleOpenJournal}
           />
           <Overlays
             snapshot={snapshot}
@@ -448,6 +581,14 @@ export function App() {
             onStartGame={handleStartGame}
             onContinueFromDawn={handleContinueFromDawn}
             onRestart={handleRestart}
+            onPickBoon={handlePickBoon}
+            onContinueEndless={handleContinueEndless}
+          />
+          <JournalModal
+            isOpen={journalOpen}
+            onClose={handleCloseJournal}
+            discoveredIds={mergedDiscoveredIds}
+            activeBoons={snapshot.activeBoons}
           />
         </>
       )}

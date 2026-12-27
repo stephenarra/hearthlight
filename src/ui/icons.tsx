@@ -1,5 +1,5 @@
 import React, { useId } from 'react';
-import type { CardTileKind, SquadSpecies } from '../game/types';
+import type { BoonId, CardTileKind, LandmarkKind, SeasonTheme, SquadSpecies } from '../game/types';
 
 function useSafeId(prefix: string): string {
   const raw = useId();
@@ -767,18 +767,220 @@ export const CrowIcon: React.FC<SmallIconProps> = ({ size = 20, className, style
   </svg>
 );
 
-export const LandmarkIcon: React.FC<SmallIconProps> = ({ size = 20, className, style }) => (
+export interface LandmarkIconProps extends SmallIconProps {
+  landmarkId?: LandmarkKind;
+}
+
+export const LandmarkIcon: React.FC<LandmarkIconProps> = ({ landmarkId, size = 20, className, style }) => {
+  if (landmarkId === 'sunken_bell_shrine') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
+        <path d="M4 18.5 Q8 16.5 12 18.5 T20 18.5" stroke="#5A97A4" strokeWidth="2" strokeLinecap="round" />
+        <path d="M6.5 17 L6.5 9.5 Q12 4.5 17.5 9.5 L17.5 17" fill="none" stroke="#6E6A63" strokeWidth="2" strokeLinecap="round" />
+        <path d="M12 7.5 C9.4 7.5 8.5 9.8 8.3 13 L7.2 15.2 L16.8 15.2 L15.7 13 C15.5 9.8 14.6 7.5 12 7.5 Z" fill="#D9AE4E" stroke="#2B1E16" strokeWidth="1.5" strokeLinejoin="round" />
+        <circle cx="12" cy="16.4" r="1.4" fill="#2B1E16" />
+      </svg>
+    );
+  }
+  if (landmarkId === 'old_apiary') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
+        <path d="M7 18 C6.5 11.5 8.5 6 12 6 C15.5 6 17.5 11.5 17 18 Z" fill="#E3B152" stroke="#2B1E16" strokeWidth="1.7" strokeLinejoin="round" />
+        <path d="M7.5 10.5 Q12 9.2 16.5 10.5 M7.2 14 Q12 12.8 16.8 14" stroke="#8C5D23" strokeWidth="1.4" />
+        <circle cx="12" cy="16.4" r="2.1" fill="#3B2718" />
+        <ellipse cx="19" cy="7.5" rx="2.2" ry="1.4" fill="#FFD166" stroke="#2B1E16" strokeWidth="1" />
+        <line x1="18.6" y1="6.3" x2="18.6" y2="8.7" stroke="#2B1E16" strokeWidth="0.9" />
+      </svg>
+    );
+  }
+  if (landmarkId === 'abandoned_watermill') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
+        <circle cx="12" cy="12" r="7.5" fill="#9E6E46" stroke="#2B1E16" strokeWidth="1.6" />
+        <circle cx="12" cy="12" r="3" fill="#E8D5B7" stroke="#2B1E16" strokeWidth="1.4" />
+        <line x1="12" y1="4.5" x2="12" y2="19.5" stroke="#2B1E16" strokeWidth="1.5" />
+        <line x1="4.5" y1="12" x2="19.5" y2="12" stroke="#2B1E16" strokeWidth="1.5" />
+        <path d="M4 19 Q9 16.5 14 19 T22 18.5" stroke="#5A97A4" strokeWidth="1.8" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  if (landmarkId === 'ancient_hollow_oak') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
+        <path d="M9 20 L10 12 L14 12 L15 20 Z" fill="#7A5236" stroke="#2B1E16" strokeWidth="1.6" strokeLinejoin="round" />
+        <ellipse cx="12" cy="15.5" rx="1.6" ry="2.2" fill="#3B2418" />
+        <circle cx="12" cy="9.5" r="6" fill="#5D823E" stroke="#2B1E16" strokeWidth="1.6" />
+        <circle cx="8" cy="11" r="3.4" fill="#6F964B" stroke="#2B1E16" strokeWidth="1.3" />
+        <circle cx="16" cy="11" r="3.4" fill="#4D6E32" stroke="#2B1E16" strokeWidth="1.3" />
+      </svg>
+    );
+  }
+  if (landmarkId === 'wild_blackberry_thicket') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
+        <circle cx="9.5" cy="12" r="5" fill="#4E7534" stroke="#2B1E16" strokeWidth="1.4" />
+        <circle cx="14.5" cy="12" r="5" fill="#5E8B3E" stroke="#2B1E16" strokeWidth="1.4" />
+        <circle cx="10" cy="10.5" r="2.1" fill="#4B2848" stroke="#2B1E16" strokeWidth="1" />
+        <circle cx="14.2" cy="13.2" r="2.1" fill="#683662" stroke="#2B1E16" strokeWidth="1" />
+        <circle cx="11.5" cy="15.5" r="1.9" fill="#4B2848" stroke="#2B1E16" strokeWidth="1" />
+      </svg>
+    );
+  }
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
+      <path
+        d="M12 2.8 L14.7 8.8 L21.2 9.5 L16.2 13.9 L17.7 20.4 L12 16.9 L6.3 20.4 L7.8 13.9 L2.8 9.5 L9.3 8.8 Z"
+        fill="#F2C14E"
+        stroke="#2B1E16"
+        strokeWidth="1.7"
+        strokeLinejoin="round"
+      />
+      <circle cx="12" cy="12" r="2.2" fill="#FFF7CA" />
+    </svg>
+  );
+};
+
+export const JournalIcon: React.FC<SmallIconProps> = ({ size = 18, className, style }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
     <path
-      d="M12 2.8 L14.7 8.8 L21.2 9.5 L16.2 13.9 L17.7 20.4 L12 16.9 L6.3 20.4 L7.8 13.9 L2.8 9.5 L9.3 8.8 Z"
-      fill="#F2C14E"
+      d="M5 4.2 C5 3.3 5.7 2.8 6.8 2.8 L17.8 2.8 C18.8 2.8 19.5 3.5 19.5 4.5 L19.5 19.5 C19.5 20.5 18.8 21.2 17.8 21.2 L6.8 21.2 C5.7 21.2 5 20.5 5 19.5 Z"
+      fill="#7A4C2E"
       stroke="#2B1E16"
-      strokeWidth="1.7"
+      strokeWidth="1.8"
       strokeLinejoin="round"
     />
-    <circle cx="12" cy="12" r="2.2" fill="#FFF7CA" />
+    <path d="M5 18 C5 17.2 5.8 16.8 6.8 16.8 L19.2 16.8 L19.2 21 L6.8 21 C5.8 21 5 20.3 5 19.5 Z" fill="#F2E2C2" stroke="#2B1E16" strokeWidth="1.2" />
+    <line x1="8.2" y1="3" x2="8.2" y2="16.8" stroke="#4D2D18" strokeWidth="1.8" />
+    <circle cx="13.8" cy="10" r="3" fill="#E8B94E" stroke="#2B1E16" strokeWidth="1.3" />
+    <path d="M13.8 7.8 L14.5 9.3 L16.1 9.5 L14.9 10.6 L15.2 12.2 L13.8 11.4 L12.4 12.2 L12.7 10.6 L11.5 9.5 L13.1 9.3 Z" fill="#FFF7D0" />
   </svg>
 );
+
+export const BossCrownIcon: React.FC<SmallIconProps> = ({ size = 16, className, style }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
+    <path
+      d="M3.2 18 L4.8 8 L9.5 12.5 L12 5.5 L14.5 12.5 L19.2 8 L20.8 18 Z"
+      fill="#E8A838"
+      stroke="#2B1E16"
+      strokeWidth="1.8"
+      strokeLinejoin="round"
+    />
+    <rect x="3.8" y="17.8" width="16.4" height="3" rx="1" fill="#B84A39" stroke="#2B1E16" strokeWidth="1.4" />
+    <circle cx="12" cy="5.2" r="1.4" fill="#FFF3B8" stroke="#2B1E16" strokeWidth="1" />
+  </svg>
+);
+
+export interface SeasonIconProps extends SmallIconProps {
+  theme: SeasonTheme;
+}
+
+export const SeasonIcon: React.FC<SeasonIconProps> = ({ theme, size = 16, className, style }) => {
+  if (theme === 'frost') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
+        <line x1="12" y1="3" x2="12" y2="21" stroke="#4F869B" strokeWidth="2.1" strokeLinecap="round" />
+        <line x1="4.2" y1="7.5" x2="19.8" y2="16.5" stroke="#4F869B" strokeWidth="2.1" strokeLinecap="round" />
+        <line x1="19.8" y1="7.5" x2="4.2" y2="16.5" stroke="#4F869B" strokeWidth="2.1" strokeLinecap="round" />
+        <circle cx="12" cy="12" r="2.6" fill="#DCECF2" stroke="#2B1E16" strokeWidth="1.2" />
+      </svg>
+    );
+  }
+  if (theme === 'spring') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
+        {[0, 72, 144, 216, 288].map((deg) => (
+          <ellipse
+            key={deg}
+            cx="12"
+            cy="7"
+            rx="3.2"
+            ry="4.2"
+            fill="#F4B7C2"
+            stroke="#2B1E16"
+            strokeWidth="1.1"
+            transform={`rotate(${deg} 12 12)`}
+          />
+        ))}
+        <circle cx="12" cy="12" r="2.6" fill="#F2C14E" stroke="#2B1E16" strokeWidth="1.2" />
+      </svg>
+    );
+  }
+  // autumn leaf
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
+      <path
+        d="M12 2.8 L14.5 7.5 L19.2 6.8 L16.8 11.2 L20.2 13.5 L15.5 15.8 L14 19 L12 17.5 L10 19 L8.5 15.8 L3.8 13.5 L7.2 11.2 L4.8 6.8 L9.5 7.5 Z"
+        fill="#D97B30"
+        stroke="#2B1E16"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      <line x1="12" y1="17.5" x2="12" y2="21.5" stroke="#2B1E16" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
+  );
+};
+
+export interface BoonIconProps extends SmallIconProps {
+  boonId: BoonId;
+}
+
+export const BoonIcon: React.FC<BoonIconProps> = ({ boonId, size = 20, className, style }) => {
+  switch (boonId) {
+    case 'braided_wick':
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
+          <path d="M12 3.2 C15.2 6.8 17.2 9.6 17.2 13.2 C17.2 16.4 14.9 19 12 19 C9.1 19 6.8 16.4 6.8 13.2 C6.8 9.6 8.8 6.8 12 3.2 Z" fill="#F29E38" stroke="#2B1E16" strokeWidth="1.7" strokeLinejoin="round" />
+          <path d="M12 8.2 C13.6 10.2 14.4 11.8 14.4 13.6 C14.4 15.2 13.3 16.4 12 16.4 C10.7 16.4 9.6 15.2 9.6 13.6 C9.6 11.8 10.4 10.2 12 8.2 Z" fill="#FFF3B8" />
+          <line x1="9" y1="20.6" x2="15" y2="20.6" stroke="#2B1E16" strokeWidth="2" strokeLinecap="round" />
+        </svg>
+      );
+    case 'stained_glass':
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
+          <circle cx="12" cy="11" r="6.8" fill="#6CA6B0" stroke="#2B1E16" strokeWidth="1.7" />
+          <path d="M12 4.2 A6.8 6.8 0 0 1 18.8 11 L12 11 Z" fill="#F2C14E" stroke="#2B1E16" strokeWidth="1.2" />
+          <path d="M12 11 L5.2 11 A6.8 6.8 0 0 0 12 17.8 Z" fill="#E07A5F" stroke="#2B1E16" strokeWidth="1.2" />
+          <rect x="9.6" y="17.8" width="4.8" height="3.2" rx="1" fill="#4B3626" stroke="#2B1E16" strokeWidth="1.2" />
+        </svg>
+      );
+    case 'briar_apiaries':
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
+          <ellipse cx="9.2" cy="9" rx="3.4" ry="2.2" transform="rotate(-24 9.2 9)" fill="#EFF7FA" stroke="#2B1E16" strokeWidth="1.3" />
+          <ellipse cx="14.8" cy="9" rx="3.4" ry="2.2" transform="rotate(24 14.8 9)" fill="#EFF7FA" stroke="#2B1E16" strokeWidth="1.3" />
+          <ellipse cx="12" cy="14" rx="5.6" ry="4.4" fill="#F2B84B" stroke="#2B1E16" strokeWidth="1.7" />
+          <line x1="9.8" y1="10.2" x2="9.8" y2="17.8" stroke="#2B1E16" strokeWidth="1.8" />
+          <line x1="14.2" y1="10.2" x2="14.2" y2="17.8" stroke="#2B1E16" strokeWidth="1.8" />
+        </svg>
+      );
+    case 'river_current':
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
+          <path d="M3 10 Q7.5 6 12 10 T21 10" stroke="#4B96A6" strokeWidth="2.4" strokeLinecap="round" />
+          <path d="M3 15 Q7.5 11 12 15 T21 15" stroke="#6FB7C4" strokeWidth="2.4" strokeLinecap="round" />
+          <path d="M12 4.5 L12 7.5 M10.5 6 L13.5 6" stroke="#5B803A" strokeWidth="1.8" strokeLinecap="round" />
+        </svg>
+      );
+    case 'twin_bellringers':
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
+          <path d="M8 6.5 C6 6.5 5 8.5 4.8 12 L3.8 14.5 L12.2 14.5 L11.2 12 C11 8.5 10 6.5 8 6.5 Z" fill="#EFC25C" stroke="#2B1E16" strokeWidth="1.5" strokeLinejoin="round" />
+          <path d="M16 9 C14 9 13 11 12.8 14.5 L11.8 17 L20.2 17 L19.2 14.5 C19 11 18 9 16 9 Z" fill="#E39D3E" stroke="#2B1E16" strokeWidth="1.5" strokeLinejoin="round" />
+          <circle cx="8" cy="15.8" r="1.2" fill="#2B1E16" />
+          <circle cx="16" cy="18.3" r="1.2" fill="#2B1E16" />
+        </svg>
+      );
+    case 'hearth_embers':
+    default:
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
+          <circle cx="12" cy="12" r="7.5" fill="none" stroke="#D96B27" strokeWidth="1.8" strokeDasharray="3 2.5" />
+          <circle cx="12" cy="12" r="4.2" fill="#FF9838" stroke="#2B1E16" strokeWidth="1.6" />
+          <circle cx="12" cy="12" r="1.8" fill="#FFF3B8" />
+        </svg>
+      );
+  }
+};
 
 export const ResetCameraIcon: React.FC<SmallIconProps> = ({ size = 18, className, style }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">

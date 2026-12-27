@@ -1,14 +1,18 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { SQUAD_SPECS, TILE_SPECS } from '../game/constants';
-import type { EnemyKind, HudSnapshot, SquadSpecies, SquadState } from '../game/types';
+import { BOON_SPECS, SEASON_THEMES, SQUAD_SPECS, TILE_SPECS } from '../game/constants';
+import type { BoonId, EnemyKind, HudSnapshot, SeasonTheme, SquadSpecies, SquadState } from '../game/types';
 import {
   AbilityIcon,
   BellIcon,
   BerryIcon,
+  BoonIcon,
+  BossCrownIcon,
   CrowIcon,
   HearthIcon,
+  JournalIcon,
   LandmarkIcon,
   ResetCameraIcon,
+  SeasonIcon,
   SoundOffIcon,
   SoundOnIcon,
   SquadPortrait,
@@ -33,7 +37,11 @@ export interface HudProps {
   onSetSpeed: (speed: 'slow' | 1 | 2) => void;
   onToggleMute: () => void;
   onResetCamera: () => void;
+  onSetSeasonTheme?: (theme: SeasonTheme) => void;
+  onOpenJournal?: () => void;
 }
+
+const SEASON_ORDER: SeasonTheme[] = ['autumn', 'frost', 'spring'];
 
 const ROLE_TAGS: Record<SquadSpecies, string> = {
   badger: 'Tank',
@@ -82,6 +90,8 @@ interface TopLeftProps {
   totalLandmarks: number;
   landmarkSummary: string;
   snuffedLanternCount: number;
+  activeBoons: BoonId[];
+  onOpenJournal?: () => void;
 }
 
 const TopLeftCluster = React.memo<TopLeftProps>(({
@@ -94,6 +104,8 @@ const TopLeftCluster = React.memo<TopLeftProps>(({
   totalLandmarks,
   landmarkSummary,
   snuffedLanternCount,
+  activeBoons,
+  onOpenJournal,
 }) => {
   const hearthPct = Math.max(0, Math.min(100, (hearthHp / Math.max(1, hearthMaxHp)) * 100));
 
@@ -173,6 +185,20 @@ const TopLeftCluster = React.memo<TopLeftProps>(({
             +{estimatedBerryIncome} / day
           </span>
         </div>
+
+        <button
+          type="button"
+          className="storybook-btn hl-icon-btn hl-interactive"
+          onClick={(e) => {
+            blurIfPointer(e);
+            onOpenJournal?.();
+          }}
+          aria-label="Open Field Guide journal"
+          title="Open Field Guide & Almanac"
+          style={{ width: 32, height: 32 }}
+        >
+          <JournalIcon size={18} />
+        </button>
       </div>
 
       <div
@@ -228,6 +254,24 @@ const TopLeftCluster = React.memo<TopLeftProps>(({
           </>
         )}
       </div>
+
+      {activeBoons.length > 0 && (
+        <div className="hl-boon-strip hl-interactive" aria-label="Active Hearthlight Boons">
+          {activeBoons.map((boonId) => {
+            const spec = BOON_SPECS[boonId];
+            return (
+              <span
+                key={boonId}
+                className="hl-boon-seal"
+                style={{ borderColor: spec.accent }}
+                title={`${spec.name} — ${spec.description}`}
+              >
+                <BoonIcon boonId={boonId} size={16} />
+              </span>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 });
@@ -362,6 +406,7 @@ interface TopRightProps {
   day: number;
   maxDays: number;
   muted: boolean;
+  seasonTheme: SeasonTheme;
   isPaused: boolean;
   slowActive: boolean;
   autoSlowMoActive: boolean;
@@ -370,8 +415,12 @@ interface TopRightProps {
   enemiesTotal: number;
   incomingCounts: Record<EnemyKind, number>;
   waveFlavorText: string;
+  nightTitle?: string;
+  weather: HudSnapshot['wavePlan']['weather'];
+  bossKind?: HudSnapshot['wavePlan']['bossKind'];
   onToggleMute: () => void;
   onResetCamera: () => void;
+  onSetSeasonTheme?: (theme: SeasonTheme) => void;
   onRingDuskBell: () => void;
   onTogglePause: () => void;
   onSetSpeed: (speed: 'slow' | 1 | 2) => void;
@@ -383,6 +432,7 @@ const TopRightCluster = React.memo<TopRightProps>(({
   day,
   maxDays,
   muted,
+  seasonTheme,
   isPaused,
   slowActive,
   autoSlowMoActive,
@@ -391,8 +441,12 @@ const TopRightCluster = React.memo<TopRightProps>(({
   enemiesTotal,
   incomingCounts,
   waveFlavorText,
+  nightTitle,
+  weather,
+  bossKind,
   onToggleMute,
   onResetCamera,
+  onSetSeasonTheme,
   onRingDuskBell,
   onTogglePause,
   onSetSpeed,
@@ -502,6 +556,20 @@ const TopRightCluster = React.memo<TopRightProps>(({
           className="storybook-btn hl-icon-btn hl-interactive"
           onClick={(e) => {
             blurIfPointer(e);
+            const nextIdx = (SEASON_ORDER.indexOf(seasonTheme) + 1) % SEASON_ORDER.length;
+            onSetSeasonTheme?.(SEASON_ORDER[nextIdx]);
+          }}
+          aria-label={`Cycle season theme (current: ${SEASON_THEMES[seasonTheme]?.name ?? seasonTheme})`}
+          title={`Season: ${SEASON_THEMES[seasonTheme]?.name ?? seasonTheme} (click to cycle)`}
+        >
+          <SeasonIcon theme={seasonTheme} size={16} />
+        </button>
+
+        <button
+          type="button"
+          className="storybook-btn hl-icon-btn hl-interactive"
+          onClick={(e) => {
+            blurIfPointer(e);
             onResetCamera();
           }}
           aria-label="Reset camera view"
@@ -602,13 +670,48 @@ const TopRightCluster = React.memo<TopRightProps>(({
                 <span>{incomingCounts.crow}</span>
               </span>
             )}
+            {incomingCounts.stoat_boss > 0 && (
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, color: '#8C2327' }} title="The Lantern Thief (Boss)">
+                <BossCrownIcon size={14} />
+                <span>{incomingCounts.stoat_boss}</span>
+              </span>
+            )}
+            {incomingCounts.briarback_boss > 0 && (
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, color: '#8C2327' }} title="The Pale Stag (Boss)">
+                <BossCrownIcon size={14} />
+                <span>{incomingCounts.briarback_boss}</span>
+              </span>
+            )}
           </div>
+
+          {nightTitle && (
+            <div
+              className={`hl-night-ribbon hl-interactive ${
+                bossKind ? 'is-boss' : weather === 'fog' ? 'is-fog' : weather === 'murmuration' ? 'is-murmuration' : ''
+              }`}
+              title={waveFlavorText}
+            >
+              {bossKind && <BossCrownIcon size={13} />}
+              <span>{nightTitle}</span>
+            </div>
+          )}
         </>
       )}
 
       {/* Row 2 (Night): Raiders Remaining + Speed Pill */}
       {isNight && (
         <>
+          {nightTitle && (
+            <div
+              className={`hl-night-ribbon hl-interactive ${
+                bossKind ? 'is-boss' : weather === 'fog' ? 'is-fog' : weather === 'murmuration' ? 'is-murmuration' : ''
+              }`}
+              title={waveFlavorText}
+            >
+              {bossKind && <BossCrownIcon size={13} />}
+              <span>{nightTitle}</span>
+            </div>
+          )}
           <div
             className="parchment-panel hl-interactive"
             style={{
@@ -971,7 +1074,7 @@ const BottomCenterDeck = React.memo<BottomCenterProps>(({
     <div className="hl-dock-center">
       {isDay && (
         <>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap', justifyContent: 'center' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap', justifyContent: 'center', marginBottom: 4 }}>
             <div
               className="parchment-panel hl-interactive"
               style={{
@@ -1481,7 +1584,7 @@ const HoverTooltip = React.memo<HoverTooltipProps>(({
               >
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontWeight: 700 }}>
-                    <LandmarkIcon size={12} />
+                    <LandmarkIcon landmarkId={hoveredLandmark?.landmarkId} size={12} />
                     {info.landmarkName}
                   </span>
                   <span
@@ -1524,6 +1627,22 @@ const HoverTooltip = React.memo<HoverTooltipProps>(({
                     }}
                   />
                 </div>
+              </div>
+            )}
+
+            {((info.synergies && info.synergies.length > 0) ||
+              (info.wouldLightLandmarks && info.wouldLightLandmarks.length > 0)) && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap', marginTop: 2 }}>
+                {info.synergies?.map((syn) => (
+                  <span key={syn.id} className="hl-synergy-pill">
+                    {syn.label}
+                  </span>
+                ))}
+                {info.wouldLightLandmarks?.map((lmName) => (
+                  <span key={lmName} className="hl-synergy-pill is-link">
+                    ✦ Lights: {lmName}
+                  </span>
+                ))}
               </div>
             )}
 
@@ -1579,6 +1698,8 @@ export const Hud: React.FC<HudProps> = ({
   onSetSpeed,
   onToggleMute,
   onResetCamera,
+  onSetSeasonTheme,
+  onOpenJournal,
 }) => {
   const isDay = snapshot.phase === 'DAY_PHASE';
   const isNight = snapshot.phase === 'NIGHT_PHASE';
@@ -1599,11 +1720,19 @@ export const Hud: React.FC<HudProps> = ({
   );
 
   const incomingCounts = useMemo(() => {
-    const totals: Record<EnemyKind, number> = { weasel: 0, stoat: 0, crow: 0 };
+    const totals: Record<EnemyKind, number> = {
+      weasel: 0,
+      stoat: 0,
+      crow: 0,
+      stoat_boss: 0,
+      briarback_boss: 0,
+    };
     for (const grp of snapshot.wavePlan.groups) {
       totals.weasel += grp.enemyCounts.weasel ?? 0;
       totals.stoat += grp.enemyCounts.stoat ?? 0;
       totals.crow += grp.enemyCounts.crow ?? 0;
+      totals.stoat_boss += grp.enemyCounts.stoat_boss ?? 0;
+      totals.briarback_boss += grp.enemyCounts.briarback_boss ?? 0;
     }
     return totals;
   }, [snapshot.wavePlan.groups]);
@@ -1623,6 +1752,11 @@ export const Hud: React.FC<HudProps> = ({
 
   return (
     <div className="hl-hud-root" role="region" aria-label="Hearthlight HUD">
+      <div
+        className={`hl-slowmo-vignette${isNight && slowActive ? ' is-active' : ''}`}
+        aria-hidden="true"
+      />
+
       <TopLeftCluster
         hearthHp={snapshot.hearthHp}
         hearthMaxHp={snapshot.hearthMaxHp}
@@ -1633,6 +1767,8 @@ export const Hud: React.FC<HudProps> = ({
         totalLandmarks={snapshot.landmarks.length}
         landmarkSummary={landmarkSummary}
         snuffedLanternCount={snapshot.snuffedLanternCount}
+        activeBoons={snapshot.activeBoons ?? []}
+        onOpenJournal={onOpenJournal}
       />
 
       <TopCenterBanner
@@ -1649,6 +1785,7 @@ export const Hud: React.FC<HudProps> = ({
         day={snapshot.day}
         maxDays={snapshot.maxDays}
         muted={snapshot.muted}
+        seasonTheme={snapshot.seasonTheme ?? 'autumn'}
         isPaused={snapshot.isPaused}
         slowActive={slowActive}
         autoSlowMoActive={autoSlowMoActive}
@@ -1657,8 +1794,12 @@ export const Hud: React.FC<HudProps> = ({
         enemiesTotal={snapshot.enemiesTotal}
         incomingCounts={incomingCounts}
         waveFlavorText={snapshot.wavePlan.flavorText}
+        nightTitle={snapshot.wavePlan.nightTitle}
+        weather={snapshot.wavePlan.weather}
+        bossKind={snapshot.wavePlan.bossKind}
         onToggleMute={onToggleMute}
         onResetCamera={onResetCamera}
+        onSetSeasonTheme={onSetSeasonTheme}
         onRingDuskBell={onRingDuskBell}
         onTogglePause={onTogglePause}
         onSetSpeed={onSetSpeed}

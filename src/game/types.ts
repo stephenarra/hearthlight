@@ -29,11 +29,44 @@ export type CardTileKind =
 export type LandmarkKind =
   | 'abandoned_watermill'
   | 'ancient_hollow_oak'
-  | 'wild_blackberry_thicket';
+  | 'wild_blackberry_thicket'
+  | 'sunken_bell_shrine'
+  | 'old_apiary';
 
 export type SquadSpecies = 'badger' | 'hare' | 'otter' | 'squirrel';
 
-export type EnemyKind = 'weasel' | 'stoat' | 'crow';
+export type EnemyKind = 'weasel' | 'stoat' | 'crow' | 'stoat_boss' | 'briarback_boss';
+
+export type BoonId =
+  | 'braided_wick'
+  | 'stained_glass'
+  | 'briar_apiaries'
+  | 'river_current'
+  | 'twin_bellringers'
+  | 'hearth_embers';
+
+export type NightWeather = 'clear' | 'fog' | 'murmuration' | 'boss_night';
+
+export type SeasonTheme = 'autumn' | 'frost' | 'spring';
+
+export type SynergyKind =
+  | 'irrigated_berry'
+  | 'choke_bramble'
+  | 'high_watch_belfry'
+  | 'lantern_chain';
+
+export interface SynergyTag {
+  id: SynergyKind;
+  label: string;
+}
+
+export interface BoonSpec {
+  id: BoonId;
+  name: string;
+  tagline: string;
+  description: string;
+  accent: string;
+}
 
 export type EdgeSide = 'north' | 'south' | 'east' | 'west';
 
@@ -60,6 +93,7 @@ export interface TileNode {
   placedAtTime: number; // simulation/visual timestamp for drop-in bounce
   landmarkId?: LandmarkKind;
   variant: number; // deterministic 0..1 visual seed
+  wickSavedThisNight?: boolean; // Braided Wick boon guard per night
 }
 
 export interface LandmarkNode {
@@ -71,6 +105,7 @@ export interface LandmarkNode {
   berryYield: number;
   fireCooldown: number; // Ancient Hollow Oak acts as 3.5-tile Squirrel Belfry while lit
   raidedThisNight?: boolean; // Set when a Crow raids the Abandoned Watermill
+  shrineReady?: boolean; // Sunken Bell Shrine tolls once per night while lit
 }
 
 export interface TetherEdge {
@@ -149,6 +184,9 @@ export interface EnemyState {
   isFlying: boolean;
   knockbackTimer: number;
   knockbackVel: { x: number; y: number };
+  stunTimer?: number;
+  isBoss?: boolean;
+  summonTimer?: number;
 }
 
 export interface Projectile {
@@ -178,6 +216,9 @@ export interface WavePlan {
   groups: SpawnGroupPlan[];
   totalEnemies: number;
   flavorText: string;
+  weather: NightWeather;
+  nightTitle?: string;
+  bossKind?: 'stoat_boss' | 'briarback_boss';
 }
 
 export interface DawnReport {
@@ -187,12 +228,14 @@ export interface DawnReport {
   berryPatchYield: number;
   berryPatchBonus: number;
   watermillYield: number;
+  irrigatedBerryBonus: number;
   thicketHealed: boolean;
   recoveredSquads: string[];
   totalBerriesEarned: number;
   tethersLit: number;
   tethersSnapped: number;
   landmarksLit: number;
+  boonChoicesOffered?: BoonId[];
 }
 
 export type SimEvent =
@@ -222,6 +265,14 @@ export type SimEvent =
   | { type: 'SQUAD_RECRUITED'; species: SquadSpecies }
   | { type: 'SQUAD_UPGRADED'; species: SquadSpecies; level: number }
   | { type: 'FLOATING_TEXT'; pos: { x: number; y: number }; text: string; color: string }
+  | { type: 'CAMERA_SHAKE'; intensity: number; duration: number }
+  | { type: 'HITSTOP'; duration: number }
+  | { type: 'BERRY_ORB'; from: GridPos; count: number }
+  | { type: 'BELL_TOLL'; gridPos: GridPos; radius: number }
+  | { type: 'BOON_CHOSEN'; boonId: BoonId }
+  | { type: 'BOSS_SPAWNED'; kind: 'stoat_boss' | 'briarback_boss'; pos: GridPos }
+  | { type: 'HEARTH_PULSE'; radius: number }
+  | { type: 'APIARY_STING'; from: GridPos; to: { x: number; y: number } }
   | { type: 'GAME_VICTORY' }
   | { type: 'GAME_OVER' };
 
@@ -270,8 +321,15 @@ export interface HudSnapshot {
     canPlaceSelectedCard: boolean;
     placeReason?: string;
     willAutoBridge?: boolean;
+    synergies?: SynergyTag[];
+    wouldLightLandmarks?: string[];
   } | null;
   dawnReport: DawnReport | null;
+  activeBoons: BoonId[];
+  pendingBoonChoices: BoonId[];
+  seasonTheme: SeasonTheme;
+  endlessMode: boolean;
+  discoveredIds: string[];
   rerollCost: number;
   extraTileCost: number;
   repairCost: number;
