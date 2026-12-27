@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AudioEngine } from './game/audio';
 import { getDailySeed } from './game/constants';
 import { GameSim } from './game/sim';
-import type { BoonId, CharterId, GamePhase, HudSnapshot, SeasonTheme, SquadSpecies } from './game/types';
+import type { BoonId, CharterId, GamePhase, HudSnapshot, PactId, SeasonTheme, SquadSpecies } from './game/types';
 import { DioramaEngine } from './render/DioramaEngine';
 import { Hud } from './ui/Hud';
 import { JournalModal } from './ui/JournalModal';
@@ -47,6 +47,10 @@ function loadBestStats(): BestStats {
       wins: typeof parsed.wins === 'number' ? parsed.wins : 0,
       bestBerries: typeof parsed.bestBerries === 'number' ? parsed.bestBerries : 0,
       bestHearthHp: typeof parsed.bestHearthHp === 'number' ? parsed.bestHearthHp : 0,
+      charterBestPacts:
+        parsed.charterBestPacts && typeof parsed.charterBestPacts === 'object'
+          ? parsed.charterBestPacts
+          : {},
     };
   } catch {
     return DEFAULT_STATS;
@@ -255,7 +259,7 @@ export function App() {
         if (isDialogOrPrimaryBtn || target?.tagName === 'BUTTON') return;
         e.preventDefault();
         if (sim.phase === 'TITLE') {
-          sim.startGame();
+          return;
         } else if (sim.phase === 'DAWN_PHASE') {
           sim.continueFromDawn();
         } else if (sim.phase === 'DAY_PHASE') {
@@ -273,11 +277,7 @@ export function App() {
 
       if (e.code === 'Enter') {
         if (isDialogOrPrimaryBtn || target?.tagName === 'BUTTON') return;
-        if (sim.phase === 'TITLE') {
-          e.preventDefault();
-          sim.startGame();
-          engine.forceSnapshot();
-        } else if (sim.phase === 'DAWN_PHASE') {
+        if (sim.phase === 'DAWN_PHASE') {
           e.preventDefault();
           sim.continueFromDawn();
           engine.forceSnapshot();
@@ -330,11 +330,19 @@ export function App() {
           `Victory (${pathLabel})! Achieved on Day ${snapshot.day} with ${snapshot.hearthHp} Hearth HP remaining.`,
         );
         setBestStats((prev) => {
+          const prevPact = prev.charterBestPacts?.[snapshot.charterId];
+          const pactCount = snapshot.activePacts.length;
+          const nextCharterBest =
+            prevPact === undefined ? pactCount : Math.max(prevPact, pactCount);
           const next: BestStats = {
             bestDay: Math.max(prev.bestDay, snapshot.day),
             wins: prev.wins + 1,
             bestBerries: Math.max(prev.bestBerries, snapshot.berries),
             bestHearthHp: Math.max(prev.bestHearthHp, snapshot.hearthHp),
+            charterBestPacts: {
+              ...(prev.charterBestPacts ?? {}),
+              [snapshot.charterId]: nextCharterBest,
+            },
           };
           saveBestStats(next);
           return next;
@@ -426,6 +434,15 @@ export function App() {
       audioRef.current?.playUi('click');
       simRef.current?.setCharter(charterId);
       saveCharterPref(charterId);
+      sync();
+    },
+    [sync],
+  );
+
+  const handleTogglePact = useCallback(
+    (pactId: PactId) => {
+      audioRef.current?.playUi('click');
+      simRef.current?.togglePact(pactId);
       sync();
     },
     [sync],
@@ -612,7 +629,7 @@ export function App() {
         ref={containerRef}
         className="diorama-canvas-container"
         role="application"
-        aria-label="Hearthlight 3D Woodland Diorama"
+        aria-label="The Unfaded Wood 3D Woodland Diorama"
       />
       <div className="paper-grain-overlay" aria-hidden="true" />
       <div
@@ -659,6 +676,7 @@ export function App() {
             onPickBoon={handlePickBoon}
             onContinueEndless={handleContinueEndless}
             onSelectCharter={handleSelectCharter}
+            onTogglePact={handleTogglePact}
           />
           <JournalModal
             isOpen={journalOpen}

@@ -39,6 +39,8 @@ const TILE_CARD_ORDER: CardTileKind[] = [
   'squirrel_belfry',
   'berry_patch',
   'bramble_hedge',
+  'hearth_brazier',
+  'bee_hive',
 ];
 const LANDMARK_ORDER: LandmarkKind[] = [
   'abandoned_watermill',
@@ -80,7 +82,7 @@ const SYNERGY_ENTRIES = [
     id: 'high_watch_belfry',
     name: 'High Watch',
     tag: '+0.5 Range',
-    rule: 'Place a Squirrel Belfry within 1.5 tiles of the Hearth or Ancient Hollow Oak.',
+    rule: 'Place an Acorn Tower within 1.5 tiles of the Hearth or Ancient Hollow Oak.',
     accent: '#D47D44',
   },
   {
@@ -170,7 +172,7 @@ export const JournalModal: React.FC<JournalModalProps> = ({
       ref={dialogRef}
       role="dialog"
       aria-modal="true"
-      aria-label="Hearthlight Field Guide"
+      aria-label="The Unfaded Wood Field Guide"
       className="hl-journal-backdrop"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();

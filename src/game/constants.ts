@@ -7,6 +7,7 @@ import type {
   EnemyKind,
   GridPos,
   LandmarkKind,
+  PactId,
   SeasonTheme,
   SquadSpecies,
   TileKind,
@@ -24,6 +25,14 @@ export const STAINED_GLASS_TETHER_RANGE = 3.2;
 export const HEARTH_LIGHT_RADIUS = 3.0;
 export const LANTERN_LIGHT_RADIUS = 2.5;
 export const BELFRY_LIGHT_RADIUS = 1.0;
+export const BRAZIER_LIGHT_RADIUS = 1.6;
+export const BRAZIER_HEAL_RADIUS = 2.2;
+export const BRAZIER_HEAL_PER_SEC = 5;
+export const BEE_HIVE_LIGHT_RADIUS = 0.8;
+export const BEE_HIVE_RANGE = 2.8;
+export const BEE_HIVE_DAMAGE = 16;
+export const BEE_HIVE_CROW_MULT = 1.5;
+export const BEE_HIVE_INTERVAL = 1.15;
 export const BELFRY_RANGE = 2.5;
 export const OAK_RANGE = 3.5;
 export const HARE_PERSONAL_LIGHT = 1.5;
@@ -68,6 +77,57 @@ export function getUpgradeCostForLevel(currentLevel: number): number {
   if (currentLevel === 2) return 11;
   return 16 + Math.max(0, currentLevel - 3) * 5;
 }
+
+/**
+ * Escalates squad recruit cost as the roster grows so the charter's starting
+ * pair defines the early game instead of every run hitting 4/4 by Day 2.
+ */
+export function getRecruitCostForRoster(baseCost: number, currentSquadCount: number): number {
+  if (currentSquadCount <= 1) return baseCost;
+  if (currentSquadCount === 2) return baseCost + 3;
+  return baseCost + 8;
+}
+
+export interface PactSpec {
+  id: PactId;
+  name: string;
+  shortDesc: string;
+  difficultyWeight: number;
+}
+
+export const PACT_SPECS: Record<PactId, PactSpec> = {
+  deep_fog: {
+    id: 'deep_fog',
+    name: 'Deep Fog',
+    shortDesc: '−20% light radius',
+    difficultyWeight: 1,
+  },
+  costly_mending: {
+    id: 'costly_mending',
+    name: 'Costly Mending',
+    shortDesc: '+2 berry repair cost',
+    difficultyWeight: 1,
+  },
+  lean_harvest: {
+    id: 'lean_harvest',
+    name: 'Lean Harvest',
+    shortDesc: '−1 Dawn base berries',
+    difficultyWeight: 1,
+  },
+  night_swarm: {
+    id: 'night_swarm',
+    name: 'Night Swarm',
+    shortDesc: '+20% raider HP',
+    difficultyWeight: 1,
+  },
+};
+
+export const ALL_PACT_IDS: PactId[] = [
+  'deep_fog',
+  'costly_mending',
+  'lean_harvest',
+  'night_swarm',
+];
 
 export const PALETTE = {
   parchment: '#F3ECE0',
@@ -132,7 +192,7 @@ export const TILE_SPECS: Record<TileKind, TileSpec> = {
     id: 'cobble_path',
     name: 'Cobble Path',
     category: 'path',
-    shortDesc: 'Guides raiders, +30% squad speed, buildable over. Bridge on creek.',
+    shortDesc: 'Guides raiders, +30% squad speed. Place on Creek for a bridge.',
     maxHp: 999,
     baseLightRadius: 0,
     placeable: true,
@@ -141,7 +201,7 @@ export const TILE_SPECS: Record<TileKind, TileSpec> = {
     id: 'bridge',
     name: 'Timber Bridge',
     category: 'terrain',
-    shortDesc: 'Spans the creek. Natural chokepoint for squads.',
+    shortDesc: 'Crosses the creek. Great spot to block raiders.',
     maxHp: 999,
     baseLightRadius: 0,
     placeable: false,
@@ -150,16 +210,16 @@ export const TILE_SPECS: Record<TileKind, TileSpec> = {
     id: 'lantern_post',
     name: 'Lantern Post',
     category: 'utility',
-    shortDesc: 'Extends String-Light Tethers & sheds warm light (2.5).',
+    shortDesc: 'Extends light lines and lights nearby tiles (2.5).',
     maxHp: 45,
     baseLightRadius: LANTERN_LIGHT_RADIUS,
     placeable: true,
   },
   squirrel_belfry: {
     id: 'squirrel_belfry',
-    name: 'Squirrel Belfry',
+    name: 'Acorn Tower',
     category: 'tower',
-    shortDesc: 'Fires acorns in 2.5 range (requires Light).',
+    shortDesc: 'Shoots acorns in 2.5 range. Needs Light.',
     maxHp: 50,
     baseLightRadius: BELFRY_LIGHT_RADIUS,
     placeable: true,
@@ -182,6 +242,24 @@ export const TILE_SPECS: Record<TileKind, TileSpec> = {
     baseLightRadius: 0,
     placeable: true,
   },
+  hearth_brazier: {
+    id: 'hearth_brazier',
+    name: 'Hearth Brazier',
+    category: 'utility',
+    shortDesc: 'Sheds warm light (1.6) & mends nearby squads +5 HP/s while lit.',
+    maxHp: 45,
+    baseLightRadius: BRAZIER_LIGHT_RADIUS,
+    placeable: true,
+  },
+  bee_hive: {
+    id: 'bee_hive',
+    name: 'Beehive',
+    category: 'tower',
+    shortDesc: 'Stings raiders in 2.8 range (×1.5 dmg vs. Crows). Needs light.',
+    maxHp: 45,
+    baseLightRadius: BEE_HIVE_LIGHT_RADIUS,
+    placeable: true,
+  },
   cottage: {
     id: 'cottage',
     name: 'Thatch Cottage',
@@ -194,11 +272,13 @@ export const TILE_SPECS: Record<TileKind, TileSpec> = {
 };
 
 export const DECK_WEIGHTS: Record<CardTileKind, number> = {
-  cobble_path: 28,
-  lantern_post: 24,
-  squirrel_belfry: 16,
-  berry_patch: 17,
-  bramble_hedge: 15,
+  cobble_path: 24,
+  lantern_post: 22,
+  squirrel_belfry: 14,
+  berry_patch: 15,
+  bramble_hedge: 13,
+  hearth_brazier: 8,
+  bee_hive: 10,
 };
 
 export const LANDMARK_SPECS: Record<
@@ -212,7 +292,7 @@ export const LANDMARK_SPECS: Record<
   },
   ancient_hollow_oak: {
     name: 'Ancient Hollow Oak',
-    description: 'Long-range 3.5-tile Squirrel Belfry while lit.',
+    description: 'Long-range 3.5-tile Acorn Tower while lit.',
     berryYield: 0,
     lightRange: OAK_RANGE,
   },
@@ -244,79 +324,79 @@ export const BOON_SPECS: Record<BoonId, BoonSpec> = {
   },
   stained_glass: {
     id: 'stained_glass',
-    name: 'Stained-Glass Bulbs',
-    tagline: 'Long Tethers',
-    description: 'String-Light Tethers stretch farther across the wilds (2.5 -> 3.2 tiles).',
+    name: 'Stained Glass',
+    tagline: 'Longer Light',
+    description: 'Light lines reach farther (2.5 → 3.2 tiles).',
     accent: '#6CA6B0',
   },
   briar_apiaries: {
     id: 'briar_apiaries',
-    name: 'Briar Apiaries',
-    tagline: 'Sky Wardens',
-    description: 'Lit Berry Patches release fierce bees that sting nearby Crows.',
+    name: 'Berry Bees',
+    tagline: 'Anti-Crow',
+    description: 'Lit Berry Patches send bees to sting nearby Crows.',
     accent: '#C97B32',
   },
   river_current: {
     id: 'river_current',
     name: 'River Current',
-    tagline: 'Creek Mending',
-    description: 'Otters mend +6 HP per second while swimming in Creek tiles.',
+    tagline: 'Creek Healing',
+    description: 'Otters heal +9 HP/s while in Creek tiles.',
     accent: '#4F9DA6',
   },
   twin_bellringers: {
     id: 'twin_bellringers',
-    name: 'Twin Bell-Ringers',
-    tagline: 'Double Volley',
-    description: 'Belfries & Hollow Oak fire twin acorns while warmed by the Hares aura.',
+    name: 'Twin Acorns',
+    tagline: 'Double Shot',
+    description: 'Towers and Hollow Oak fire 2 acorns inside the Hare light aura.',
     accent: '#9A634C',
   },
   hearth_embers: {
     id: 'hearth_embers',
     name: 'Hearth Embers',
-    tagline: 'Living Core',
-    description: 'Central Hearth pulses periodically, scorching close raiders & mending neighbors.',
+    tagline: 'Pulse & Mend',
+    description: 'Hearth pulses to hurt nearby raiders and heal nearby tiles.',
     accent: '#D96B27',
   },
   briar_blood: {
     id: 'briar_blood',
-    name: 'Briar Blood',
-    tagline: 'Cruel Thorns',
-    description: 'Bramble Hedges deal 2× thorn DPS & slow 50%, but card rerolls cost +1 berry.',
+    name: 'Sharp Thorns',
+    tagline: 'Stronger Hedge',
+    description: 'Hedges deal 2× damage & slow 50%, but rerolls cost +1 berry.',
     accent: '#8D3B43',
   },
   crows_tithe: {
     id: 'crows_tithe',
-    name: "Crow's Tithe",
-    tagline: 'Sky Bounty',
-    description: 'Slaying each Crow Swooper grants +1 Berry immediately.',
+    name: "Crow's Bounty",
+    tagline: 'Extra Berries',
+    description: 'Defeating a Crow gives +2 Berries.',
     accent: '#4F5D75',
   },
   gilded_feast: {
     id: 'gilded_feast',
     name: 'Gilded Feast',
-    tagline: 'Golden Table',
-    description: 'Harvest Victory requires 15 fewer berries, and offers grant +2 Dawn bonus.',
+    tagline: 'Easier Goal',
+    description: 'Harvest goal needs 15 fewer berries. Offerings give +2 at Dawn.',
     accent: '#C99A2E',
   },
   long_ember: {
     id: 'long_ember',
     name: 'Long Ember',
-    tagline: 'Steady Oil',
-    description: 'Repairs & relights cost only 1 berry; Lantern Posts gain +25% max HP.',
+    tagline: 'Cheap Repairs',
+    description: 'Repairs & relights cost 1 berry. Lanterns gain +25% HP.',
     accent: '#C66B3D',
   },
   wayfarers_bell: {
     id: 'wayfarers_bell',
-    name: "Wayfarer's Bell",
-    tagline: 'Quick Call',
+    name: "Quick Bell",
+    tagline: 'Fast Cooldown',
     description: 'All squad abilities recharge 25% faster.',
     accent: '#578275',
   },
   starlit_spire: {
     id: 'starlit_spire',
     name: 'Starlit Spire',
-    tagline: 'Lit Tithe',
-    description: 'Every lit landmark grants +2 bonus Berries at Dawn.',
+    tagline: 'Landmark Bonus',
+    description: 'Each lit Landmark gives +2 Berries at Dawn.',
     accent: '#6376B5',
   },
 };

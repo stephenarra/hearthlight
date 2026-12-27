@@ -3,9 +3,15 @@ import {
   ALL_BOON_IDS,
   APIARY_DAMAGE_BONUS,
   APIARY_SPEED_BONUS,
+  BEE_HIVE_CROW_MULT,
+  BEE_HIVE_DAMAGE,
+  BEE_HIVE_INTERVAL,
+  BEE_HIVE_RANGE,
   BELFRY_DAMAGE_VALUE,
   BELFRY_RANGE,
   BRAMBLE_THORN_DPS,
+  BRAZIER_HEAL_PER_SEC,
+  BRAZIER_HEAL_RADIUS,
   CARDINAL_DIRS,
   CHARTER_SPECS,
   COBBLE_PATH_SQUAD_SPEED_MULT,
@@ -43,6 +49,7 @@ import {
   TILE_SPECS,
   UPGRADE_COST,
   WATERMILL_RAID_PENALTY,
+  getRecruitCostForRoster,
   getUpgradeCostForLevel,
   gridDist,
   isInBounds,
@@ -79,6 +86,7 @@ import type {
   LandmarkNode,
   LightSource,
   MapArchetype,
+  PactId,
   Projectile,
   SeasonTheme,
   SimEvent,
@@ -100,7 +108,7 @@ import {
 const CARD_META: Record<CardTileKind, { name: string; shortDesc: string }> = {
   cobble_path: {
     name: TILE_SPECS.cobble_path.name,
-    shortDesc: 'Path (+30% squad speed) / Auto-Bridge',
+    shortDesc: '1st path/day free · Auto-bridge · +30% speed',
   },
   lantern_post: {
     name: TILE_SPECS.lantern_post.name,
@@ -117,6 +125,14 @@ const CARD_META: Record<CardTileKind, { name: string; shortDesc: string }> = {
   bramble_hedge: {
     name: TILE_SPECS.bramble_hedge.name,
     shortDesc: 'Slows 35% (50% by bridge) & 4 DPS',
+  },
+  hearth_brazier: {
+    name: TILE_SPECS.hearth_brazier.name,
+    shortDesc: 'Light (1.6) & mends squads +5 HP/s',
+  },
+  bee_hive: {
+    name: TILE_SPECS.bee_hive.name,
+    shortDesc: 'Stings raiders (×1.5 vs. Crows, needs light)',
   },
 };
 
@@ -174,6 +190,7 @@ export class GameSim {
   public berries = CHARTER_SPECS.hearthwardens.startingBerries;
   public placementsLeft = PLACEMENTS_PER_DAY;
   public extraTilesBoughtToday = 0;
+  public freePathUsedToday = false;
   public hand: TileCard[] = [];
 
   public hearthHp = 10;
@@ -182,6 +199,7 @@ export class GameSim {
   public muted = false;
 
   public activeBoons: BoonId[] = [];
+  public activePacts: PactId[] = [];
   public pendingBoonChoices: BoonId[] = [];
   public seasonTheme: SeasonTheme = 'autumn';
   public endlessMode = false;
@@ -243,6 +261,7 @@ export class GameSim {
     this.berries = charter.startingBerries;
     this.placementsLeft = PLACEMENTS_PER_DAY;
     this.extraTilesBoughtToday = 0;
+    this.freePathUsedToday = false;
     this.hearthMaxHp = TILE_SPECS.hearth.maxHp;
     this.hearthHp = this.hearthMaxHp;
     this.dawnReport = null;
@@ -330,6 +349,7 @@ export class GameSim {
       this.berries = charter.startingBerries;
       this.placementsLeft = PLACEMENTS_PER_DAY;
       this.extraTilesBoughtToday = 0;
+      this.freePathUsedToday = false;
       if (this.hand.length === 0) {
         this.hand = this.drawOpeningHand();
       }
@@ -385,7 +405,29 @@ export class GameSim {
   }
 
   public getRepairCost(): number {
-    return this.hasBoon('long_ember') ? 1 : REPAIR_COST;
+    const base = this.hasBoon('long_ember') ? 1 : REPAIR_COST;
+    return base + (this.hasPact('costly_mending') ? 2 : 0);
+  }
+
+  public getRecruitCost(species: SquadSpecies): number {
+    return getRecruitCostForRoster(SQUAD_SPECS[species].recruitCost, this.squads.length);
+  }
+
+  public togglePact(pactId: PactId): void {
+    if (this.phase !== 'TITLE') return;
+    if (this.activePacts.includes(pactId)) {
+      this.activePacts = this.activePacts.filter((id) => id !== pactId);
+    } else {
+      this.activePacts = [...this.activePacts, pactId];
+    }
+  }
+
+  public setPacts(pacts: PactId[]): void {
+    this.activePacts = Array.from(new Set(pacts));
+  }
+
+  private hasPact(pactId: PactId): boolean {
+    return this.activePacts.includes(pactId);
   }
 
   private getEffectiveAbilityCooldown(baseCd: number): number {
@@ -399,9 +441,10 @@ export class GameSim {
   }
 
   private getLightRadiusMultiplier(): number {
-    return this.phase === 'NIGHT_PHASE' && this.wavePlan.weather === 'fog'
+    const fogMult = this.phase === 'NIGHT_PHASE' && this.wavePlan.weather === 'fog'
       ? FOG_LIGHT_MULTIPLIER
       : 1.0;
+    return fogMult * (this.hasPact('deep_fog') ? 0.8 : 1.0);
   }
 
   private hasBoon(boonId: BoonId): boolean {
@@ -513,6 +556,7 @@ export class GameSim {
     this.dawnReport = null;
     this.placementsLeft = PLACEMENTS_PER_DAY;
     this.extraTilesBoughtToday = 0;
+    this.freePathUsedToday = false;
     this.hand = this.drawHand(4);
     this.selectedCardUid = null;
     this.selectedSquadId = null;
@@ -810,7 +854,8 @@ export class GameSim {
     if (cardIdx < 0) return false;
 
     const card = this.hand[cardIdx];
-    if (this.placementsLeft <= 0 && card.cost === 0) return false;
+    const isFreePath = card.tileId === 'cobble_path' && card.cost === 0 && !this.freePathUsedToday;
+    if (this.placementsLeft <= 0 && card.cost === 0 && !isFreePath) return false;
     if (card.cost > 0 && this.berries < card.cost) return false;
 
     const check = canPlaceTile(this.grid, pos, card.tileId);
@@ -821,6 +866,8 @@ export class GameSim {
 
     if (card.cost > 0) {
       this.berries -= card.cost;
+    } else if (isFreePath) {
+      this.freePathUsedToday = true;
     } else {
       this.placementsLeft -= 1;
     }
@@ -853,7 +900,7 @@ export class GameSim {
       this.emit({
         type: 'FLOATING_TEXT',
         pos: { x: pos.x, y: pos.y },
-        text: 'BRIDGE!',
+        text: isFreePath ? 'FREE BRIDGE!' : 'BRIDGE!',
         color: '#E8D5B7',
       });
     } else {
@@ -869,6 +916,14 @@ export class GameSim {
       tile.isSnuffed = false;
       tile.placedAtTime = this.simTime;
       this.emit({ type: 'TILE_PLACED', gridPos: { ...pos }, tileId: card.tileId });
+      if (isFreePath) {
+        this.emit({
+          type: 'FLOATING_TEXT',
+          pos: { x: pos.x, y: pos.y },
+          text: 'FREE PATH!',
+          color: '#E8D5B7',
+        });
+      }
     }
 
     this.runNetworkUpdate();
@@ -975,7 +1030,7 @@ export class GameSim {
     if (this.squads.length >= MAX_SQUADS) return false;
     if (this.squads.some((s) => s.species === species)) return false;
 
-    const cost = SQUAD_SPECS[species].recruitCost;
+    const cost = this.getRecruitCost(species);
     if (this.berries < cost) return false;
 
     this.berries -= cost;
@@ -1109,6 +1164,7 @@ export class GameSim {
     this.dawnReport = null;
     this.placementsLeft = PLACEMENTS_PER_DAY;
     this.extraTilesBoughtToday = 0;
+    this.freePathUsedToday = false;
     this.hand = this.drawHand(4);
     this.selectedCardUid = null;
     this.selectedSquadId = null;
@@ -1846,10 +1902,15 @@ export class GameSim {
   private spawnEnemy(kind: EnemyKind, spawnTile: GridPos): void {
     const spec = ENEMY_SPECS[kind];
     this.discoveredIds.add(kind);
-    const hpScale = 1 + (this.day - 1) * 0.08;
+    const earlyDays = Math.min(this.day - 1, 5);
+    const lateDays = Math.max(0, this.day - 6);
+    const hpScale = 1 + earlyDays * 0.08 + lateDays * 0.14;
     let maxHp = Math.round(spec.hp * hpScale);
     if (this.seasonTheme === 'frost' && kind === 'stoat') {
       maxHp = Math.round(maxHp * 1.1);
+    }
+    if (this.hasPact('night_swarm')) {
+      maxHp = Math.round(maxHp * 1.2);
     }
 
     let speedMult = 1.0;
@@ -1946,11 +2007,11 @@ export class GameSim {
     });
     if (killed) {
       if (enemy.kind === 'crow' && this.hasBoon('crows_tithe')) {
-        this.berries += 1;
+        this.berries += 2;
         this.emit({
           type: 'FLOATING_TEXT',
           pos: { x: enemy.pos.x, y: enemy.pos.y },
-          text: '+1 BERRY',
+          text: '+2 BERRIES',
           color: '#FFD97D',
         });
       }
@@ -1984,12 +2045,29 @@ export class GameSim {
 
       if (squad.isKnockedOut) continue;
 
-      // River Current boon: Otters regen 6 HP/s while swimming in Creek tiles.
+      // River Current boon: Otters regen 9 HP/s while swimming in Creek tiles.
       if (squad.species === 'otter' && this.hasBoon('river_current') && squad.hp < squad.maxHp) {
         const sx = Math.max(0, Math.min(GRID_SIZE - 1, Math.round(squad.pos.x)));
         const sy = Math.max(0, Math.min(GRID_SIZE - 1, Math.round(squad.pos.y)));
         if (this.grid[sy][sx].terrain === 'creek') {
-          squad.hp = Math.min(squad.maxHp, squad.hp + 6 * dt);
+          squad.hp = Math.min(squad.maxHp, squad.hp + 9 * dt);
+        }
+      }
+
+      // Hearth Brazier aura: heals nearby squads while lit and intact.
+      if (squad.hp < squad.maxHp) {
+        for (let y = 0; y < GRID_SIZE; y++) {
+          let healed = false;
+          for (let x = 0; x < GRID_SIZE; x++) {
+            const bt = this.grid[y][x];
+            if (bt.tileId !== 'hearth_brazier' || bt.isSnuffed || !bt.isConnectedToHearth) continue;
+            if (Math.hypot(squad.pos.x - x, squad.pos.y - y) <= BRAZIER_HEAL_RADIUS + 1e-6) {
+              squad.hp = Math.min(squad.maxHp, squad.hp + BRAZIER_HEAL_PER_SEC * dt);
+              healed = true;
+              break;
+            }
+          }
+          if (healed) break;
         }
       }
 
@@ -2410,13 +2488,35 @@ export class GameSim {
   }
 
   private getTowerBuffMultiplier(pos: GridPos): number {
+    let mult = 1;
     for (const squad of this.squads) {
       if (squad.isKnockedOut || squad.towerBuffRemaining <= 0) continue;
       if (gridDist(squad.currentTile, pos) <= KINDLE_BUFF_RADIUS) {
-        return KINDLE_BUFF_MULT;
+        mult = Math.max(mult, KINDLE_BUFF_MULT);
+        break;
       }
     }
-    return 1;
+    // Lit Hearth Brazier warms nearby towers for +25% fire rate.
+    for (let y = 0; y < GRID_SIZE; y++) {
+      for (let x = 0; x < GRID_SIZE; x++) {
+        const bt = this.grid[y][x];
+        if (bt.tileId !== 'hearth_brazier' || bt.isSnuffed || !bt.isConnectedToHearth) continue;
+        if (gridDist({ x, y }, pos) <= 1.6 + 1e-6) {
+          return Math.max(mult, 1.25);
+        }
+      }
+    }
+    return mult;
+  }
+
+  private hasAdjacentBerryPatch(pos: GridPos): boolean {
+    for (let y = Math.max(0, pos.y - 1); y <= Math.min(GRID_SIZE - 1, pos.y + 1); y++) {
+      for (let x = Math.max(0, pos.x - 1); x <= Math.min(GRID_SIZE - 1, pos.x + 1); x++) {
+        if (x === pos.x && y === pos.y) continue;
+        if (this.grid[y][x].tileId === 'berry_patch') return true;
+      }
+    }
+    return false;
   }
 
   private stepTowers(dt: number): void {
@@ -2472,6 +2572,52 @@ export class GameSim {
           from: { ...tile.gridPos },
           to: { x: Math.round(target.pos.x), y: Math.round(target.pos.y) },
         });
+      }
+    }
+
+    // Beehives (anti-air & light skirmish tower; requires Light!)
+    for (let y = 0; y < GRID_SIZE; y++) {
+      for (let x = 0; x < GRID_SIZE; x++) {
+        const tile = this.grid[y][x];
+        if (tile.tileId !== 'bee_hive') continue;
+        tile.fireCooldown = Math.max(0, tile.fireCooldown - dt);
+        if (tile.isSnuffed || !isTileLitByPosition(this.grid, tile.gridPos, this.squads)) continue;
+        if (tile.fireCooldown > 0) continue;
+
+        // Prioritize flying Crows in range, otherwise sting the nearest raider.
+        let target: EnemyState | null = null;
+        let bestCrowDist = BEE_HIVE_RANGE + 1e-6;
+        for (const e of this.enemies) {
+          if (!e.isFlying || e.hp <= 0) continue;
+          const d = Math.hypot(e.pos.x - x, e.pos.y - y);
+          if (d < bestCrowDist) {
+            bestCrowDist = d;
+            target = e;
+          }
+        }
+        if (!target) {
+          target = this.findNearestEnemy(tile.gridPos, BEE_HIVE_RANGE);
+        }
+        if (!target) continue;
+
+        const buff = this.getTowerBuffMultiplier(tile.gridPos);
+        tile.fireCooldown = BEE_HIVE_INTERVAL / buff;
+        const apiaryBonus = this.hasBoon('briar_apiaries') ? 1.25 : 1.0;
+        const shots = this.hasAdjacentBerryPatch(tile.gridPos) ? 2 : 1;
+        for (let s = 0; s < shots; s++) {
+          const shotTarget =
+            s === 0 ? target : (this.findNearestEnemy(tile.gridPos, BEE_HIVE_RANGE) ?? target);
+          if (!shotTarget || shotTarget.hp <= 0) break;
+          const dmg = Math.round(
+            BEE_HIVE_DAMAGE * apiaryBonus * (shotTarget.isFlying ? BEE_HIVE_CROW_MULT : 1),
+          );
+          this.emit({
+            type: 'APIARY_STING',
+            from: { x, y },
+            to: { x: shotTarget.pos.x, y: shotTarget.pos.y },
+          });
+          this.damageEnemy(shotTarget, dmg);
+        }
       }
     }
 
@@ -2619,7 +2765,10 @@ export class GameSim {
   }
 
   private enterDawnPhase(): void {
-    const baseBerryBonus = 3 + Math.floor(this.day / 2);
+    const baseBerryBonus = Math.max(
+      1,
+      3 + Math.floor(this.day / 2) - (this.hasPact('lean_harvest') ? 1 : 0),
+    );
     let berryPatchCount = 0;
     let berryPatchYield = 0;
     let berryPatchBonus = 0;
@@ -2958,6 +3107,7 @@ export class GameSim {
           }
         : null,
       activeBoons: [...this.activeBoons],
+      activePacts: [...this.activePacts],
       pendingBoonChoices: [...this.pendingBoonChoices],
       seasonTheme: this.seasonTheme,
       mapArchetype: this.mapArchetype,
@@ -2970,10 +3120,10 @@ export class GameSim {
       needsRepair: this.hasAnythingToRepair(),
       availableRecruits,
       recruitCosts: {
-        badger: SQUAD_SPECS.badger.recruitCost,
-        hare: SQUAD_SPECS.hare.recruitCost,
-        otter: SQUAD_SPECS.otter.recruitCost,
-        squirrel: SQUAD_SPECS.squirrel.recruitCost,
+        badger: this.getRecruitCost('badger'),
+        hare: this.getRecruitCost('hare'),
+        otter: this.getRecruitCost('otter'),
+        squirrel: this.getRecruitCost('squirrel'),
       },
       upgradeCost: (() => {
         const sel = this.selectedSquadId

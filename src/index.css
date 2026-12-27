@@ -809,7 +809,7 @@ body,
   justify-content: center;
   gap: 8px;
   max-width: 100%;
-  padding-top: 38px;
+  padding-top: 14px;
 }
 
 .hl-hand-row {
@@ -822,7 +822,7 @@ body,
 
 .hl-cards-fan {
   display: flex;
-  align-items: flex-end;
+  align-items: stretch;
   gap: 7px;
 }
 
@@ -873,6 +873,10 @@ body,
   transform-origin: bottom center;
 }
 
+.hl-tile-card .hl-card-frame {
+  flex: 1;
+}
+
 /* Inner watercolor-washed card frame keyed to card family */
 .hl-card-frame {
   display: flex;
@@ -886,7 +890,7 @@ body,
     inset 0 0 12px rgba(110, 78, 46, 0.14),
     inset 0 1px 0 rgba(255, 252, 242, 0.56);
   background-image: var(--paper-grain-svg);
-  background-size: 130px 130px;
+  background-size: 130px 130px, 100% 100%, 100% 100%, 100% 100%;
 }
 .hl-card-frame--path {
   background-image:
@@ -1028,6 +1032,10 @@ body,
   box-shadow:
     0 1.5px 0 rgba(78, 56, 36, 0.24),
     inset 0 1px 0 rgba(255, 255, 255, 0.78);
+}
+
+.hl-tile-card .hl-card-text-box {
+  flex: 1;
 }
 
 /* Soft cotton-vellum rules wash (no hard plastic inset) */
@@ -1250,15 +1258,6 @@ body,
     0 1.5px 0 rgba(78, 56, 36, 0.3),
     inset 0 0 6px rgba(168, 114, 42, 0.18);
   transform: rotate(-3deg);
-}
-.hl-tile-cost.is-free {
-  background-image:
-    var(--paper-grain-svg),
-    radial-gradient(ellipse at 30% 25%, rgba(196, 224, 214, 0.94) 0%, rgba(142, 184, 168, 0.92) 100%);
-  color: #1f332c;
-  box-shadow:
-    0 1.5px 0 rgba(52, 78, 68, 0.28),
-    inset 0 0 6px rgba(64, 108, 92, 0.16);
 }
 .hl-tile-cost.is-unaffordable {
   background-image:
@@ -1625,8 +1624,8 @@ body,
   padding: 5px 5px 6px;
 }
 .hl-boon-art-window {
-  padding: 10px 6px;
-  background: rgba(255, 252, 245, 0.62);
+  padding: 2px;
+  background: radial-gradient(ellipse at 50% 48%, #fbf5e7 0%, #f1e6d2 100%);
 }
 .hl-boon-name-ribbon {
   font-size: 12px;
@@ -2038,10 +2037,14 @@ body,
 }
 
 .hl-title-wordmark {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
   font-family: var(--font-display);
-  font-size: clamp(34px, 6vw, 58px);
+  font-size: clamp(28px, 5vw, 54px);
   font-weight: 800;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.09em;
   color: #2f1e15;
   text-shadow:
     0 2px 0 rgba(250, 243, 228, 0.94),
@@ -2049,7 +2052,16 @@ body,
     0 0 36px rgba(248, 240, 224, 0.92);
   line-height: 1;
   margin: 0;
-  padding-left: 0.12em;
+  padding-left: 0.09em;
+}
+
+.hl-title-wordmark-the {
+  font-size: 0.34em;
+  font-weight: 700;
+  letter-spacing: 0.36em;
+  padding-left: 0.27em;
+  color: #5b3c28;
+  line-height: 1.1;
 }
 
 .hl-title-tagline {
@@ -2073,6 +2085,76 @@ body,
   gap: 12px;
   width: 100%;
   max-width: 820px;
+}
+
+@keyframes hlFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.hl-charter-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 35;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding:
+    max(24px, env(safe-area-inset-top))
+    max(20px, env(safe-area-inset-right))
+    max(28px, env(safe-area-inset-bottom))
+    max(20px, env(safe-area-inset-left));
+  background: radial-gradient(
+    ellipse at center,
+    rgba(248, 238, 218, 0.56) 0%,
+    rgba(52, 36, 27, 0.42) 100%
+  );
+  backdrop-filter: blur(4px);
+  animation: hlFadeIn 0.18s ease-out;
+}
+
+.hl-charter-sheet {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+  width: 100%;
+  max-width: 860px;
+}
+
+.hl-charter-header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  text-align: center;
+}
+
+.hl-charter-heading {
+  font-family: var(--font-display);
+  font-size: clamp(26px, 3.6vw, 34px);
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #2f1e15;
+  text-shadow:
+    0 1.5px 0 rgba(252, 247, 236, 0.94),
+    0 4px 18px rgba(248, 240, 224, 0.95);
+  margin: 0;
+}
+
+.hl-charter-sub {
+  font-family: var(--font-hand);
+  font-size: clamp(19px, 2.1vw, 22px);
+  font-weight: 600;
+  color: #463326;
+  text-shadow:
+    0 1px 0 rgba(252, 247, 236, 0.95),
+    0 0 14px rgba(245, 236, 219, 0.92);
+  margin: 0;
 }
 
 .hl-charter-grid {
@@ -2137,16 +2219,159 @@ body,
   left: -8px;
 }
 
+.hl-charter-crown {
+  position: absolute;
+  top: -9px;
+  right: -7px;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: linear-gradient(175deg, #fbe19c 0%, #dda444 100%);
+  border: 1.4px solid #6b3f16;
+  color: #341d0c;
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 800;
+  box-shadow: 0 2px 4px rgba(38, 22, 12, 0.28);
+  transform: rotate(4deg);
+}
+
 .hl-charter-art-window {
-  gap: 6px;
-  padding: 8px 6px 10px;
-  background: rgba(255, 252, 245, 0.56);
+  aspect-ratio: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 112px;
+  padding: 2px 2px 6px;
+  background: transparent;
+  box-shadow: none;
+  overflow: hidden;
+  border-radius: 6px;
+}
+
+.hl-charter-portrait {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  filter: none;
+}
+
+.hl-charter-portrait .hl-squad-watercolor {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  overflow: visible;
+}
+
+.hl-charter-portrait .hl-squad-watercolor img {
+  mix-blend-mode: multiply;
+  transform: scale(1.06);
+  -webkit-mask-image: radial-gradient(ellipse 46% 48% at 50% 48%, #000 52%, rgba(0, 0, 0, 0.72) 70%, transparent 98%);
+  mask-image: radial-gradient(ellipse 46% 48% at 50% 48%, #000 52%, rgba(0, 0, 0, 0.72) 70%, transparent 98%);
+}
+
+.hl-charter-portrait.is-back {
+  position: relative;
+  z-index: 1;
+  transform: rotate(-4deg) translateY(-1px);
+}
+
+.hl-charter-portrait.is-front {
+  position: relative;
+  z-index: 2;
+  margin-left: -26px;
+  transform: rotate(3deg) translateY(2px);
 }
 
 .hl-charter-name-ribbon {
   font-size: 12.2px;
   padding: 3px 6px 2.5px;
   margin: -8px -3px 3px;
+}
+
+.hl-charter-blessing {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: #5a381e;
+  margin: 0 auto 3px;
+  padding: 1.5px 7px;
+  border-radius: 999px;
+  background: rgba(255, 246, 224, 0.86);
+  border: 1px solid rgba(138, 96, 48, 0.34);
+  white-space: nowrap;
+}
+
+.hl-pact-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  max-width: 820px;
+}
+
+.hl-pact-label {
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #463326;
+  text-shadow: 0 1px 0 rgba(252, 247, 236, 0.9);
+  margin-right: 2px;
+}
+
+.hl-pact-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(58, 40, 28, 0.45);
+  background: rgba(250, 243, 228, 0.86);
+  color: #3a271b;
+  font-family: var(--font-body);
+  font-size: 12px;
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.hl-pact-chip:hover {
+  transform: translateY(-1px);
+  border-color: rgba(138, 66, 36, 0.72);
+  background: rgba(255, 248, 235, 0.96);
+}
+
+.hl-pact-chip.is-active {
+  background: linear-gradient(175deg, #6e3528 0%, #4d2219 100%);
+  border-color: #f0be59;
+  color: #fff6e6;
+  box-shadow:
+    0 2px 6px rgba(42, 20, 14, 0.35),
+    0 0 0 1.5px rgba(240, 190, 89, 0.45);
+}
+
+.hl-pact-name {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 11px;
+  letter-spacing: 0.03em;
+}
+
+.hl-pact-desc {
+  font-size: 11px;
+  opacity: 0.82;
 }
 
 .hl-charter-text-box {
@@ -2717,20 +2942,19 @@ body,
 
   .hl-charter-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 7px;
+    gap: 8px;
   }
 
-  .hl-charter-card {
-    padding: 7px 8px 8px;
-    gap: 3px;
+  .hl-charter-art-window {
+    height: 86px;
   }
 
-  .hl-charter-name {
-    font-size: 12.5px;
+  .hl-charter-name-ribbon {
+    font-size: 11.5px;
   }
 
-  .hl-charter-tagline {
-    font-size: 13.5px;
+  .hl-charter-tagline-stamp {
+    font-size: 8.5px;
   }
 
   .hl-charter-desc {

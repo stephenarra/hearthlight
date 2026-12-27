@@ -1,14 +1,22 @@
-import React, { useEffect, useMemo, useRef } from 'react';
-import { ALL_CHARTER_IDS, BOON_SPECS, CHARTER_SPECS, MAP_ARCHETYPE_LABELS } from '../game/constants';
-import type { BoonId, CharterId, HudSnapshot } from '../game/types';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ALL_CHARTER_IDS,
+  ALL_PACT_IDS,
+  BOON_SPECS,
+  CHARTER_SPECS,
+  MAP_ARCHETYPE_LABELS,
+  PACT_SPECS,
+} from '../game/constants';
+import type { BoonId, CharterId, HudSnapshot, PactId } from '../game/types';
 import { BoonCardEffects, CHARTER_CARD_COPY, CharterCardEffects } from './cardCopy';
-import { BerryIcon, BoonIcon, HearthIcon, LandmarkIcon, SquadPortrait, TetherIcon } from './icons';
+import { BerryIcon, BoonCardArt, BoonIcon, HearthIcon, LandmarkIcon, SquadPortrait, TetherIcon } from './icons';
 
 export interface BestStats {
   bestDay: number;
   wins: number;
   bestBerries: number;
   bestHearthHp: number;
+  charterBestPacts?: Partial<Record<CharterId, number>>;
 }
 
 export interface OverlaysProps {
@@ -21,6 +29,7 @@ export interface OverlaysProps {
   onPickBoon?: (boonId: BoonId) => void;
   onContinueEndless?: () => void;
   onSelectCharter?: (charterId: CharterId) => void;
+  onTogglePact?: (pactId: PactId) => void;
 }
 
 function useModalFocusTrap(active: boolean, containerRef: React.RefObject<HTMLDivElement | null>): void {
@@ -65,14 +74,42 @@ export const Overlays: React.FC<OverlaysProps> = ({
   onPickBoon,
   onContinueEndless,
   onSelectCharter,
+  onTogglePact,
 }) => {
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const [titleStep, setTitleStep] = useState<'menu' | 'charter'>('menu');
+  const hasWon = (bestStats?.wins ?? 0) > 0;
   const isModal =
     snapshot.phase === 'DAWN_PHASE' ||
     snapshot.phase === 'VICTORY' ||
-    snapshot.phase === 'GAME_OVER';
+    snapshot.phase === 'GAME_OVER' ||
+    (snapshot.phase === 'TITLE' && titleStep === 'charter');
 
   useModalFocusTrap(isModal, dialogRef);
+
+  useEffect(() => {
+    if (snapshot.phase !== 'TITLE') {
+      setTitleStep('menu');
+    }
+  }, [snapshot.phase]);
+
+  useEffect(() => {
+    if (snapshot.phase !== 'TITLE' || titleStep !== 'charter') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setTitleStep('menu');
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        const idx = ALL_CHARTER_IDS.indexOf(snapshot.charterId);
+        const delta = e.key === 'ArrowRight' ? 1 : -1;
+        const nextIdx = (idx + delta + ALL_CHARTER_IDS.length) % ALL_CHARTER_IDS.length;
+        onSelectCharter?.(ALL_CHARTER_IDS[nextIdx]);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [snapshot.phase, snapshot.charterId, titleStep, onSelectCharter]);
 
   const litLandmarksCount = useMemo(
     () => snapshot.landmarks.filter((lm) => lm.isLit).length,
@@ -85,10 +122,159 @@ export const Overlays: React.FC<OverlaysProps> = ({
 
   /* ==================== FRAMELESS STORYBOOK TITLE ==================== */
   if (snapshot.phase === 'TITLE') {
+    if (titleStep === 'charter') {
+      return (
+        <div
+          ref={dialogRef}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Choose Your Charter"
+          className="hl-charter-overlay"
+        >
+          <div className="hl-charter-sheet">
+            <div className="hl-charter-header">
+              <h2 className="hl-charter-heading">Choose Your Charter</h2>
+              <p className="hl-charter-sub">
+                Each charter sets your starting companions, berries, and Hearth blessing.
+              </p>
+            </div>
+
+            <div className="hl-charter-grid" role="group" aria-label="Starting Charter">
+              {ALL_CHARTER_IDS.map((id) => {
+                const spec = CHARTER_SPECS[id];
+                const boon = spec.startingBoon ? BOON_SPECS[spec.startingBoon] : undefined;
+                const selected = snapshot.charterId === id;
+                const frameClass = CHARTER_CARD_COPY[id].frameClass;
+                const bestPact = bestStats?.charterBestPacts?.[id];
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={selected}
+                    className={`hl-charter-card${selected ? ' is-selected' : ''}`}
+                    onClick={() => onSelectCharter?.(id)}
+                    onDoubleClick={() => {
+                      onSelectCharter?.(id);
+                      onStartGame();
+                    }}
+                  >
+                    <span
+                      className="hl-tile-cost hl-charter-berry-orb"
+                      title={`Starts with ${spec.startingBerries} berries`}
+                    >
+                      <BerryIcon size={11} />
+                      <span>{spec.startingBerries}</span>
+                    </span>
+                    {bestPact !== undefined && (
+                      <span
+                        className="hl-charter-crown"
+                        title={
+                          bestPact > 0
+                            ? `Cleared with ${bestPact} Pact${bestPact === 1 ? '' : 's'}`
+                            : 'Charter cleared'
+                        }
+                        aria-label={
+                          bestPact > 0
+                            ? `Cleared with ${bestPact} pacts`
+                            : 'Cleared'
+                        }
+                      >
+                        <HearthIcon size={11} />
+                        {bestPact > 0 && <span>+{bestPact}</span>}
+                      </span>
+                    )}
+
+                    <div className={`hl-card-frame hl-card-frame--${frameClass}`}>
+                      <div className="hl-card-art-window hl-charter-art-window" aria-hidden="true">
+                        <span className="hl-charter-portrait is-back">
+                          <SquadPortrait species={spec.starterSquads[0]} size={88} />
+                        </span>
+                        <span className="hl-charter-portrait is-front">
+                          <SquadPortrait species={spec.starterSquads[1]} size={88} />
+                        </span>
+                      </div>
+
+                      <span className="hl-card-name-ribbon hl-charter-name-ribbon">
+                        {spec.name}
+                      </span>
+
+                      {boon && (
+                        <span className="hl-charter-blessing" title={boon.description}>
+                          <BoonIcon boonId={boon.id} size={13} />
+                          <span>{boon.name}</span>
+                        </span>
+                      )}
+
+                      <div className="hl-card-text-box hl-charter-text-box">
+                        <CharterCardEffects charterId={id} className="hl-charter-desc" />
+                      </div>
+
+                      <span className="hl-tile-type hl-charter-tagline-stamp" style={{ color: '#2e1f16' }}>
+                        {spec.tagline}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {hasWon && (
+              <div className="hl-pact-bar" role="group" aria-label="Optional Difficulty Pacts">
+                <span className="hl-pact-label">Pacts</span>
+                {ALL_PACT_IDS.map((pactId) => {
+                  const pact = PACT_SPECS[pactId];
+                  const active = snapshot.activePacts.includes(pactId);
+                  return (
+                    <button
+                      key={pactId}
+                      type="button"
+                      aria-pressed={active}
+                      title={pact.shortDesc}
+                      className={`hl-pact-chip${active ? ' is-active' : ''}`}
+                      onClick={() => onTogglePact?.(pactId)}
+                    >
+                      <span className="hl-pact-name">{pact.name}</span>
+                      <span className="hl-pact-desc">{pact.shortDesc}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="hl-title-actions">
+              <button
+                type="button"
+                onClick={() => setTitleStep('menu')}
+                className="storybook-btn hl-daily-btn"
+              >
+                Back
+              </button>
+              <button
+                type="button"
+                autoFocus
+                data-primary-action="true"
+                onClick={onStartGame}
+                aria-label={`Embark with ${CHARTER_SPECS[snapshot.charterId].name}${
+                  snapshot.activePacts.length > 0
+                    ? ` and ${snapshot.activePacts.length} active pact${snapshot.activePacts.length === 1 ? '' : 's'}`
+                    : ''
+                }`}
+                className="storybook-btn storybook-btn--bell hl-play-btn hl-overlay-btn hl-title-play-btn"
+              >
+                {snapshot.activePacts.length > 0
+                  ? `EMBARK · +${snapshot.activePacts.length}`
+                  : 'EMBARK'}
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div
         role="dialog"
-        aria-label="Hearthlight Title Screen"
+        aria-label="The Unfaded Wood Title Screen"
         className="hl-title-overlay"
       >
         <div className="hl-title-crest">
@@ -97,64 +283,22 @@ export const Overlays: React.FC<OverlaysProps> = ({
             <HearthIcon size={34} />
             <span className="hl-title-rule is-right" />
           </div>
-          <h1 className="hl-title-wordmark">HEARTHLIGHT</h1>
+          <h1 className="hl-title-wordmark">
+            <span className="hl-title-wordmark-the">THE</span> UNFADED WOOD
+          </h1>
           <p className="hl-title-tagline">
-            Push back the sepia wilds, light the lanterns, guard the Hearth.
+            Light the lanterns. Hold the night.
           </p>
         </div>
 
         <div className="hl-title-bottom">
-          <div className="hl-charter-grid" role="group" aria-label="Starting Charter">
-            {ALL_CHARTER_IDS.map((id) => {
-              const spec = CHARTER_SPECS[id];
-              const selected = snapshot.charterId === id;
-              const frameClass = CHARTER_CARD_COPY[id].frameClass;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  aria-pressed={selected}
-                  className={`hl-charter-card${selected ? ' is-selected' : ''}`}
-                  onClick={() => onSelectCharter?.(id)}
-                >
-                  <span
-                    className="hl-tile-cost hl-charter-berry-orb"
-                    title={`Starts with ${spec.startingBerries} berries`}
-                  >
-                    <BerryIcon size={11} />
-                    <span>{spec.startingBerries}</span>
-                  </span>
-
-                  <div className={`hl-card-frame hl-card-frame--${frameClass}`}>
-                    <div className="hl-card-art-window hl-charter-art-window" aria-hidden="true">
-                      <SquadPortrait species={spec.starterSquads[0]} size={36} />
-                      <SquadPortrait species={spec.starterSquads[1]} size={36} />
-                    </div>
-
-                    <span className="hl-card-name-ribbon hl-charter-name-ribbon">
-                      {spec.name}
-                    </span>
-
-                    <div className="hl-card-text-box hl-charter-text-box">
-                      <CharterCardEffects charterId={id} className="hl-charter-desc" />
-                    </div>
-
-                    <span className="hl-tile-type hl-charter-tagline-stamp" style={{ color: '#2e1f16' }}>
-                      {spec.tagline}
-                    </span>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-
           <div className="hl-title-actions">
             <button
               type="button"
               autoFocus
               data-primary-action="true"
-              onClick={onStartGame}
-              aria-label="Play Hearthlight"
+              onClick={() => (hasWon ? setTitleStep('charter') : onStartGame())}
+              aria-label="Play The Unfaded Wood"
               className="storybook-btn storybook-btn--bell hl-play-btn hl-overlay-btn hl-title-play-btn"
             >
               PLAY
@@ -393,7 +537,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
                         }}
                       >
                         <div className="hl-card-art-window hl-boon-art-window">
-                          <BoonIcon boonId={boonId} size={38} />
+                          <BoonCardArt boonId={boonId} size={112} />
                         </div>
 
                         <span className="hl-card-name-ribbon hl-boon-name-ribbon">

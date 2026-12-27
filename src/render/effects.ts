@@ -23,7 +23,7 @@ import type {
   TileNode,
   WavePlan,
 } from '../game/types';
-import { disposeObject3D } from './meshes/tileMeshes';
+import { disposeObject3D, getBridgeRotationY } from './meshes/tileMeshes';
 import { getGlowHaloTexture } from './textures';
 
 interface TetherVisual {
@@ -316,6 +316,527 @@ function createSoftWashDiscTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+function createWatercolorDashTexture(seed: number): THREE.CanvasTexture {
+  const w = 128;
+  const h = 256;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, w, h);
+
+  // Deterministic pseudo-random helper unique to each brush variant
+  let s = Math.floor(seed * 10000) + 17;
+  const rand = () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+
+  const cx = w * 0.5;
+  // Loose freehand mop-brush stroke with rounded ends, asymmetric width, crooked spine,
+  // dry-brush skips, uneven pigment pooling, and occasional splatter flecks.
+  const headY = h * (0.82 + rand() * 0.06);
+  const tailY = h * (0.08 + rand() * 0.07);
+  const spanY = headY - tailY;
+  const maxHalfW = w * (0.26 + rand() * 0.11);
+  const archAmp = (rand() - 0.5) * w * 0.12;
+  const sCurveAmp = (rand() - 0.5) * w * 0.08;
+  const leftBias = 0.84 + rand() * 0.30;
+  const rightBias = 0.84 + rand() * 0.30;
+  const peakT = 0.52 + rand() * 0.22; // Broad rounded belly
+  const samples = 44;
+
+  const spineX = (t: number): number =>
+    cx +
+    Math.sin(t * Math.PI) * archAmp +
+    Math.sin(t * Math.PI * 2 + seed) * sCurveAmp;
+
+  const halfWidthSide = (t: number, side: -1 | 1): number => {
+    // Super-rounded pill/mop-brush envelope: blunt rounded tail, plump belly, rounded head
+    const u = Math.max(0, Math.min(1, t));
+    const rise = Math.pow(Math.min(1, u / peakT), 0.42 + (side === 1 ? 0.06 : -0.04));
+    const drop = Math.pow(Math.max(0, 1 - Math.max(0, (u - peakT) / (1 - peakT))), 0.40);
+    const envelope = Math.max(0.18, u < peakT ? rise : drop);
+    const phase = seed * (side === 1 ? 2.3 : 3.9);
+    const wobble =
+      1 +
+      0.16 * Math.sin(u * 8.0 + phase) +
+      0.10 * Math.cos(u * 15.0 - phase * 0.7) +
+      0.06 * Math.sin(u * 25.0 + phase * 1.4);
+    const bias = side === -1 ? leftBias : rightBias;
+    return Math.max(2.0, maxHalfW * envelope * wobble * bias);
+  };
+
+  const traceStroke = (scaleW: number, expandY = 0) => {
+    const startR = halfWidthSide(0, 1) * scaleW;
+    const startL = halfWidthSide(0, -1) * scaleW;
+    const endR = halfWidthSide(1, 1) * scaleW;
+    const endL = halfWidthSide(1, -1) * scaleW;
+    ctx.beginPath();
+    // Soft rounded tail cap
+    ctx.moveTo(spineX(0) - startL, tailY - expandY);
+    ctx.quadraticCurveTo(
+      spineX(0) + (rand() - 0.5) * 6,
+      tailY - Math.min(h * 0.08, (startL + startR) * 0.55) - expandY,
+      spineX(0) + startR,
+      tailY - expandY
+    );
+    // Right edge from tail to head
+    for (let i = 1; i <= samples; i++) {
+      const t = i / samples;
+      const y = tailY + t * spanY - expandY * (1 - t) + expandY * t;
+      const x = spineX(t) + halfWidthSide(t, 1) * scaleW;
+      ctx.lineTo(x, y);
+    }
+    // Generous rounded leading mop-brush cap
+    ctx.quadraticCurveTo(
+      spineX(1) + (rand() - 0.5) * 6,
+      headY + Math.min(h * 0.11, (endL + endR) * 0.62) + expandY,
+      spineX(1) - endL,
+      headY + expandY
+    );
+    // Left edge from head back to tail
+    for (let i = samples - 1; i >= 0; i--) {
+      const t = i / samples;
+      const y = tailY + t * spanY - expandY * (1 - t) + expandY * t;
+      const x = spineX(t) - halfWidthSide(t, -1) * scaleW;
+      ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+  };
+
+  // Soft outer wet-on-wet bleed halo (slightly offset for authentic imperfection)
+  ctx.save();
+  ctx.translate((rand() - 0.5) * 4, (rand() - 0.5) * 4);
+  ctx.filter = 'blur(4.5px)';
+  traceStroke(1.14, 3);
+  ctx.fillStyle = `rgba(225, 220, 215, ${(0.18 + rand() * 0.14).toFixed(2)})`;
+  ctx.fill();
+  ctx.restore();
+
+  // Main watercolor body with uneven load/dryness along the stroke
+  ctx.save();
+  traceStroke(1.0);
+  const bodyGrad = ctx.createLinearGradient(0, tailY, 0, headY);
+  bodyGrad.addColorStop(0.0, 'rgba(235, 230, 226, 0.04)');
+  bodyGrad.addColorStop(0.22 + rand() * 0.1, 'rgba(246, 242, 238, 0.36)');
+  bodyGrad.addColorStop(0.58 + rand() * 0.12, 'rgba(255, 255, 255, 0.80)');
+  bodyGrad.addColorStop(0.86, 'rgba(222, 215, 210, 0.88)');
+  bodyGrad.addColorStop(1.0, 'rgba(168, 160, 156, 0.82)');
+  ctx.fillStyle = bodyGrad;
+  ctx.fill();
+
+  // Clip interior for irregular granulation, off-center pooling & bristle marks
+  ctx.clip();
+  const blotCount = 4 + Math.floor(rand() * 4);
+  for (let k = 0; k < blotCount; k++) {
+    const t = 0.18 + rand() * 0.72;
+    const py = tailY + t * spanY;
+    const px = spineX(t) + (rand() - 0.5) * maxHalfW * 1.45;
+    const pr = w * (0.11 + rand() * 0.24);
+    const pool = ctx.createRadialGradient(px, py, 0, px, py, pr);
+    if (rand() > 0.5) {
+      // Water blossom (thinner spot where extra water pushed pigment out)
+      pool.addColorStop(0.0, `rgba(255, 255, 255, ${(0.24 + rand() * 0.2).toFixed(2)})`);
+      pool.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
+    } else {
+      // Dark dried pigment puddle
+      pool.addColorStop(0.0, `rgba(132, 124, 118, ${(0.22 + rand() * 0.22).toFixed(2)})`);
+      pool.addColorStop(1.0, 'rgba(132, 124, 118, 0.0)');
+    }
+    ctx.fillStyle = pool;
+    ctx.beginPath();
+    ctx.arc(px, py, pr, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Irregular split bristle drag lines
+  const bristleCount = 3 + Math.floor(rand() * 4);
+  for (let b = 0; b < bristleCount; b++) {
+    const lane = (rand() - 0.5) * 1.65;
+    const tStart = rand() * 0.22;
+    const tEnd = 0.65 + rand() * 0.34;
+    ctx.strokeStyle = `rgba(148, 138, 134, ${(0.14 + rand() * 0.2).toFixed(2)})`;
+    ctx.lineWidth = 1.5 + rand() * 3.0;
+    ctx.beginPath();
+    for (let i = 0; i <= 14; i++) {
+      const t = tStart + (tEnd - tStart) * (i / 14);
+      const x = spineX(t) + lane * halfWidthSide(t, lane < 0 ? -1 : 1) * 0.65;
+      const y = tailY + t * spanY;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Uneven capillary pigment rim (thicker/darker on one random edge)
+  ctx.save();
+  ctx.filter = 'blur(1.3px)';
+  traceStroke(0.95);
+  const rimGrad = ctx.createLinearGradient(0, tailY, 0, headY);
+  rimGrad.addColorStop(0.0, 'rgba(130, 122, 118, 0.0)');
+  rimGrad.addColorStop(0.35 + rand() * 0.15, 'rgba(128, 120, 116, 0.24)');
+  rimGrad.addColorStop(0.84, 'rgba(112, 104, 100, 0.64)');
+  rimGrad.addColorStop(1.0, 'rgba(108, 100, 96, 0.72)');
+  ctx.lineWidth = 4.0 + rand() * 3.2;
+  ctx.strokeStyle = rimGrad;
+  ctx.stroke();
+  ctx.restore();
+
+  // Dry-brush "flying white" skips & cold-press paper tooth knockouts
+  ctx.save();
+  ctx.globalCompositeOperation = 'destination-out';
+  const skipCount = 2 + Math.floor(rand() * 4);
+  for (let i = 0; i < skipCount; i++) {
+    const t0 = rand() * 0.55;
+    const t1 = Math.min(0.96, t0 + 0.16 + rand() * 0.26);
+    const lane = (rand() - 0.5) * 1.4;
+    ctx.strokeStyle = `rgba(0, 0, 0, ${(0.28 + rand() * 0.42).toFixed(2)})`;
+    ctx.lineWidth = 2.5 + rand() * 4.5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(spineX(t0) + lane * maxHalfW * 0.48, tailY + t0 * spanY);
+    ctx.quadraticCurveTo(
+      spineX((t0 + t1) * 0.5) + lane * maxHalfW * 0.42,
+      tailY + (t0 + t1) * 0.5 * spanY,
+      spineX(t1) + lane * maxHalfW * 0.46,
+      tailY + t1 * spanY
+    );
+    ctx.stroke();
+  }
+  const toothDots = 45 + Math.floor(rand() * 40);
+  for (let i = 0; i < toothDots; i++) {
+    const t = rand();
+    const px = spineX(t) + (rand() - 0.5) * maxHalfW * 2.1;
+    const py = tailY + t * spanY;
+    ctx.fillStyle = `rgba(0, 0, 0, ${(0.08 + rand() * 0.22).toFixed(2)})`;
+    ctx.beginPath();
+    ctx.arc(px, py, 0.9 + rand() * 2.0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // Occasional tiny stray pigment splatter flecks near the stroke
+  const fleckCount = Math.floor(rand() * 4);
+  for (let i = 0; i < fleckCount; i++) {
+    const t = 0.25 + rand() * 0.65;
+    const side = rand() > 0.5 ? 1 : -1;
+    const fx = spineX(t) + side * (halfWidthSide(t, side) + 6 + rand() * 14);
+    const fy = tailY + t * spanY + (rand() - 0.5) * 14;
+    const fr = 1.4 + rand() * 2.8;
+    ctx.fillStyle = `rgba(142, 134, 130, ${(0.32 + rand() * 0.34).toFixed(2)})`;
+    ctx.beginPath();
+    ctx.ellipse(fx, fy, fr, fr * (0.7 + rand() * 0.8), rand() * Math.PI, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.userData.sharedTexture = true;
+  return tex;
+}
+
+function createWatercolorChevronTexture(): THREE.CanvasTexture {
+  const size = 192;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, size, size);
+
+  const cx = size * 0.5;
+  // Sleek single-sweep painted leaf/spearhead pointer (tip points to +Y -> +Z forward).
+  const tipY = size * 0.86;
+  const baseY = size * 0.18;
+  const notchY = size * 0.34;
+  const halfW = size * 0.27;
+
+  const tracePointer = (scale: number) => {
+    const hw = halfW * scale;
+    ctx.beginPath();
+    ctx.moveTo(cx, tipY);
+    ctx.quadraticCurveTo(cx + hw * 0.72, size * 0.54, cx + hw, baseY);
+    ctx.quadraticCurveTo(cx + hw * 0.36, notchY, cx, notchY + 2);
+    ctx.quadraticCurveTo(cx - hw * 0.36, notchY, cx - hw, baseY);
+    ctx.quadraticCurveTo(cx - hw * 0.72, size * 0.54, cx, tipY);
+    ctx.closePath();
+  };
+
+  // Soft outer wet bleed wash
+  ctx.save();
+  ctx.filter = 'blur(4.5px)';
+  tracePointer(1.12);
+  ctx.fillStyle = 'rgba(232, 228, 224, 0.28)';
+  ctx.fill();
+  ctx.restore();
+
+  // Translucent pigment fill
+  ctx.save();
+  tracePointer(1.0);
+  const fillGrad = ctx.createLinearGradient(0, baseY, 0, tipY);
+  fillGrad.addColorStop(0.0, 'rgba(242, 238, 234, 0.62)');
+  fillGrad.addColorStop(0.5, 'rgba(255, 255, 255, 0.86)');
+  fillGrad.addColorStop(1.0, 'rgba(182, 174, 170, 0.88)');
+  ctx.fillStyle = fillGrad;
+  ctx.fill();
+  ctx.restore();
+
+  // Delicate capillary edge rim
+  ctx.save();
+  ctx.filter = 'blur(1.2px)';
+  tracePointer(0.96);
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = 'rgba(122, 114, 110, 0.64)';
+  ctx.stroke();
+  ctx.restore();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.userData.sharedTexture = true;
+  return tex;
+}
+
+function createWatercolorWashStripTexture(): THREE.CanvasTexture {
+  const w = 256;
+  const h = 512;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, w, h);
+
+  // Seamless tileable painterly dry-brush watercolor stroke along V (scrolls toward Hearth).
+  // Built from overlapping split-bristle bands, subtle pigment pooling, and dry-brush gaps.
+  const bristleCount = 11;
+  for (let b = 0; b < bristleCount; b++) {
+    const lane = (b / (bristleCount - 1) - 0.5) * 2; // -1..1
+    const baseX = w * 0.5 + lane * w * 0.27;
+    const isEdge = Math.abs(lane) > 0.72;
+    const baseWidth = (isEdge ? 10 : 14) + (b % 3) * 4.5;
+    const phase = b * 1.73;
+    const freq1 = (b % 2 === 0 ? 1 : 2) * Math.PI * 2;
+    const freq2 = (b % 3 === 0 ? 3 : 2) * Math.PI * 2;
+
+    // Draw the bristle in tapered broken segments so dry-brush paper shows through
+    const segs = 96;
+    for (let i = 0; i < segs; i++) {
+      const t0 = i / segs;
+      const t1 = (i + 1) / segs;
+      const tm = (t0 + t1) * 0.5;
+      const y0 = t0 * h;
+      const y1 = t1 * h + 1;
+
+      // Seamless directional brush-pull envelope (periodic over 0..1)
+      const pullEnv = 0.52 + 0.48 * Math.sin(tm * Math.PI * 4 - 0.6 + (b % 3) * 0.4);
+      // Organic bristle gap (dry-brush "flying white")
+      const gapWave =
+        0.5 +
+        0.5 * Math.sin(tm * Math.PI * 6 + phase * 1.3) * 0.6 +
+        0.5 * Math.cos(tm * Math.PI * 10 - phase * 0.7) * 0.4;
+      const presence = pullEnv * (isEdge ? gapWave * 0.85 : 0.35 + gapWave * 0.65);
+      if (presence < 0.26) continue;
+
+      const x0 =
+        baseX +
+        Math.sin(t0 * freq1 + phase) * w * 0.032 +
+        Math.cos(t0 * freq2 - phase * 0.6) * w * 0.014;
+      const x1 =
+        baseX +
+        Math.sin(t1 * freq1 + phase) * w * 0.032 +
+        Math.cos(t1 * freq2 - phase * 0.6) * w * 0.014;
+
+      const alpha = Math.min(0.9, (presence - 0.14) * (isEdge ? 0.68 : 0.82));
+      const lw = baseWidth * (0.55 + 0.65 * presence);
+
+      // Slightly darker RGB near the outer edges to mimic capillary watercolor drying
+      const shade = isEdge ? 148 : 228 - Math.round((1 - pullEnv) * 38);
+      ctx.strokeStyle = `rgba(${shade}, ${shade - 3}, ${shade - 6}, ${alpha.toFixed(3)})`;
+      ctx.lineWidth = lw;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+    }
+  }
+
+  // Subtle tileable wet pigment blossoms & toothy paper granulation dots
+  for (let i = 0; i < 18; i++) {
+    const t = i / 18;
+    const y = t * h;
+    const x = w * (0.28 + 0.44 * (0.5 + 0.5 * Math.sin(i * 2.47)));
+    const r = w * (0.06 + 0.09 * ((i * 7) % 5) * 0.2);
+    const isLight = i % 3 === 0;
+    const blot = ctx.createRadialGradient(x, y, 0, x, y, r);
+    blot.addColorStop(
+      0.0,
+      isLight ? 'rgba(255, 255, 255, 0.28)' : 'rgba(130, 122, 118, 0.24)'
+    );
+    blot.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
+    ctx.fillStyle = blot;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+    if (y - r < 0) {
+      ctx.beginPath();
+      ctx.arc(x, y + h, r, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (y + r > h) {
+      ctx.beginPath();
+      ctx.arc(x, y - h, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Soft toothy paper mask knockouts (tiny transparent speckles so canvas feels like cold-press paper)
+  ctx.save();
+  ctx.globalCompositeOperation = 'destination-out';
+  for (let i = 0; i < 160; i++) {
+    const px = ((i * 73.1 + 19) % w);
+    const py = ((i * 137.3 + 41) % h);
+    const pr = 1.1 + (i % 4) * 0.65;
+    ctx.fillStyle = `rgba(0, 0, 0, ${(0.08 + (i % 5) * 0.05).toFixed(2)})`;
+    ctx.beginPath();
+    ctx.arc(px, py, pr, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.userData.sharedTexture = true;
+  return tex;
+}
+
+function buildCurvedStrokeGeometry(
+  curve: THREE.CatmullRomCurve3,
+  dStart: number,
+  dEnd: number,
+  totalLen: number,
+  width: number,
+  segments: number,
+  lateralStart: number,
+  lateralEnd: number
+): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  const up = new THREE.Vector3(0, 1, 0);
+  const side = new THREE.Vector3();
+  const halfW = width * 0.5;
+
+  for (let i = 0; i <= segments; i++) {
+    const t = i / segments; // 0 = tail (spawn side), 1 = leading head (Hearth side)
+    const d = dStart + (dEnd - dStart) * t;
+    const u = Math.max(0.0, Math.min(1.0, d / totalLen));
+    const pt = curve.getPointAt(u);
+    const tan = curve.getTangentAt(u);
+    side.crossVectors(tan, up);
+    if (side.lengthSq() < 1e-6) side.set(1, 0, 0);
+    else side.normalize();
+
+    const lat = lateralStart + (lateralEnd - lateralStart) * t;
+    const cx = pt.x + side.x * lat;
+    const cz = pt.z + side.z * lat;
+
+    positions.push(
+      cx - side.x * halfW,
+      pt.y,
+      cz - side.z * halfW,
+      cx + side.x * halfW,
+      pt.y,
+      cz + side.z * halfW
+    );
+    // In Three.js CanvasTexture (flipY=true), v=1 is top (tail), v=0 is bottom (head).
+    const v = 1 - t;
+    uvs.push(0, v, 1, v);
+
+    if (i < segments) {
+      const a = i * 2;
+      indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function buildPathRibbonGeometry(
+  curve: THREE.CatmullRomCurve3,
+  baseWidth: number,
+  segments: number,
+  seed: number,
+  colorAt?: (x: number, z: number, out: THREE.Color) => void
+): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const colors: number[] = [];
+  const indices: number[] = [];
+  const up = new THREE.Vector3(0, 1, 0);
+  const side = new THREE.Vector3();
+  const tmpColor = new THREE.Color(1, 1, 1);
+  const totalLen = Math.max(0.5, curve.getLength());
+
+  for (let i = 0; i <= segments; i++) {
+    const t = i / segments;
+    const pt = curve.getPointAt(t);
+    const tan = curve.getTangentAt(t);
+    side.crossVectors(tan, up);
+    if (side.lengthSq() < 1e-6) side.set(1, 0, 0);
+    else side.normalize();
+
+    // Organic hand-painted pressure swell & gentle taper at spawn/hearth ends
+    const endFade = Math.min(1, t / 0.1, (1 - t) / 0.12);
+    const widthVar =
+      0.86 + 0.22 * Math.sin(t * 11.5 + seed) + 0.10 * Math.cos(t * 21.0 - seed * 1.4);
+    const halfW = baseWidth * 0.5 * widthVar * (0.48 + 0.52 * endFade);
+
+    positions.push(
+      pt.x - side.x * halfW,
+      pt.y,
+      pt.z - side.z * halfW,
+      pt.x + side.x * halfW,
+      pt.y,
+      pt.z + side.z * halfW
+    );
+    const v = t * (totalLen * 0.52);
+    uvs.push(0, v, 1, v);
+
+    if (colorAt) {
+      colorAt(pt.x, pt.z, tmpColor);
+      colors.push(tmpColor.r, tmpColor.g, tmpColor.b, tmpColor.r, tmpColor.g, tmpColor.b);
+    }
+
+    if (i < segments) {
+      const a = i * 2;
+      indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  if (colorAt) {
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  }
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
 function createSmokeDabTexture(): THREE.CanvasTexture {
   const size = 128;
   const c = document.createElement('canvas');
@@ -401,6 +922,15 @@ export class EffectsManager {
   private placementBrushTex = createPlacementBrushTexture();
   private washDiscTex = createSoftWashDiscTexture();
   private smokeDabTex = createSmokeDabTexture();
+  private routeDashTexs: THREE.CanvasTexture[] = [
+    createWatercolorDashTexture(1.3),
+    createWatercolorDashTexture(3.7),
+    createWatercolorDashTexture(7.1),
+    createWatercolorDashTexture(11.4),
+    createWatercolorDashTexture(15.9),
+  ];
+  private routeChevronTex = createWatercolorChevronTexture();
+  private routeWashStripTex = createWatercolorWashStripTexture();
 
   private acornBodyMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#8F5A2B') });
   private acornCapMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#4B3019') });
@@ -412,7 +942,12 @@ export class EffectsManager {
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
-  private ropeMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#34241B') });
+  private ropeMat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color('#8B6D4E'),
+    transparent: true,
+    opacity: 0.38,
+    depthWrite: false,
+  });
   private fireflyMat = new THREE.MeshBasicMaterial({
     color: new THREE.Color('#FFD985'),
     transparent: true,
@@ -624,7 +1159,9 @@ export class EffectsManager {
   private getTileTopY(grid: TileNode[][], gx: number, gy: number): number {
     if (!isInBounds(gx, gy)) return 0.12;
     const t = grid[gy][gx];
-    if (t.terrain === 'creek') return 0.03;
+    if (t.terrain === 'creek') {
+      return t.tileId === 'bridge' ? 0.305 : 0.03;
+    }
     const base = Math.max(0.08, t.elevation || 0.12);
     return t.tileId === 'cobble_path' ? base + 0.042 : base;
   }
@@ -736,7 +1273,7 @@ export class EffectsManager {
     mid.y -= Math.min(0.42, 0.14 + dist * 0.11);
 
     const curve = new THREE.QuadraticBezierCurve3(fromW, mid, toW);
-    const ropeGeo = new THREE.TubeGeometry(curve, 18, 0.016, 6, false);
+    const ropeGeo = new THREE.TubeGeometry(curve, 18, 0.0085, 5, false);
     const totalIndices = ropeGeo.index ? ropeGeo.index.count : ropeGeo.attributes.position.count;
     const ropeMesh = new THREE.Mesh(ropeGeo, this.ropeMat);
     ropeMesh.raycast = () => {};
@@ -816,8 +1353,8 @@ export class EffectsManager {
       dropB
     );
 
-    const halfA = new THREE.Mesh(new THREE.TubeGeometry(curveA, 8, 0.015, 5, false), this.ropeMat);
-    const halfB = new THREE.Mesh(new THREE.TubeGeometry(curveB, 8, 0.015, 5, false), this.ropeMat);
+    const halfA = new THREE.Mesh(new THREE.TubeGeometry(curveA, 8, 0.008, 5, false), this.ropeMat);
+    const halfB = new THREE.Mesh(new THREE.TubeGeometry(curveB, 8, 0.008, 5, false), this.ropeMat);
     halfA.userData.sharedMaterial = true;
     halfB.userData.sharedMaterial = true;
     halfA.raycast = () => {};
@@ -911,46 +1448,12 @@ export class EffectsManager {
       this.waveRibbonMeta = [];
       this.waveChevrons = [];
 
-      // Tip points to -Y so after rotation.x = -PI/2 it points toward +Z.
-      // With rotation.order = 'YXZ' and rotation.y = Math.atan2(tan.x, tan.z),
-      // (0, 0, +1) rotates strictly forward along (tan.x, 0, tan.z)!
-      const chevronShape = new THREE.Shape();
-      chevronShape.moveTo(0, -0.22);
-      chevronShape.lineTo(0.18, 0.08);
-      chevronShape.lineTo(0.09, 0.14);
-      chevronShape.lineTo(0, -0.02);
-      chevronShape.lineTo(-0.09, 0.14);
-      chevronShape.lineTo(-0.18, 0.08);
-      chevronShape.closePath();
-
       for (const grp of plan.groups) {
         const spawnW = gridToWorld(grp.spawnTile.x, grp.spawnTile.y);
         const spawnY = this.getTileTopY(grid, grp.spawnTile.x, grp.spawnTile.y);
         const hasStoatBoss = (grp.enemyCounts.stoat_boss ?? 0) > 0;
         const hasStagBoss = (grp.enemyCounts.briarback_boss ?? 0) > 0;
         const hasBoss = hasStoatBoss || hasStagBoss;
-
-        // Flat bold chevron arrowhead on spawn edge tile pointing inward toward Hearth
-        const spawnArrowMat = new THREE.MeshBasicMaterial({
-          color: new THREE.Color(hasBoss ? '#8E2B4E' : '#B84A39'),
-          transparent: true,
-          opacity: 0.94,
-          side: THREE.DoubleSide,
-          depthWrite: false,
-        });
-        const chevron = new THREE.Mesh(new THREE.ShapeGeometry(chevronShape), spawnArrowMat);
-        const dx = -spawnW.x;
-        const dz = -spawnW.z;
-        const len = Math.hypot(dx, dz) || 1;
-        chevron.position.set(spawnW.x, spawnY + 0.09, spawnW.z);
-        chevron.rotation.order = 'YXZ';
-        chevron.rotation.y = Math.atan2(dx / len, dz / len);
-        chevron.rotation.x = -Math.PI * 0.5;
-        chevron.scale.setScalar(hasBoss ? 1.62 : 1.35);
-        chevron.renderOrder = 11;
-        chevron.raycast = () => {};
-        this.waveLayer.add(chevron);
-        this.waveChevrons.push(chevron);
 
         // Diegetic spawn-edge warning badge (e.g. "×6", "×6 · 2", or "BOSS!")
         const groundCount = (grp.enemyCounts.weasel ?? 0) + (grp.enemyCounts.stoat ?? 0);
@@ -970,107 +1473,161 @@ export class EffectsManager {
         this.waveLayer.add(badge.sprite);
         this.waveBadgeTextures.push(badge.texture);
 
-        // Ground-hugging quad ribbon dashes per enemy kind
+        // Flowing dry-brush watercolor trails per enemy kind, extending out into the woods
         const kinds = Object.keys(grp.previewPaths) as Array<keyof typeof grp.previewPaths>;
-        for (const kind of kinds) {
+        for (let kIdx = 0; kIdx < kinds.length; kIdx++) {
+          const kind = kinds[kIdx];
           const path = grp.previewPaths[kind];
           if (!path || path.length < 2) continue;
 
           const isCrow = kind === 'crow';
           const isBoss = kind === 'stoat_boss' || kind === 'briarback_boss';
-          const pts = path.map((p, idx) => {
+          const pts: THREE.Vector3[] = [];
+          for (let idx = 0; idx < path.length; idx++) {
+            const p = path[idx];
             const w = gridToWorld(p.x, p.y);
-            const t = idx / (path.length - 1);
-            const y = isCrow
-              ? 0.92 + Math.sin(t * Math.PI) * 0.34
-              : this.getTileTopY(grid, p.x, p.y) + (isBoss ? 0.08 : 0.065);
-            return new THREE.Vector3(w.x, y, w.z);
-          });
-
-          const curve = new THREE.CatmullRomCurve3(pts);
-          const totalLen = Math.max(0.5, curve.getLength());
-          const dashStep = isBoss ? 0.62 : 0.58;
-          const dashCount = Math.max(2, Math.floor(totalLen / dashStep));
-          const fillHex = isBoss
-            ? kind === 'stoat_boss'
-              ? '#8E2B4E'
-              : '#5B2B78'
-            : isCrow
-              ? '#7D4D8A'
-              : '#B84A39';
-          const dashW = isBoss ? 0.15 : isCrow ? 0.09 : 0.12;
-          const dashL = isBoss ? 0.36 : isCrow ? 0.28 : 0.32;
-
-          for (let i = 0; i < dashCount; i++) {
-            const u = Math.min(0.96, (i + 0.35) / dashCount);
-            const pt = curve.getPointAt(u);
-            const tan = curve.getTangentAt(u);
-            const yaw = Math.atan2(tan.x, tan.z);
-
-            // Crisp dark ink outline border plate slightly underneath
-            const borderMat = new THREE.MeshBasicMaterial({
-              color: new THREE.Color('#2B1E16'),
-              transparent: true,
-              opacity: isBoss ? 0.58 : isCrow ? 0.36 : 0.44,
-              side: THREE.DoubleSide,
-              depthWrite: false,
-            });
-            const borderMesh = new THREE.Mesh(
-              new THREE.PlaneGeometry(dashW + 0.048, dashL + 0.048),
-              borderMat
-            );
-            borderMesh.position.set(pt.x, pt.y - 0.004, pt.z);
-            borderMesh.rotation.order = 'YXZ';
-            borderMesh.rotation.y = yaw;
-            borderMesh.rotation.x = -Math.PI * 0.5;
-            borderMesh.renderOrder = 9;
-            borderMesh.raycast = () => {};
-            this.waveLayer.add(borderMesh);
-
-            // Main colored ribbon dash (or chevron arrowhead every 3rd dash / final dash)
-            const fillMat = new THREE.MeshBasicMaterial({
-              color: new THREE.Color(fillHex),
-              transparent: true,
-              opacity: isBoss ? 0.92 : isCrow ? 0.68 : 0.86,
-              side: THREE.DoubleSide,
-              depthWrite: false,
-            });
-            const isArrow = i === dashCount - 1 || (i > 0 && i % 3 === 0);
-            const dashGeo = isArrow
-              ? new THREE.ShapeGeometry(chevronShape)
-              : new THREE.PlaneGeometry(dashW, dashL);
-            const dashMesh = new THREE.Mesh(dashGeo, fillMat);
-            dashMesh.position.set(pt.x, pt.y, pt.z);
-            dashMesh.rotation.order = 'YXZ';
-            dashMesh.rotation.y = yaw;
-            dashMesh.rotation.x = -Math.PI * 0.5;
-            if (isArrow) {
-              dashMesh.scale.setScalar(isBoss ? 1.12 : isCrow ? 0.72 : 0.88);
-              borderMesh.visible = false;
+            if (isCrow) {
+              const t = idx / (path.length - 1);
+              pts.push(new THREE.Vector3(w.x, 0.92 + Math.sin(t * Math.PI) * 0.34, w.z));
+              continue;
             }
-            dashMesh.renderOrder = 10;
+            const tile = isInBounds(p.x, p.y) ? grid[p.y][p.x] : undefined;
+            if (tile?.tileId === 'bridge') {
+              // Pin entry, arch crest, and exit along the bridge's actual span axis so
+              // the route crosses cleanly over the wooden planks instead of clipping the railing.
+              const rotY = getBridgeRotationY(p.x, p.y, grid);
+              // Bridge deck spans local X; after rotation.y = rotY, local +X maps to (cos(rotY), 0, -sin(rotY))
+              let ax = Math.cos(rotY);
+              let az = -Math.sin(rotY);
+              const prev = idx > 0 ? gridToWorld(path[idx - 1].x, path[idx - 1].y) : null;
+              const next = idx < path.length - 1 ? gridToWorld(path[idx + 1].x, path[idx + 1].y) : null;
+              const refDx = next && prev ? next.x - prev.x : next ? next.x - w.x : prev ? w.x - prev.x : 1;
+              const refDz = next && prev ? next.z - prev.z : next ? next.z - w.z : prev ? w.z - prev.z : 0;
+              if (ax * refDx + az * refDz < 0) {
+                ax = -ax;
+                az = -az;
+              }
+              const deckHalf = 0.50;
+              const bankY = 0.16 + (isBoss ? 0.08 : 0.065);
+              const crestY = this.getTileTopY(grid, p.x, p.y) + (isBoss ? 0.08 : 0.065);
+              pts.push(new THREE.Vector3(w.x - ax * deckHalf, bankY, w.z - az * deckHalf));
+              pts.push(new THREE.Vector3(w.x, crestY, w.z));
+              pts.push(new THREE.Vector3(w.x + ax * deckHalf, bankY, w.z + az * deckHalf));
+            } else {
+              const y = this.getTileTopY(grid, p.x, p.y) + (isBoss ? 0.08 : 0.065);
+              pts.push(new THREE.Vector3(w.x, y, w.z));
+            }
+          }
+
+          // Extend the trail slightly further outward past the spawn tile into the woods
+          if (pts.length >= 2) {
+            const outDir = pts[0].clone().sub(pts[1]);
+            outDir.y = 0;
+            if (outDir.lengthSq() > 1e-4) {
+              outDir.normalize();
+              pts.unshift(pts[0].clone().addScaledVector(outDir, 1.15));
+            }
+          }
+
+          const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal', 0.5);
+          const totalLen = Math.max(0.5, curve.getLength());
+          const litColor = new THREE.Color(
+            isBoss
+              ? kind === 'stoat_boss'
+                ? '#8E2B4E'
+                : '#5B2B78'
+              : isCrow
+                ? '#6F417D'
+                : '#B24232'
+          );
+          const seedBase = grp.spawnTile.x * 3.7 + grp.spawnTile.y * 1.9 + kIdx * 5.3;
+
+          const ribbonW = isBoss ? 0.56 : isCrow ? 0.40 : 0.48;
+          const ribbonSegs = Math.max(22, Math.round(totalLen * 6.0));
+          const ribbonGeo = buildPathRibbonGeometry(curve, ribbonW, ribbonSegs, seedBase);
+          const ribbonMat = new THREE.MeshBasicMaterial({
+            map: this.routeWashStripTex,
+            color: litColor,
+            transparent: true,
+            opacity: isBoss ? 0.28 : isCrow ? 0.20 : 0.24,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          });
+          ribbonMat.userData.sharedTexture = true;
+          const ribbonMesh = new THREE.Mesh(ribbonGeo, ribbonMat);
+          ribbonMesh.position.y = -0.008;
+          ribbonMesh.userData.sharedTexture = true;
+          ribbonMesh.renderOrder = isCrow ? 8 : 7;
+          ribbonMesh.raycast = () => {};
+          this.waveLayer.add(ribbonMesh);
+
+          // Longer, curve-conforming static mop-brush strokes that bend smoothly around corners
+          let prng = Math.floor(Math.abs(seedBase * 997)) + 131;
+          const rand = () => {
+            prng = (prng * 1664525 + 1013904223) >>> 0;
+            return prng / 4294967296;
+          };
+
+          const baseW = isBoss ? 0.44 : isCrow ? 0.34 : 0.39;
+          const baseLen = isBoss ? 1.72 : isCrow ? 1.48 : 1.62;
+          const maxLat = isCrow ? 0.06 : 0.085;
+
+          let dist = rand() * 0.14;
+          let strokeIdx = 0;
+          let prevLat = (rand() - 0.5) * maxLat;
+          while (dist < totalLen - 0.25) {
+            const strokeLen = Math.min(totalLen - dist, baseLen * (0.78 + rand() * 0.46));
+            const dStart = dist;
+            const dEnd = dist + strokeLen;
+            const latStart = prevLat * 0.6 + (rand() - 0.5) * maxLat * 0.55;
+            const latEnd = (rand() - 0.5) * maxLat;
+            prevLat = latEnd;
+
+            const segs = Math.max(8, Math.round(strokeLen * 10));
+            const wScale = 0.84 + rand() * 0.38;
+            const texIdx = Math.floor(rand() * this.routeDashTexs.length);
+            const dashTex = this.routeDashTexs[texIdx];
+            const baseOpacity = isBoss ? 0.86 : isCrow ? 0.68 : 0.80;
+            const opacity = baseOpacity * (0.76 + rand() * 0.24);
+
+            const fillMat = new THREE.MeshBasicMaterial({
+              map: dashTex,
+              color: litColor,
+              transparent: true,
+              opacity,
+              side: THREE.DoubleSide,
+              depthWrite: false,
+            });
+            fillMat.userData.sharedTexture = true;
+
+            const dashGeo = buildCurvedStrokeGeometry(
+              curve,
+              dStart,
+              dEnd,
+              totalLen,
+              baseW * wScale,
+              segs,
+              latStart,
+              latEnd
+            );
+            const dashMesh = new THREE.Mesh(dashGeo, fillMat);
+            dashMesh.position.y = (strokeIdx % 2) * 0.0025;
+            dashMesh.userData.sharedTexture = true;
+            dashMesh.renderOrder = isCrow ? 10 : 9;
             dashMesh.raycast = () => {};
             this.waveLayer.add(dashMesh);
             this.waveRibbonMats.push(fillMat);
-            this.waveRibbonMeta.push({ mesh: dashMesh, pathT: u, isCrow, isBoss });
+            this.waveRibbonMeta.push({ mesh: dashMesh, pathT: (dStart + dEnd) * 0.5 / totalLen, isCrow, isBoss });
+
+            // Tighter, more natural spacing: occasional gentle overlap or short brush-lift gap
+            dist += strokeLen * (0.72 + rand() * 0.26);
+            strokeIdx++;
           }
         }
       }
     }
 
-    // Animate traveling pulse along the wave path toward the target
-    for (let i = 0; i < this.waveRibbonMeta.length; i++) {
-      const meta = this.waveRibbonMeta[i];
-      const mat = this.waveRibbonMats[i];
-      const wave = 0.5 + 0.5 * Math.sin(time * 4.4 - meta.pathT * 10.5);
-      const baseOp = meta.isBoss ? 0.74 : meta.isCrow ? 0.5 : 0.66;
-      mat.opacity = baseOp + wave * 0.26;
-    }
-    for (let i = 0; i < this.waveChevrons.length; i++) {
-      const c = this.waveChevrons[i];
-      const base = 1.24 + Math.sin(time * 4.2 + i) * 0.14;
-      c.scale.setScalar(base);
-    }
+    // Static painted routes (no animation)
   }
 
   // ---------------------------------------------------------------------------
@@ -2564,6 +3121,11 @@ export class EffectsManager {
     this.validLinkMat?.dispose();
     this.washDiscTex.dispose();
     this.smokeDabTex.dispose();
+    for (const tex of this.routeDashTexs) {
+      tex.dispose();
+    }
+    this.routeChevronTex.dispose();
+    this.routeWashStripTex.dispose();
     this.acornBodyMat.dispose();
     this.acornCapMat.dispose();
     this.emberMat.dispose();

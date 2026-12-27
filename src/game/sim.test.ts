@@ -1438,4 +1438,80 @@ describe('Hearthlight v2.0 GameSim', () => {
     expect(sim.placeCardAt(cobbleSpot!)).toBe(true);
     expect(sim.grid[cobbleSpot!.y][cobbleSpot!.x].tileId).toBe('lantern_post');
   });
+
+  it('escalates recruit costs as the roster grows and applies difficulty Pacts', () => {
+    const sim = makeTestSim(7);
+    expect(sim.squads.length).toBe(2);
+    const thirdCost = sim.getRecruitCost('squirrel');
+    expect(thirdCost).toBe(13); // base 10 + 3 for 3rd squad
+
+    sim.berries = 30;
+    expect(sim.recruitSquad('squirrel')).toBe(true);
+    expect(sim.squads.length).toBe(3);
+    expect(sim.getRecruitCost('otter')).toBe(16); // base 8 + 8 for 4th squad
+
+    const baseRepair = sim.getRepairCost();
+    sim.setPacts(['costly_mending', 'deep_fog', 'lean_harvest', 'night_swarm']);
+    expect(sim.getRepairCost()).toBe(baseRepair + 2);
+    expect(sim.getSnapshot().activePacts).toHaveLength(4);
+  });
+
+  it('makes the first cobble_path each day free and emits FREE PATH! on dry tiles', () => {
+    const sim = makeTestSim(11);
+    const startPlacements = sim.placementsLeft;
+    const spot = findAdjacentEmptyDry(sim);
+    expect(spot).not.toBeNull();
+
+    sim.hand = [
+      { uid: 'free_p1', tileId: 'cobble_path', name: 'Cobble Path', shortDesc: '', cost: 0 },
+      { uid: 'paid_p2', tileId: 'cobble_path', name: 'Cobble Path', shortDesc: '', cost: 0 },
+    ];
+    sim.selectCard('free_p1');
+    expect(sim.placeCardAt(spot!)).toBe(true);
+    expect(sim.freePathUsedToday).toBe(true);
+    expect(sim.placementsLeft).toBe(startPlacements);
+
+    const events = sim.drainEvents();
+    expect(
+      events.some((e) => e.type === 'FLOATING_TEXT' && e.text === 'FREE PATH!'),
+    ).toBe(true);
+
+    const secondSpot = findAdjacentEmptyDry(sim);
+    expect(secondSpot).not.toBeNull();
+    sim.selectCard('paid_p2');
+    expect(sim.placeCardAt(secondSpot!)).toBe(true);
+    expect(sim.placementsLeft).toBe(startPlacements - 1);
+  });
+
+  it('applies Hearth Brazier healing aura and Beehive double-bee synergy near Berry Patch', () => {
+    const sim = makeTestSim(21);
+    const brazierPos: GridPos = { x: HEARTH_POS.x - 1, y: HEARTH_POS.y };
+    const hivePos: GridPos = { x: HEARTH_POS.x + 1, y: HEARTH_POS.y };
+    const berryPos: GridPos = { x: HEARTH_POS.x + 1, y: HEARTH_POS.y + 1 };
+
+    placeStructureDirect(sim, brazierPos, 'hearth_brazier');
+    placeStructureDirect(sim, hivePos, 'bee_hive');
+    placeStructureDirect(sim, berryPos, 'berry_patch');
+
+    expect(
+      getTileSynergies(sim.grid, sim.landmarks, hivePos, 'bee_hive').some(
+        (t) => t.id === 'berry_beehive',
+      ),
+    ).toBe(true);
+
+    const squad = sim.squads[0];
+    squad.pos = { x: brazierPos.x, y: brazierPos.y };
+    squad.currentTile = { ...brazierPos };
+    squad.hp = Math.floor(squad.maxHp * 0.5);
+    const hpBefore = squad.hp;
+
+    sim.ringDuskBell();
+    clearNightEnemiesAndQueue(sim);
+    injectEnemy(sim, { kind: 'crow', pos: { x: hivePos.x + 1, y: hivePos.y } });
+    advance(sim, 0.5);
+
+    expect(squad.hp).toBeGreaterThan(hpBefore);
+    const stings = sim.drainEvents().filter((e) => e.type === 'APIARY_STING');
+    expect(stings.length).toBeGreaterThanOrEqual(2);
+  });
 });

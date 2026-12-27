@@ -5200,6 +5200,37 @@ export function buildTileMesh(
       case 'bramble_hedge':
         hitGroup.add(buildBrambleHedgeProp(shared, rng));
         break;
+      case 'hearth_brazier': {
+        const brazier = buildLanternPostProp(shared, animRefs);
+        brazier.scale.set(1.18, 0.72, 1.18);
+        hitGroup.add(brazier);
+        break;
+      }
+      case 'bee_hive': {
+        const hive = new THREE.Group();
+        const post = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.16, 0.2, 0.14, 7),
+          new THREE.MeshStandardMaterial({ color: '#7A4F2C', roughness: 0.9 }),
+        );
+        post.position.y = 0.07;
+        hive.add(post);
+        const skepMat = new THREE.MeshStandardMaterial({ color: '#E0AA42', roughness: 0.78 });
+        const skepColors = [0.22, 0.18, 0.13];
+        skepColors.forEach((r, idx) => {
+          const ring = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.86, r, 0.12, 9), skepMat);
+          ring.position.y = 0.18 + idx * 0.11;
+          ring.castShadow = true;
+          hive.add(ring);
+        });
+        const hole = new THREE.Mesh(
+          new THREE.SphereGeometry(0.045, 7, 7),
+          new THREE.MeshBasicMaterial({ color: '#2B1D14' }),
+        );
+        hole.position.set(0, 0.24, 0.19);
+        hive.add(hole);
+        hitGroup.add(hive);
+        break;
+      }
       case 'cottage':
         hitGroup.add(buildCottageProp(shared, animRefs));
         break;
