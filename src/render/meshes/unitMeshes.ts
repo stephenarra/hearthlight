@@ -12,6 +12,7 @@ import { getGlowHaloTexture, getSoftShadowTexture } from '../textures';
 export interface CritterVisual {
   group: THREE.Group;
   flashMats: THREE.ShaderMaterial[];
+  eyeMats?: THREE.ShaderMaterial[];
   selectionRing?: THREE.Mesh;
   shieldDome?: THREE.Group;
   lanternLightBulb?: THREE.Mesh;
@@ -365,9 +366,9 @@ function buildHareCritter(
 
     const haloMat = new THREE.SpriteMaterial({
       map: getGlowHaloTexture(),
-      color: new THREE.Color('#FFB85C'),
+      color: new THREE.Color('#FFB14F'),
       transparent: true,
-      opacity: 0.4,
+      opacity: 0.21,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
@@ -699,6 +700,7 @@ export function buildEnemyVisual(shared: HearthlightUniforms, enemy: EnemyState)
   group.name = `enemy_${enemy.id}_${enemy.kind}`;
 
   const flashMats: THREE.ShaderMaterial[] = [];
+  const eyeMats: THREE.ShaderMaterial[] = [];
   const critterNodes: THREE.Group[] = [];
 
   const bodyMat = createHearthlightMaterial(shared, {
@@ -715,13 +717,21 @@ export function buildEnemyVisual(shared: HearthlightUniforms, enemy: EnemyState)
     color: '#46332D',
     isEnemy: true,
   });
-  const eyeColor = enemy.kind === 'crow' ? '#FFD166' : PALETTE.enemyEye;
+  const eyeColor =
+    enemy.kind === 'crow'
+      ? '#FFD166'
+      : enemy.kind === 'stoat_boss'
+        ? '#FF7E3D'
+        : enemy.kind === 'briarback_boss'
+          ? '#FFA94D'
+          : PALETTE.enemyEye;
   const eyeMat = createHearthlightMaterial(shared, {
     color: eyeColor,
     emissive: eyeColor,
     emissiveStrength: 1.55,
     alwaysLit: true,
   });
+  eyeMats.push(eyeMat);
   flashMats.push(bodyMat, cloakMat, woodMat);
 
   if (enemy.kind === 'weasel') {
@@ -819,6 +829,180 @@ export function buildEnemyVisual(shared: HearthlightUniforms, enemy: EnemyState)
     group.add(unit);
     critterNodes.push(unit);
     group.add(buildGroundShadowDisc(0.36, 0.4));
+  } else if (enemy.kind === 'stoat_boss') {
+    // THE LANTERN THIEF (~1.65x hulking hunched Stoat Sapper with tattered cloak & iron cage staff)
+    const unit = new THREE.Group();
+    const torso = makeMesh(new THREE.SphereGeometry(0.22, 12, 9), bodyMat, 0.022, '#120C1A');
+    torso.scale.set(1.18, 1.24, 1.0);
+    torso.position.set(0, 0.28, -0.02);
+    unit.add(torso);
+
+    // Tattered charcoal-violet mantle & ragged collar
+    const cloak = makeMesh(new THREE.ConeGeometry(0.32, 0.48, 8), cloakMat, 0.02, '#120C1A');
+    cloak.position.set(0, 0.28, -0.08);
+    cloak.rotation.x = 0.24;
+    unit.add(cloak);
+    const scarf = makeMesh(new THREE.TorusGeometry(0.18, 0.052, 7, 12), cloakMat, 0.016, '#120C1A');
+    scarf.rotation.x = Math.PI * 0.5;
+    scarf.position.y = 0.46;
+    unit.add(scarf);
+
+    // Hunched scarred head & fierce red-amber eyes
+    const head = makeMesh(new THREE.SphereGeometry(0.145, 10, 8), bodyMat, 0.018, '#120C1A');
+    head.position.set(0, 0.54, 0.08);
+    unit.add(head);
+    const hood = makeMesh(new THREE.ConeGeometry(0.185, 0.24, 7), cloakMat, 0.015, '#120C1A');
+    hood.position.set(0, 0.61, 0.03);
+    hood.rotation.x = -0.35;
+    unit.add(hood);
+    for (const s of [-1, 1]) {
+      const ear = makeMesh(new THREE.SphereGeometry(0.04, 6, 5), bodyMat, 0.01, '#120C1A');
+      ear.position.set(s * 0.115, 0.64, 0.03);
+      unit.add(ear);
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.032, 7, 5), eyeMat);
+      eye.position.set(s * 0.06, 0.545, 0.195);
+      unit.add(eye);
+    }
+
+    // Iron hook staff carrying a stolen glowing amber lantern cage!
+    const ironMat = createHearthlightMaterial(shared, { color: '#2F2C38', isEnemy: true });
+    flashMats.push(ironMat);
+    const staff = new THREE.Group();
+    staff.position.set(0.28, 0.30, 0.12);
+    staff.rotation.set(0.32, 0, -0.18);
+    const pole = makeMesh(new THREE.CylinderGeometry(0.02, 0.028, 0.92, 6), ironMat, 0.01, '#120C1A');
+    pole.position.y = 0.22;
+    staff.add(pole);
+    const hook = makeMesh(new THREE.TorusGeometry(0.11, 0.02, 6, 12, Math.PI * 1.15), ironMat, 0.008, '#120C1A');
+    hook.position.set(0.08, 0.68, 0);
+    hook.rotation.z = -0.3;
+    staff.add(hook);
+
+    // Dangling captured ember cage
+    const stolenGlowMat = createHearthlightMaterial(shared, {
+      color: '#FFD07B',
+      emissive: '#FF8C2E',
+      emissiveStrength: 1.45,
+      alwaysLit: true,
+    });
+    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.075, 1), stolenGlowMat);
+    core.position.set(0.17, 0.54, 0);
+    staff.add(core);
+    const cage = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.095, 0.09, 0.16, 6, 1, true),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color('#22192B'), wireframe: true })
+    );
+    cage.position.set(0.17, 0.54, 0);
+    cage.raycast = () => {};
+    staff.add(cage);
+    const cageHalo = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: getGlowHaloTexture(),
+        color: new THREE.Color('#FFB14F'),
+        transparent: true,
+        opacity: 0.28,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    cageHalo.position.set(0.17, 0.54, 0);
+    cageHalo.scale.set(0.68, 0.68, 1);
+    cageHalo.raycast = () => {};
+    cageHalo.userData.sharedTexture = true;
+    (cageHalo.material as THREE.SpriteMaterial).userData.sharedTexture = true;
+    staff.add(cageHalo);
+
+    unit.add(staff);
+    unit.scale.setScalar(1.32);
+    group.add(unit);
+    critterNodes.push(unit);
+    group.add(buildGroundShadowDisc(0.58, 0.48));
+  } else if (enemy.kind === 'briarback_boss') {
+    // THE PALE STAG (~1.95x towering skeletal-antlered woodland stag woven with dark bramble vines)
+    const unit = new THREE.Group();
+    const boneMat = createHearthlightMaterial(shared, { color: '#D9D1C0', inkBias: 0.22 });
+    const briarMat = createHearthlightMaterial(shared, { color: '#2F2138', isEnemy: true, inkBias: 0.26 });
+    const runeMat = createHearthlightMaterial(shared, {
+      color: '#FF9E44',
+      emissive: '#FF6A2B',
+      emissiveStrength: 1.6,
+      alwaysLit: true,
+    });
+    flashMats.push(boneMat, briarMat);
+    eyeMats.push(runeMat);
+
+    // Tall gaunt stag body
+    const body = makeMesh(new THREE.CapsuleGeometry(0.18, 0.42, 6, 10), bodyMat, 0.022, '#120C1A');
+    body.rotation.x = Math.PI * 0.5;
+    body.position.set(0, 0.62, -0.02);
+    unit.add(body);
+
+    // Glowing ember chest rune
+    const rune = new THREE.Mesh(new THREE.OctahedronGeometry(0.085, 0), runeMat);
+    rune.scale.set(0.75, 1.35, 0.45);
+    rune.position.set(0, 0.66, 0.34);
+    unit.add(rune);
+
+    // Four spindly hooved legs
+    const legCoords: Array<[number, number]> = [
+      [-0.14, 0.20],
+      [0.14, 0.20],
+      [-0.15, -0.22],
+      [0.15, -0.22],
+    ];
+    for (const [lx, lz] of legCoords) {
+      const leg = makeMesh(new THREE.CylinderGeometry(0.036, 0.024, 0.58, 6), bodyMat, 0.014, '#120C1A');
+      leg.position.set(lx, 0.29, lz);
+      unit.add(leg);
+    }
+
+    // Arching briar vines wrapped across its back
+    for (let v = 0; v < 3; v++) {
+      const vine = makeMesh(new THREE.TorusGeometry(0.24 + v * 0.02, 0.022, 5, 14, Math.PI * 1.1), briarMat, 0.01, '#120C1A');
+      vine.position.set(0, 0.65, -0.14 + v * 0.16);
+      vine.rotation.z = (v - 1) * 0.25;
+      unit.add(vine);
+    }
+
+    // Graceful tall neck & pale skull head
+    const neck = makeMesh(new THREE.CylinderGeometry(0.085, 0.135, 0.52, 8), bodyMat, 0.018, '#120C1A');
+    neck.position.set(0, 0.92, 0.26);
+    neck.rotation.x = 0.28;
+    unit.add(neck);
+
+    const skull = makeMesh(new THREE.ConeGeometry(0.115, 0.30, 7), boneMat, 0.016, '#120C1A');
+    skull.rotation.x = Math.PI * 0.55;
+    skull.position.set(0, 1.14, 0.42);
+    unit.add(skull);
+
+    for (const s of [-1, 1]) {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.032, 6, 5), eyeMat);
+      eye.position.set(s * 0.068, 1.16, 0.42);
+      unit.add(eye);
+
+      // Towering branching skeletal antlers
+      const mainBeam = makeMesh(new THREE.CylinderGeometry(0.018, 0.032, 0.62, 6), boneMat, 0.012, '#120C1A');
+      mainBeam.position.set(s * 0.18, 1.44, 0.30);
+      mainBeam.rotation.z = -s * 0.52;
+      mainBeam.rotation.x = -0.22;
+      unit.add(mainBeam);
+
+      for (const [ty, tx, rz] of [
+        [1.42, 0.30, -0.88],
+        [1.56, 0.36, -0.45],
+        [1.64, 0.22, 0.12],
+      ] as Array<[number, number, number]>) {
+        const tine = makeMesh(new THREE.ConeGeometry(0.022, 0.26, 5), boneMat, 0.009, '#120C1A');
+        tine.position.set(s * tx, ty, 0.28);
+        tine.rotation.z = s * rz;
+        unit.add(tine);
+      }
+    }
+
+    unit.scale.setScalar(1.22);
+    group.add(unit);
+    critterNodes.push(unit);
+    group.add(buildGroundShadowDisc(0.72, 0.52));
   } else {
     // 'crow' — sweeping raven with articulated left/right wings!
     const beakMat = createHearthlightMaterial(shared, { color: '#E0B24C', alwaysLit: true });
@@ -896,7 +1080,16 @@ export function buildEnemyVisual(shared: HearthlightUniforms, enemy: EnemyState)
     group.add(buildGroundShadowDisc(0.26, 0.3));
   }
 
-  const hpBarY = enemy.kind === 'stoat' ? 0.78 : enemy.kind === 'crow' ? 1.38 : 0.56;
+  const hpBarY =
+    enemy.kind === 'briarback_boss'
+      ? 2.25
+      : enemy.kind === 'stoat_boss'
+        ? 1.25
+        : enemy.kind === 'stoat'
+          ? 0.78
+          : enemy.kind === 'crow'
+            ? 1.38
+            : 0.56;
   const hpBar = makeHpBar(hpBarY, false);
   group.add(hpBar.sprite);
   group.userData.hpBar = hpBar;
@@ -904,7 +1097,23 @@ export function buildEnemyVisual(shared: HearthlightUniforms, enemy: EnemyState)
   group.userData.phase = (enemy.id.charCodeAt(0) * 1.37 + enemy.id.length * 0.83) % (Math.PI * 2);
   group.userData.slowTinted = false;
 
-  const hitBox = makeHitBox(enemy.kind === 'stoat' ? 0.42 : 0.34, enemy.kind === 'crow' ? 1.35 : 0.65, {
+  const hitR =
+    enemy.kind === 'briarback_boss'
+      ? 0.72
+      : enemy.kind === 'stoat_boss'
+        ? 0.58
+        : enemy.kind === 'stoat'
+          ? 0.42
+          : 0.34;
+  const hitH =
+    enemy.kind === 'briarback_boss'
+      ? 2.1
+      : enemy.kind === 'stoat_boss'
+        ? 1.25
+        : enemy.kind === 'crow'
+          ? 1.35
+          : 0.65;
+  const hitBox = makeHitBox(hitR, hitH, {
     enemyId: enemy.id,
   });
   group.add(hitBox);
@@ -912,6 +1121,7 @@ export function buildEnemyVisual(shared: HearthlightUniforms, enemy: EnemyState)
   return {
     group,
     flashMats,
+    eyeMats,
     critterNodes,
     hitBox,
   };
@@ -954,8 +1164,8 @@ export function updateSquadVisual(
     if (lanternHalo.visible) {
       const flicker = 0.92 + Math.sin(time * 7.8 + squad.pos.x * 2.1) * 0.08;
       const strength = (0.28 + nightFactor * 0.72) * flicker;
-      (lanternHalo.material as THREE.SpriteMaterial).opacity = 0.42 * strength;
-      const sc = (0.66 + nightFactor * 0.28) * (0.95 + flicker * 0.05);
+      (lanternHalo.material as THREE.SpriteMaterial).opacity = 0.22 * strength;
+      const sc = (0.62 + nightFactor * 0.24) * (0.95 + flicker * 0.05);
       lanternHalo.scale.set(sc, sc, 1);
     }
   }
@@ -974,12 +1184,18 @@ export function updateSquadVisual(
     }
   }
 
-  // Badger Oak Shieldwall dome
+  // Badger Oak Shieldwall dome (smooth pop-in)
   if (shieldDome) {
-    shieldDome.visible = squad.shieldwallActive && !squad.isKnockedOut;
+    const active = squad.shieldwallActive && !squad.isKnockedOut;
+    const prevScale = (shieldDome.userData.popScale as number) ?? 0;
+    const targetScale = active ? 1 : 0;
+    const popAlpha = 1 - Math.exp(-14 * Math.min(0.1, Math.max(0.001, dt)));
+    const nextScale = prevScale + (targetScale - prevScale) * popAlpha;
+    shieldDome.userData.popScale = nextScale;
+    shieldDome.visible = nextScale > 0.03;
     if (shieldDome.visible) {
       shieldDome.rotation.y = time * 0.85;
-      const pulse = 0.96 + Math.sin(time * 6.0) * 0.04;
+      const pulse = nextScale * (0.96 + Math.sin(time * 6.0) * 0.04);
       shieldDome.scale.setScalar(pulse);
     }
   }
@@ -1043,7 +1259,7 @@ export function updateSquadVisual(
 }
 
 export function updateEnemyVisual(vis: CritterVisual, enemy: EnemyState, time: number): void {
-  const { group, flashMats, critterNodes } = vis;
+  const { group, flashMats, eyeMats, critterNodes } = vis;
   const phase = (group.userData.phase as number) ?? 0;
 
   group.rotation.y = enemy.facingAngle;
@@ -1051,6 +1267,7 @@ export function updateEnemyVisual(vis: CritterVisual, enemy: EnemyState, time: n
   // Hit flash + chill slow tint
   const flash = Math.min(1, Math.max(0, enemy.hitFlashTimer * 6.5));
   const isSlowed = enemy.slowTimer > 0;
+  const isStunned = Boolean(enemy.stunTimer && enemy.stunTimer > 0);
   for (let i = 0; i < flashMats.length; i++) {
     const m = flashMats[i];
     m.uniforms.uFlash.value = flash;
@@ -1060,37 +1277,56 @@ export function updateEnemyVisual(vis: CritterVisual, enemy: EnemyState, time: n
   }
   group.userData.slowTinted = isSlowed;
 
+  // Dim & pulse enemy eyes while stunned
+  if (eyeMats) {
+    const eyeGlow = isStunned ? 0.55 + Math.sin(time * 12.0 + phase) * 0.35 : 1.55;
+    for (const em of eyeMats) {
+      em.uniforms.uEmissiveStrength.value = eyeGlow;
+    }
+  }
+
   const atk = enemy.attackAnimTimer > 0 ? Math.sin(Math.min(1, enemy.attackAnimTimer * 5.0) * Math.PI) : 0;
+  const dizzyZ = isStunned ? Math.sin(time * 11.0 + phase) * 0.24 : 0;
+  const dizzyX = isStunned ? Math.cos(time * 9.0 + phase) * 0.14 : 0;
 
   if (enemy.kind === 'crow') {
     const crowBody = group.userData.crowBody as THREE.Group | undefined;
     if (crowBody) {
       crowBody.position.y = 1.05 + Math.sin(time * 4.8 + phase) * 0.09 - atk * 0.18;
-      crowBody.rotation.x = 0.12 + atk * 0.35;
+      crowBody.rotation.set(0.12 + atk * 0.35 + dizzyX, 0, dizzyZ);
     }
     if (critterNodes.length >= 2) {
-      const flap = Math.sin(time * 13.5 + phase) * 0.62;
+      const flap = isStunned ? Math.sin(time * 4.5 + phase) * 0.2 : Math.sin(time * 13.5 + phase) * 0.62;
       critterNodes[0].rotation.z = flap;
       critterNodes[1].rotation.z = -flap;
     }
-  } else if (enemy.kind === 'stoat') {
+  } else if (enemy.kind === 'stoat' || enemy.kind === 'stoat_boss') {
     const unit = critterNodes[0];
     if (unit) {
-      const rate = isSlowed ? 3.5 : 5.5;
-      const stomp = Math.abs(Math.sin(time * rate + phase)) * 0.065;
-      const lumber = Math.sin(time * rate + phase) * 0.1;
+      const rate = isStunned ? 0 : isSlowed ? 3.5 : enemy.kind === 'stoat_boss' ? 4.6 : 5.5;
+      const stomp = isStunned ? 0 : Math.abs(Math.sin(time * rate + phase)) * 0.065;
+      const lumber = isStunned ? 0 : Math.sin(time * rate + phase) * 0.1;
       unit.position.set(0, stomp, atk * 0.18);
-      unit.rotation.set(atk * 0.25, 0, lumber);
+      unit.rotation.set(atk * 0.25 + dizzyX, 0, lumber + dizzyZ);
+    }
+  } else if (enemy.kind === 'briarback_boss') {
+    const unit = critterNodes[0];
+    if (unit) {
+      const rate = isStunned ? 0 : isSlowed ? 2.4 : 3.4;
+      const stride = isStunned ? 0 : Math.abs(Math.sin(time * rate + phase)) * 0.055;
+      const sway = isStunned ? 0 : Math.sin(time * rate + phase) * 0.06;
+      unit.position.set(0, stride, atk * 0.22);
+      unit.rotation.set(atk * 0.18 + dizzyX * 0.6, 0, sway + dizzyZ * 0.6);
     }
   } else {
     // Weasel brisk hop & waddle
     const unit = critterNodes[0];
     if (unit) {
-      const rate = isSlowed ? 6.0 : 10.5;
-      const hop = Math.abs(Math.sin(time * rate + phase)) * 0.09;
-      const waddle = Math.sin(time * rate + phase) * 0.14;
+      const rate = isStunned ? 0 : isSlowed ? 6.0 : 10.5;
+      const hop = isStunned ? 0 : Math.abs(Math.sin(time * rate + phase)) * 0.09;
+      const waddle = isStunned ? 0 : Math.sin(time * rate + phase) * 0.14;
       unit.position.set(0, hop, atk * 0.16);
-      unit.rotation.set(atk * 0.28, 0, waddle);
+      unit.rotation.set(atk * 0.28 + dizzyX, 0, waddle + dizzyZ);
     }
   }
 

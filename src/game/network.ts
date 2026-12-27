@@ -1,6 +1,7 @@
 import {
   GRID_SIZE,
   HEARTH_POS,
+  LANTERN_LIGHT_RADIUS,
   MAX_LIGHTS,
   TETHER_RANGE,
   gridDist,
@@ -9,6 +10,7 @@ import {
   tileKey,
 } from './constants';
 import type {
+  CardTileKind,
   GridPos,
   LandmarkNode,
   LightSource,
@@ -75,6 +77,8 @@ export function recomputeNetwork(
   landmarks: LandmarkNode[],
   prevTethers: TetherEdge[],
   nowTime: number,
+  tetherRange: number = TETHER_RANGE,
+  lightRadiusMultiplier: number = 1.0,
 ): NetworkUpdateResult {
   // 1. Reset network flags and gather active relay nodes.
   const relayNodes: TileNode[] = [];
@@ -89,12 +93,12 @@ export function recomputeNetwork(
     }
   }
 
-  // 2. Build relay adjacency within TETHER_RANGE (with float epsilon).
+  // 2. Build relay adjacency within tetherRange (with float epsilon).
   const adj = new Map<string, TileNode[]>();
   for (const node of relayNodes) {
     adj.set(tileKey(node.gridPos.x, node.gridPos.y), []);
   }
-  const maxTetherDist = TETHER_RANGE + TETHER_EPS;
+  const maxTetherDist = tetherRange + TETHER_EPS;
   for (let i = 0; i < relayNodes.length; i++) {
     const a = relayNodes[i];
     const keyA = tileKey(a.gridPos.x, a.gridPos.y);
@@ -165,7 +169,10 @@ export function recomputeNetwork(
         continue;
       }
       for (const relay of connectedRelayTiles) {
-        if (gridDist(tile.gridPos, relay.gridPos) <= relay.baseLightRadius + TILE_LIGHT_EPS) {
+        if (
+          gridDist(tile.gridPos, relay.gridPos) <=
+          relay.baseLightRadius * lightRadiusMultiplier + TILE_LIGHT_EPS
+        ) {
           tile.isConnectedToHearth = true;
           break;
         }
@@ -180,7 +187,8 @@ export function recomputeNetwork(
     const wasLit = landmark.isLit;
     const nowLit = connectedRelayTiles.some(
       (relay) =>
-        gridDist(landmark.gridPos, relay.gridPos) <= relay.baseLightRadius + LANDMARK_LIGHT_EPS,
+        gridDist(landmark.gridPos, relay.gridPos) <=
+        relay.baseLightRadius * lightRadiusMultiplier + LANDMARK_LIGHT_EPS,
     );
     landmark.isLit = nowLit;
     if (!wasLit && nowLit) {
@@ -289,6 +297,7 @@ export function computeLightSources(
   grid: TileNode[][],
   squads: SquadState[],
   landmarks?: LandmarkNode[],
+  lightRadiusMultiplier: number = 1.0,
 ): LightSource[] {
   const sources: LightSource[] = [];
 
@@ -302,7 +311,7 @@ export function computeLightSources(
           x: world.x,
           y: heightY,
           z: world.z,
-          radius: tile.currentLightRadius,
+          radius: tile.currentLightRadius * lightRadiusMultiplier,
           intensity,
         });
       } else if (!landmarks && tile.landmarkId !== undefined && tile.isConnectedToHearth) {
@@ -311,7 +320,7 @@ export function computeLightSources(
           x: world.x,
           y: tile.elevation + 0.7,
           z: world.z,
-          radius: LANDMARK_LIT_RADIUS,
+          radius: LANDMARK_LIT_RADIUS * lightRadiusMultiplier,
           intensity: 0.92,
         });
       }
@@ -328,7 +337,7 @@ export function computeLightSources(
         x: world.x,
         y: tile.elevation + 0.7,
         z: world.z,
-        radius: LANDMARK_LIT_RADIUS,
+        radius: LANDMARK_LIT_RADIUS * lightRadiusMultiplier,
         intensity: 0.92,
       });
     }
@@ -416,4 +425,46 @@ export function getLightCoverageAt(
   }
 
   return Math.max(0, Math.min(1, maxCoverage));
+}
+
+/**
+ * Previews which connected relay nodes would tether to a newly placed Lantern Post
+ * and which currently dormant landmarks would be illuminated by it.
+ */
+export function previewPlacementLinks(
+  grid: TileNode[][],
+  landmarks: LandmarkNode[],
+  pos: GridPos,
+  tileId: CardTileKind,
+  tetherRange: number = TETHER_RANGE,
+): { neighborPositions: GridPos[]; wouldLightLandmarks: string[] } {
+  if (tileId !== 'lantern_post' || !isInBounds(pos.x, pos.y)) {
+    return { neighborPositions: [], wouldLightLandmarks: [] };
+  }
+
+  const maxTetherDist = tetherRange + TETHER_EPS;
+  const neighborPositions: GridPos[] = [];
+
+  for (let y = 0; y < GRID_SIZE; y++) {
+    for (let x = 0; x < GRID_SIZE; x++) {
+      const tile = grid[y][x];
+      if (!tile.isConnectedToHearth || !isLightSourceNode(tile)) continue;
+      if (tile.gridPos.x === pos.x && tile.gridPos.y === pos.y) continue;
+      if (gridDist(pos, tile.gridPos) <= maxTetherDist) {
+        neighborPositions.push({ x, y });
+      }
+    }
+  }
+
+  const wouldLightLandmarks: string[] = [];
+  if (neighborPositions.length > 0) {
+    for (const lm of landmarks) {
+      if (lm.isLit) continue;
+      if (gridDist(pos, lm.gridPos) <= LANTERN_LIGHT_RADIUS + LANDMARK_LIGHT_EPS) {
+        wouldLightLandmarks.push(lm.name);
+      }
+    }
+  }
+
+  return { neighborPositions, wouldLightLandmarks };
 }

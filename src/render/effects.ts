@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {
   BELFRY_RANGE,
   GRID_SIZE,
+  HEARTH_POS,
   LANTERN_LIGHT_RADIUS,
   PALETTE,
   TETHER_RANGE,
@@ -12,8 +13,10 @@ import {
 import type {
   CardTileKind,
   GridPos,
+  LandmarkNode,
   LightSource,
   Projectile,
+  SquadState,
   TetherEdge,
   TileNode,
   WavePlan,
@@ -89,8 +92,46 @@ interface EmberItem {
   phase: number;
 }
 
+interface PollenMote {
+  mesh: THREE.Mesh;
+  baseX: number;
+  baseY: number;
+  baseZ: number;
+  phase: number;
+  speed: number;
+  driftR: number;
+}
+
+interface BerryOrbItem {
+  mesh: THREE.Mesh;
+  from: THREE.Vector3;
+  to: THREE.Vector3;
+  age: number;
+  life: number;
+  delay: number;
+  arcH: number;
+}
+
+interface DuskBirdItem {
+  group: THREE.Group;
+  wingL: THREE.Mesh;
+  wingR: THREE.Mesh;
+  vel: THREE.Vector3;
+  age: number;
+  life: number;
+  flapSpeed: number;
+  phase: number;
+}
+
+interface StingBeamItem {
+  line: THREE.Line;
+  age: number;
+  life: number;
+}
+
 const MAX_FIREFLIES = 28;
-const MAX_SMOKE = 12;
+const MAX_POLLEN = 22;
+const MAX_SMOKE = 18;
 const MAX_EMBERS = 18;
 const MAX_SPARKS = 64;
 const ACORN_TRAIL_BEADS = 6;
@@ -116,18 +157,28 @@ export class EffectsManager {
   private smokeSpawnAccum = 0;
   private embers: EmberItem[] = [];
   private emberSpawnAccum = 0;
+  private cottageSmokeAccum = 0;
   private fireflies: FireflyItem[] = [];
+  private pollenMotes: PollenMote[] = [];
+  private berryOrbs: BerryOrbItem[] = [];
+  private duskBirds: DuskBirdItem[] = [];
+  private stingBeams: StingBeamItem[] = [];
 
   private wavePlanKey = '';
   private waveRibbonMats: THREE.MeshBasicMaterial[] = [];
-  private waveRibbonMeta: Array<{ mesh: THREE.Mesh; pathT: number; isCrow: boolean }> = [];
+  private waveRibbonMeta: Array<{ mesh: THREE.Mesh; pathT: number; isCrow: boolean; isBoss: boolean }> = [];
   private waveChevrons: THREE.Mesh[] = [];
+  private waveBadgeTextures: THREE.CanvasTexture[] = [];
+  private previewPulseMats: THREE.LineBasicMaterial[] = [];
 
   // Shared tiny geometries for burst particles / projectiles
   private sparkGeo = new THREE.OctahedronGeometry(0.055, 0);
   private smokeGeo = new THREE.SphereGeometry(0.085, 7, 6);
   private emberGeo = new THREE.OctahedronGeometry(0.024, 0);
   private fireflyGeo = new THREE.SphereGeometry(0.032, 6, 5);
+  private pollenGeo = new THREE.SphereGeometry(0.028, 5, 4);
+  private berryOrbGeo = new THREE.SphereGeometry(0.075, 8, 7);
+  private birdWingGeo = new THREE.BoxGeometry(0.11, 0.012, 0.045);
   private acornBodyGeo = new THREE.SphereGeometry(0.068, 7, 6);
   private acornCapGeo = new THREE.CylinderGeometry(0.072, 0.052, 0.04, 7);
   private trailBeadGeo = new THREE.SphereGeometry(0.026, 5, 4);
@@ -149,6 +200,24 @@ export class EffectsManager {
     opacity: 0.0,
     depthWrite: false,
   });
+  private pollenMat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color('#FFF5D6'),
+    transparent: true,
+    opacity: 0.55,
+    depthWrite: false,
+  });
+  private berryOrbMat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color('#E86842'),
+    transparent: true,
+    opacity: 0.95,
+    depthWrite: false,
+  });
+  private birdMat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color('#2B1E16'),
+    transparent: true,
+    opacity: 0.92,
+    depthWrite: false,
+  });
 
   // Reusable placement preview objects
   private ghostGroup = new THREE.Group();
@@ -156,9 +225,11 @@ export class EffectsManager {
   private ghostFill: THREE.Mesh;
   private radiusRingGroup = new THREE.Group();
   private previewTetherGroup = new THREE.Group();
+  private abilityArcGroup = new THREE.Group();
   private moveHoverRing: THREE.Mesh;
 
   private lastPreviewKey = '';
+  private lastAbilityKey = '';
 
   constructor() {
     this.group.name = 'effects_manager';
@@ -213,7 +284,13 @@ export class EffectsManager {
     this.moveHoverRing.visible = false;
     this.moveHoverRing.raycast = () => {};
 
-    this.previewLayer.add(this.ghostGroup, this.radiusRingGroup, this.previewTetherGroup, this.moveHoverRing);
+    this.previewLayer.add(
+      this.ghostGroup,
+      this.radiusRingGroup,
+      this.previewTetherGroup,
+      this.abilityArcGroup,
+      this.moveHoverRing
+    );
 
     // Build per-bead fading cream trail materials for acorn arcs
     for (let i = 0; i < ACORN_TRAIL_BEADS; i++) {
@@ -241,6 +318,30 @@ export class EffectsManager {
         orbitR: 0.35 + (i % 4) * 0.32,
         baseY: 0.45 + (i % 3) * 0.18,
         sourceIdx: i,
+      });
+    }
+
+    // Pre-allocate daytime floating pollen motes
+    for (let i = 0; i < MAX_POLLEN; i++) {
+      const m = new THREE.Mesh(this.pollenGeo, this.pollenMat);
+      m.userData.sharedGeometry = true;
+      m.userData.sharedMaterial = true;
+      m.raycast = () => {};
+      const angle = (i / MAX_POLLEN) * Math.PI * 2 + (i % 3) * 0.41;
+      const dist = 1.0 + (i % 5) * 0.85;
+      const baseX = Math.cos(angle) * dist;
+      const baseZ = Math.sin(angle) * dist;
+      const baseY = 0.5 + (i % 4) * 0.28;
+      m.position.set(baseX, baseY, baseZ);
+      this.ambientLayer.add(m);
+      this.pollenMotes.push({
+        mesh: m,
+        baseX,
+        baseY,
+        baseZ,
+        phase: i * 1.13,
+        speed: 0.32 + (i % 4) * 0.1,
+        driftR: 0.28 + (i % 3) * 0.18,
       });
     }
   }
@@ -455,36 +556,107 @@ export class EffectsManager {
   // 2. Incoming Wave Preview Trails (Ribbon Dashes + Chevrons, DAY_PHASE)
   // ---------------------------------------------------------------------------
 
+  private createSpawnBadgeSprite(label: string, isBoss: boolean): { sprite: THREE.Sprite; texture: THREE.CanvasTexture } {
+    const canvas = document.createElement('canvas');
+    canvas.width = 160;
+    canvas.height = 56;
+    const ctx = canvas.getContext('2d')!;
+    ctx.clearRect(0, 0, 160, 56);
+
+    // Parchment pill with ink border
+    const r = 16;
+    const x = 10;
+    const y = 8;
+    const w = 140;
+    const h = 40;
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+
+    ctx.fillStyle = isBoss ? '#5B2B78' : '#F4E8D1';
+    ctx.fill();
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = isBoss ? '#F2C14E' : '#2B1E16';
+    ctx.stroke();
+
+    ctx.font = 'bold 24px Georgia, serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = isBoss ? '#FFF1C9' : '#2B1E16';
+    ctx.fillText(label, 80, 29);
+
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.NoColorSpace;
+    texture.minFilter = THREE.LinearFilter;
+    const mat = new THREE.SpriteMaterial({
+      map: texture,
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+    });
+    const sprite = new THREE.Sprite(mat);
+    sprite.scale.set(1.15, 0.4, 1);
+    sprite.renderOrder = 30;
+    sprite.raycast = () => {};
+    return { sprite, texture };
+  }
+
   public updateWavePreviews(plan: WavePlan, grid: TileNode[][], visible: boolean, time: number): void {
     this.waveLayer.visible = visible;
     if (!visible) return;
 
-    const key = `${plan.day}|${plan.groups.map((g) => `${g.spawnTile.x},${g.spawnTile.y}:${Object.keys(g.enemyCounts).join('')}`).join(';')}`;
+    const key = `${plan.day}|${plan.groups
+      .map((g) => {
+        const counts = Object.entries(g.enemyCounts)
+          .map(([k, v]) => `${k}:${v}`)
+          .join(',');
+        return `${g.spawnTile.x},${g.spawnTile.y}:${counts}`;
+      })
+      .join(';')}`;
+
     if (key !== this.wavePlanKey) {
       this.wavePlanKey = key;
+      for (const tex of this.waveBadgeTextures) {
+        tex.dispose();
+      }
+      this.waveBadgeTextures = [];
       this.clearGroup(this.waveLayer);
       this.waveRibbonMats = [];
       this.waveRibbonMeta = [];
       this.waveChevrons = [];
 
+      // Tip points to -Y so after rotation.x = -PI/2 it points toward +Z.
+      // With rotation.order = 'YXZ' and rotation.y = Math.atan2(tan.x, tan.z),
+      // (0, 0, +1) rotates strictly forward along (tan.x, 0, tan.z)!
       const chevronShape = new THREE.Shape();
-      chevronShape.moveTo(0, 0.22);
-      chevronShape.lineTo(0.18, -0.08);
-      chevronShape.lineTo(0.09, -0.14);
-      chevronShape.lineTo(0, 0.02);
-      chevronShape.lineTo(-0.09, -0.14);
-      chevronShape.lineTo(-0.18, -0.08);
+      chevronShape.moveTo(0, -0.22);
+      chevronShape.lineTo(0.18, 0.08);
+      chevronShape.lineTo(0.09, 0.14);
+      chevronShape.lineTo(0, -0.02);
+      chevronShape.lineTo(-0.09, 0.14);
+      chevronShape.lineTo(-0.18, 0.08);
       chevronShape.closePath();
 
       for (const grp of plan.groups) {
         const spawnW = gridToWorld(grp.spawnTile.x, grp.spawnTile.y);
         const spawnY = this.getTileTopY(grid, grp.spawnTile.x, grp.spawnTile.y);
+        const hasStoatBoss = (grp.enemyCounts.stoat_boss ?? 0) > 0;
+        const hasStagBoss = (grp.enemyCounts.briarback_boss ?? 0) > 0;
+        const hasBoss = hasStoatBoss || hasStagBoss;
 
-        // Flat bold red chevron arrowhead on spawn edge tile
+        // Flat bold chevron arrowhead on spawn edge tile pointing inward toward Hearth
         const spawnArrowMat = new THREE.MeshBasicMaterial({
-          color: new THREE.Color('#B84A39'),
+          color: new THREE.Color(hasBoss ? '#8E2B4E' : '#B84A39'),
           transparent: true,
-          opacity: 0.92,
+          opacity: 0.94,
           side: THREE.DoubleSide,
           depthWrite: false,
         });
@@ -493,13 +665,30 @@ export class EffectsManager {
         const dz = -spawnW.z;
         const len = Math.hypot(dx, dz) || 1;
         chevron.position.set(spawnW.x, spawnY + 0.09, spawnW.z);
+        chevron.rotation.order = 'YXZ';
+        chevron.rotation.y = Math.atan2(dx / len, dz / len);
         chevron.rotation.x = -Math.PI * 0.5;
-        chevron.rotation.z = -Math.atan2(dx / len, dz / len) + Math.PI;
-        chevron.scale.setScalar(1.35);
+        chevron.scale.setScalar(hasBoss ? 1.62 : 1.35);
         chevron.renderOrder = 11;
         chevron.raycast = () => {};
         this.waveLayer.add(chevron);
         this.waveChevrons.push(chevron);
+
+        // Diegetic spawn-edge warning badge (e.g. "×6", "×6 · 2", or "BOSS!")
+        const groundCount = (grp.enemyCounts.weasel ?? 0) + (grp.enemyCounts.stoat ?? 0);
+        const crowCount = grp.enemyCounts.crow ?? 0;
+        let badgeLabel = `×${groundCount}`;
+        if (hasBoss) {
+          badgeLabel = 'BOSS!';
+        } else if (groundCount > 0 && crowCount > 0) {
+          badgeLabel = `×${groundCount} · ${crowCount}`;
+        } else if (crowCount > 0) {
+          badgeLabel = `×${crowCount}`;
+        }
+        const badge = this.createSpawnBadgeSprite(badgeLabel, hasBoss);
+        badge.sprite.position.set(spawnW.x, spawnY + 0.72, spawnW.z);
+        this.waveLayer.add(badge.sprite);
+        this.waveBadgeTextures.push(badge.texture);
 
         // Ground-hugging quad ribbon dashes per enemy kind
         const kinds = Object.keys(grp.previewPaths) as Array<keyof typeof grp.previewPaths>;
@@ -508,22 +697,29 @@ export class EffectsManager {
           if (!path || path.length < 2) continue;
 
           const isCrow = kind === 'crow';
+          const isBoss = kind === 'stoat_boss' || kind === 'briarback_boss';
           const pts = path.map((p, idx) => {
             const w = gridToWorld(p.x, p.y);
             const t = idx / (path.length - 1);
             const y = isCrow
               ? 0.92 + Math.sin(t * Math.PI) * 0.34
-              : this.getTileTopY(grid, p.x, p.y) + 0.065;
+              : this.getTileTopY(grid, p.x, p.y) + (isBoss ? 0.08 : 0.065);
             return new THREE.Vector3(w.x, y, w.z);
           });
 
           const curve = new THREE.CatmullRomCurve3(pts);
           const totalLen = Math.max(0.5, curve.getLength());
-          const dashStep = 0.58;
+          const dashStep = isBoss ? 0.62 : 0.58;
           const dashCount = Math.max(2, Math.floor(totalLen / dashStep));
-          const fillHex = isCrow ? '#7D4D8A' : '#B84A39';
-          const dashW = isCrow ? 0.09 : 0.12;
-          const dashL = isCrow ? 0.28 : 0.32;
+          const fillHex = isBoss
+            ? kind === 'stoat_boss'
+              ? '#8E2B4E'
+              : '#5B2B78'
+            : isCrow
+              ? '#7D4D8A'
+              : '#B84A39';
+          const dashW = isBoss ? 0.15 : isCrow ? 0.09 : 0.12;
+          const dashL = isBoss ? 0.36 : isCrow ? 0.28 : 0.32;
 
           for (let i = 0; i < dashCount; i++) {
             const u = Math.min(0.96, (i + 0.35) / dashCount);
@@ -531,16 +727,16 @@ export class EffectsManager {
             const tan = curve.getTangentAt(u);
             const yaw = Math.atan2(tan.x, tan.z);
 
-            // Crisp cream/ink outline border plate slightly underneath
+            // Crisp dark ink outline border plate slightly underneath
             const borderMat = new THREE.MeshBasicMaterial({
               color: new THREE.Color('#2B1E16'),
               transparent: true,
-              opacity: isCrow ? 0.36 : 0.44,
+              opacity: isBoss ? 0.58 : isCrow ? 0.36 : 0.44,
               side: THREE.DoubleSide,
               depthWrite: false,
             });
             const borderMesh = new THREE.Mesh(
-              new THREE.PlaneGeometry(dashW + 0.045, dashL + 0.045),
+              new THREE.PlaneGeometry(dashW + 0.048, dashL + 0.048),
               borderMat
             );
             borderMesh.position.set(pt.x, pt.y - 0.004, pt.z);
@@ -551,11 +747,11 @@ export class EffectsManager {
             borderMesh.raycast = () => {};
             this.waveLayer.add(borderMesh);
 
-            // Main colored ribbon dash (or small chevron arrowhead every 3rd dash / final dash)
+            // Main colored ribbon dash (or chevron arrowhead every 3rd dash / final dash)
             const fillMat = new THREE.MeshBasicMaterial({
               color: new THREE.Color(fillHex),
               transparent: true,
-              opacity: isCrow ? 0.68 : 0.86,
+              opacity: isBoss ? 0.92 : isCrow ? 0.68 : 0.86,
               side: THREE.DoubleSide,
               depthWrite: false,
             });
@@ -569,26 +765,26 @@ export class EffectsManager {
             dashMesh.rotation.y = yaw;
             dashMesh.rotation.x = -Math.PI * 0.5;
             if (isArrow) {
-              dashMesh.scale.setScalar(isCrow ? 0.72 : 0.88);
+              dashMesh.scale.setScalar(isBoss ? 1.12 : isCrow ? 0.72 : 0.88);
               borderMesh.visible = false;
             }
             dashMesh.renderOrder = 10;
             dashMesh.raycast = () => {};
             this.waveLayer.add(dashMesh);
             this.waveRibbonMats.push(fillMat);
-            this.waveRibbonMeta.push({ mesh: dashMesh, pathT: u, isCrow });
+            this.waveRibbonMeta.push({ mesh: dashMesh, pathT: u, isCrow, isBoss });
           }
         }
       }
     }
 
-    // Animate traveling pulse along the wave path toward the Hearth
+    // Animate traveling pulse along the wave path toward the target
     for (let i = 0; i < this.waveRibbonMeta.length; i++) {
       const meta = this.waveRibbonMeta[i];
       const mat = this.waveRibbonMats[i];
       const wave = 0.5 + 0.5 * Math.sin(time * 4.4 - meta.pathT * 10.5);
-      const baseOp = meta.isCrow ? 0.5 : 0.66;
-      mat.opacity = baseOp + wave * 0.28;
+      const baseOp = meta.isBoss ? 0.74 : meta.isCrow ? 0.5 : 0.66;
+      mat.opacity = baseOp + wave * 0.26;
     }
     for (let i = 0; i < this.waveChevrons.length; i++) {
       const c = this.waveChevrons[i];
@@ -598,7 +794,7 @@ export class EffectsManager {
   }
 
   // ---------------------------------------------------------------------------
-  // 3. Tile Placement Ghost, Radius Ring & Preview Tethers
+  // 3. Tile Placement Ghost, Radius Ring, Preview Tethers & Ability Arcs
   // ---------------------------------------------------------------------------
 
   public updatePlacementPreview(
@@ -607,7 +803,10 @@ export class EffectsManager {
     valid: boolean,
     _willAutoBridge: boolean,
     grid: TileNode[][],
-    time: number
+    time: number,
+    tetherRange = TETHER_RANGE,
+    previewLinks?: { neighborPositions: GridPos[]; wouldLightLandmarks: string[] },
+    landmarks?: LandmarkNode[]
   ): void {
     if (!pos || !cardTileId || !isInBounds(pos.x, pos.y)) {
       this.ghostGroup.visible = false;
@@ -627,77 +826,294 @@ export class EffectsManager {
     const fillMat = this.ghostFill.material as THREE.MeshBasicMaterial;
     outlineMat.color.set(colorHex);
     fillMat.color.set(colorHex);
-    fillMat.opacity = (valid ? 0.24 : 0.28) + Math.sin(time * 6.0) * 0.06;
+    fillMat.opacity = (valid ? 0.34 : 0.36) + Math.sin(time * 6.0) * 0.08;
 
-    const key = `${pos.x},${pos.y}|${cardTileId}|${valid ? 1 : 0}`;
+    const lmKey = previewLinks?.wouldLightLandmarks?.join(',') ?? '';
+    const key = `${pos.x},${pos.y}|${cardTileId}|${valid ? 1 : 0}|${tetherRange.toFixed(2)}|${lmKey}`;
     if (key !== this.lastPreviewKey) {
       this.lastPreviewKey = key;
+      this.previewPulseMats = [];
       this.clearGroup(this.radiusRingGroup);
       this.clearGroup(this.previewTetherGroup);
 
-      // Radius ring for Lantern Post (2.5) or Squirrel Belfry (2.5 range)
+      // Radius ring for Lantern Post or Squirrel Belfry — bolder golden dashed ring + warm amber fill
       if (cardTileId === 'lantern_post' || cardTileId === 'squirrel_belfry') {
         const radius = cardTileId === 'lantern_post' ? LANTERN_LIGHT_RADIUS : BELFRY_RANGE;
-        const pts: THREE.Vector3[] = [];
-        const segs = 48;
-        for (let i = 0; i <= segs; i++) {
-          const a = (i / segs) * Math.PI * 2;
-          pts.push(new THREE.Vector3(Math.cos(a) * radius, 0, Math.sin(a) * radius));
-        }
-        const geo = new THREE.BufferGeometry().setFromPoints(pts);
-        const line = new THREE.Line(
-          geo,
-          new THREE.LineDashedMaterial({
-            color: new THREE.Color(valid ? PALETTE.goldHighlight : PALETTE.invalidRed),
-            dashSize: 0.22,
-            gapSize: 0.14,
+        const fillDisc = new THREE.Mesh(
+          new THREE.CircleGeometry(radius, 48),
+          new THREE.MeshBasicMaterial({
+            color: new THREE.Color(valid ? '#F2C14E' : PALETTE.invalidRed),
             transparent: true,
-            opacity: 0.9,
+            opacity: valid ? 0.12 : 0.1,
+            side: THREE.DoubleSide,
+            depthWrite: false,
           })
         );
-        line.computeLineDistances();
-        line.raycast = () => {};
-        this.radiusRingGroup.add(line);
+        fillDisc.rotation.x = -Math.PI * 0.5;
+        fillDisc.position.y = -0.02;
+        fillDisc.raycast = () => {};
+        this.radiusRingGroup.add(fillDisc);
+
+        const segs = 56;
+        for (const offset of [0, 0.04]) {
+          const pts: THREE.Vector3[] = [];
+          for (let i = 0; i <= segs; i++) {
+            const a = (i / segs) * Math.PI * 2;
+            pts.push(new THREE.Vector3(Math.cos(a) * (radius + offset), 0, Math.sin(a) * (radius + offset)));
+          }
+          const geo = new THREE.BufferGeometry().setFromPoints(pts);
+          const line = new THREE.Line(
+            geo,
+            new THREE.LineDashedMaterial({
+              color: new THREE.Color(valid ? '#F2C14E' : PALETTE.invalidRed),
+              dashSize: 0.28,
+              gapSize: 0.13,
+              transparent: true,
+              opacity: offset === 0 ? 0.98 : 0.72,
+            })
+          );
+          line.computeLineDistances();
+          line.raycast = () => {};
+          this.radiusRingGroup.add(line);
+        }
       }
 
-      // Preview catenary tether arcs for valid Lantern Post placement
+      // Preview catenary tether arcs & Landmark link lines for valid Lantern Post placement
       if (valid && cardTileId === 'lantern_post') {
         const fromW = this.getAnchorWorld(grid, pos);
-        for (let gy = 0; gy < GRID_SIZE; gy++) {
-          for (let gx = 0; gx < GRID_SIZE; gx++) {
-            const tile = grid[gy][gx];
-            if (tile.gridPos.x === pos.x && tile.gridPos.y === pos.y) continue;
-            const isAnchor =
-              tile.tileId === 'hearth' ||
-              (tile.tileId === 'lantern_post' && !tile.isSnuffed && tile.isConnectedToHearth);
-            if (!isAnchor) continue;
-            if (gridDist(pos, tile.gridPos) > TETHER_RANGE + 0.01) continue;
+        const neighborList = previewLinks?.neighborPositions;
+        const targets: GridPos[] = [];
 
-            const toW = this.getAnchorWorld(grid, tile.gridPos);
+        if (neighborList && neighborList.length > 0) {
+          targets.push(...neighborList);
+        } else {
+          for (let gy = 0; gy < GRID_SIZE; gy++) {
+            for (let gx = 0; gx < GRID_SIZE; gx++) {
+              const tile = grid[gy][gx];
+              if (tile.gridPos.x === pos.x && tile.gridPos.y === pos.y) continue;
+              const isAnchor =
+                tile.tileId === 'hearth' ||
+                (tile.tileId === 'lantern_post' && !tile.isSnuffed && tile.isConnectedToHearth);
+              if (!isAnchor) continue;
+              if (gridDist(pos, tile.gridPos) <= tetherRange + 0.01) {
+                targets.push(tile.gridPos);
+              }
+            }
+          }
+        }
+
+        for (const tPos of targets) {
+          const toW = this.getAnchorWorld(grid, tPos);
+          const mid = fromW.clone().lerp(toW, 0.5);
+          mid.y -= Math.min(0.38, 0.12 + fromW.distanceTo(toW) * 0.09);
+          const curve = new THREE.QuadraticBezierCurve3(fromW, mid, toW);
+          const tubeGeo = new THREE.TubeGeometry(curve, 16, 0.024, 5, false);
+          const arcMesh = new THREE.Mesh(
+            tubeGeo,
+            new THREE.MeshBasicMaterial({
+              color: new THREE.Color('#86D96B'),
+              transparent: true,
+              opacity: 0.92,
+              depthWrite: false,
+            })
+          );
+          arcMesh.raycast = () => {};
+          this.previewTetherGroup.add(arcMesh);
+        }
+
+        // Pulsing golden link lines straight to any dormant Landmark it will light
+        if (previewLinks?.wouldLightLandmarks?.length && landmarks?.length) {
+          const lmNames = new Set(previewLinks.wouldLightLandmarks);
+          for (const lm of landmarks) {
+            if (lm.isLit || !lmNames.has(lm.name)) continue;
+            const toW = this.getAnchorWorld(grid, lm.gridPos);
             const mid = fromW.clone().lerp(toW, 0.5);
-            mid.y -= Math.min(0.4, 0.14 + fromW.distanceTo(toW) * 0.1);
+            mid.y += 0.55;
             const curve = new THREE.QuadraticBezierCurve3(fromW, mid, toW);
-            const geo = new THREE.BufferGeometry().setFromPoints(curve.getPoints(16));
-            const arc = new THREE.Line(
-              geo,
-              new THREE.LineBasicMaterial({
-                color: new THREE.Color('#FFE094'),
-                transparent: true,
-                opacity: 0.9,
-              })
-            );
-            arc.raycast = () => {};
-            this.previewTetherGroup.add(arc);
+            const geo = new THREE.BufferGeometry().setFromPoints(curve.getPoints(20));
+            const pulseMat = new THREE.LineBasicMaterial({
+              color: new THREE.Color('#F2C14E'),
+              transparent: true,
+              opacity: 0.95,
+            });
+            const line = new THREE.Line(geo, pulseMat);
+            line.raycast = () => {};
+            this.previewTetherGroup.add(line);
+            this.previewPulseMats.push(pulseMat);
           }
         }
       }
     }
 
+    for (const pm of this.previewPulseMats) {
+      pm.opacity = 0.6 + 0.4 * Math.sin(time * 7.5);
+    }
+
     this.radiusRingGroup.visible = this.radiusRingGroup.children.length > 0;
     this.radiusRingGroup.position.set(w.x, y + 0.06, w.z);
-    this.radiusRingGroup.rotation.y = time * 0.2;
+    this.radiusRingGroup.rotation.y = time * 0.22;
 
     this.previewTetherGroup.visible = this.previewTetherGroup.children.length > 0;
+  }
+
+  public updateAbilityArc(
+    phase: string,
+    squad: SquadState | null,
+    hoveredTile: GridPos | null,
+    grid: TileNode[][],
+    time: number
+  ): void {
+    if (phase !== 'NIGHT_PHASE' || !squad || squad.isKnockedOut) {
+      if (this.abilityArcGroup.visible) {
+        this.abilityArcGroup.visible = false;
+        this.clearGroup(this.abilityArcGroup);
+        this.lastAbilityKey = '';
+      }
+      return;
+    }
+
+    const hoverKey = hoveredTile && isInBounds(hoveredTile.x, hoveredTile.y) ? `${hoveredTile.x},${hoveredTile.y}` : 'none';
+    const sqX = Math.round(squad.pos.x * 2) / 2;
+    const sqY = Math.round(squad.pos.y * 2) / 2;
+    const key = `${squad.id}|${squad.species}|${sqX},${sqY}|${hoverKey}`;
+
+    if (key !== this.lastAbilityKey) {
+      this.lastAbilityKey = key;
+      this.clearGroup(this.abilityArcGroup);
+
+      const sqW = gridToWorld(squad.pos.x, squad.pos.y);
+      const sqYTop = this.getTileTopY(grid, Math.round(squad.pos.x), Math.round(squad.pos.y));
+
+      if (squad.species === 'badger') {
+        // Golden shield aura ring centered on squad
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(0.55, 0.72, 32),
+          new THREE.MeshBasicMaterial({
+            color: new THREE.Color('#F2C14E'),
+            transparent: true,
+            opacity: 0.78,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          })
+        );
+        ring.rotation.x = -Math.PI * 0.5;
+        ring.position.set(sqW.x, sqYTop + 0.08, sqW.z);
+        ring.raycast = () => {};
+        this.abilityArcGroup.add(ring);
+      } else if (hoveredTile && isInBounds(hoveredTile.x, hoveredTile.y)) {
+        const tgtW = gridToWorld(hoveredTile.x, hoveredTile.y);
+        const tgtYTop = this.getTileTopY(grid, hoveredTile.x, hoveredTile.y);
+
+        if (squad.species === 'squirrel') {
+          // Dotted amber parabolic arc from squad to hovered tile + target ring
+          const from = new THREE.Vector3(sqW.x, sqYTop + 0.48, sqW.z);
+          const to = new THREE.Vector3(tgtW.x, tgtYTop + 0.14, tgtW.z);
+          const mid = from.clone().lerp(to, 0.5);
+          mid.y += Math.max(0.95, from.distanceTo(to) * 0.36);
+          const curve = new THREE.QuadraticBezierCurve3(from, mid, to);
+          const line = new THREE.Line(
+            new THREE.BufferGeometry().setFromPoints(curve.getPoints(26)),
+            new THREE.LineDashedMaterial({
+              color: new THREE.Color('#F2C14E'),
+              dashSize: 0.16,
+              gapSize: 0.12,
+              transparent: true,
+              opacity: 0.92,
+            })
+          );
+          line.computeLineDistances();
+          line.raycast = () => {};
+          this.abilityArcGroup.add(line);
+
+          const ring = new THREE.Mesh(
+            new THREE.RingGeometry(0.68, 0.84, 32),
+            new THREE.MeshBasicMaterial({
+              color: new THREE.Color('#F2C14E'),
+              transparent: true,
+              opacity: 0.8,
+              side: THREE.DoubleSide,
+              depthWrite: false,
+            })
+          );
+          ring.rotation.x = -Math.PI * 0.5;
+          ring.position.set(tgtW.x, tgtYTop + 0.08, tgtW.z);
+          ring.raycast = () => {};
+          this.abilityArcGroup.add(ring);
+        } else if (squad.species === 'hare') {
+          // Glowing golden sprint path line + burst ring
+          const from = new THREE.Vector3(sqW.x, sqYTop + 0.24, sqW.z);
+          const to = new THREE.Vector3(tgtW.x, tgtYTop + 0.2, tgtW.z);
+          const mid = from.clone().lerp(to, 0.5);
+          mid.y += 0.18;
+          const curve = new THREE.QuadraticBezierCurve3(from, mid, to);
+          const line = new THREE.Mesh(
+            new THREE.TubeGeometry(curve, 16, 0.032, 5, false),
+            new THREE.MeshBasicMaterial({
+              color: new THREE.Color('#FFB85C'),
+              transparent: true,
+              opacity: 0.85,
+              depthWrite: false,
+            })
+          );
+          line.raycast = () => {};
+          this.abilityArcGroup.add(line);
+
+          const ring = new THREE.Mesh(
+            new THREE.RingGeometry(0.46, 0.62, 28),
+            new THREE.MeshBasicMaterial({
+              color: new THREE.Color('#FFF1C9'),
+              transparent: true,
+              opacity: 0.82,
+              side: THREE.DoubleSide,
+              depthWrite: false,
+            })
+          );
+          ring.rotation.x = -Math.PI * 0.5;
+          ring.position.set(tgtW.x, tgtYTop + 0.08, tgtW.z);
+          ring.raycast = () => {};
+          this.abilityArcGroup.add(ring);
+        } else if (squad.species === 'otter') {
+          // Crisp cyan-gold lunge ring
+          const ring = new THREE.Mesh(
+            new THREE.RingGeometry(0.54, 0.72, 30),
+            new THREE.MeshBasicMaterial({
+              color: new THREE.Color('#6CA6B0'),
+              transparent: true,
+              opacity: 0.88,
+              side: THREE.DoubleSide,
+              depthWrite: false,
+            })
+          );
+          ring.rotation.x = -Math.PI * 0.5;
+          ring.position.set(tgtW.x, tgtYTop + 0.09, tgtW.z);
+          ring.raycast = () => {};
+          this.abilityArcGroup.add(ring);
+
+          const inner = new THREE.Mesh(
+            new THREE.RingGeometry(0.28, 0.36, 24),
+            new THREE.MeshBasicMaterial({
+              color: new THREE.Color('#F2C14E'),
+              transparent: true,
+              opacity: 0.75,
+              side: THREE.DoubleSide,
+              depthWrite: false,
+            })
+          );
+          inner.rotation.x = -Math.PI * 0.5;
+          inner.position.set(tgtW.x, tgtYTop + 0.095, tgtW.z);
+          inner.raycast = () => {};
+          this.abilityArcGroup.add(inner);
+        }
+      }
+    }
+
+    this.abilityArcGroup.visible = this.abilityArcGroup.children.length > 0;
+    const pulse = 0.94 + Math.sin(time * 6.0) * 0.06;
+    for (const child of this.abilityArcGroup.children) {
+      if (child instanceof THREE.Mesh && child.geometry instanceof THREE.RingGeometry) {
+        child.scale.setScalar(pulse);
+      }
+    }
   }
 
   public updateMoveHover(pos: GridPos | null, visible: boolean, grid: TileNode[][], time: number): void {
@@ -806,7 +1222,8 @@ export class EffectsManager {
     time: number,
     nightFactor: number,
     hearthSmokeAnchor: THREE.Vector3 | null,
-    lights: LightSource[]
+    lights: LightSource[],
+    cottageSmokeAnchors?: THREE.Vector3[]
   ): void {
     // 1. Hearth chimney smoke puffs
     if (hearthSmokeAnchor) {
@@ -830,6 +1247,34 @@ export class EffectsManager {
           life: 2.6 + Math.random() * 0.7,
           driftX: 0.14 + Math.random() * 0.12,
           driftZ: -0.06 + (Math.random() - 0.5) * 0.12,
+        });
+      }
+    }
+
+    // 1a. Secondary cottage chimney smoke puffs
+    if (cottageSmokeAnchors && cottageSmokeAnchors.length > 0) {
+      this.cottageSmokeAccum += realDt;
+      if (this.cottageSmokeAccum >= 0.95 && this.smokePuffs.length < MAX_SMOKE) {
+        this.cottageSmokeAccum = 0;
+        const anchor = cottageSmokeAnchors[Math.floor(Math.random() * cottageSmokeAnchors.length)];
+        const mat = new THREE.MeshBasicMaterial({
+          color: new THREE.Color(nightFactor > 0.5 ? '#ABA4B8' : '#F4ECE0'),
+          transparent: true,
+          opacity: 0.28,
+          depthWrite: false,
+        });
+        const puff = new THREE.Mesh(this.smokeGeo, mat);
+        puff.position.copy(anchor);
+        puff.scale.setScalar(0.55);
+        puff.userData.sharedGeometry = true;
+        puff.raycast = () => {};
+        this.ambientLayer.add(puff);
+        this.smokePuffs.push({
+          mesh: puff,
+          age: 0,
+          life: 2.2 + Math.random() * 0.6,
+          driftX: 0.11 + Math.random() * 0.08,
+          driftZ: -0.04 + (Math.random() - 0.5) * 0.08,
         });
       }
     }
@@ -917,6 +1362,79 @@ export class EffectsManager {
       );
       const blink = 0.6 + Math.sin(time * 5.2 + f.phase * 2) * 0.4;
       f.mesh.scale.setScalar(blink);
+    }
+
+    // 2b. Daytime floating pollen motes (fade gently into Night fireflies)
+    const pollenAlpha = Math.max(0, 1 - nightFactor * 2.0) * 0.56;
+    this.pollenMat.opacity = pollenAlpha;
+    const showPollen = pollenAlpha > 0.02;
+    for (let i = 0; i < this.pollenMotes.length; i++) {
+      const m = this.pollenMotes[i];
+      m.mesh.visible = showPollen;
+      if (!showPollen) continue;
+      const t = time * m.speed + m.phase;
+      m.mesh.position.set(
+        m.baseX + Math.sin(t) * m.driftR,
+        m.baseY + Math.sin(t * 0.8 + m.phase) * 0.22,
+        m.baseZ + Math.cos(t * 0.75) * m.driftR
+      );
+      m.mesh.scale.setScalar(0.75 + Math.sin(t * 2.4) * 0.25);
+    }
+
+    // 2c. Dawn Berry Orbs arcing into the Central Hearth
+    for (let i = this.berryOrbs.length - 1; i >= 0; i--) {
+      const orb = this.berryOrbs[i];
+      if (orb.delay > 0) {
+        orb.delay -= realDt;
+        orb.mesh.visible = false;
+        continue;
+      }
+      orb.mesh.visible = true;
+      orb.age += realDt;
+      if (orb.age >= orb.life) {
+        this.particleLayer.remove(orb.mesh);
+        this.spawnHitSparks({ x: orb.to.x, y: orb.to.y, z: orb.to.z }, '#F2C14E', 4);
+        this.berryOrbs.splice(i, 1);
+        continue;
+      }
+      const t = orb.age / orb.life;
+      const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+      orb.mesh.position.lerpVectors(orb.from, orb.to, ease);
+      orb.mesh.position.y += Math.sin(ease * Math.PI) * orb.arcH;
+      orb.mesh.scale.setScalar(0.95 + Math.sin(t * Math.PI) * 0.4);
+    }
+
+    // 2d. Fluttering Dusk Birds scattering upward when the bell rings
+    for (let i = this.duskBirds.length - 1; i >= 0; i--) {
+      const bird = this.duskBirds[i];
+      bird.age += realDt;
+      if (bird.age >= bird.life) {
+        this.ambientLayer.remove(bird.group);
+        disposeObject3D(bird.group);
+        this.duskBirds.splice(i, 1);
+        continue;
+      }
+      bird.group.position.addScaledVector(bird.vel, realDt);
+      const flap = Math.sin(time * bird.flapSpeed + bird.phase) * 0.55;
+      bird.wingL.rotation.z = flap;
+      bird.wingR.rotation.z = -flap;
+      const sc = 1 - Math.max(0, (bird.age / bird.life - 0.65) / 0.35);
+      bird.group.scale.setScalar(Math.max(0.05, sc));
+    }
+
+    // 2e. Apiary Sting zip beams
+    for (let i = this.stingBeams.length - 1; i >= 0; i--) {
+      const beam = this.stingBeams[i];
+      beam.age += realDt;
+      if (beam.age >= beam.life) {
+        this.particleLayer.remove(beam.line);
+        beam.line.geometry.dispose();
+        (beam.line.material as THREE.Material).dispose();
+        this.stingBeams.splice(i, 1);
+        continue;
+      }
+      const p = beam.age / beam.life;
+      (beam.line.material as THREE.LineBasicMaterial).opacity = (1 - p) * 0.95;
     }
 
     // 3. Burst particles (shared material per color — do not dispose on expiry)
@@ -1012,6 +1530,103 @@ export class EffectsManager {
 
   public spawnDustPuff(pos: { x: number; y?: number; z: number }): void {
     this.spawnHitSparks({ x: pos.x, y: pos.y ?? 0.2, z: pos.z }, '#D2BC96', 6);
+  }
+
+  public spawnBerryOrb(fromPos: GridPos, targetPos: GridPos = HEARTH_POS, count = 2): void {
+    const fw = gridToWorld(fromPos.x, fromPos.y);
+    const tw = gridToWorld(targetPos.x, targetPos.y);
+    const orbCount = Math.min(5, Math.max(1, count));
+    for (let i = 0; i < orbCount; i++) {
+      const mesh = new THREE.Mesh(this.berryOrbGeo, this.berryOrbMat);
+      mesh.userData.sharedGeometry = true;
+      mesh.userData.sharedMaterial = true;
+      mesh.raycast = () => {};
+      mesh.visible = false;
+      this.particleLayer.add(mesh);
+      this.berryOrbs.push({
+        mesh,
+        from: new THREE.Vector3(fw.x + (Math.random() - 0.5) * 0.3, 0.45, fw.z + (Math.random() - 0.5) * 0.3),
+        to: new THREE.Vector3(tw.x, 1.05, tw.z),
+        age: 0,
+        life: 0.72 + Math.random() * 0.22,
+        delay: i * 0.11,
+        arcH: 1.15 + Math.random() * 0.45,
+      });
+    }
+  }
+
+  public spawnDuskBirds(hearthPos: GridPos = HEARTH_POS): void {
+    const w = gridToWorld(hearthPos.x, hearthPos.y);
+    const count = 9;
+    for (let i = 0; i < count; i++) {
+      const group = new THREE.Group();
+      const wingL = new THREE.Mesh(this.birdWingGeo, this.birdMat);
+      const wingR = new THREE.Mesh(this.birdWingGeo, this.birdMat);
+      wingL.position.x = -0.055;
+      wingR.position.x = 0.055;
+      wingL.userData.sharedGeometry = true;
+      wingL.userData.sharedMaterial = true;
+      wingR.userData.sharedGeometry = true;
+      wingR.userData.sharedMaterial = true;
+      wingL.raycast = () => {};
+      wingR.raycast = () => {};
+      group.add(wingL, wingR);
+
+      const angle = (i / count) * Math.PI * 2 + Math.random() * 0.45;
+      group.position.set(w.x + Math.cos(angle) * 0.55, 0.9 + Math.random() * 0.35, w.z + Math.sin(angle) * 0.55);
+      group.rotation.y = -angle + Math.PI * 0.5;
+      const spd = 1.6 + Math.random() * 0.9;
+      this.ambientLayer.add(group);
+      this.duskBirds.push({
+        group,
+        wingL,
+        wingR,
+        vel: new THREE.Vector3(Math.cos(angle) * spd, 1.8 + Math.random() * 0.8, Math.sin(angle) * spd),
+        age: 0,
+        life: 1.9 + Math.random() * 0.7,
+        flapSpeed: 18 + Math.random() * 6,
+        phase: Math.random() * Math.PI * 2,
+      });
+    }
+  }
+
+  public spawnBellTollRing(gridPos: GridPos, radius: number): void {
+    this.spawnBloomRing(gridPos, radius, '#F2C14E');
+    this.spawnBloomRing(gridPos, radius * 0.65, '#FFF1C9');
+    const w = gridToWorld(gridPos.x, gridPos.y);
+    this.spawnHitSparks({ x: w.x, y: 0.75, z: w.z }, '#F2C14E', 14);
+  }
+
+  public spawnHearthPulse(radius: number): void {
+    this.spawnBloomRing(HEARTH_POS, radius, '#FFB85C');
+    const w = gridToWorld(HEARTH_POS.x, HEARTH_POS.y);
+    this.spawnHitSparks({ x: w.x, y: 0.85, z: w.z }, '#FF9838', 12);
+  }
+
+  public spawnApiarySting(fromPos: GridPos, toPos: { x: number; y: number }): void {
+    const fw = gridToWorld(fromPos.x, fromPos.y);
+    const tw = gridToWorld(toPos.x, toPos.y);
+    const geo = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(fw.x, 0.45, fw.z),
+      new THREE.Vector3(tw.x, 0.85, tw.z),
+    ]);
+    const mat = new THREE.LineBasicMaterial({
+      color: new THREE.Color('#F2C14E'),
+      transparent: true,
+      opacity: 0.95,
+    });
+    const line = new THREE.Line(geo, mat);
+    line.raycast = () => {};
+    this.particleLayer.add(line);
+    this.stingBeams.push({ line, age: 0, life: 0.24 });
+    this.spawnHitSparks({ x: tw.x, y: 0.85, z: tw.z }, '#FFD166', 6);
+  }
+
+  public spawnBossShockwave(gridPos: GridPos): void {
+    this.spawnBloomRing(gridPos, 2.8, '#5B2B78');
+    this.spawnBloomRing(gridPos, 1.9, '#8E2B4E');
+    const w = gridToWorld(gridPos.x, gridPos.y);
+    this.spawnHitSparks({ x: w.x, y: 0.55, z: w.z }, '#8E2B4E', 18);
   }
 
   private getSparkMaterial(color: string): THREE.MeshBasicMaterial {
@@ -1130,6 +1745,15 @@ export class EffectsManager {
     this.waveRibbonMats = [];
     this.waveRibbonMeta = [];
     this.waveChevrons = [];
+    for (const tex of this.waveBadgeTextures) {
+      tex.dispose();
+    }
+    this.waveBadgeTextures = [];
+    this.previewPulseMats = [];
+    this.pollenMotes = [];
+    this.berryOrbs = [];
+    this.duskBirds = [];
+    this.stingBeams = [];
 
     for (const mat of this.sparkMatCache.values()) {
       mat.dispose();
@@ -1144,6 +1768,9 @@ export class EffectsManager {
     this.smokeGeo.dispose();
     this.emberGeo.dispose();
     this.fireflyGeo.dispose();
+    this.pollenGeo.dispose();
+    this.berryOrbGeo.dispose();
+    this.birdWingGeo.dispose();
     this.acornBodyGeo.dispose();
     this.acornCapGeo.dispose();
     this.trailBeadGeo.dispose();
@@ -1152,5 +1779,8 @@ export class EffectsManager {
     this.emberMat.dispose();
     this.ropeMat.dispose();
     this.fireflyMat.dispose();
+    this.pollenMat.dispose();
+    this.berryOrbMat.dispose();
+    this.birdMat.dispose();
   }
 }

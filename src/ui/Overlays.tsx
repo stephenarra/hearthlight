@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import type { HudSnapshot } from '../game/types';
-import { BerryIcon, HearthIcon, LandmarkIcon, TetherIcon } from './icons';
+import { BOON_SPECS } from '../game/constants';
+import type { BoonId, HudSnapshot } from '../game/types';
+import { BerryIcon, BoonIcon, HearthIcon, LandmarkIcon, TetherIcon } from './icons';
 
 export interface BestStats {
   bestDay: number;
@@ -15,6 +16,8 @@ export interface OverlaysProps {
   onStartGame: () => void;
   onContinueFromDawn: () => void;
   onRestart: () => void;
+  onPickBoon?: (boonId: BoonId) => void;
+  onContinueEndless?: () => void;
 }
 
 function useModalFocusTrap(active: boolean, containerRef: React.RefObject<HTMLDivElement | null>): void {
@@ -55,6 +58,8 @@ export const Overlays: React.FC<OverlaysProps> = ({
   onStartGame,
   onContinueFromDawn,
   onRestart,
+  onPickBoon,
+  onContinueEndless,
 }) => {
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const isModal =
@@ -88,7 +93,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
           flexDirection: 'column',
           alignItems: 'center',
           justifyContent: 'space-between',
-          padding: '4.5vh 20px 5.5vh',
+          padding: '3.2vh 20px 18px',
         }}
       >
         <div
@@ -144,7 +149,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
-            gap: 12,
+            gap: 8,
           }}
         >
           <button
@@ -205,6 +210,8 @@ export const Overlays: React.FC<OverlaysProps> = ({
     const report = snapshot.dawnReport;
     const dayCompleted = report?.dayCompleted ?? snapshot.day;
     const nextDay = dayCompleted + 1;
+    const pendingBoons = snapshot.pendingBoonChoices ?? [];
+    const mustPickBoon = pendingBoons.length > 0;
 
     return (
       <div
@@ -226,7 +233,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
         <div
           className="parchment-panel hl-journal-card"
           style={{
-            width: 'min(430px, 92vw)',
+            width: mustPickBoon ? 'min(620px, 94vw)' : 'min(430px, 92vw)',
             padding: '20px 24px 20px',
             display: 'flex',
             flexDirection: 'column',
@@ -284,6 +291,16 @@ export const Overlays: React.FC<OverlaysProps> = ({
                   <BerryIcon size={16} />
                 </span>
               </div>
+
+              {(report.irrigatedBerryBonus ?? 0) > 0 && (
+                <div className="hl-ledger-row">
+                  <span style={{ color: '#2E6873' }}>Irrigated Creek Bonus</span>
+                  <span style={{ fontWeight: 700, color: '#2E6873', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    +{report.irrigatedBerryBonus}
+                    <BerryIcon size={16} />
+                  </span>
+                </div>
+              )}
 
               <div className="hl-ledger-row">
                 <span>Lit Watermill</span>
@@ -377,9 +394,68 @@ export const Overlays: React.FC<OverlaysProps> = ({
             </p>
           )}
 
+          {mustPickBoon && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 2 }}>
+              <div
+                style={{
+                  fontFamily: 'var(--font-display)',
+                  fontSize: 12,
+                  fontWeight: 800,
+                  letterSpacing: '0.07em',
+                  textAlign: 'center',
+                  color: '#6E4117',
+                }}
+              >
+                CHOOSE 1 HEARTHLIGHT BOON
+              </div>
+              <div className="hl-boon-grid">
+                {pendingBoons.map((boonId) => {
+                  const spec = BOON_SPECS[boonId];
+                  return (
+                    <button
+                      key={boonId}
+                      type="button"
+                      className="hl-boon-card"
+                      onClick={() => onPickBoon?.(boonId)}
+                      aria-label={`Choose ${spec.name}: ${spec.description}`}
+                    >
+                      <BoonIcon boonId={boonId} size={26} />
+                      <span
+                        style={{
+                          fontFamily: 'var(--font-display)',
+                          fontSize: 10,
+                          fontWeight: 700,
+                          color: spec.accent,
+                          textTransform: 'uppercase',
+                          letterSpacing: '0.05em',
+                        }}
+                      >
+                        {spec.tagline}
+                      </span>
+                      <span
+                        style={{
+                          fontFamily: 'var(--font-display)',
+                          fontSize: 12,
+                          fontWeight: 800,
+                          lineHeight: 1.12,
+                        }}
+                      >
+                        {spec.name}
+                      </span>
+                      <span style={{ fontSize: 11, lineHeight: 1.2, color: '#4B3626' }}>
+                        {spec.description}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           <button
             type="button"
-            autoFocus
+            autoFocus={!mustPickBoon}
+            disabled={mustPickBoon}
             data-primary-action="true"
             onClick={onContinueFromDawn}
             className="storybook-btn storybook-btn--amber hl-overlay-btn"
@@ -391,7 +467,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
               width: '100%',
             }}
           >
-            BEGIN DAY {nextDay}
+            {mustPickBoon ? 'CHOOSE A BOON ABOVE' : `BEGIN DAY ${nextDay}`}
           </button>
         </div>
       </div>
@@ -509,22 +585,38 @@ export const Overlays: React.FC<OverlaysProps> = ({
               </div>
             )}
 
-            <button
-              type="button"
-              autoFocus
-              data-primary-action="true"
-              onClick={onRestart}
-              className="storybook-btn storybook-btn--amber hl-overlay-btn"
-              style={{
-                marginTop: 6,
-                width: '100%',
-                padding: '11px 20px',
-                fontSize: 15.5,
-                letterSpacing: '0.08em',
-              }}
-            >
-              PLAY AGAIN
-            </button>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 7, width: '100%', marginTop: 6 }}>
+              <button
+                type="button"
+                autoFocus
+                data-primary-action="true"
+                onClick={onRestart}
+                className="storybook-btn storybook-btn--amber hl-overlay-btn"
+                style={{
+                  width: '100%',
+                  padding: '11px 20px',
+                  fontSize: 15.5,
+                  letterSpacing: '0.08em',
+                }}
+              >
+                PLAY AGAIN
+              </button>
+              {onContinueEndless && (
+                <button
+                  type="button"
+                  onClick={onContinueEndless}
+                  className="storybook-btn hl-overlay-btn"
+                  style={{
+                    width: '100%',
+                    padding: '9px 20px',
+                    fontSize: 13.5,
+                    letterSpacing: '0.07em',
+                  }}
+                >
+                  CONTINUE ENDLESS
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </div>

@@ -1,15 +1,19 @@
 import * as THREE from 'three';
 import {
+  ENEMY_SPECS,
   GRID_SIZE,
   HEARTH_POS,
   MAX_LIGHTS,
   PALETTE,
+  SEASON_THEMES,
+  TETHER_RANGE,
   gridToWorld,
   isInBounds,
   worldToGrid,
 } from '../game/constants';
 import { canPlaceTile } from '../game/pathfinding';
 import type {
+  CardTileKind,
   EnemyState,
   GamePhase,
   GridPos,
@@ -17,6 +21,7 @@ import type {
   LandmarkNode,
   LightSource,
   Projectile,
+  SeasonTheme,
   SimEvent,
   SquadState,
   TetherEdge,
@@ -40,7 +45,12 @@ import {
   updateSquadVisual,
   type CritterVisual,
 } from './meshes/unitMeshes';
-import { createSharedUniforms, disposeOutlineMaterials, type HearthlightUniforms } from './shaders/hearthlightShader';
+import {
+  applySeasonThemeToUniforms,
+  createSharedUniforms,
+  disposeOutlineMaterials,
+  type HearthlightUniforms,
+} from './shaders/hearthlightShader';
 
 export interface DioramaSim {
   phase: GamePhase;
@@ -60,6 +70,12 @@ export interface DioramaSim {
   selectedSquadId: string | null;
   hoveredTile: GridPos | null;
   hand: TileCard[];
+  seasonTheme?: SeasonTheme;
+  getTetherRange?(): number;
+  getPreviewLinks?(
+    pos: GridPos,
+    tileId: CardTileKind
+  ): { neighborPositions: GridPos[]; wouldLightLandmarks: string[] };
   step(realDt: number): void;
   drainEvents(): SimEvent[];
   getLightSources(): LightSource[];
@@ -80,7 +96,7 @@ interface TileCacheEntry {
 
 const DAY_BG = new THREE.Color(PALETTE.parchment); // #E8D5B7
 const NIGHT_BG = new THREE.Color('#1E2236');
-const DEFAULT_TARGET = new THREE.Vector3(0, 0.12, 0.15);
+const DEFAULT_TARGET = new THREE.Vector3(0, 0.12, 0.46);
 const ISO_OFFSET_DIR = new THREE.Vector3(0.34, 0.56, 0.42).normalize();
 
 export class DioramaEngine {
@@ -106,7 +122,17 @@ export class DioramaEngine {
   private enemyVisuals = new Map<string, CritterVisual>();
   private currentSeed = -1;
   private hearthSmokeAnchor: THREE.Vector3 | null = null;
+  private cottageSmokeAnchors: THREE.Vector3[] = [];
   private lastHearthHp = 10;
+  private lastSeasonTheme: SeasonTheme | null = null;
+  private seasonDayBg = DAY_BG.clone();
+  private seasonNightBg = NIGHT_BG.clone();
+
+  // Hitstop & micro camera shake
+  private hitstopTimer = 0;
+  private shakeTimer = 0;
+  private shakeDuration = 0;
+  private shakeIntensity = 0;
 
   // Camera controls
   private camZoom = 1.0;
@@ -201,9 +227,18 @@ export class DioramaEngine {
 
   private getBaseCameraDistance(): number {
     const aspect = Math.max(0.6, this.camera.aspect);
-    // Widescreen 16:9 uses ~30.5; narrower screens pull back gently so the 10x10 island stays framed
+    // Widescreen 16:9 uses ~33.2 so the entire 10x10 island breathes cleanly above the card dock
     const scale = aspect < 1.55 ? 1.55 / aspect : 1.0;
-    return Math.min(44, 30.5 * scale);
+    return Math.min(46, 33.2 * scale);
+  }
+
+  private triggerShake(intensity: number, duration: number): void {
+    if (duration <= 0 || intensity <= 0) return;
+    if (intensity >= this.shakeIntensity || this.shakeTimer <= 0) {
+      this.shakeIntensity = intensity;
+      this.shakeDuration = duration;
+      this.shakeTimer = duration;
+    }
   }
 
   private updateCameraTransform(time: number): void {
@@ -215,14 +250,26 @@ export class DioramaEngine {
       swayZ = Math.cos(time * 0.19) * 0.7;
     }
 
-    const targetX = DEFAULT_TARGET.x + this.camPan.x;
-    const targetZ = DEFAULT_TARGET.z + this.camPan.y;
+    let shakeX = 0;
+    let shakeY = 0;
+    let shakeZ = 0;
+    if (this.shakeTimer > 0 && this.shakeDuration > 0) {
+      const decay = this.shakeTimer / this.shakeDuration;
+      const amp = this.shakeIntensity * decay * 0.45;
+      shakeX = Math.sin(time * 67.0) * amp;
+      shakeY = Math.cos(time * 59.0) * amp * 0.6;
+      shakeZ = Math.sin(time * 73.0 + 1.2) * amp;
+    }
+
+    const targetX = DEFAULT_TARGET.x + this.camPan.x + shakeX;
+    const targetY = DEFAULT_TARGET.y + shakeY;
+    const targetZ = DEFAULT_TARGET.z + this.camPan.y + shakeZ;
     this.camera.position.set(
       targetX + ISO_OFFSET_DIR.x * dist + swayX,
-      DEFAULT_TARGET.y + ISO_OFFSET_DIR.y * dist,
+      targetY + ISO_OFFSET_DIR.y * dist,
       targetZ + ISO_OFFSET_DIR.z * dist + swayZ
     );
-    this.camera.lookAt(targetX, DEFAULT_TARGET.y, targetZ);
+    this.camera.lookAt(targetX, targetY, targetZ);
   }
 
   private handleResize(): void {
@@ -266,6 +313,7 @@ export class DioramaEngine {
     this.enemyVisuals.clear();
 
     this.hearthSmokeAnchor = null;
+    this.cottageSmokeAnchors = [];
 
     // Rebuild base & tiles
     this.dioramaBase = buildDioramaBase(this.sharedUniforms, this.sim.grid);
@@ -311,6 +359,16 @@ export class DioramaEngine {
               world.x + visual.animRefs.smokeAnchor.x,
               topY + visual.animRefs.smokeAnchor.y,
               world.z + visual.animRefs.smokeAnchor.z
+            );
+          } else if (tile.tileId === 'cottage') {
+            const topY = Math.max(0.08, tile.elevation || 0.12);
+            const anchorLocal = visual.animRefs.smokeAnchor;
+            this.cottageSmokeAnchors.push(
+              new THREE.Vector3(
+                world.x + (anchorLocal ? anchorLocal.x : 0.14),
+                topY + (anchorLocal ? anchorLocal.y : 0.72),
+                world.z + (anchorLocal ? anchorLocal.z : -0.1)
+              )
             );
           }
         }
@@ -418,6 +476,8 @@ export class DioramaEngine {
         }
         case 'TETHER_SNAPPED':
           this.effects.spawnSnapSparks(ev.from, ev.to);
+          this.effects.spawnBloomRing(ev.to, 1.15, '#4D3562');
+          this.triggerShake(0.08, 0.22);
           break;
         case 'LANTERN_RELIT':
           this.effects.spawnRelightBurst(ev.gridPos);
@@ -472,8 +532,46 @@ export class DioramaEngine {
           break;
         }
         case 'DAWN_CHIME':
+          this.lastHearthHp = this.sim.getSnapshot().hearthHp;
+          break;
         case 'DUSK_BELL':
           this.lastHearthHp = this.sim.getSnapshot().hearthHp;
+          this.effects.spawnDuskBirds(HEARTH_POS);
+          break;
+        case 'CAMERA_SHAKE':
+          this.triggerShake(ev.intensity, ev.duration);
+          break;
+        case 'HITSTOP':
+          this.hitstopTimer = Math.max(this.hitstopTimer, Math.min(0.12, ev.duration));
+          break;
+        case 'BERRY_ORB':
+          this.effects.spawnBerryOrb(ev.from, HEARTH_POS, ev.count);
+          break;
+        case 'BELL_TOLL': {
+          this.effects.spawnBellTollRing(ev.gridPos, ev.radius);
+          const w = gridToWorld(ev.gridPos.x, ev.gridPos.y);
+          this.effects.spawnFloatingText({ x: w.x, y: 1.4, z: w.z }, 'GONNNG!', '#F2C14E');
+          break;
+        }
+        case 'HEARTH_PULSE':
+          this.effects.spawnHearthPulse(ev.radius);
+          break;
+        case 'APIARY_STING':
+          this.effects.spawnApiarySting(ev.from, ev.to);
+          break;
+        case 'BOSS_SPAWNED': {
+          this.effects.spawnBossShockwave(ev.pos);
+          const bossSpec = ENEMY_SPECS[ev.kind];
+          const w = gridToWorld(ev.pos.x, ev.pos.y);
+          this.effects.spawnFloatingText(
+            { x: w.x, y: 1.45, z: w.z },
+            bossSpec?.name ?? 'BOSS!',
+            '#F2C14E'
+          );
+          break;
+        }
+        case 'BOON_CHOSEN':
+          this.effects.spawnBloomRing(HEARTH_POS, 3.2, PALETTE.goldHighlight);
           break;
         case 'FLOATING_TEXT': {
           const w = gridToWorld(ev.pos.x, ev.pos.y);
@@ -510,8 +608,28 @@ export class DioramaEngine {
       this.rebuildWorld();
     }
 
-    // Step simulation
-    this.sim.step(realDt);
+    // Check season theme change
+    const theme: SeasonTheme = this.sim.seasonTheme ?? 'autumn';
+    if (theme !== this.lastSeasonTheme) {
+      this.lastSeasonTheme = theme;
+      applySeasonThemeToUniforms(this.sharedUniforms, theme);
+      const spec = SEASON_THEMES[theme] ?? SEASON_THEMES.autumn;
+      this.seasonDayBg.set(spec.parchment);
+      this.seasonNightBg.set(spec.twilight).multiplyScalar(0.72);
+    }
+
+    // Decay micro camera shake
+    if (this.shakeTimer > 0) {
+      this.shakeTimer = Math.max(0, this.shakeTimer - realDt);
+    }
+
+    // Step simulation (with crisp hitstop freeze-frame support)
+    if (this.hitstopTimer > 0) {
+      this.hitstopTimer = Math.max(0, this.hitstopTimer - realDt);
+      this.sim.step(0);
+    } else {
+      this.sim.step(realDt);
+    }
     const events = this.sim.drainEvents();
     if (events.length > 0) {
       this.handleSimEvents(events);
@@ -531,10 +649,11 @@ export class DioramaEngine {
     }
     this.sharedUniforms.uLightCount.value = count;
     this.sharedUniforms.uNightFactor.value = this.sim.nightFactor;
+    this.sharedUniforms.uNightSweep.value = this.sim.nightFactor;
     this.sharedUniforms.uTime.value = this.elapsedTime;
 
     // Smoothly lerp background clear color between Day parchment & Night twilight
-    this.tempBg.copy(DAY_BG).lerp(NIGHT_BG, this.sim.nightFactor);
+    this.tempBg.copy(this.seasonDayBg).lerp(this.seasonNightBg, this.sim.nightFactor);
     this.scene.background = this.tempBg;
 
     // Sync world visuals
@@ -554,13 +673,20 @@ export class DioramaEngine {
     const selectedCard = this.sim.hand.find((c) => c.uid === this.sim.selectedCardUid) ?? null;
     if (this.sim.phase === 'DAY_PHASE' && selectedCard && this.sim.hoveredTile) {
       const check = canPlaceTile(this.sim.grid, this.sim.hoveredTile, selectedCard.tileId);
+      const tetherRange = this.sim.getTetherRange ? this.sim.getTetherRange() : TETHER_RANGE;
+      const previewLinks = this.sim.getPreviewLinks
+        ? this.sim.getPreviewLinks(this.sim.hoveredTile, selectedCard.tileId)
+        : undefined;
       this.effects.updatePlacementPreview(
         this.sim.hoveredTile,
         selectedCard.tileId,
         check.valid,
         Boolean(check.willAutoBridge),
         this.sim.grid,
-        this.elapsedTime
+        this.elapsedTime,
+        tetherRange,
+        previewLinks,
+        this.sim.landmarks
       );
       this.effects.updateMoveHover(null, false, this.sim.grid, this.elapsedTime);
     } else {
@@ -573,6 +699,15 @@ export class DioramaEngine {
       );
     }
 
+    const selectedSquad = this.sim.squads.find((s) => s.id === this.sim.selectedSquadId) ?? null;
+    this.effects.updateAbilityArc(
+      this.sim.phase,
+      selectedSquad,
+      this.sim.hoveredTile,
+      this.sim.grid,
+      this.elapsedTime
+    );
+
     this.effects.updateProjectiles(this.sim.projectiles, this.sim.grid, this.elapsedTime);
     this.effects.update(
       realDt,
@@ -580,7 +715,8 @@ export class DioramaEngine {
       this.elapsedTime,
       this.sim.nightFactor,
       this.hearthSmokeAnchor,
-      lights
+      lights,
+      this.cottageSmokeAnchors
     );
 
     this.updateCameraTransform(this.elapsedTime);
@@ -603,7 +739,9 @@ export class DioramaEngine {
         ev.type === 'LANDMARK_LIT' ||
         ev.type === 'HEARTH_DAMAGED' ||
         ev.type === 'DAWN_CHIME' ||
-        ev.type === 'DUSK_BELL'
+        ev.type === 'DUSK_BELL' ||
+        ev.type === 'BOON_CHOSEN' ||
+        ev.type === 'BOSS_SPAWNED'
     );
 
     if (phaseChanged || hasMajorEvent) {

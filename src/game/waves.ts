@@ -10,6 +10,7 @@ import type {
   EnemyKind,
   GridPos,
   LandmarkNode,
+  NightWeather,
   SpawnGroupPlan,
   TileNode,
   WavePlan,
@@ -21,6 +22,9 @@ interface DayWaveTemplate {
   stoats: number;
   crows: number;
   flavorText: string;
+  weather: NightWeather;
+  nightTitle?: string;
+  bossKind?: 'stoat_boss' | 'briarback_boss';
 }
 
 const DAY_WAVE_TABLE: Record<number, DayWaveTemplate> = {
@@ -30,6 +34,7 @@ const DAY_WAVE_TABLE: Record<number, DayWaveTemplate> = {
     stoats: 0,
     crows: 0,
     flavorText: 'A handful of weasel scouts sniff the clearing edge.',
+    weather: 'clear',
   },
   2: {
     edges: 1,
@@ -37,6 +42,7 @@ const DAY_WAVE_TABLE: Record<number, DayWaveTemplate> = {
     stoats: 0,
     crows: 0,
     flavorText: 'The pack returns bolder along the twilight lane.',
+    weather: 'clear',
   },
   3: {
     edges: 1,
@@ -44,13 +50,16 @@ const DAY_WAVE_TABLE: Record<number, DayWaveTemplate> = {
     stoats: 1,
     crows: 0,
     flavorText: 'A lone Stoat Bruiser stalks the pack—guard your lanterns!',
+    weather: 'clear',
   },
   4: {
     edges: 2,
     weasels: 10,
     stoats: 2,
     crows: 0,
-    flavorText: 'Two fronts open—Stoat Bruisers hunt your lanterns!',
+    flavorText: 'Thick fog curls along the creek, dimming every lamp.',
+    weather: 'fog',
+    nightTitle: 'Foggy Dusk',
   },
   5: {
     edges: 2,
@@ -58,13 +67,17 @@ const DAY_WAVE_TABLE: Record<number, DayWaveTemplate> = {
     stoats: 3,
     crows: 0,
     flavorText: 'Heavy paws test the bridges while runners flank.',
+    weather: 'clear',
   },
   6: {
     edges: 2,
-    weasels: 16,
-    stoats: 4,
+    weasels: 14,
+    stoats: 3,
     crows: 0,
-    flavorText: 'A lantern-snuffing push rattles both sides of town.',
+    flavorText: 'The Lantern Thief prowls out of the brambles to snuff your lights!',
+    weather: 'boss_night',
+    nightTitle: 'The Lantern Thief',
+    bossKind: 'stoat_boss',
   },
   7: {
     edges: 2,
@@ -72,13 +85,16 @@ const DAY_WAVE_TABLE: Record<number, DayWaveTemplate> = {
     stoats: 3,
     crows: 4,
     flavorText: 'Crow Swoopers circle overhead, eyeing your Berry Patches!',
+    weather: 'clear',
   },
   8: {
     edges: 2,
-    weasels: 20,
+    weasels: 18,
     stoats: 4,
-    crows: 6,
-    flavorText: 'Dusk descends with wings above and blades below.',
+    crows: 10,
+    flavorText: 'A dark murmuration sweeps across the hollow—wings beat fast!',
+    weather: 'murmuration',
+    nightTitle: 'Murmuration',
   },
   9: {
     edges: 3,
@@ -86,13 +102,17 @@ const DAY_WAVE_TABLE: Record<number, DayWaveTemplate> = {
     stoats: 5,
     crows: 8,
     flavorText: 'Three borders stir—hold the string-lights together!',
+    weather: 'clear',
   },
   10: {
     edges: 3,
-    weasels: 30,
-    stoats: 7,
-    crows: 10,
-    flavorText: 'The Longest Night! Keep the Central Hearth burning until Dawn.',
+    weasels: 26,
+    stoats: 6,
+    crows: 8,
+    flavorText: 'The Pale Stag marches on the Central Hearth! Hold until Dawn.',
+    weather: 'boss_night',
+    nightTitle: 'The Pale Stag',
+    bossKind: 'briarback_boss',
   },
 };
 
@@ -158,12 +178,29 @@ function getDayTemplate(day: number): DayWaveTemplate {
   if (day <= 1) return DAY_WAVE_TABLE[1];
   if (day <= 10) return DAY_WAVE_TABLE[day];
   const extra = day - 10;
+  let weather: NightWeather = 'clear';
+  let nightTitle: string | undefined;
+  let bossKind: 'stoat_boss' | 'briarback_boss' | undefined;
+  if (day % 5 === 0) {
+    weather = 'boss_night';
+    bossKind = day % 10 === 0 ? 'briarback_boss' : 'stoat_boss';
+    nightTitle = bossKind === 'briarback_boss' ? 'The Pale Stag Returns' : 'The Lantern Thief Returns';
+  } else if (day % 4 === 0) {
+    weather = 'fog';
+    nightTitle = 'Foggy Dusk';
+  } else if (day % 3 === 0) {
+    weather = 'murmuration';
+    nightTitle = 'Murmuration';
+  }
   return {
     edges: 3,
-    weasels: 30 + extra * 5,
-    stoats: 7 + extra * 2,
-    crows: 10 + extra * 2,
+    weasels: 28 + extra * 4,
+    stoats: 6 + extra * 2,
+    crows: (weather === 'murmuration' ? 14 : 9) + extra * 2,
     flavorText: `Night ${day}: the dark deepens beyond the ridge.`,
+    weather,
+    nightTitle,
+    bossKind,
   };
 }
 
@@ -190,6 +227,17 @@ export function recomputeWavePreviews(
         mode: 'enemy_ground',
       });
     }
+    if ((group.enemyCounts.stoat_boss ?? 0) > 0) {
+      const target = findNearestLitLantern(grid, group.spawnTile) ?? HEARTH_POS;
+      previewPaths.stoat_boss = findPath(grid, group.spawnTile, target, {
+        mode: 'enemy_ground',
+      });
+    }
+    if ((group.enemyCounts.briarback_boss ?? 0) > 0) {
+      previewPaths.briarback_boss = findPath(grid, group.spawnTile, HEARTH_POS, {
+        mode: 'enemy_ground',
+      });
+    }
     if ((group.enemyCounts.crow ?? 0) > 0) {
       const target =
         findNearestBerryOrEconomy(grid, landmarks, group.spawnTile) ?? HEARTH_POS;
@@ -211,11 +259,14 @@ export function recomputeWavePreviews(
     groups,
     totalEnemies: plan.totalEnemies,
     flavorText: plan.flavorText,
+    weather: plan.weather,
+    nightTitle: plan.nightTitle,
+    bossKind: plan.bossKind,
   };
 }
 
 /**
- * Builds the deterministic WavePlan for a given day (1–10 pacing table)
+ * Builds the deterministic WavePlan for a given day (1–10 pacing table & endless)
  * with initial enemy route previews.
  */
 export function buildWavePlan(
@@ -245,6 +296,9 @@ export function buildWavePlan(
     if (weaselCounts[idx] > 0) enemyCounts.weasel = weaselCounts[idx];
     if (stoatCounts[idx] > 0) enemyCounts.stoat = stoatCounts[idx];
     if (crowCounts[idx] > 0) enemyCounts.crow = crowCounts[idx];
+    if (idx === 0 && spec.bossKind) {
+      enemyCounts[spec.bossKind] = 1;
+    }
 
     return {
       edge,
@@ -257,8 +311,11 @@ export function buildWavePlan(
   const basePlan: WavePlan = {
     day,
     groups,
-    totalEnemies: spec.weasels + spec.stoats + spec.crows,
+    totalEnemies: spec.weasels + spec.stoats + spec.crows + (spec.bossKind ? 1 : 0),
     flavorText: spec.flavorText,
+    weather: spec.weather,
+    nightTitle: spec.nightTitle,
+    bossKind: spec.bossKind,
   };
 
   return recomputeWavePreviews(basePlan, grid, landmarks);
@@ -277,6 +334,16 @@ export interface QueuedSpawn {
  */
 export function expandWaveSpawnQueue(plan: WavePlan): QueuedSpawn[] {
   const buckets: Array<{ kind: EnemyKind; edge: EdgeSide; spawnTile: GridPos }> = [];
+
+  // Spawn any bosses near the start so the Night opens dramatically.
+  for (const g of plan.groups) {
+    for (const bossKind of ['stoat_boss', 'briarback_boss'] as const) {
+      const count = g.enemyCounts[bossKind] ?? 0;
+      for (let i = 0; i < count; i++) {
+        buckets.push({ kind: bossKind, edge: g.edge, spawnTile: { ...g.spawnTile } });
+      }
+    }
+  }
 
   // Interleave across groups and kinds (weasels lead, stoats anchor, crows swoop in).
   const maxPerGroup = plan.groups.reduce((max, g) => {
@@ -316,7 +383,7 @@ export function expandWaveSpawnQueue(plan: WavePlan): QueuedSpawn[] {
   if (total === 0) return [];
 
   const duration = Math.min(34, Math.max(14, 10 + total * 0.55));
-  const startDelay = 0.4;
+  const startDelay = plan.day <= 2 ? 1.1 : 0.4;
   const span = Math.max(0, duration - startDelay);
   const step = total > 1 ? span / (total - 1) : 0;
 

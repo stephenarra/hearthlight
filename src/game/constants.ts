@@ -1,8 +1,11 @@
 import type {
+  BoonId,
+  BoonSpec,
   CardTileKind,
   EnemyKind,
   GridPos,
   LandmarkKind,
+  SeasonTheme,
   SquadSpecies,
   TileKind,
 } from './types';
@@ -15,12 +18,19 @@ export const MAX_SQUADS = 4;
 export const MAX_LIGHTS = 32;
 
 export const TETHER_RANGE = 2.5;
+export const STAINED_GLASS_TETHER_RANGE = 3.2;
 export const HEARTH_LIGHT_RADIUS = 3.0;
 export const LANTERN_LIGHT_RADIUS = 2.5;
 export const BELFRY_LIGHT_RADIUS = 1.0;
 export const BELFRY_RANGE = 2.5;
 export const OAK_RANGE = 3.5;
 export const HARE_PERSONAL_LIGHT = 1.5;
+export const SHRINE_STUN_RADIUS = 3.0;
+export const SHRINE_STUN_DURATION = 2.2;
+export const SHRINE_DAMAGE = 28;
+export const APIARY_DAMAGE_BONUS = 0.2;
+export const APIARY_SPEED_BONUS = 0.15;
+export const FOG_LIGHT_MULTIPLIER = 0.8;
 
 export const STARTING_BERRIES = 12;
 export const PLACEMENTS_PER_DAY = 2;
@@ -193,6 +203,91 @@ export const LANDMARK_SPECS: Record<
     description: 'Heals all squads at Dawn & +15% max HP while lit.',
     berryYield: 0,
   },
+  sunken_bell_shrine: {
+    name: 'Sunken Bell Shrine',
+    description: 'Tolls once per night while lit, stunning nearby raiders.',
+    berryYield: 0,
+    lightRange: SHRINE_STUN_RADIUS,
+  },
+  old_apiary: {
+    name: 'Old Apiary',
+    description: 'Grants +20% squad damage & +15% attack speed while lit.',
+    berryYield: 0,
+  },
+};
+
+export const BOON_SPECS: Record<BoonId, BoonSpec> = {
+  braided_wick: {
+    id: 'braided_wick',
+    name: 'Braided Wick',
+    tagline: 'Lasting Flame',
+    description: 'Each Lantern Post survives its first lethal hit per night at 1 HP with a flash.',
+    accent: '#E8A838',
+  },
+  stained_glass: {
+    id: 'stained_glass',
+    name: 'Stained-Glass Bulbs',
+    tagline: 'Long Tethers',
+    description: 'String-Light Tethers stretch farther across the wilds (2.5 -> 3.2 tiles).',
+    accent: '#6CA6B0',
+  },
+  briar_apiaries: {
+    id: 'briar_apiaries',
+    name: 'Briar Apiaries',
+    tagline: 'Sky Wardens',
+    description: 'Lit Berry Patches release fierce bees that sting nearby Crows.',
+    accent: '#C97B32',
+  },
+  river_current: {
+    id: 'river_current',
+    name: 'River Current',
+    tagline: 'Creek Mending',
+    description: 'Otters mend +6 HP per second while swimming in Creek tiles.',
+    accent: '#4F9DA6',
+  },
+  twin_bellringers: {
+    id: 'twin_bellringers',
+    name: 'Twin Bell-Ringers',
+    tagline: 'Double Volley',
+    description: 'Belfries & Hollow Oak fire twin acorns while warmed by the Hares aura.',
+    accent: '#9A634C',
+  },
+  hearth_embers: {
+    id: 'hearth_embers',
+    name: 'Hearth Embers',
+    tagline: 'Living Core',
+    description: 'Central Hearth pulses periodically, scorching close raiders & mending neighbors.',
+    accent: '#D96B27',
+  },
+};
+
+export const ALL_BOON_IDS: BoonId[] = Object.keys(BOON_SPECS) as BoonId[];
+
+export const SEASON_THEMES: Record<
+  SeasonTheme,
+  { name: string; parchment: string; twilight: string; grassLit: string; foliageTint: string }
+> = {
+  autumn: {
+    name: 'Golden Autumn',
+    parchment: '#E8D5B7',
+    twilight: '#2A2E45',
+    grassLit: '#8FAE62',
+    foliageTint: '#D8A24A',
+  },
+  frost: {
+    name: 'First Frost',
+    parchment: '#E1E6EB',
+    twilight: '#1E273B',
+    grassLit: '#8BA89B',
+    foliageTint: '#A9C2D4',
+  },
+  spring: {
+    name: 'Spring Blossom',
+    parchment: '#EFE2CB',
+    twilight: '#262C46',
+    grassLit: '#7FB460',
+    foliageTint: '#F2B5C0',
+  },
 };
 
 export interface SquadSpec {
@@ -334,6 +429,28 @@ export const ENEMY_SPECS: Record<EnemyKind, EnemySpec> = {
     hearthDamage: 1,
     isFlying: true,
     priority: 'berry',
+  },
+  stoat_boss: {
+    kind: 'stoat_boss',
+    name: 'The Lantern Thief',
+    hp: 480,
+    damage: 26,
+    attackInterval: 1.05,
+    moveSpeed: 0.56,
+    hearthDamage: 3,
+    isFlying: false,
+    priority: 'lantern',
+  },
+  briarback_boss: {
+    kind: 'briarback_boss',
+    name: 'The Pale Stag',
+    hp: 820,
+    damage: 34,
+    attackInterval: 1.25,
+    moveSpeed: 0.42,
+    hearthDamage: 4,
+    isFlying: false,
+    priority: 'hearth',
   },
 };
 

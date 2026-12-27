@@ -393,17 +393,20 @@ export class AudioEngine {
       }
 
       case 'TETHER_SNAPPED':
-        // Twangy snapping cord + descending dim
-        this.playTone(460 * j, 0.14, 'triangle', 0.12, 0, 155 * j);
-        this.playTone(310 * j, 0.26, 'sawtooth', 0.05, 0.01, 105 * j);
-        this.playNoise(0.09, 1650, 0.1, 0, 'bandpass', 2.4);
+        // Crisp lantern-glass clink + twangy snapping cord & pitch drop
+        this.playTone(1860 * j, 0.09, 'sine', 0.06, 0, 1480 * j);
+        this.playTone(460 * j, 0.14, 'triangle', 0.12, 0.008, 155 * j);
+        this.playTone(310 * j, 0.26, 'sawtooth', 0.05, 0.015, 105 * j);
+        this.playNoise(0.09, 1950, 0.1, 0, 'bandpass', 2.6);
         break;
 
       case 'LANTERN_SNUFFED':
-        // Soft breathy flame-whoosh extinguish
-        this.playNoise(0.32, 680 * j, 0.16, 0, 'lowpass', 0.9);
-        this.playNoise(0.18, 1200 * j, 0.08, 0.04, 'bandpass', 1.2);
-        this.playTone(270 * j, 0.24, 'sine', 0.09, 0.01, 95 * j);
+        // Crisp glass clink + soft breathy flame-whoosh extinguish with pitch drop
+        this.playTone(1580 * j, 0.1, 'sine', 0.065, 0, 920 * j);
+        this.playTone(2320 * j, 0.06, 'triangle', 0.04, 0.015, 1680 * j);
+        this.playNoise(0.32, 680 * j, 0.16, 0.01, 'lowpass', 0.9);
+        this.playNoise(0.18, 1200 * j, 0.08, 0.045, 'bandpass', 1.2);
+        this.playTone(270 * j, 0.26, 'sine', 0.09, 0.01, 88 * j);
         break;
 
       case 'LANTERN_RELIT':
@@ -489,6 +492,52 @@ export class AudioEngine {
         this.playTone(440, 0.18, 'triangle', 0.13, 0);
         this.playTone(554.37, 0.2, 'triangle', 0.13, 0.07);
         this.playTone(659.25, 0.28, 'sine', 0.15, 0.14);
+        break;
+
+      case 'BELL_TOLL':
+        // Resonant sunken bronze shrine gong with rich inharmonic partials
+        this.playTone(130.81, 2.2, 'sine', 0.24, 0, 129.5);
+        this.playTone(261.63, 1.75, 'triangle', 0.11, 0, 259);
+        this.playTone(358, 1.35, 'sine', 0.08, 0.01, 355);
+        this.playTone(548, 0.95, 'sine', 0.05, 0.015);
+        this.playNoise(0.12, 480, 0.06, 0, 'lowpass', 1.1);
+        break;
+
+      case 'BOSS_SPAWNED':
+        // Low dread woodland horn & deep earth rumble
+        this.playTone(event.kind === 'briarback_boss' ? 73.42 : 82.41, 1.45, 'sawtooth', 0.12, 0, 65.41);
+        this.playTone(event.kind === 'briarback_boss' ? 110 : 123.47, 1.25, 'triangle', 0.11, 0.04, 98);
+        this.playTone(55, 1.6, 'sine', 0.18, 0, 44);
+        this.playNoise(0.55, 240, 0.12, 0.02, 'lowpass', 0.8);
+        break;
+
+      case 'BOON_CHOSEN': {
+        // Warm celesta / harp ascending arpeggio
+        const notes = [523.25, 659.25, 783.99, 987.77, 1318.5];
+        notes.forEach((n, idx) => {
+          this.playTone(n, 0.55, 'sine', 0.11, idx * 0.06);
+          this.playTone(n * 2, 0.28, 'triangle', 0.035, idx * 0.06);
+        });
+        break;
+      }
+
+      case 'BERRY_ORB':
+        // Soft delicate marimba pluck
+        this.playTone(698.46 * j, 0.16, 'sine', 0.09, 0, 680 * j);
+        this.playTone(1046.5 * j, 0.09, 'triangle', 0.035, 0.005);
+        break;
+
+      case 'HEARTH_PULSE':
+        // Warm ember whoosh + soft golden chime
+        this.playNoise(0.38, 420 * j, 0.13, 0, 'lowpass', 0.9);
+        this.playTone(293.66, 0.5, 'sine', 0.14, 0.02, 196);
+        this.playTone(587.33, 0.42, 'triangle', 0.08, 0.04, 440);
+        break;
+
+      case 'APIARY_STING':
+        // Tiny buzzy zip
+        this.playTone(620 * j, 0.09, 'sawtooth', 0.045, 0, 410 * j);
+        this.playTone(940 * j, 0.07, 'triangle', 0.035, 0.02, 720 * j);
         break;
 
       case 'GAME_VICTORY': {
