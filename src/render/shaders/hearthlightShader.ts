@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { MAX_LIGHTS, PALETTE, SEASON_THEMES } from '../../game/constants';
 import type { SeasonTheme } from '../../game/types';
+import { LIGHTMAP_WORLD_HALF } from '../lightmap';
 import { getParchmentGrainTexture } from '../textures';
 
 /**
@@ -17,6 +18,9 @@ import { getParchmentGrainTexture } from '../textures';
 export interface HearthlightUniforms {
   uLights: { value: THREE.Vector4[] };
   uLightCount: { value: number };
+  uLightMap: { value: THREE.Texture };
+  uHasLightMap: { value: number };
+  uLightMapWorldHalf: { value: number };
   uNightFactor: { value: number };
   uNightSweep: { value: number };
   uTime: { value: number };
@@ -73,9 +77,22 @@ export function toSrgbColor(input: string | number): THREE.Color {
   return c.set(trimmed).convertLinearToSRGB();
 }
 
+function createZeroLightMapTexture(): THREE.DataTexture {
+  const data = new Uint8Array([0, 0, 0, 255]);
+  const tex = new THREE.DataTexture(data, 1, 1, THREE.RGBAFormat);
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 /**
  * Shared global uniform bundle referenced directly by every Hearthlight material.
- * Updating `uLights`, `uLightCount`, `uNightFactor`, or `uTime` once per frame
+ * Updating `uLights`, `uLightCount`, `uLightMap`, `uNightFactor`, or `uTime` once per frame
  * updates the entire diorama in sync.
  */
 export function createSharedUniforms(): HearthlightUniforms {
@@ -86,14 +103,17 @@ export function createSharedUniforms(): HearthlightUniforms {
   return {
     uLights: { value: lights },
     uLightCount: { value: 0 },
+    uLightMap: { value: createZeroLightMapTexture() },
+    uHasLightMap: { value: 0.0 },
+    uLightMapWorldHalf: { value: LIGHTMAP_WORLD_HALF },
     uNightFactor: { value: 0.0 },
     uNightSweep: { value: 0.0 },
     uTime: { value: 0.0 },
     uLightDir: { value: new THREE.Vector3(0.45, 0.85, 0.35).normalize() },
     uParchmentGrain: { value: getParchmentGrainTexture() },
-    uSeasonParchment: { value: toSrgbColor('#E8D5B7') },
-    uSeasonTwilight: { value: toSrgbColor('#2A2E45') },
-    uSeasonFoliage: { value: toSrgbColor('#8FAE62') },
+    uSeasonParchment: { value: toSrgbColor(PALETTE.parchment) },
+    uSeasonTwilight: { value: toSrgbColor(PALETTE.twilightIndigo) },
+    uSeasonFoliage: { value: toSrgbColor(PALETTE.grassLit) },
   };
 }
 
@@ -126,7 +146,8 @@ void main() {
   vec3 pos = position;
   vec4 baseWorld = modelMatrix * vec4(pos, 1.0);
 
-  // Bloom crown scales gently from hidden bare-branch bud into lush canopy as warm light arrives
+  // Bloom crown scales gently from hidden bare-branch bud into lush canopy as warm light arrives.
+  // Keep vertex light loop here (safe across older mobile GPUs without vertex texture fetches).
   if (uIsBloomCrown > 0.5) {
     float crownLight = 0.0;
     vec3 originWorld = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
@@ -176,6 +197,9 @@ const FRAGMENT_SHADER = /* glsl */ `
 
 uniform vec4 uLights[MAX_LIGHTS];
 uniform int uLightCount;
+uniform sampler2D uLightMap;
+uniform float uHasLightMap;
+uniform float uLightMapWorldHalf;
 uniform float uNightFactor;
 uniform float uNightSweep;
 uniform float uTime;
@@ -224,12 +248,13 @@ float valueNoise(vec2 p) {
   return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
-float fbm(vec2 p) {
+float fbm2(vec2 p) {
   float v = 0.0;
   float a = 0.5;
+  mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
   for (int i = 0; i < 3; i++) {
     v += a * valueNoise(p);
-    p = p * 2.03 + vec2(17.1, 31.7);
+    p = rot * p * 2.03 + vec2(13.7, 7.3);
     a *= 0.5;
   }
   return v;
@@ -243,11 +268,37 @@ void main() {
   vec3 V = normalize(vViewDir);
   vec3 L = normalize(uLightDir);
 
-  // Sample procedural paper texture (RGB = fibers, A = watercolor blotch)
-  vec2 worldPaperUv = vWorldPos.xz * 0.24 + vWorldPos.yy * 0.16;
+  // Sample packed cold-press cotton watercolor paper & woven linen canvas texture:
+  //   R = dimple tooth + woven linen thread height (~0.64..1.0, centered ~0.84)
+  //   G = organic cotton fibers & faint sepia foxing specks
+  //   B = domain-warped tea-stain / cloudy watercolor wash variation
+  //   A = smooth low-frequency wet-edge blotch mask
+  vec2 worldPaperUv = vWorldPos.xz * 0.21 + vWorldPos.yy * 0.16;
   vec4 paperSample = texture2D(uParchmentGrain, worldPaperUv);
-  float screenPaper = texture2D(uParchmentGrain, gl_FragCoord.xy / 380.0).r;
-  float paperGrain = mix(paperSample.r, screenPaper, 0.45);
+  vec2 paperDetailRg = texture2D(uParchmentGrain, vWorldPos.xz * 0.56 + vWorldPos.yy * 0.34).rg;
+  vec2 screenPaperRg = texture2D(uParchmentGrain, gl_FragCoord.xy / 320.0).rg;
+  float paperTooth = mix(mix(paperSample.r, paperDetailRg.x, 0.42), screenPaperRg.x, 0.52);
+  float paperFiber = mix(mix(paperSample.g, paperDetailRg.y, 0.32), screenPaperRg.y, 0.56);
+  float backrunCloud = paperSample.b;
+  float blotchMask = paperSample.a;
+
+  // Palette anchors in perceptual sRGB
+  vec3 paperBright  = vec3(0.9725, 0.9490, 0.9059); // #F8F2E7 bare bright paper highlight
+  vec3 lavenderWash = vec3(0.8667, 0.8353, 0.8706); // #DDD5DE Cozy-Grove pale cool lavender-grey wash
+  vec3 teaStainWash = vec3(0.9020, 0.8549, 0.7804); // #E6DAC7 warm misty tea-stain wash
+  vec3 slateInk     = vec3(0.3216, 0.3804, 0.4235); // organic slate-ink for creek ripples
+  vec3 inkWalnut    = vec3(0.2039, 0.1412, 0.1059); // #34241B walnut dip-pen ink
+  vec3 inkGraphite  = vec3(0.4196, 0.3647, 0.3451); // #6B5D58 soft graphite ink
+  vec3 amberGlow    = vec3(1.0000, 0.7216, 0.3608); // #FFB85C gouache amber
+  vec3 creamGouache = vec3(1.0000, 0.9098, 0.6902); // #FFE8B0 warm cream lantern core
+  vec3 russetEdge   = vec3(0.7333, 0.4157, 0.2588); // warm russet-terracotta drying edge
+
+  // Soft cloudy watercolor wash field (combines packed tea-stain clouds + world fbm)
+  float washCloud = clamp(
+    backrunCloud * 0.58 + fbm2(vWorldPos.xz * 0.19 + vec2(3.1, -1.7)) * 0.42,
+    0.0,
+    1.0
+  );
 
   // 1. Base albedo (+ animated dual-layer ripples when water)
   vec2 scaledUv = vUv * uUvScale;
@@ -261,54 +312,69 @@ void main() {
     vec3 tex2 = uHasMap > 0.5 ? texture2D(uMap, wUv2).rgb : uBaseColor;
     vec3 waterMix = mix(tex1, tex2, 0.46);
     if (uHasMap > 0.5) {
-      baseCol = mix(waterMix, waterMix * uBaseColor * 1.38, 0.42);
+      baseCol = mix(waterMix, waterMix * uBaseColor * 1.38, 0.40);
     }
     float rippleWave =
       sin(vWorldPos.x * 6.5 + uTime * 2.2 + valueNoise(vWorldPos.xz * 3.0) * 3.2) * 0.5 +
       sin(vWorldPos.z * 8.0 - uTime * 1.7 + vWorldPos.x * 2.2) * 0.5;
-    foamMask = smoothstep(0.58, 0.92, rippleWave);
+    foamMask = smoothstep(0.56, 0.90, rippleWave);
     float texFoam = smoothstep(0.72, 0.90, (tex1.r + tex1.g) * 0.5);
     foamMask = clamp(foamMask * 0.65 + texFoam * 0.55, 0.0, 1.0);
   } else if (uHasMap > 0.5) {
     vec3 texCol = texture2D(uMap, scaledUv).rgb;
     baseCol = uBaseColor * texCol;
   } else {
-    // Subtle hand-painted watercolor pigment variation on untextured props
-    float mottle = fbm(vWorldPos.xz * 3.6 + vWorldPos.y * 2.1);
-    baseCol *= 0.91 + 0.18 * mottle;
+    // Subtle watercolor wash variation on untextured props using paper cloud + noise
+    float mottle = backrunCloud * 0.6 + valueNoise(vWorldPos.xz * 3.2 + vWorldPos.y * 1.8) * 0.4;
+    baseCol *= 0.92 + 0.16 * mottle;
   }
 
   // Apply seasonal foliage pigment tint subtly so switching Autumn / Frost / Spring feels alive
   if (uIsFoliage > 0.5 || uIsBloomCrown > 0.5) {
-    baseCol = mix(baseCol, baseCol * 0.52 + uSeasonFoliage * 0.56, 0.34);
+    baseCol = mix(baseCol, baseCol * 0.54 + uSeasonFoliage * 0.54, 0.34);
   }
 
-  // 2. Organic brush-edge noise so light pools look painted with watercolors
-  float edgeNoise = (fbm(vWorldPos.xz * 1.45) - 0.5) * 1.35 + (paperSample.a - 0.5) * 0.55;
+  // 2. Organic brush-edge noise (fast single noise + pre-baked seamless blotch/cloud masks)
+  float edgeNoise = (valueNoise(vWorldPos.xz * 1.65) - 0.5) * 0.85
+                  + (blotchMask - 0.5) * 0.72
+                  + (backrunCloud - 0.5) * 0.42;
 
-  // 3. Dynamic Hearth/Lantern light pool bloom
+  // 3. Dynamic Hearth/Lantern light pool bloom (single baked fetch on mobile!)
   float colorFactor = 0.0;
   float amberBounce = 0.0;
-  for (int i = 0; i < MAX_LIGHTS; i++) {
-    if (i >= uLightCount) break;
-    float rBase = uLights[i].w;
-    if (rBase <= 0.001) continue;
+  float wetRipple = 0.0;
 
-    float dist = length(vWorldPos.xz - uLights[i].xz);
-    float r = max(0.02, rBase + edgeNoise * 0.24);
-    float f = 1.0 - smoothstep(max(0.0, r - 0.78), r, dist);
-    colorFactor = max(colorFactor, f);
+  if (uHasLightMap > 0.5) {
+    vec2 lmUv = clamp(vWorldPos.xz / (uLightMapWorldHalf * 2.0) + 0.5, 0.0, 1.0);
+    vec4 lm = texture2D(uLightMap, lmUv);
+    float rawPaint = lm.r;
+    // Apply ragged watercolor edge noise right on top of lm.r transition without dirtying bare paper
+    float edgeWindow = smoothstep(0.0, 0.14, rawPaint) * (1.0 - smoothstep(0.86, 1.0, rawPaint));
+    colorFactor = clamp(rawPaint + edgeNoise * 0.34 * edgeWindow, 0.0, 1.0);
+    colorFactor = smoothstep(0.04, 0.94, colorFactor);
+    amberBounce = min(lm.g * 1.15, 1.15);
+    wetRipple = lm.b;
+  } else {
+    for (int i = 0; i < MAX_LIGHTS; i++) {
+      if (i >= uLightCount) break;
+      float rBase = uLights[i].w;
+      if (rBase <= 0.001) continue;
 
-    // Soft warm amber pool & gentle per-lantern candle flicker
-    float inner = 1.0 - smoothstep(0.0, r * 1.04, dist);
-    float heightAtten = 1.0 - clamp(abs(vWorldPos.y - uLights[i].y) * 0.12, 0.0, 0.42);
-    float flicker =
-      0.94 +
-      0.045 * sin(uTime * 7.0 + uLights[i].x * 3.1 + uLights[i].z * 2.3) +
-      0.025 * sin(uTime * 13.3 + uLights[i].x * 5.7 - uLights[i].z * 4.1);
-    amberBounce += inner * inner * heightAtten * flicker * 0.62;
+      float dist = length(vWorldPos.xz - uLights[i].xz);
+      float r = max(0.02, rBase + edgeNoise * 0.28);
+      float f = 1.0 - smoothstep(max(0.0, r - 0.78), r, dist);
+      colorFactor = max(colorFactor, f);
+
+      float inner = 1.0 - smoothstep(0.0, r * 1.04, dist);
+      float heightAtten = 1.0 - clamp(abs(vWorldPos.y - uLights[i].y) * 0.12, 0.0, 0.42);
+      float flicker =
+        0.94 +
+        0.045 * sin(uTime * 7.0 + uLights[i].x * 3.1 + uLights[i].z * 2.3) +
+        0.025 * sin(uTime * 13.3 + uLights[i].x * 5.7 - uLights[i].z * 4.1);
+      amberBounce += inner * inner * heightAtten * flicker * 0.62;
+    }
+    amberBounce = min(amberBounce, 1.15);
   }
-  amberBounce = min(amberBounce, 1.15);
 
   if (uAlwaysLit > 0.5) {
     colorFactor = 1.0;
@@ -334,122 +400,189 @@ void main() {
   // 4. Subtle painterly cel/stepped diffuse shading + soft hemisphere fill
   float ndotl = dot(N, L);
   float softStep =
-    smoothstep(-0.22, 0.18, ndotl) * 0.55 +
+    smoothstep(-0.24, 0.16, ndotl) * 0.55 +
     smoothstep(0.28, 0.72, ndotl) * 0.45;
-  float celShade = mix(0.72, 1.06, softStep);
   float upHemisphere = N.y * 0.5 + 0.5;
-  celShade *= mix(0.91, 1.04, upHemisphere);
+  float flatMask = smoothstep(0.38, 0.88, abs(N.y));
+  float sideMask = 1.0 - smoothstep(0.50, 0.90, abs(N.y));
 
   float ndotv = clamp(dot(N, V), 0.0, 1.0);
-  float rim = pow(max(1.0 - ndotv, 0.0), 2.8);
+  float rim = pow(max(1.0 - ndotv, 0.0), 2.75);
 
-  // 5. Delicate pen-and-ink diagonal cross-hatch ONLY in genuinely shaded crevices / low NdotL
-  vec2 hatchCoord = (vWorldPos.xz + vec2(vWorldPos.y * 0.42, -vWorldPos.y * 0.36)) * 22.0;
-  float h1 = sin((hatchCoord.x * 0.819 + hatchCoord.y * 0.574) + paperSample.a * 1.15);
-  float h2 = sin((hatchCoord.x * 0.574 - hatchCoord.y * 0.819) - paperSample.a * 0.95);
-  float hatchLineA = smoothstep(0.80, 0.97, h1);
-  float hatchLineB = smoothstep(0.84, 0.98, h2);
-  // Strictly gate out bright flat/gentle-slope parchment (edge0 < edge1!)
-  float shadeGate = 1.0 - smoothstep(0.25, 0.62, ndotl);
-  float shadowDepth = clamp(1.0 - softStep, 0.0, 1.0) * shadeGate;
-  float hatchMask = (hatchLineA * smoothstep(0.18, 0.78, shadowDepth) +
-                     hatchLineB * smoothstep(0.55, 0.95, shadowDepth) * 0.45);
-  float inkStrength = clamp(uInkBias * 0.75 + 0.08, 0.03, 0.28);
-  vec3 inkBrown = vec3(0.1686, 0.1176, 0.0863); // #2B1E16
+  // 5. Crisper dip-pen walnut/graphite diagonal cross-hatching in shaded hills, bark, stones & undersides
+  vec2 hatchCoord = (vWorldPos.xz + vec2(vWorldPos.y * 0.48, -vWorldPos.y * 0.40)) * 25.0;
+  float h1 = sin((hatchCoord.x * 0.819 + hatchCoord.y * 0.574) + blotchMask * 1.35);
+  float h2 = sin((hatchCoord.x * 0.574 - hatchCoord.y * 0.819) - backrunCloud * 1.15);
+  float hatchLineA = smoothstep(0.71, 0.92, h1);
+  float hatchLineB = smoothstep(0.77, 0.95, h2);
+  float undersideMask = clamp((1.0 - N.y) * 0.28, 0.0, 0.22);
+  float shadeGate = max(1.0 - smoothstep(0.24, 0.66, ndotl), sideMask * 0.52 + undersideMask);
+  float shadowDepth = clamp((1.0 - softStep) * 0.92 + sideMask * 0.26 + undersideMask, 0.0, 1.0) * shadeGate;
+  float hatchMask =
+    hatchLineA * smoothstep(0.12, 0.68, shadowDepth) +
+    hatchLineB * smoothstep(0.42, 0.90, shadowDepth) * 0.58;
+  vec3 sketchInk = mix(inkWalnut, inkGraphite, 0.36 * (1.0 - shadowDepth));
+  float inkStrength = clamp(uInkBias * 0.88 + 0.12, 0.06, 0.36);
 
-  // 6. Daytime blend (uNightFactor = 0): warm sun-washed sketchbook sepia -> lush watercolor
+  // Cold-press cotton granulation inside paper tooth valleys (~0.64..1.0 range)
+  float toothValley = 1.0 - smoothstep(0.66, 0.98, paperTooth);
+  float granulation = toothValley * (0.42 + 0.58 * backrunCloud);
+
+  // 6. Daytime blend (uNightFactor = 0): hand-washed cloudy cotton paper + dip-pen sketch -> lush watercolor
   float luma = dot(baseCol, vec3(0.299, 0.587, 0.114));
-  vec3 parchment = uSeasonParchment;
-  vec3 warmMeadowSepia = vec3(0.8667, 0.8157, 0.7020); // #DDD0B3 sun-washed sepia
-  vec3 sepiaTarget = mix(mix(parchment, warmMeadowSepia, 0.42), uUnlitTint, uHasUnlitTint * 0.58);
-  vec3 unlitDay = mix(vec3(luma) * vec3(1.06, 0.96, 0.80), sepiaTarget * (0.78 + 0.30 * luma), 0.66);
-  // Recognizable dusty teal-sepia creek tint even when unlit during Day
+  vec3 parchmentBase = uSeasonParchment;
+  // Blend Cozy-Grove-inspired pale lavender-grey (#DDD5DE) & warm misty tea-stain (#E6DAC7) cloudy washes
+  vec3 mistyCloudWash = mix(teaStainWash, lavenderWash, smoothstep(0.28, 0.74, washCloud));
+  vec3 washedParchment = mix(
+    parchmentBase,
+    mistyCloudWash,
+    0.34 + 0.24 * (1.0 - flatMask) + 0.16 * (1.0 - softStep)
+  );
+  // Cool lavender-grey shadow valleys on bare paper keep unlit hills, trunks & undersides airy and dimensional
+  vec3 sketchPaper = mix(washedParchment, lavenderWash, (1.0 - softStep) * 0.52 + sideMask * 0.20 + undersideMask * 0.25);
+  vec3 sketchTarget = mix(sketchPaper, uUnlitTint, uHasUnlitTint * 0.28);
+  // Subtle graphite contour wash so props, roofs, trees & stones read distinctly on bare paper
+  vec3 unlitDay = mix(sketchTarget, sketchTarget * (0.85 + 0.19 * luma), 0.40 + sideMask * 0.22);
+  // Water reads gracefully as organic wavy slate-ink ripples on hand-washed paper
   if (uIsWater > 0.5) {
-    vec3 unlitWaterDay = vec3(0.6078, 0.6627, 0.6588); // #9BA9A8
-    unlitDay = mix(unlitWaterDay * (0.86 + 0.24 * luma), sepiaTarget * 0.92, 0.22);
+    vec3 unlitWaterDay = mix(vec3(0.76, 0.82, 0.83), lavenderWash, 0.24);
+    float riverFlow = sin(vWorldPos.x * 4.2 + fbm2(vWorldPos.xz * 0.85) * 4.0 + uTime * 0.35) * 0.5 + 0.5;
+    float riverSketchWave = smoothstep(0.30, 0.74, foamMask * 0.85 + riverFlow * 0.24);
+    unlitDay = mix(sketchTarget, unlitWaterDay, 0.34 + 0.12 * riverFlow);
+    unlitDay = mix(unlitDay, mix(slateInk, sketchInk, 0.34), riverSketchWave * 0.28);
   }
-  unlitDay *= mix(0.84, 1.04, softStep);
-  // Delicate pen cross-hatching ONLY in shaded crevices of unlit region
-  float unlitHatch = hatchMask * (0.35 + 0.65 * shadowDepth);
-  unlitDay = mix(unlitDay, inkBrown, clamp(unlitHatch * (0.32 + uInkBias * 0.55), 0.0, 0.16));
+  unlitDay = mix(unlitDay, sketchInk, clamp(hatchMask * (0.34 + uInkBias * 0.72), 0.0, 0.30));
 
-  vec3 litDay = baseCol * celShade;
-  litDay += vec3(0.06, 0.045, 0.015) * softStep; // soft warm sunlight kiss
-  litDay = mix(litDay, litDay * 0.84 + inkBrown * 0.16, clamp(hatchMask * inkStrength * 0.45, 0.0, 0.12));
+  // Lit watercolor wash: pronounced pigment granulation + chromatic cool shadow shift + bright paper highlights
+  vec3 litDay = baseCol;
+  float satLuma = dot(litDay, vec3(0.299, 0.587, 0.114));
+  vec3 granulated = mix(vec3(satLuma), litDay, 1.22) * 0.88;
+  litDay = mix(litDay, granulated, granulation * 0.52);
+  // Chromatic cool shadow shift toward dusty slate-moss/plum rather than pure black
+  vec3 coolShadowTint = mix(vec3(0.46, 0.50, 0.56), vec3(0.50, 0.45, 0.54), 0.45);
+  vec3 shadowCol = litDay * mix(vec3(0.68), coolShadowTint * 1.38, 0.68);
+  litDay = mix(shadowCol, litDay * mix(0.98, 1.08, upHemisphere), softStep);
+  // Negative-space highlight: bright raw cotton paper gleams through flat sunlit washes
+  float negHighlight = smoothstep(0.42, 0.86, ndotl) * (0.45 + 0.55 * flatMask);
+  litDay = mix(litDay, paperBright, negHighlight * 0.24);
+  // Delicate ink hatching tucked lightly inside deep watercolor crevices
+  litDay = mix(litDay, inkWalnut, clamp(hatchMask * inkStrength * 0.38, 0.0, 0.14));
+
   vec3 dayColor = mix(unlitDay, litDay, colorFactor);
 
-  // 7. Nighttime blend (uNightFactor = 1): moody seasonal twilight -> warm #FFB85C lantern bloom
+  // 7. Nighttime blend (uNightFactor = 1): translucent Indigo-Plum sumi wash -> opaque saffron-amber gouache
   vec3 twilight = uSeasonTwilight;
-  vec3 amberGlow = vec3(1.0, 0.7216, 0.3608);  // #FFB85C
-  vec3 unlitNight = mix(vec3(luma) * twilight * 2.15, twilight * (0.80 + 0.48 * luma), 0.55);
+  vec3 sumiInk = twilight * 0.56;
+  vec3 unlitNight = mix(twilight * (0.86 + 0.42 * luma), vec3(luma) * twilight * 1.95, 0.42);
   if (uIsWater > 0.5) {
-    vec3 unlitWaterNight = vec3(0.1725, 0.2275, 0.3216); // #2C3A52 moody indigo-slate
-    unlitNight = mix(unlitWaterNight * (0.88 + 0.28 * luma), twilight, 0.25);
+    vec3 unlitWaterNight = vec3(0.175, 0.215, 0.325); // soft sumi slate creek blending into twilight wash
+    float riverNightWave = smoothstep(0.38, 0.80, foamMask);
+    unlitNight = mix(twilight, unlitWaterNight, 0.28);
+    unlitNight += vec3(0.24, 0.29, 0.44) * riverNightWave * 0.20;
   }
-  unlitNight *= mix(0.84, 1.14, upHemisphere * 0.65 + softStep * 0.35);
-  // Preserve clear silhouettes at night with gentle cool moonlight rim
-  unlitNight += vec3(0.14, 0.18, 0.30) * rim * 0.36;
-  unlitNight = mix(unlitNight, vec3(0.09, 0.10, 0.17), clamp(hatchMask * 0.16, 0.0, 0.14));
+  unlitNight *= mix(0.88, 1.15, upHemisphere * 0.62 + softStep * 0.38);
+  // Crisp delicate pale moonlight rim readability on twilight silhouettes
+  unlitNight += vec3(0.36, 0.40, 0.56) * rim * 0.58;
+  unlitNight = mix(unlitNight, sumiInk, clamp(hatchMask * 0.24, 0.0, 0.18));
 
-  vec3 litNight = baseCol * mix(0.76, 1.06, celShade) * mix(vec3(1.02, 0.90, 0.76), amberGlow, 0.26);
-  // Organic flickering lantern warmth pooling onto terrain & props
-  litNight += amberGlow * amberBounce * 0.36;
-  litNight += vec3(1.0, 0.85, 0.55) * rim * (0.12 + 0.20 * amberBounce);
+  // Lit Night: opaque warm saffron-amber gouache wash with creamy matte highlights
+  vec3 gouacheShade = baseCol * mix(vec3(0.76, 0.64, 0.62), amberGlow, 0.18);
+  vec3 gouacheLit = mix(baseCol * vec3(1.06, 0.94, 0.78), creamGouache * baseCol * 1.32, 0.32);
+  vec3 litNight = mix(gouacheShade, gouacheLit, softStep);
+  // Opaque amber gouache bloom pooling generously from nearby lanterns
+  litNight = mix(litNight, mix(amberGlow, creamGouache, 0.34), clamp(amberBounce * 0.26, 0.0, 0.34));
+  litNight += amberGlow * amberBounce * 0.22;
+  // Golden rim glow wrapping lit silhouettes
+  litNight += creamGouache * rim * (0.16 + 0.28 * amberBounce);
+  // Subtle matte paper granulation inside gouache
+  litNight = mix(litNight, litNight * 0.89, granulation * 0.30);
+
   vec3 nightColor = mix(unlitNight, litNight, colorFactor);
-
   vec3 finalColor = mix(dayColor, nightColor, localNight);
 
-  // 8. Watercolor edge pigment pooling ring along the light-to-sepia transition
+  // 8. Vivid organic wet-edge backrun drying band (0.12 < colorFactor < 0.48)
   if (uAlwaysLit < 0.5) {
-    float edgeBand = smoothstep(0.12, 0.28, colorFactor) * (1.0 - smoothstep(0.32, 0.56, colorFactor));
-    float pigmentMod = 0.65 + 0.55 * clamp(paperSample.a + edgeNoise * 0.35, 0.0, 1.0);
-    vec3 dayRimPigment = vec3(0.49, 0.33, 0.20);   // warm sepia ink wash
-    vec3 nightRimPigment = vec3(0.82, 0.46, 0.18); // toasted amber-russet halo
+    float edgeBand =
+      smoothstep(0.08, 0.24, colorFactor) *
+      (1.0 - smoothstep(0.32, 0.52, colorFactor));
+    float pigmentMod = 0.55 + 0.72 * clamp(blotchMask * 0.7 + backrunCloud * 0.45, 0.0, 1.0);
+    // Day drying ring: darker higher-saturation russet-terracotta harmonized with surface pigment
+    vec3 baseDeepSat = mix(vec3(luma), baseCol, 1.35) * 0.72;
+    vec3 dayRimPigment = mix(russetEdge, baseDeepSat, 0.38);
+    // Night drying ring: glowing burnt-amber rim where gouache meets sumi wash
+    vec3 nightRimPigment = vec3(0.92, 0.49, 0.19);
     vec3 rimPigment = mix(dayRimPigment, nightRimPigment, localNight);
-    finalColor = mix(finalColor, rimPigment, edgeBand * pigmentMod * mix(0.20, 0.26, localNight));
+    finalColor = mix(
+      finalColor,
+      rimPigment,
+      clamp(edgeBand * pigmentMod * mix(0.36, 0.42, localNight), 0.0, 0.56)
+    );
   }
 
-  // 9. Animated water foam crests & amber night sparkle
+  // 9. Transient shimmering wet-bloom ripple ring (from LightMap B channel)
+  if (wetRipple > 0.004) {
+    float shimmer = 0.80 + 0.20 * sin(uTime * 10.0 + vWorldPos.x * 8.0 + vWorldPos.z * 7.0 + blotchMask * 4.0);
+    float rStrength = clamp(wetRipple * (0.75 + 0.35 * blotchMask) * shimmer, 0.0, 1.0);
+    vec3 dayRippleCol = mix(vec3(0.96, 0.72, 0.42), paperBright, 0.52);
+    vec3 nightRippleCol = mix(amberGlow, creamGouache, 0.55);
+    vec3 rippleCol = mix(dayRippleCol, nightRippleCol, localNight);
+    finalColor = mix(finalColor, rippleCol, rStrength * mix(0.46, 0.58, localNight));
+    finalColor += rippleCol * rStrength * mix(0.08, 0.18, localNight);
+  }
+
+  // 10. Animated water foam crests & amber night sparkle
   if (uIsWater > 0.5) {
-    vec3 dayFoam = mix(vec3(0.84, 0.84, 0.80), vec3(0.92, 0.98, 0.97), colorFactor);
-    vec3 nightFoam = mix(vec3(0.36, 0.46, 0.60), vec3(1.0, 0.86, 0.62), colorFactor);
+    vec3 dayFoam = mix(vec3(0.88, 0.87, 0.85), paperBright, colorFactor);
+    vec3 nightFoam = mix(vec3(0.38, 0.47, 0.62), creamGouache, colorFactor);
     vec3 foamCol = mix(dayFoam, nightFoam, localNight);
-    finalColor = mix(finalColor, foamCol, foamMask * (0.28 + 0.22 * colorFactor));
+    finalColor = mix(finalColor, foamCol, foamMask * (0.28 + 0.26 * colorFactor));
     float sparkle = pow(foamMask, 3.0) * (0.5 + 0.5 * sin(uTime * 5.2 + vWorldPos.x * 11.0 - vWorldPos.z * 9.0));
-    finalColor += amberGlow * sparkle * amberBounce * localNight * 0.52;
+    finalColor += amberGlow * sparkle * amberBounce * localNight * 0.56;
   }
 
-  // 10. High-contrast charcoal/violet ink treatment for enemy raiders
+  // 11. High-contrast deep sumi-charcoal/plum ink treatment for enemy raiders
   if (uIsEnemy > 0.5) {
-    vec3 enemyDark = vec3(0.1412, 0.1137, 0.1804);   // #241D2E
-    vec3 enemyViolet = vec3(0.3020, 0.2078, 0.3843); // #4D3562
-    vec3 enemyBody = mix(enemyDark, mix(baseCol, enemyViolet, 0.42), 0.36 + 0.28 * softStep);
-    // Slight dark velvet silhouette stays readable even in bright amber lantern pools
-    finalColor = mix(enemyBody, enemyBody * 1.15 + amberGlow * 0.08 * amberBounce, colorFactor * 0.55);
-    // Pale rim silhouette pops cleanly against both amber pools & twilight indigo
-    vec3 enemyRim = mix(vec3(0.86, 0.76, 0.92), vec3(0.98, 0.86, 0.92), localNight);
-    finalColor += enemyRim * rim * 0.48;
+    vec3 enemyDark = vec3(0.1176, 0.0902, 0.1490); // #1E1726 crisp sumi-charcoal
+    vec3 enemyPlum = vec3(0.3020, 0.2118, 0.3804); // #4D3661 rich plum ink
+    vec3 enemyBody = mix(enemyDark, mix(baseCol, enemyPlum, 0.46), 0.34 + 0.26 * softStep);
+    finalColor = mix(enemyBody, enemyBody * 1.12 + amberGlow * 0.07 * amberBounce, colorFactor * 0.48);
+    // Crisp pale silhouette rim pops cleanly over both bright cotton paper & dark twilight sumi
+    vec3 enemyRim = mix(vec3(0.95, 0.90, 0.93), vec3(0.98, 0.88, 0.92), localNight);
+    finalColor += enemyRim * rim * 0.52;
   }
 
-  // 11. Emissive lanterns / embers / glowing eyes stay luminous day & night
+  // 12. Emissive lanterns / embers / glowing eyes stay luminous day & night
   if (uEmissiveStrength > 0.001) {
     float eFlicker = 1.0 + 0.08 * sin(uTime * 8.4 + vWorldPos.x * 4.2 + vWorldPos.z * 3.7);
-    float nightBoost = mix(1.0, 1.38, localNight);
+    float nightBoost = mix(1.0, 1.40, localNight);
     finalColor += uEmissive * uEmissiveStrength * eFlicker * nightBoost;
   }
 
-  // 12. Subtle cotton parchment paper grain (~6–7%) across the entire diorama
-  float grainMult = mix(1.0, clamp(0.84 + 0.24 * paperGrain, 0.86, 1.06), 0.50);
-  finalColor *= grainMult;
-
-  // 13. Radial parchment / twilight distance fade so far hills dissolve seamlessly
-  float distFade = smoothstep(10.0, 21.0, length(vWorldPos.xz));
-  vec3 dayPage = uSeasonParchment;
-  vec3 nightPage = uSeasonTwilight * 0.65;
+  // 13. Seamless radial dissolve into softly hand-washed cloudy watercolor margin (day) or sumi twilight (night)
+  float distFade = smoothstep(9.5, 19.5, length(vWorldPos.xz));
+  vec3 dayMarginWash = mix(teaStainWash, lavenderWash, smoothstep(0.28, 0.78, washCloud));
+  vec3 dayPage = mix(uSeasonParchment, dayMarginWash, 0.38);
+  vec3 nightPage = mix(uSeasonTwilight * 0.66, uSeasonTwilight * 0.84, smoothstep(0.24, 0.80, washCloud));
   vec3 pageFadeCol = mix(dayPage, nightPage, localNight);
-  finalColor = mix(finalColor, pageFadeCol, distFade * 0.94);
+  finalColor = mix(finalColor, pageFadeCol, distFade);
 
-  // 14. Clean warm ivory hit flash on damage
+  // 14. Tactile cold-press cotton tooth, subtle linen weave & organic fibers/foxing
+  //     APPLIED AFTER distFade so the ENTIRE viewport (even far outer corners!) reads as real paper/canvas.
+  float toothDelta = paperTooth - 0.84; // centered ~0.0 (3-sample blend gives smooth cotton variance)
+  float paintPresence = colorFactor * (1.0 - distFade);
+  float toothStrength = mix(mix(1.15, 1.48, paintPresence), 0.92, localNight);
+  float toothMult = clamp(1.0 + toothDelta * toothStrength, 0.78, 1.14);
+  // Subtle warm cotton dimple tint inside deeper paper valleys (daytime)
+  float valleyWarmth = clamp(-toothDelta * 3.4, 0.0, 0.42) * (1.0 - localNight);
+  vec3 toothTint = mix(vec3(1.0), vec3(0.95, 0.91, 0.84), valleyWarmth);
+  // Organic cotton fibers & faint sepia foxing specks anchored around neutral paper brightness
+  float fiberDip = clamp((0.95 - paperFiber) * 0.68, 0.0, 0.28);
+  float fiberMult = 1.0 - fiberDip * mix(0.92, 0.52, localNight);
+  finalColor = finalColor * toothTint * toothMult * fiberMult;
+  // Gentle moonlight tooth highlight keeps woven cotton texture softly readable across dark twilight sumi
+  finalColor += vec3(0.055, 0.062, 0.095) * toothDelta * localNight;
+
+  // 15. Clean warm ivory hit flash on damage
   vec3 flashIvory = vec3(1.0, 0.96, 0.87);
   finalColor = mix(finalColor, flashIvory, clamp(uFlash, 0.0, 1.0));
 
@@ -470,6 +603,9 @@ export function createHearthlightMaterial(
       // Shared references (updated once per frame by DioramaEngine)
       uLights: shared.uLights,
       uLightCount: shared.uLightCount,
+      uLightMap: shared.uLightMap,
+      uHasLightMap: shared.uHasLightMap,
+      uLightMapWorldHalf: shared.uLightMapWorldHalf,
       uNightFactor: shared.uNightFactor,
       uNightSweep: shared.uNightSweep,
       uTime: shared.uTime,
@@ -512,13 +648,24 @@ export function createHearthlightMaterial(
 const OUTLINE_VERTEX_SHADER = /* glsl */ `
 uniform float uThickness;
 
+varying float vWorldDist;
+
 void main() {
+  vec4 worldPos = modelMatrix * vec4(position, 1.0);
+  vWorldDist = length(worldPos.xz);
+
+  // Deterministic dip-pen nib thickness wobble (+/- 22%) for hand-inked organic contours
+  float wobble =
+    sin(position.x * 11.3 + position.y * 9.7 + worldPos.z * 5.1) * 0.14 +
+    cos(position.z * 13.1 - position.y * 7.9 + worldPos.x * 4.3) * 0.08;
+  float nibWeight = 1.0 + clamp(wobble, -0.22, 0.22);
+
   // View-space normal extrusion avoids distortion on non-uniformly scaled meshes.
   // Scale gently with distance so hand-inked contours hold consistent visual weight across zoom levels.
-  vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+  vec4 mvPosition = viewMatrix * worldPos;
   vec3 mvNormal = normalize(normalMatrix * normal);
   float distScale = clamp(-mvPosition.z / 20.0, 0.72, 1.45);
-  mvPosition.xyz += mvNormal * (uThickness * distScale);
+  mvPosition.xyz += mvNormal * (uThickness * distScale * nibWeight);
   gl_Position = projectionMatrix * mvPosition;
 }
 `;
@@ -526,8 +673,14 @@ void main() {
 const OUTLINE_FRAGMENT_SHADER = /* glsl */ `
 uniform vec3 uColor;
 
+varying float vWorldDist;
+
 void main() {
-  gl_FragColor = vec4(uColor, 1.0);
+  // Softly lighten & cool walnut ink toward graphite-umber (#6B5D58) with distance
+  vec3 graphiteUmber = vec3(0.4196, 0.3647, 0.3451); // #6B5D58
+  float distLift = smoothstep(5.5, 16.5, vWorldDist);
+  vec3 col = mix(uColor, graphiteUmber, distLift * 0.72);
+  gl_FragColor = vec4(col, 1.0);
 }
 `;
 

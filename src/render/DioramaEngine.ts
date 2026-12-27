@@ -30,6 +30,7 @@ import type {
   WavePlan,
 } from '../game/types';
 import { EffectsManager } from './effects';
+import { LIGHTMAP_WORLD_HALF, LightMapField } from './lightmap';
 import {
   buildDioramaBase,
   buildTileMesh,
@@ -94,10 +95,21 @@ interface TileCacheEntry {
   baseY: number;
 }
 
-const DAY_BG = new THREE.Color(PALETTE.parchment); // #E8D5B7
-const NIGHT_BG = new THREE.Color('#1E2236');
+const DAY_BG = new THREE.Color('#F3ECE0');
+const NIGHT_BG = new THREE.Color('#1E1E32');
 const DEFAULT_TARGET = new THREE.Vector3(0, 0.12, 0.46);
 const ISO_OFFSET_DIR = new THREE.Vector3(0.34, 0.56, 0.42).normalize();
+const PORTRAIT_OFFSET_DIR = new THREE.Vector3(0.24, 0.66, 0.34).normalize();
+const MIN_ZOOM = 0.68;
+const MAX_ZOOM = 1.42;
+const MAX_PAN = 2.6;
+const TOUCH_CARD_OFFSET_PX = 52;
+
+type LightMapUniforms = HearthlightUniforms & {
+  uLightMap?: { value: THREE.Texture };
+  uHasLightMap?: { value: number };
+  uLightMapWorldHalf?: { value: number };
+};
 
 export class DioramaEngine {
   private container: HTMLElement;
@@ -111,6 +123,8 @@ export class DioramaEngine {
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private sharedUniforms: HearthlightUniforms;
+  private lightMap: LightMapField;
+  private isCoarsePointer: boolean;
 
   private dioramaBase: THREE.Group | null = null;
   private tileGroup = new THREE.Group();
@@ -134,15 +148,22 @@ export class DioramaEngine {
   private shakeDuration = 0;
   private shakeIntensity = 0;
 
-  // Camera controls
+  // Camera controls & multi-touch state
   private camZoom = 1.0;
   private camPan = new THREE.Vector2(0, 0);
   private keysDown = new Set<string>();
+  private activePointers = new Map<number, { x: number; y: number; pointerType: string }>();
   private isPanning = false;
+  private panPointerId: number | null = null;
   private panStart = { x: 0, y: 0 };
   private panOrigin = new THREE.Vector2(0, 0);
+  private pinchStartDist = 0;
+  private pinchStartZoom = 1.0;
+  private isPinching = false;
+  private hadMultiTouch = false;
   private pointerDownPos = { x: 0, y: 0 };
   private pointerMovedDist = 0;
+  private tempOffsetDir = new THREE.Vector3();
 
   // Raycasting
   private raycaster = new THREE.Raycaster();
@@ -173,17 +194,22 @@ export class DioramaEngine {
     this.sim = sim;
     this.callbacks = callbacks;
 
+    this.isCoarsePointer =
+      typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches);
+    const maxDpr = this.isCoarsePointer ? 1.75 : 2.0;
+
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
       alpha: false,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
     this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
+    this.renderer.domElement.style.touchAction = 'none';
     this.renderer.domElement.style.cursor = 'pointer';
     this.container.appendChild(this.renderer.domElement);
 
@@ -197,6 +223,17 @@ export class DioramaEngine {
     this.updateCameraTransform(0);
 
     this.sharedUniforms = createSharedUniforms();
+    this.lightMap = new LightMapField();
+    const lmUniforms = this.sharedUniforms as LightMapUniforms;
+    if (lmUniforms.uLightMap) {
+      lmUniforms.uLightMap.value = this.lightMap.texture;
+    }
+    if (lmUniforms.uHasLightMap) {
+      lmUniforms.uHasLightMap.value = 1.0;
+    }
+    if (lmUniforms.uLightMapWorldHalf) {
+      lmUniforms.uLightMapWorldHalf.value = LIGHTMAP_WORLD_HALF;
+    }
     this.effects = new EffectsManager();
 
     this.tileGroup.name = 'tile_layer';
@@ -226,10 +263,16 @@ export class DioramaEngine {
   }
 
   private getBaseCameraDistance(): number {
-    const aspect = Math.max(0.6, this.camera.aspect);
+    const aspect = Math.max(0.42, this.camera.aspect);
+    if (aspect < 0.85) {
+      // Frame the 10x10 island comfortably across narrow portrait phone viewports
+      const desiredWidth = 11.4;
+      const tanHalfFov = Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5));
+      return Math.min(58, Math.max(36, desiredWidth / (2 * tanHalfFov * aspect)));
+    }
     // Widescreen 16:9 uses ~33.2 so the entire 10x10 island breathes cleanly above the card dock
     const scale = aspect < 1.55 ? 1.55 / aspect : 1.0;
-    return Math.min(46, 33.2 * scale);
+    return Math.min(48, 33.2 * scale);
   }
 
   private triggerShake(intensity: number, duration: number): void {
@@ -261,13 +304,20 @@ export class DioramaEngine {
       shakeZ = Math.sin(time * 73.0 + 1.2) * amp;
     }
 
-    const targetX = DEFAULT_TARGET.x + this.camPan.x + shakeX;
+    const portraitBlend =
+      this.camera.aspect < 0.85
+        ? Math.min(1, (0.85 - this.camera.aspect) / 0.35)
+        : 0;
+    this.tempOffsetDir.copy(ISO_OFFSET_DIR).lerp(PORTRAIT_OFFSET_DIR, portraitBlend).normalize();
+
+    const targetX = DEFAULT_TARGET.x + this.camPan.x + shakeX + portraitBlend * 0.28;
     const targetY = DEFAULT_TARGET.y + shakeY;
-    const targetZ = DEFAULT_TARGET.z + this.camPan.y + shakeZ;
+    // Shift target slightly +Z on portrait so the Hearth sits cleanly above the bottom card tray
+    const targetZ = DEFAULT_TARGET.z + this.camPan.y + shakeZ + portraitBlend * 1.45;
     this.camera.position.set(
-      targetX + ISO_OFFSET_DIR.x * dist + swayX,
-      targetY + ISO_OFFSET_DIR.y * dist,
-      targetZ + ISO_OFFSET_DIR.z * dist + swayZ
+      targetX + this.tempOffsetDir.x * dist + swayX,
+      targetY + this.tempOffsetDir.y * dist,
+      targetZ + this.tempOffsetDir.z * dist + swayZ
     );
     this.camera.lookAt(targetX, targetY, targetZ);
   }
@@ -278,7 +328,8 @@ export class DioramaEngine {
     const height = Math.max(1, this.container.clientHeight);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const maxDpr = this.isCoarsePointer ? 1.75 : 2.0;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
     this.renderer.setSize(width, height, false);
   }
 
@@ -467,6 +518,7 @@ export class DioramaEngine {
         case 'TILE_PLACED': {
           const w = gridToWorld(ev.gridPos.x, ev.gridPos.y);
           this.effects.spawnDustPuff({ x: w.x, y: 0.2, z: w.z });
+          this.lightMap.triggerRipple(w.x, w.z, ev.tileId === 'lantern_post' ? 2.4 : 1.5, 0.85);
           if (ev.tileId === 'lantern_post') {
             this.effects.spawnBloomRing(ev.gridPos, 2.5, PALETTE.amberGlow);
           } else if (ev.isAutoBridge) {
@@ -479,34 +531,43 @@ export class DioramaEngine {
           this.effects.spawnBloomRing(ev.to, 1.15, '#4D3562');
           this.triggerShake(0.08, 0.22);
           break;
-        case 'LANTERN_RELIT':
+        case 'LANTERN_RELIT': {
+          const w = gridToWorld(ev.gridPos.x, ev.gridPos.y);
+          this.lightMap.triggerRipple(w.x, w.z, 3.2, 0.95);
           this.effects.spawnRelightBurst(ev.gridPos);
           this.effects.spawnFloatingText(
-            { ...gridToWorld(ev.gridPos.x, ev.gridPos.y), y: 1.05 },
-            'RELIT!',
+            { ...w, y: 1.05 },
+            'Relit!',
             '#FFB85C'
           );
           break;
+        }
         case 'LANTERN_SNUFFED': {
           const w = gridToWorld(ev.gridPos.x, ev.gridPos.y);
-          this.effects.spawnHitSparks({ x: w.x, y: 0.85, z: w.z }, '#4D3562', 12);
+          this.effects.spawnInkSplatter({ x: w.x, y: 0.85, z: w.z }, 12);
           break;
         }
-        case 'LANDMARK_LIT':
+        case 'LANDMARK_LIT': {
+          const w = gridToWorld(ev.gridPos.x, ev.gridPos.y);
+          this.lightMap.triggerRipple(w.x, w.z, 3.8, 1.1);
           this.effects.spawnBloomRing(ev.gridPos, 3.0, PALETTE.goldHighlight);
           this.effects.spawnFloatingText(
-            { ...gridToWorld(ev.gridPos.x, ev.gridPos.y), y: 1.25 },
+            { ...w, y: 1.25 },
             ev.name,
             '#FFF1C9'
           );
           break;
+        }
         case 'ABILITY_SHIELDWALL':
           this.effects.spawnBloomRing(ev.gridPos, 1.4, PALETTE.goldHighlight);
           break;
-        case 'ABILITY_KINDLE_DASH':
+        case 'ABILITY_KINDLE_DASH': {
+          const w = gridToWorld(ev.to.x, ev.to.y);
+          this.lightMap.triggerRipple(w.x, w.z, 2.6, 0.85);
           if (ev.relit) this.effects.spawnRelightBurst(ev.to);
           else this.effects.spawnBloomRing(ev.to, 1.8, PALETTE.amberGlow);
           break;
+        }
         case 'ABILITY_RIVER_AMBUSH':
           this.effects.spawnSplashRing(ev.to);
           break;
@@ -520,7 +581,7 @@ export class DioramaEngine {
         }
         case 'ENEMY_HIT': {
           const w = gridToWorld(ev.pos.x, ev.pos.y);
-          this.effects.spawnHitSparks({ x: w.x, y: 0.35, z: w.z }, ev.killed ? '#FF9838' : '#FFF1C9', ev.killed ? 11 : 5);
+          this.effects.spawnInkSplatter({ x: w.x, y: 0.35, z: w.z }, ev.killed ? 12 : 6);
           break;
         }
         case 'HEARTH_DAMAGED': {
@@ -531,9 +592,12 @@ export class DioramaEngine {
           this.effects.spawnFloatingText({ x: w.x, y: 1.25, z: w.z }, `-${dmg}`, '#FF6B5B');
           break;
         }
-        case 'DAWN_CHIME':
+        case 'DAWN_CHIME': {
+          const hw = gridToWorld(HEARTH_POS.x, HEARTH_POS.y);
+          this.lightMap.triggerRipple(hw.x, hw.z, 8.5, 1.4);
           this.lastHearthHp = this.sim.getSnapshot().hearthHp;
           break;
+        }
         case 'DUSK_BELL':
           this.lastHearthHp = this.sim.getSnapshot().hearthHp;
           this.effects.spawnDuskBirds(HEARTH_POS);
@@ -600,8 +664,8 @@ export class DioramaEngine {
     if (this.keysDown.has('s') || this.keysDown.has('arrowdown')) this.camPan.y += panSpeed;
     if (this.keysDown.has('a') || this.keysDown.has('arrowleft')) this.camPan.x -= panSpeed;
     if (this.keysDown.has('d') || this.keysDown.has('arrowright')) this.camPan.x += panSpeed;
-    this.camPan.x = Math.max(-2.2, Math.min(2.2, this.camPan.x));
-    this.camPan.y = Math.max(-2.2, Math.min(2.2, this.camPan.y));
+    this.camPan.x = Math.max(-MAX_PAN, Math.min(MAX_PAN, this.camPan.x));
+    this.camPan.y = Math.max(-MAX_PAN, Math.min(MAX_PAN, this.camPan.y));
 
     // Check seed change (new game / restart)
     if (this.sim.seed !== this.currentSeed) {
@@ -635,8 +699,9 @@ export class DioramaEngine {
       this.handleSimEvents(events);
     }
 
-    // Update shared shader uniforms ONCE per frame
+    // Update baked 128x128 lightmap & shared shader uniforms ONCE per frame
     const lights = this.sim.getLightSources();
+    this.lightMap.update(lights, this.elapsedTime, realDt);
     const uLights = this.sharedUniforms.uLights.value;
     const count = Math.min(MAX_LIGHTS, lights.length);
     for (let i = 0; i < MAX_LIGHTS; i++) {
@@ -761,14 +826,25 @@ export class DioramaEngine {
   // Pointer & keyboard input
   // ---------------------------------------------------------------------------
 
-  private updatePointerNdc(e: PointerEvent): void {
+  private updatePointerNdc(e: PointerEvent, offsetY = 0): void {
     const rect = this.renderer.domElement.getBoundingClientRect();
     this.pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-    this.pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    this.pointerNdc.y = -((e.clientY + offsetY - rect.top) / rect.height) * 2 + 1;
   }
 
-  private raycastGridTile(e: PointerEvent): GridPos | null {
-    this.updatePointerNdc(e);
+  private getPointerCardOffsetY(e: PointerEvent): number {
+    if (
+      e.pointerType === 'touch' &&
+      this.sim.phase === 'DAY_PHASE' &&
+      Boolean(this.sim.selectedCardUid)
+    ) {
+      return -TOUCH_CARD_OFFSET_PX;
+    }
+    return 0;
+  }
+
+  private raycastGridTile(e: PointerEvent, offsetY = 0): GridPos | null {
+    this.updatePointerNdc(e, offsetY);
     this.raycaster.setFromCamera(this.pointerNdc, this.camera);
     // Pass 1: intersect nominal ground plane to pick candidate tile
     this.groundPlane.constant = -0.12;
@@ -801,53 +877,179 @@ export class DioramaEngine {
     if (hits.length > 0) {
       return (hits[0].object.userData.squadId as string) ?? null;
     }
+    // Generous world-space pickup radius (~0.65) on touch / coarse pointers
+    if (e.pointerType === 'touch' || this.isCoarsePointer) {
+      this.groundPlane.constant = -0.35;
+      if (this.raycaster.ray.intersectPlane(this.groundPlane, this.tempIntersect)) {
+        let bestId: string | null = null;
+        let bestDist = 0.65;
+        for (const sq of this.sim.squads) {
+          if (sq.isKnockedOut) continue;
+          const sw = gridToWorld(sq.pos.x, sq.pos.y);
+          const d = Math.hypot(this.tempIntersect.x - sw.x, this.tempIntersect.z - sw.z);
+          if (d <= bestDist) {
+            bestDist = d;
+            bestId = sq.id;
+          }
+        }
+        if (bestId) return bestId;
+      }
+    }
     return null;
   }
 
+  private getTwoPointerDistance(): number {
+    const pts = Array.from(this.activePointers.values());
+    if (pts.length < 2) return 0;
+    return Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+  }
+
   private onPointerMove = (e: PointerEvent): void => {
-    if (this.isPanning) {
+    const tracked = this.activePointers.get(e.pointerId);
+    if (tracked) {
+      tracked.x = e.clientX;
+      tracked.y = e.clientY;
+    }
+
+    // Two-finger pinch-to-zoom
+    if (this.isPinching && this.activePointers.size >= 2) {
+      const dist = this.getTwoPointerDistance();
+      if (this.pinchStartDist > 12 && dist > 12) {
+        const ratio = this.pinchStartDist / dist;
+        this.camZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, this.pinchStartZoom * ratio));
+      }
+      return;
+    }
+
+    const offsetY = this.getPointerCardOffsetY(e);
+
+    // Touch single-finger drag panning (>8px threshold) vs preview tracking
+    if (e.pointerType === 'touch' && tracked && this.activePointers.size === 1) {
+      const dx = e.clientX - this.pointerDownPos.x;
+      const dy = e.clientY - this.pointerDownPos.y;
+      const dist = Math.hypot(dx, dy);
+      this.pointerMovedDist = Math.max(this.pointerMovedDist, dist);
+
+      if (!this.isPanning && dist > 8) {
+        this.isPanning = true;
+        this.panPointerId = e.pointerId;
+        this.panStart = { x: e.clientX, y: e.clientY };
+        this.panOrigin.copy(this.camPan);
+      }
+
+      if (this.isPanning && this.panPointerId === e.pointerId) {
+        const panDx = e.clientX - this.panStart.x;
+        const panDy = e.clientY - this.panStart.y;
+        const panFactor = 0.015 * this.camZoom;
+        this.camPan.x = Math.max(-MAX_PAN, Math.min(MAX_PAN, this.panOrigin.x - panDx * panFactor));
+        this.camPan.y = Math.max(-MAX_PAN, Math.min(MAX_PAN, this.panOrigin.y - panDy * panFactor));
+      }
+
+      if (offsetY !== 0) {
+        this.sim.setHoveredTile(this.raycastGridTile(e, offsetY));
+      }
+      return;
+    }
+
+    if (this.isPanning && (this.panPointerId === null || this.panPointerId === e.pointerId)) {
       const dx = e.clientX - this.panStart.x;
       const dy = e.clientY - this.panStart.y;
       this.pointerMovedDist = Math.max(this.pointerMovedDist, Math.hypot(dx, dy));
       const panFactor = 0.015 * this.camZoom;
-      this.camPan.x = Math.max(-2.2, Math.min(2.2, this.panOrigin.x - dx * panFactor));
-      this.camPan.y = Math.max(-2.2, Math.min(2.2, this.panOrigin.y - dy * panFactor));
+      this.camPan.x = Math.max(-MAX_PAN, Math.min(MAX_PAN, this.panOrigin.x - dx * panFactor));
+      this.camPan.y = Math.max(-MAX_PAN, Math.min(MAX_PAN, this.panOrigin.y - dy * panFactor));
       return;
     }
+
     this.pointerMovedDist = Math.max(
       this.pointerMovedDist,
       Math.hypot(e.clientX - this.pointerDownPos.x, e.clientY - this.pointerDownPos.y)
     );
-    const tile = this.raycastGridTile(e);
+    const tile = this.raycastGridTile(e, offsetY);
     this.sim.setHoveredTile(tile);
   };
 
   private onPointerDown = (e: PointerEvent): void => {
+    this.activePointers.set(e.pointerId, {
+      x: e.clientX,
+      y: e.clientY,
+      pointerType: e.pointerType,
+    });
+
+    if (this.activePointers.size >= 2) {
+      this.isPinching = true;
+      this.hadMultiTouch = true;
+      this.isPanning = false;
+      this.panPointerId = null;
+      this.pinchStartDist = this.getTwoPointerDistance();
+      this.pinchStartZoom = this.camZoom;
+      return;
+    }
+
+    this.hadMultiTouch = false;
+    this.isPinching = false;
     this.pointerDownPos = { x: e.clientX, y: e.clientY };
     this.pointerMovedDist = 0;
 
+    if (e.pointerType === 'touch') {
+      const offsetY = this.getPointerCardOffsetY(e);
+      if (offsetY !== 0) {
+        this.sim.setHoveredTile(this.raycastGridTile(e, offsetY));
+      }
+      try {
+        this.renderer.domElement.setPointerCapture(e.pointerId);
+      } catch {
+        // ignore capture errors on synthetic events
+      }
+      return;
+    }
+
     if (e.button === 1 || (e.button === 0 && e.shiftKey)) {
       this.isPanning = true;
+      this.panPointerId = e.pointerId;
       this.panStart = { x: e.clientX, y: e.clientY };
       this.panOrigin.copy(this.camPan);
-      this.renderer.domElement.setPointerCapture(e.pointerId);
+      try {
+        this.renderer.domElement.setPointerCapture(e.pointerId);
+      } catch {
+        // ignore capture errors on synthetic events
+      }
     }
   };
 
   private onPointerUp = (e: PointerEvent): void => {
-    if (this.isPanning) {
-      this.isPanning = false;
-      try {
-        this.renderer.domElement.releasePointerCapture(e.pointerId);
-      } catch {
-        // ignore if already released
-      }
-      if (this.pointerMovedDist > 5) return;
+    const isTouch = e.pointerType === 'touch';
+    const tapThreshold = isTouch ? 10 : 5;
+    const offsetY = this.getPointerCardOffsetY(e);
+
+    this.activePointers.delete(e.pointerId);
+    try {
+      this.renderer.domElement.releasePointerCapture(e.pointerId);
+    } catch {
+      // ignore if already released
     }
 
-    if (this.pointerMovedDist > 5) return;
+    if (this.isPinching || this.hadMultiTouch) {
+      if (this.activePointers.size < 2) {
+        this.isPinching = false;
+      }
+      if (this.activePointers.size === 0) {
+        this.hadMultiTouch = false;
+        this.isPanning = false;
+        this.panPointerId = null;
+      }
+      return;
+    }
 
-    if (e.button === 2) {
+    if (this.isPanning && this.panPointerId === e.pointerId) {
+      this.isPanning = false;
+      this.panPointerId = null;
+      if (this.pointerMovedDist > tapThreshold) return;
+    }
+
+    if (this.pointerMovedDist > tapThreshold) return;
+
+    if (!isTouch && e.button === 2) {
       const tile = this.raycastGridTile(e);
       if (tile) {
         this.sim.handleTileRightClick(tile);
@@ -858,10 +1060,10 @@ export class DioramaEngine {
       return;
     }
 
-    if (e.button === 0) {
-      // In DAY_PHASE with a selected card, prioritize tile placement
+    if (isTouch || e.button === 0) {
+      // In DAY_PHASE with a selected card, prioritize tile placement (using finger offset on touch)
       if (this.sim.phase === 'DAY_PHASE' && this.sim.selectedCardUid) {
-        const tile = this.raycastGridTile(e);
+        const tile = this.raycastGridTile(e, offsetY);
         if (tile) {
           this.sim.handleTileLeftClick(tile);
           this.forceSnapshot();
@@ -869,7 +1071,7 @@ export class DioramaEngine {
         }
       }
 
-      // Otherwise raycast squad hitBoxes FIRST for effortless slow-mo selection!
+      // Otherwise raycast squad hitBoxes FIRST (with generous coarse-pointer fallback radius)
       const squadId = this.raycastSquadHitBox(e);
       if (squadId) {
         this.sim.selectSquad(squadId);
@@ -877,7 +1079,7 @@ export class DioramaEngine {
         return;
       }
 
-      const tile = this.raycastGridTile(e);
+      const tile = this.raycastGridTile(e, offsetY);
       if (tile) {
         this.sim.handleTileLeftClick(tile);
       } else {
@@ -887,10 +1089,24 @@ export class DioramaEngine {
     }
   };
 
+  private onPointerCancel = (e: PointerEvent): void => {
+    this.activePointers.delete(e.pointerId);
+    if (this.panPointerId === e.pointerId) {
+      this.isPanning = false;
+      this.panPointerId = null;
+    }
+    if (this.activePointers.size < 2) {
+      this.isPinching = false;
+    }
+    if (this.activePointers.size === 0) {
+      this.hadMultiTouch = false;
+    }
+  };
+
   private onWheel = (e: WheelEvent): void => {
     e.preventDefault();
     const delta = e.deltaY > 0 ? 0.08 : -0.08;
-    this.camZoom = Math.max(0.72, Math.min(1.3, this.camZoom + delta));
+    this.camZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, this.camZoom + delta));
   };
 
   private onContextMenu = (e: MouseEvent): void => {
@@ -924,6 +1140,7 @@ export class DioramaEngine {
     el.addEventListener('pointermove', this.onPointerMove);
     el.addEventListener('pointerdown', this.onPointerDown);
     el.addEventListener('pointerup', this.onPointerUp);
+    el.addEventListener('pointercancel', this.onPointerCancel);
     el.addEventListener('wheel', this.onWheel, { passive: false });
     el.addEventListener('contextmenu', this.onContextMenu);
     el.addEventListener('webglcontextlost', this.onWebGLContextLost);
@@ -941,6 +1158,7 @@ export class DioramaEngine {
     el.removeEventListener('pointermove', this.onPointerMove);
     el.removeEventListener('pointerdown', this.onPointerDown);
     el.removeEventListener('pointerup', this.onPointerUp);
+    el.removeEventListener('pointercancel', this.onPointerCancel);
     el.removeEventListener('wheel', this.onWheel);
     el.removeEventListener('contextmenu', this.onContextMenu);
     el.removeEventListener('webglcontextlost', this.onWebGLContextLost);
@@ -965,6 +1183,7 @@ export class DioramaEngine {
     this.enemyVisuals.clear();
 
     this.effects.dispose();
+    this.lightMap.dispose();
     clearTileMaterialCache();
     disposeOutlineMaterials();
     this.renderer.dispose();

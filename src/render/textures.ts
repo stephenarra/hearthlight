@@ -7,7 +7,7 @@ import * as THREE from 'three';
  * `hearthlightShader.ts` (which operates in perceptual sRGB space and writes
  * `gl_FragColor` straight out without double-gamma or ACESFilmic washout).
  *
- * This guarantees exact palette hex hits (#E8D5B7, #2A2E45, #FFB85C, #2B1E16).
+ * This guarantees exact palette hex hits (#F3ECE0, #26263D, #FFB85C, #34241B).
  */
 
 type TextureKey =
@@ -38,6 +38,56 @@ function mulberry32(seed: number): () => number {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+function hashPeriodic(ix: number, iy: number, period: number, seed: number): number {
+  const px = ((ix % period) + period) % period;
+  const py = ((iy % period) + period) % period;
+  let h = (px * 374761393 + py * 668265263 + seed * 1442695041) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h = h ^ (h >>> 16);
+  return (h >>> 0) / 4294967296;
+}
+
+function periodicValueNoise(
+  u: number,
+  v: number,
+  period: number,
+  seed: number
+): number {
+  const x = u * period;
+  const y = v * period;
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const fx = x - ix;
+  const fy = y - iy;
+  const sx = fx * fx * (3 - 2 * fx);
+  const sy = fy * fy * (3 - 2 * fy);
+  const a = hashPeriodic(ix, iy, period, seed);
+  const b = hashPeriodic(ix + 1, iy, period, seed);
+  const c = hashPeriodic(ix, iy + 1, period, seed);
+  const d = hashPeriodic(ix + 1, iy + 1, period, seed);
+  return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
+}
+
+function periodicFbm(
+  u: number,
+  v: number,
+  basePeriod: number,
+  octaves: number,
+  seed: number
+): number {
+  let sum = 0;
+  let amp = 0.5;
+  let norm = 0;
+  let period = basePeriod;
+  for (let i = 0; i < octaves; i++) {
+    sum += amp * periodicValueNoise(u, v, period, seed + i * 97);
+    norm += amp;
+    amp *= 0.5;
+    period *= 2;
+  }
+  return sum / norm;
 }
 
 function makeCanvas(width: number, height: number): {
@@ -138,7 +188,8 @@ function paintWatercolorWash(
   maxR: number,
   alphaMin: number,
   alphaMax: number,
-  edgeRingAlpha = 0.06
+  edgeRingAlpha = 0.032,
+  edgeColor = '#34241B'
 ): void {
   for (let i = 0; i < count; i++) {
     const x = rand() * w;
@@ -169,10 +220,10 @@ function paintWatercolorWash(
       // Subtle dried watercolor pigment edge ring
       if (edgeRingAlpha > 0) {
         ctx.globalAlpha = edgeRingAlpha;
-        ctx.strokeStyle = '#3D2B1D';
-        ctx.lineWidth = 1.4;
+        ctx.strokeStyle = edgeColor;
+        ctx.lineWidth = 1.2;
         ctx.beginPath();
-        ctx.arc(0, 0, rx * 0.86, rand() * 0.5, Math.PI * (1.2 + rand() * 0.6));
+        ctx.arc(0, 0, rx * 0.87, rand() * 0.5, Math.PI * (1.2 + rand() * 0.6));
         ctx.stroke();
       }
       ctx.restore();
@@ -184,60 +235,62 @@ function paintWatercolorWash(
 // Public procedural textures
 // ---------------------------------------------------------------------------
 
-/** Soft mottled watercolor woodland meadow with brush dabs, blades & clover specks. */
+/** Airy Beatrix-Potter watercolor woodland meadow with bright highlights, blades & clover specks. */
 export function getGrassTexture(): THREE.Texture {
-  return getOrCreate('grass', '#8FAE62', () => {
+  return getOrCreate('grass', '#7E9A54', () => {
     const size = 512;
     const { canvas, ctx } = makeCanvas(size, size);
     const rand = mulberry32(1013);
 
-    ctx.fillStyle = '#8FAE62';
+    // Light airy sage-moss wash base so bright parchment shines through in the shader
+    ctx.fillStyle = '#97AD6E';
     ctx.fillRect(0, 0, size, size);
 
-    // Broad warm-to-cool meadow washes
+    // Broad warm-to-cool meadow washes with generous bright breathing spaces
     paintWatercolorWash(
       ctx,
       size,
       size,
-      85,
-      ['#9FBA70', '#7B9B50', '#A4B86B', '#6E8E47', '#94AC60', '#B0C279'],
+      86,
+      ['#AFC184', '#7E9A54', '#BCCBA0', '#6E8C4A', '#A1B474', '#CDD8B0'],
       rand,
       36,
       98,
-      0.16,
-      0.34,
-      0.032
+      0.14,
+      0.28,
+      0.022,
+      '#475534'
     );
 
-    // Smaller brush dabs for painterly tooth
+    // Softer small brush dabs for airy botanical tooth
     paintWatercolorWash(
       ctx,
       size,
       size,
-      140,
-      ['#A9C174', '#749449', '#B9C882', '#64833F'],
+      135,
+      ['#BBD094', '#7C9855', '#DCE4C4', '#6A8648'],
       rand,
       10,
       28,
-      0.14,
-      0.28,
+      0.12,
+      0.24,
       0.0
     );
 
-    // Delicate hand-inked grass blade tufts
-    for (let i = 0; i < 160; i++) {
+    // Delicate hand-inked grass blade tufts + negative-space cream-highlight blades
+    for (let i = 0; i < 165; i++) {
       const x = rand() * size;
       const y = rand() * size;
       const blades = 2 + Math.floor(rand() * 3);
-      const isHighlight = rand() > 0.65;
+      const isHighlight = rand() > 0.56;
       drawWrapped(size, size, x, y, 16, (cx, cy) => {
         ctx.save();
-        ctx.strokeStyle = isHighlight ? '#BED186' : '#4B682F';
-        ctx.globalAlpha = isHighlight ? 0.55 : 0.42;
-        ctx.lineWidth = isHighlight ? 1.5 : 1.25;
+        ctx.strokeStyle = isHighlight ? '#E9EBD6' : '#4E6538';
+        ctx.globalAlpha = isHighlight ? 0.56 : 0.34;
+        ctx.lineWidth = isHighlight ? 1.35 : 1.1;
         ctx.lineCap = 'round';
         for (let b = 0; b < blades; b++) {
-          const ox = (b - (blades - 1) / 2) * 3.2;
+          const ox = (b - (blades - 1) / 2) * 3.1;
           const h = 6 + rand() * 8;
           const lean = (rand() - 0.5) * 6;
           ctx.beginPath();
@@ -249,33 +302,32 @@ export function getGrassTexture(): THREE.Texture {
       });
     }
 
-    // Tiny clover clusters & pale cream meadow specks
-    for (let i = 0; i < 90; i++) {
+    // Tiny clover clusters & storybook cream daisy specks
+    for (let i = 0; i < 88; i++) {
       const x = rand() * size;
       const y = rand() * size;
       const kind = rand();
       drawWrapped(size, size, x, y, 8, (cx, cy) => {
         ctx.save();
-        if (kind < 0.72) {
-          // Clover leaf trio
-          ctx.fillStyle = rand() > 0.5 ? '#5E803B' : '#7CA04E';
-          ctx.globalAlpha = 0.6;
+        if (kind < 0.7) {
+          ctx.fillStyle = rand() > 0.5 ? '#668443' : '#8BA462';
+          ctx.globalAlpha = 0.48;
           for (let c = 0; c < 3; c++) {
             const a = c * ((Math.PI * 2) / 3) + rand() * 0.4;
             ctx.beginPath();
-            ctx.arc(cx + Math.cos(a) * 2.2, cy + Math.sin(a) * 2.2, 1.9, 0, Math.PI * 2);
+            ctx.arc(cx + Math.cos(a) * 2.1, cy + Math.sin(a) * 2.1, 1.8, 0, Math.PI * 2);
             ctx.fill();
           }
         } else {
-          // Tiny storybook daisy speck
-          ctx.fillStyle = kind > 0.9 ? '#F7E19C' : '#F6EED9';
-          ctx.globalAlpha = 0.85;
+          // Tiny Beatrix-Potter cream/buttercup speck
+          ctx.fillStyle = kind > 0.89 ? '#F7E3A8' : '#F8F2E7';
+          ctx.globalAlpha = 0.88;
           ctx.beginPath();
-          ctx.arc(cx, cy, 1.9 + rand() * 1.1, 0, Math.PI * 2);
+          ctx.arc(cx, cy, 1.8 + rand() * 1.1, 0, Math.PI * 2);
           ctx.fill();
-          ctx.fillStyle = '#D9A13B';
+          ctx.fillStyle = '#D9A74E';
           ctx.beginPath();
-          ctx.arc(cx, cy, 0.85, 0, Math.PI * 2);
+          ctx.arc(cx, cy, 0.8, 0, Math.PI * 2);
           ctx.fill();
         }
         ctx.restore();
@@ -286,41 +338,41 @@ export function getGrassTexture(): THREE.Texture {
   });
 }
 
-/** Warm hand-inked rounded flagstones with mortar lines, bevels & mossy flecks. */
+/** Airy hand-inked rounded flagstones with soft sandy mortar, whisper highlights & moss flecks. */
 export function getCobbleTexture(): THREE.Texture {
-  return getOrCreate('cobble', '#BFA98B', () => {
+  return getOrCreate('cobble', '#C8B8A2', () => {
     const size = 512;
     const { canvas, ctx } = makeCanvas(size, size);
     const rand = mulberry32(2027);
 
-    // Warm sandy mortar base
-    ctx.fillStyle = '#8F7A61';
+    // Lighter warm sandy-cream mortar base so flagstones feel storybook, never heavy
+    ctx.fillStyle = '#ADA08D';
     ctx.fillRect(0, 0, size, size);
     paintWatercolorWash(
       ctx,
       size,
       size,
-      40,
-      ['#7D6952', '#A28E74', '#6E5C47', '#867A5A'],
+      44,
+      ['#9E907C', '#C2B49F', '#B6A895', '#A5A88C'],
       rand,
       20,
       64,
-      0.16,
-      0.28,
+      0.14,
+      0.24,
       0
     );
 
     const rows = 6;
     const rowH = size / rows;
     const stonePalette = [
-      '#CFC0A6',
-      '#C4B093',
-      '#D6C5AA',
-      '#B8A284',
-      '#C2B097',
-      '#BAA98F',
-      '#C6B39A',
-      '#B5B190',
+      '#D6C8B4',
+      '#C8B8A2',
+      '#DED3C3',
+      '#C2B3A0',
+      '#CFC5B6',
+      '#CBC0B0',
+      '#D2C4AE',
+      '#C1C2AD',
     ];
 
     for (let r = 0; r < rows; r++) {
@@ -330,14 +382,13 @@ export function getCobbleTexture(): THREE.Texture {
       for (let c = 0; c < cols; c++) {
         const cxBase = (offsetX + (c + 0.5) * colW) % size;
         const cyBase = (r + 0.5) * rowH;
-        const w = colW * (0.80 + rand() * 0.08);
-        const h = rowH * (0.76 + rand() * 0.10);
+        const w = colW * (0.81 + rand() * 0.08);
+        const h = rowH * (0.77 + rand() * 0.1);
         const fill = stonePalette[Math.floor(rand() * stonePalette.length)];
         const jitterPoints: Array<[number, number]> = [];
         const segs = 12;
         for (let s = 0; s < segs; s++) {
           const ang = (s / segs) * Math.PI * 2;
-          // Squircle rounded rectangle shape with subtle hand wobble
           const cos = Math.cos(ang);
           const sin = Math.sin(ang);
           const sqX = Math.sign(cos) * Math.pow(Math.abs(cos), 0.58) * (w * 0.5);
@@ -350,14 +401,14 @@ export function getCobbleTexture(): THREE.Texture {
           ctx.save();
           ctx.translate(cx, cy);
 
-          // Soft mortar contact shadow beneath stone
+          // Soft warm-walnut mortar contact shadow
           ctx.beginPath();
           jitterPoints.forEach(([px, py], idx) => {
-            if (idx === 0) ctx.moveTo(px + 2, py + 3);
-            else ctx.lineTo(px + 2, py + 3);
+            if (idx === 0) ctx.moveTo(px + 1.5, py + 2.5);
+            else ctx.lineTo(px + 1.5, py + 2.5);
           });
           ctx.closePath();
-          ctx.fillStyle = 'rgba(43, 30, 22, 0.25)';
+          ctx.fillStyle = 'rgba(52, 36, 27, 0.14)';
           ctx.fill();
 
           // Stone body
@@ -376,28 +427,28 @@ export function getCobbleTexture(): THREE.Texture {
           ctx.fillStyle = fill;
           ctx.fill();
 
-          // Inner painterly gradient (warm sunlit top-left)
+          // Inner painterly gradient (bright cotton paper highlight top-left)
           const g = ctx.createLinearGradient(-w * 0.4, -h * 0.4, w * 0.4, h * 0.4);
-          g.addColorStop(0, 'rgba(255, 245, 222, 0.36)');
-          g.addColorStop(0.55, 'rgba(255, 245, 222, 0.0)');
-          g.addColorStop(1, 'rgba(65, 45, 30, 0.20)');
+          g.addColorStop(0, 'rgba(248, 242, 231, 0.44)');
+          g.addColorStop(0.58, 'rgba(248, 242, 231, 0.0)');
+          g.addColorStop(1, 'rgba(52, 36, 27, 0.12)');
           ctx.fillStyle = g;
           ctx.fill();
 
-          // Hand-inked outline
-          ctx.strokeStyle = '#3F2D20';
-          ctx.lineWidth = 2.4;
-          ctx.globalAlpha = 0.72;
+          // Delicate walnut-sepia ink outline
+          ctx.strokeStyle = '#34241B';
+          ctx.lineWidth = 1.75;
+          ctx.globalAlpha = 0.54;
           ctx.stroke();
 
           // Tiny mineral speckle inside stone
-          ctx.globalAlpha = 0.2;
-          ctx.fillStyle = '#523C2A';
+          ctx.globalAlpha = 0.14;
+          ctx.fillStyle = '#6B5D58';
           for (let k = 0; k < 5; k++) {
             const sx = (rand() - 0.5) * w * 0.6;
             const sy = (rand() - 0.5) * h * 0.6;
             ctx.beginPath();
-            ctx.arc(sx, sy, 1 + rand() * 1.4, 0, Math.PI * 2);
+            ctx.arc(sx, sy, 0.9 + rand() * 1.2, 0, Math.PI * 2);
             ctx.fill();
           }
 
@@ -408,17 +459,23 @@ export function getCobbleTexture(): THREE.Texture {
       }
     }
 
-    // Occasional soft moss tufts tucked into mortar joints
-    for (let i = 0; i < 42; i++) {
+    // Occasional soft sage-moss tufts tucked into mortar joints
+    for (let i = 0; i < 40; i++) {
       const x = rand() * size;
       const y = rand() * size;
       drawWrapped(size, size, x, y, 10, (cx, cy) => {
         ctx.save();
-        ctx.fillStyle = rand() > 0.5 ? '#7A9652' : '#658143';
-        ctx.globalAlpha = 0.55;
+        ctx.fillStyle = rand() > 0.5 ? '#8BA663' : '#7E9A54';
+        ctx.globalAlpha = 0.46;
         for (let d = 0; d < 3; d++) {
           ctx.beginPath();
-          ctx.arc(cx + (rand() - 0.5) * 6, cy + (rand() - 0.5) * 6, 2 + rand() * 2.5, 0, Math.PI * 2);
+          ctx.arc(
+            cx + (rand() - 0.5) * 6,
+            cy + (rand() - 0.5) * 6,
+            2 + rand() * 2.2,
+            0,
+            Math.PI * 2
+          );
           ctx.fill();
         }
         ctx.restore();
@@ -429,69 +486,88 @@ export function getCobbleTexture(): THREE.Texture {
   });
 }
 
-/** Cerulean-teal watercolor creek wash with soft pale foam swirls & ripples. */
+/** Airy cerulean-teal watercolor creek wash with negative-space foam ribbons & ripples. */
 export function getWaterTexture(): THREE.Texture {
-  return getOrCreate('water', '#6CA6B0', () => {
+  return getOrCreate('water', '#6AA4B0', () => {
     const size = 512;
     const { canvas, ctx } = makeCanvas(size, size);
     const rand = mulberry32(3037);
 
-    ctx.fillStyle = '#6CA6B0';
+    ctx.fillStyle = '#75AEB9';
     ctx.fillRect(0, 0, size, size);
 
-    // Deeper teal and bright aqua watercolor blooms
+    // Soft teal, pale aqua & whisper cream-blue watercolor blooms
     paintWatercolorWash(
       ctx,
       size,
       size,
-      75,
-      ['#4E8692', '#82BCC4', '#5A96A2', '#95C9CE', '#457A86'],
+      78,
+      ['#558E9B', '#8AC0C8', '#6AA4B0', '#A4D1D4', '#4B808E', '#C9E1DF'],
       rand,
       36,
       96,
-      0.18,
-      0.34,
+      0.16,
+      0.30,
       0.0
     );
 
-    // Undulating creek current ribbons (seamless horizontal sin waves)
-    for (let i = 0; i < 24; i++) {
-      const baseY = (i / 24) * size + (rand() - 0.5) * 14;
+    // Undulating creek current ribbons (seamless horizontal sine waves with hand-drawn ink edge)
+    for (let i = 0; i < 28; i++) {
+      const baseY = (i / 28) * size + (rand() - 0.5) * 12;
       const amp = 6 + rand() * 10;
       const freq = 1 + Math.floor(rand() * 3);
       const phase = rand() * Math.PI * 2;
       const isFoam = i % 3 === 0;
-      drawWrapped(size, size, size * 0.5, baseY, amp + 6, (_cx, cy) => {
+      const isInkRipple = i % 4 === 1;
+      const lw = isFoam ? 2.2 + rand() * 2.2 : isInkRipple ? 1.4 + rand() * 1.1 : 3.2 + rand() * 3.0;
+      drawWrapped(size, size, size * 0.5, baseY, amp + 8, (_cx, cy) => {
         ctx.save();
-        ctx.strokeStyle = isFoam ? '#E1F4F1' : '#3E7380';
-        ctx.globalAlpha = isFoam ? 0.34 : 0.22;
-        ctx.lineWidth = isFoam ? 2.5 + rand() * 3.0 : 4 + rand() * 4;
         ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
         ctx.beginPath();
         for (let x = 0; x <= size; x += 8) {
           const y = cy + Math.sin((x / size) * Math.PI * 2 * freq + phase) * amp;
           if (x === 0) ctx.moveTo(x, y);
           else ctx.lineTo(x, y);
         }
+        ctx.strokeStyle = isFoam ? '#FBF7EF' : isInkRipple ? '#2F5563' : '#427582';
+        ctx.globalAlpha = isFoam ? 0.62 : isInkRipple ? 0.34 : 0.22;
+        ctx.lineWidth = lw;
         ctx.stroke();
+
+        // Companion fine ink contour hugging pale wave crests for a hand-drawn creek look
+        if (isFoam) {
+          ctx.beginPath();
+          for (let x = 0; x <= size; x += 8) {
+            const y = cy + 2.4 + Math.sin((x / size) * Math.PI * 2 * freq + phase) * amp;
+            if (x === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+          ctx.strokeStyle = '#365B68';
+          ctx.globalAlpha = 0.24;
+          ctx.lineWidth = 1.15;
+          ctx.stroke();
+        }
         ctx.restore();
       });
     }
 
-    // Soft pale foam swirls & delicate ripple arcs
-    for (let i = 0; i < 55; i++) {
+    // Crisp negative-space paper foam swirls & delicate hand-inked ripple arcs
+    for (let i = 0; i < 66; i++) {
       const x = rand() * size;
       const y = rand() * size;
       const r = 10 + rand() * 24;
       const start = rand() * Math.PI * 2;
+      const tilt = (rand() - 0.5) * 0.32;
+      const isHighlight = rand() > 0.28;
       drawWrapped(size, size, x, y, r + 6, (cx, cy) => {
         ctx.save();
-        ctx.strokeStyle = rand() > 0.28 ? '#EAF8F5' : '#A9D6D9';
-        ctx.globalAlpha = 0.28 + rand() * 0.25;
-        ctx.lineWidth = 1.6 + rand() * 1.4;
+        ctx.strokeStyle = isHighlight ? '#FBF7EF' : '#355B68';
+        ctx.globalAlpha = isHighlight ? 0.48 + rand() * 0.28 : 0.24 + rand() * 0.16;
+        ctx.lineWidth = isHighlight ? 1.55 + rand() * 1.15 : 1.15 + rand() * 0.85;
         ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.ellipse(cx, cy, r * 1.35, r * 0.52, (rand() - 0.5) * 0.35, start, start + Math.PI * 0.85);
+        ctx.ellipse(cx, cy, r * 1.35, r * 0.48, tilt, start, start + Math.PI * 0.82);
         ctx.stroke();
         ctx.restore();
       });
@@ -511,22 +587,22 @@ export function getSoilCliffTexture(): THREE.Texture {
 
     // Vertical soil strata gradient
     const bg = ctx.createLinearGradient(0, 0, 0, h);
-    bg.addColorStop(0.0, '#78573E');
-    bg.addColorStop(0.28, '#664832');
-    bg.addColorStop(0.65, '#4F3524');
-    bg.addColorStop(1.0, '#382519');
+    bg.addColorStop(0.0, '#7E5D44');
+    bg.addColorStop(0.28, '#6B4E37');
+    bg.addColorStop(0.65, '#533A28');
+    bg.addColorStop(1.0, '#3C281C');
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, w, h);
 
     // Wavy geological earth bands
-    const strataColors = ['#7D5A40', '#5E412D', '#4A3122', '#6C4C35', '#3F2A1D'];
+    const strataColors = ['#826047', '#634631', '#4E3525', '#71513A', '#432D20'];
     for (let s = 0; s < 5; s++) {
       const yBase = 40 + s * 42;
       const freq = 2 + (s % 2);
       const phase = rand() * Math.PI * 2;
       ctx.save();
       ctx.fillStyle = strataColors[s % strataColors.length];
-      ctx.globalAlpha = 0.42;
+      ctx.globalAlpha = 0.4;
       ctx.beginPath();
       ctx.moveTo(0, h);
       for (let x = 0; x <= w; x += 8) {
@@ -537,10 +613,10 @@ export function getSoilCliffTexture(): THREE.Texture {
       ctx.closePath();
       ctx.fill();
 
-      // Delicate sepia stratum ink line
-      ctx.strokeStyle = '#2B1E16';
-      ctx.globalAlpha = 0.25;
-      ctx.lineWidth = 1.6;
+      // Delicate walnut stratum ink line
+      ctx.strokeStyle = '#34241B';
+      ctx.globalAlpha = 0.22;
+      ctx.lineWidth = 1.4;
       ctx.beginPath();
       for (let x = 0; x <= w; x += 8) {
         const y = yBase + Math.sin((x / w) * Math.PI * 2 * freq + phase) * 9;
@@ -552,7 +628,7 @@ export function getSoilCliffTexture(): THREE.Texture {
     }
 
     // Embedded rounded pebbles & clay clods
-    const pebblePalette = ['#8E7B68', '#A5927C', '#705F4F', '#9A846D', '#5B493A'];
+    const pebblePalette = ['#978573', '#AE9C87', '#786757', '#A48E77', '#645243'];
     for (let i = 0; i < 65; i++) {
       const x = rand() * w;
       const y = 32 + rand() * (h - 48);
@@ -568,9 +644,9 @@ export function getSoilCliffTexture(): THREE.Texture {
         ctx.beginPath();
         ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
         ctx.fill();
-        ctx.strokeStyle = '#2B1E16';
-        ctx.globalAlpha = 0.45;
-        ctx.lineWidth = 1.4;
+        ctx.strokeStyle = '#34241B';
+        ctx.globalAlpha = 0.38;
+        ctx.lineWidth = 1.25;
         ctx.stroke();
         ctx.restore();
       });
@@ -578,7 +654,7 @@ export function getSoilCliffTexture(): THREE.Texture {
 
     // Overhanging grassy moss lip along the top edge
     ctx.save();
-    ctx.fillStyle = '#6F8D49';
+    ctx.fillStyle = '#7E9A54';
     ctx.beginPath();
     ctx.moveTo(0, 0);
     for (let x = 0; x <= w; x += 8) {
@@ -593,8 +669,8 @@ export function getSoilCliffTexture(): THREE.Texture {
     ctx.fill();
 
     // Sunlit moss edge stroke
-    ctx.strokeStyle = '#97B368';
-    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#ACC280';
+    ctx.lineWidth = 2.8;
     ctx.globalAlpha = 0.65;
     ctx.beginPath();
     for (let x = 0; x <= w; x += 8) {
@@ -607,10 +683,10 @@ export function getSoilCliffTexture(): THREE.Texture {
     }
     ctx.stroke();
 
-    // Crisp brown lip contour under moss overhang
-    ctx.strokeStyle = '#2B1E16';
-    ctx.globalAlpha = 0.72;
-    ctx.lineWidth = 2.4;
+    // Walnut lip contour under moss overhang
+    ctx.strokeStyle = '#34241B';
+    ctx.globalAlpha = 0.62;
+    ctx.lineWidth = 2.1;
     ctx.beginPath();
     for (let x = 0; x <= w; x += 8) {
       const drip =
@@ -623,14 +699,14 @@ export function getSoilCliffTexture(): THREE.Texture {
     ctx.stroke();
     ctx.restore();
 
-    // Crooked hanging sepia roots
+    // Crooked hanging walnut roots
     for (let i = 0; i < 16; i++) {
       const startX = rand() * w;
       const len = 38 + rand() * 95;
       drawWrapped(w, h, startX, 20, 22, (cx) => {
         ctx.save();
-        ctx.strokeStyle = '#3B2619';
-        ctx.lineWidth = 2.2 + rand() * 2.4;
+        ctx.strokeStyle = '#3F2B1E';
+        ctx.lineWidth = 2.0 + rand() * 2.2;
         ctx.lineCap = 'round';
         ctx.beginPath();
         ctx.moveTo(cx, 12);
@@ -645,8 +721,7 @@ export function getSoilCliffTexture(): THREE.Texture {
           py = ny;
         }
         ctx.stroke();
-        // Little highlight edge on root
-        ctx.strokeStyle = '#8C684C';
+        ctx.strokeStyle = '#9A775A';
         ctx.lineWidth = 0.9;
         ctx.globalAlpha = 0.45;
         ctx.stroke();
@@ -658,39 +733,39 @@ export function getSoilCliffTexture(): THREE.Texture {
   });
 }
 
-/** Warm weathered timber planks with subtle woodgrain ink lines & nails. */
+/** Warm weathered timber planks aligned to #9A6C48 with delicate walnut woodgrain lines. */
 export function getWoodTexture(): THREE.Texture {
-  return getOrCreate('wood', '#9E6E46', () => {
+  return getOrCreate('wood', '#9A6C48', () => {
     const size = 256;
     const { canvas, ctx } = makeCanvas(size, size);
     const rand = mulberry32(5051);
 
     const planks = 5;
     const pH = size / planks;
-    const woodPalette = ['#9E6E46', '#8E603B', '#AB7B50', '#966740', '#835736'];
+    const woodPalette = ['#A97D58', '#9A6C48', '#B68C68', '#A07450', '#916645'];
 
     for (let i = 0; i < planks; i++) {
       const y0 = i * pH;
       ctx.fillStyle = woodPalette[i % woodPalette.length];
       ctx.fillRect(0, y0, size, pH);
 
-      // Subtle vertical bevel gradient per plank
+      // Subtle vertical bevel gradient per plank with bright parchment edge catch
       const g = ctx.createLinearGradient(0, y0, 0, y0 + pH);
-      g.addColorStop(0, 'rgba(255, 234, 198, 0.22)');
-      g.addColorStop(0.25, 'rgba(255, 234, 198, 0)');
-      g.addColorStop(0.8, 'rgba(43, 30, 22, 0.08)');
-      g.addColorStop(1, 'rgba(43, 30, 22, 0.26)');
+      g.addColorStop(0, 'rgba(248, 242, 231, 0.28)');
+      g.addColorStop(0.28, 'rgba(248, 242, 231, 0)');
+      g.addColorStop(0.8, 'rgba(52, 36, 27, 0.06)');
+      g.addColorStop(1, 'rgba(52, 36, 27, 0.20)');
       ctx.fillStyle = g;
       ctx.fillRect(0, y0, size, pH);
 
-      // Flowing ink woodgrain lines
+      // Flowing delicate walnut ink woodgrain lines
       ctx.save();
-      ctx.strokeStyle = '#3C2517';
-      ctx.globalAlpha = 0.28;
-      ctx.lineWidth = 1.1;
+      ctx.strokeStyle = '#34241B';
+      ctx.globalAlpha = 0.22;
+      ctx.lineWidth = 1.0;
       for (let line = 0; line < 7; line++) {
         const ly = y0 + 5 + (line / 7) * (pH - 10) + (rand() - 0.5) * 3;
-        const amp = 1.2 + rand() * 2.2;
+        const amp = 1.2 + rand() * 2.1;
         const phase = rand() * Math.PI * 2;
         ctx.beginPath();
         for (let x = 0; x <= size; x += 8) {
@@ -701,33 +776,33 @@ export function getWoodTexture(): THREE.Texture {
         ctx.stroke();
       }
 
-      // Optional tiny knot
+      // Optional tiny wood knot
       if (rand() > 0.4) {
         const kx = 36 + rand() * (size - 72);
         const ky = y0 + pH * (0.3 + rand() * 0.4);
-        ctx.globalAlpha = 0.35;
+        ctx.globalAlpha = 0.28;
         ctx.beginPath();
         ctx.ellipse(kx, ky, 8 + rand() * 5, 3.5 + rand() * 2, 0, 0, Math.PI * 2);
         ctx.stroke();
       }
 
-      // Plank seam
-      ctx.globalAlpha = 0.72;
-      ctx.strokeStyle = '#2B1E16';
-      ctx.lineWidth = 2.2;
+      // Softened plank seam
+      ctx.globalAlpha = 0.54;
+      ctx.strokeStyle = '#34241B';
+      ctx.lineWidth = 1.7;
       ctx.beginPath();
       ctx.moveTo(0, y0);
       ctx.lineTo(size, y0);
       ctx.stroke();
 
-      // Iron nail dots near edges
+      // Delicate iron nail dots near edges
       const nailX = [16 + (i % 2) * 38, size - 22 - (i % 2) * 32];
-      ctx.fillStyle = '#2B1E16';
-      ctx.globalAlpha = 0.65;
+      ctx.fillStyle = '#34241B';
+      ctx.globalAlpha = 0.52;
       for (const nx of nailX) {
         ctx.beginPath();
-        ctx.arc(nx, y0 + 10, 2.0, 0, Math.PI * 2);
-        ctx.arc(nx, y0 + pH - 10, 2.0, 0, Math.PI * 2);
+        ctx.arc(nx, y0 + 10, 1.8, 0, Math.PI * 2);
+        ctx.arc(nx, y0 + pH - 10, 1.8, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
@@ -737,15 +812,15 @@ export function getWoodTexture(): THREE.Texture {
   });
 }
 
-/** Rounded rosy hearthstone/brick masonry with warm sandy mortar. */
+/** Airy terracotta hearthstone/brick masonry aligned to #C78259 with cream-parchment mortar. */
 export function getBrickTexture(): THREE.Texture {
-  return getOrCreate('brick', '#9A634C', () => {
+  return getOrCreate('brick', '#C78259', () => {
     const size = 256;
     const { canvas, ctx } = makeCanvas(size, size);
     const rand = mulberry32(6067);
 
-    // Mortar base
-    ctx.fillStyle = '#C6B59C';
+    // Light warm parchment mortar base
+    ctx.fillStyle = '#DFD5C5';
     ctx.fillRect(0, 0, size, size);
 
     const rows = 8;
@@ -753,13 +828,13 @@ export function getBrickTexture(): THREE.Texture {
     const rowH = size / rows;
     const colW = size / cols;
     const brickPalette = [
-      '#9A634C',
-      '#A86F56',
-      '#8D5642',
-      '#B0795E',
-      '#965F4A',
-      '#B49B82',
-      '#9F6850',
+      '#C78259',
+      '#CE8D66',
+      '#BA7651',
+      '#D69A75',
+      '#C27E57',
+      '#CDB8A3',
+      '#CC8860',
     ];
 
     for (let r = 0; r < rows; r++) {
@@ -778,24 +853,24 @@ export function getBrickTexture(): THREE.Texture {
         ctx.fill();
 
         const g = ctx.createLinearGradient(bx, by, bx, by + bh);
-        g.addColorStop(0, 'rgba(255, 232, 204, 0.28)');
-        g.addColorStop(0.6, 'rgba(255, 232, 204, 0.0)');
-        g.addColorStop(1, 'rgba(43, 30, 22, 0.25)');
+        g.addColorStop(0, 'rgba(248, 242, 231, 0.34)');
+        g.addColorStop(0.58, 'rgba(248, 242, 231, 0.0)');
+        g.addColorStop(1, 'rgba(52, 36, 27, 0.16)');
         ctx.fillStyle = g;
         ctx.fill();
 
-        // Hand-inked border
-        ctx.strokeStyle = '#3B271C';
-        ctx.globalAlpha = 0.68;
-        ctx.lineWidth = 1.6;
+        // Delicate walnut-sepia ink border
+        ctx.strokeStyle = '#34241B';
+        ctx.globalAlpha = 0.48;
+        ctx.lineWidth = 1.35;
         ctx.stroke();
 
         // Fine hearth speckle
-        ctx.fillStyle = '#4A2D20';
-        ctx.globalAlpha = 0.16;
+        ctx.fillStyle = '#6B4836';
+        ctx.globalAlpha = 0.12;
         for (let k = 0; k < 4; k++) {
           ctx.beginPath();
-          ctx.arc(bx + rand() * bw, by + rand() * bh, 0.9 + rand() * 1.1, 0, Math.PI * 2);
+          ctx.arc(bx + rand() * bw, by + rand() * bh, 0.85 + rand() * 1.0, 0, Math.PI * 2);
           ctx.fill();
         }
         ctx.restore();
@@ -806,31 +881,31 @@ export function getBrickTexture(): THREE.Texture {
   });
 }
 
-/** Golden straw thatch bundles with dark ink hatching lines. */
+/** Sunlit honey straw thatch bundles aligned to #D7B26A with soft walnut-graphite hatching. */
 export function getThatchTexture(): THREE.Texture {
-  return getOrCreate('thatch', '#D1AC66', () => {
+  return getOrCreate('thatch', '#D7B26A', () => {
     const size = 256;
     const { canvas, ctx } = makeCanvas(size, size);
     const rand = mulberry32(7079);
 
-    ctx.fillStyle = '#D1AC66';
+    ctx.fillStyle = '#DCC07F';
     ctx.fillRect(0, 0, size, size);
 
     const rows = 5;
     const rowH = size / rows;
-    const strawPalette = ['#DFBE7A', '#C8A055', '#D6B16A', '#BA924A', '#E3C688'];
+    const strawPalette = ['#E6CC8D', '#D1AB64', '#DCBA74', '#C9A25B', '#EDD7A4'];
 
     for (let r = rows - 1; r >= 0; r--) {
       const yTop = r * rowH;
       const yBot = yTop + rowH + 10;
 
-      // Soft bundle shadow underneath
+      // Soft warm bundle shadow underneath
       ctx.save();
-      ctx.fillStyle = 'rgba(55, 34, 18, 0.30)';
-      ctx.fillRect(0, yBot - 6, size, 12);
+      ctx.fillStyle = 'rgba(52, 36, 27, 0.18)';
+      ctx.fillRect(0, yBot - 6, size, 11);
       ctx.restore();
 
-      // Draw overlapping scalloped straw tufts
+      // Overlapping scalloped straw tufts
       const tufts = 10;
       const tW = size / tufts;
       for (let t = 0; t < tufts; t++) {
@@ -847,10 +922,10 @@ export function getThatchTexture(): THREE.Texture {
           ctx.closePath();
           ctx.fill();
 
-          // Ink hatching lines following straw direction
-          ctx.strokeStyle = '#5B3E1F';
-          ctx.globalAlpha = 0.42;
-          ctx.lineWidth = 1.25;
+          // Delicate dip-pen hatching lines following straw direction
+          ctx.strokeStyle = '#6B5D58';
+          ctx.globalAlpha = 0.30;
+          ctx.lineWidth = 1.05;
           for (let h = -3; h <= 3; h++) {
             const hx = ox + h * (tW * 0.14);
             ctx.beginPath();
@@ -859,10 +934,10 @@ export function getThatchTexture(): THREE.Texture {
             ctx.stroke();
           }
 
-          // Scallop bottom ink edge
-          ctx.strokeStyle = '#3B2616';
-          ctx.globalAlpha = 0.65;
-          ctx.lineWidth = 1.8;
+          // Scallop bottom walnut ink edge
+          ctx.strokeStyle = '#34241B';
+          ctx.globalAlpha = 0.48;
+          ctx.lineWidth = 1.45;
           ctx.beginPath();
           ctx.moveTo(ox - tW * 0.54, yBot + jitter);
           ctx.quadraticCurveTo(ox, yBot + 7 + jitter, ox + tW * 0.54, yBot + jitter);
@@ -876,14 +951,14 @@ export function getThatchTexture(): THREE.Texture {
   });
 }
 
-/** Cozy twisted oak bark with vertical grain & subtle mossy lichen specks. */
+/** Cozy weathered woodland bark with delicate walnut fissures & pale sage lichen dabs. */
 export function getBarkTexture(): THREE.Texture {
-  return getOrCreate('bark', '#6E4B32', () => {
+  return getOrCreate('bark', '#7B5C45', () => {
     const size = 256;
     const { canvas, ctx } = makeCanvas(size, size);
     const rand = mulberry32(8089);
 
-    ctx.fillStyle = '#6E4B32';
+    ctx.fillStyle = '#7B5C45';
     ctx.fillRect(0, 0, size, size);
 
     paintWatercolorWash(
@@ -891,16 +966,16 @@ export function getBarkTexture(): THREE.Texture {
       size,
       size,
       50,
-      ['#593B25', '#7E583D', '#4A301E', '#856044'],
+      ['#694C38', '#8B6B53', '#5E4433', '#96775E'],
       rand,
       14,
       44,
-      0.2,
-      0.38,
+      0.16,
+      0.32,
       0
     );
 
-    // Flowing vertical bark ridges & deep fissures
+    // Flowing vertical bark ridges & softer walnut fissures
     const ridges = 22;
     for (let i = 0; i < ridges; i++) {
       const bx = (i / ridges) * size + (rand() - 0.5) * 5;
@@ -909,10 +984,9 @@ export function getBarkTexture(): THREE.Texture {
       const freq = 1 + Math.floor(rand() * 2);
       drawWrapped(size, size, bx, size * 0.5, amp + 6, (cx) => {
         ctx.save();
-        // Dark fissure groove
-        ctx.strokeStyle = '#332014';
-        ctx.globalAlpha = 0.62;
-        ctx.lineWidth = 2.0 + rand() * 1.8;
+        ctx.strokeStyle = '#34241B';
+        ctx.globalAlpha = 0.46;
+        ctx.lineWidth = 1.7 + rand() * 1.5;
         ctx.beginPath();
         for (let y = 0; y <= size; y += 8) {
           const x = cx + Math.sin((y / size) * Math.PI * 2 * freq + phase) * amp;
@@ -922,9 +996,9 @@ export function getBarkTexture(): THREE.Texture {
         ctx.stroke();
 
         // Warm sunlit ridge highlight beside groove
-        ctx.strokeStyle = '#9A7250';
-        ctx.globalAlpha = 0.34;
-        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = '#B89B81';
+        ctx.globalAlpha = 0.36;
+        ctx.lineWidth = 1.4;
         ctx.beginPath();
         for (let y = 0; y <= size; y += 8) {
           const x = cx + 3 + Math.sin((y / size) * Math.PI * 2 * freq + phase) * amp;
@@ -936,14 +1010,14 @@ export function getBarkTexture(): THREE.Texture {
       });
     }
 
-    // Subtle lichen & moss dabs
+    // Subtle sage lichen & moss dabs
     for (let i = 0; i < 20; i++) {
       const x = rand() * size;
       const y = rand() * size;
       drawWrapped(size, size, x, y, 10, (cx, cy) => {
         ctx.save();
-        ctx.fillStyle = rand() > 0.4 ? '#788F52' : '#96A670';
-        ctx.globalAlpha = 0.38;
+        ctx.fillStyle = rand() > 0.35 ? '#8BA663' : '#C7CEB2';
+        ctx.globalAlpha = 0.36;
         ctx.beginPath();
         ctx.ellipse(cx, cy, 4 + rand() * 6, 3 + rand() * 5, rand() * Math.PI, 0, Math.PI * 2);
         ctx.fill();
@@ -956,96 +1030,162 @@ export function getBarkTexture(): THREE.Texture {
 }
 
 /**
- * Seamless cotton parchment grain + watercolor tooth map.
- * RGB = subtle paper fibers centered bright (~0.92–1.0) for multiply blending.
- * A   = soft cloud blotch density for organic watercolor bloom edges.
+ * Seamless 512×512 cold-press cotton watercolor paper & linen canvas texture packed per channel:
+ *   R — Tactile cold-press cotton dimples + subtle cross-hatched woven linen threads
+ *       (centered ~0.84, dipping cleanly down to ~0.64, warm highlights up to 1.0)
+ *   G — Visible fine organic cotton fibers & faint sepia foxing specks
+ *   B — Soft domain-warped watercolor tea-stain / cloudy pigment wash variation (0.0–1.0)
+ *   A — Smooth low-frequency wet-edge blotch mask for ragged watercolor boundaries (0.0–1.0)
  */
 export function getParchmentGrainTexture(): THREE.Texture {
-  return getOrCreate('parchmentGrain', '#F4EBDC', () => {
+  return getOrCreate('parchmentGrain', '#F3ECE0', () => {
     const size = 512;
     const { canvas, ctx } = makeCanvas(size, size);
     const rand = mulberry32(9091);
 
-    ctx.fillStyle = 'rgb(240, 234, 224)';
+    // Bright rag-paper base (source for G channel: cotton fibers & sepia foxing)
+    ctx.fillStyle = 'rgb(246, 246, 246)';
     ctx.fillRect(0, 0, size, size);
 
-    // Subtle cotton cloud tooth
-    paintWatercolorWash(
-      ctx,
-      size,
-      size,
-      90,
-      ['rgb(252,248,240)', 'rgb(220,210,192)', 'rgb(236,228,214)', 'rgb(208,196,176)'],
-      rand,
-      18,
-      68,
-      0.18,
-      0.34,
-      0.0
-    );
-
-    // Fine crisscrossing paper fibers
-    for (let i = 0; i < 650; i++) {
+    // Fine crisscrossing organic cotton fibers (wrapped for seamless tiling)
+    for (let i = 0; i < 1180; i++) {
       const x = rand() * size;
       const y = rand() * size;
-      const len = 6 + rand() * 18;
+      const len = i < 110 ? 14 + rand() * 22 : 5 + rand() * 18;
       const ang = rand() * Math.PI * 2;
-      const dark = rand() > 0.45;
-      ctx.save();
-      ctx.strokeStyle = dark ? 'rgba(130, 102, 72, 0.12)' : 'rgba(255, 250, 240, 0.18)';
-      ctx.lineWidth = 0.8 + rand() * 0.6;
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
-      ctx.stroke();
-      ctx.restore();
+      const dx = Math.cos(ang) * len;
+      const dy = Math.sin(ang) * len;
+      const midJitterX = (rand() - 0.5) * 3.8;
+      const midJitterY = (rand() - 0.5) * 3.8;
+      const isHighlight = rand() > 0.52;
+      const cVal = isHighlight ? 255 : Math.round(146 + rand() * 48);
+      const alpha = isHighlight ? 0.28 + rand() * 0.14 : 0.18 + rand() * 0.16;
+      const lw = 0.65 + rand() * 0.8;
+
+      drawWrapped(size, size, x, y, len + 3, (ox, oy) => {
+        ctx.save();
+        ctx.strokeStyle = `rgba(${cVal}, ${cVal}, ${cVal}, ${alpha})`;
+        ctx.lineWidth = lw;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(ox, oy);
+        ctx.quadraticCurveTo(
+          ox + dx * 0.5 + midJitterX,
+          oy + dy * 0.5 + midJitterY,
+          ox + dx,
+          oy + dy
+        );
+        ctx.stroke();
+        ctx.restore();
+      });
     }
 
-    // Subtle pen-grain speckles & foxing dots
-    for (let i = 0; i < 420; i++) {
+    // Faint archival sepia foxing & organic cotton lint specks
+    for (let i = 0; i < 780; i++) {
       const x = rand() * size;
       const y = rand() * size;
-      ctx.fillStyle =
-        rand() > 0.25 ? 'rgba(115, 88, 60, 0.11)' : 'rgba(75, 54, 38, 0.16)';
-      ctx.beginPath();
-      ctx.arc(x, y, 0.6 + rand() * 1.1, 0, Math.PI * 2);
-      ctx.fill();
+      const isFox = rand() < 0.30;
+      const r = isFox ? 0.65 + rand() * 1.45 : 0.45 + rand() * 1.05;
+      const shade = isFox ? Math.round(112 + rand() * 52) : Math.round(166 + rand() * 44);
+      const alpha = isFox ? 0.26 + rand() * 0.22 : 0.18 + rand() * 0.14;
+      drawWrapped(size, size, x, y, r + 2, (ox, oy) => {
+        ctx.fillStyle = `rgba(${shade}, ${shade}, ${shade}, ${alpha})`;
+        ctx.beginPath();
+        ctx.arc(ox, oy, r, 0, Math.PI * 2);
+        ctx.fill();
+      });
     }
 
-    // Bake soft low-frequency blotch mask into Alpha for watercolor edge wobble
     const img = ctx.getImageData(0, 0, size, size);
     const data = img.data;
+    const invSize = 1 / size;
+    const TWO_PI = Math.PI * 2;
+
+    // Pack R (dimple tooth + woven linen), G (fibers/foxing), B (tea-stain clouds), A (blotch mask)
     for (let y = 0; y < size; y++) {
-      const ny = (y / size) * Math.PI * 2;
+      const v = y * invSize;
       for (let x = 0; x < size; x++) {
-        const nx = (x / size) * Math.PI * 2;
+        const u = x * invSize;
         const idx = (y * size + x) * 4;
-        const wave =
-          Math.sin(nx * 2.0 + Math.cos(ny * 3.0)) * 0.35 +
-          Math.cos(ny * 4.0 - Math.sin(nx * 2.0)) * 0.35 +
-          Math.sin((nx + ny) * 5.0) * 0.30;
-        const grain = (data[idx] - 220) / 40;
-        const blotch = Math.max(0, Math.min(1, 0.5 + wave * 0.32 + grain * 0.18));
-        data[idx + 3] = Math.round(blotch * 255);
+
+        // R: Pillowy cold-press cotton dimples (smooth periodic FBM — no harsh pixel static)
+        const dimpleBroad = periodicFbm(u, v, 12, 2, 131);
+        const dimpleMid = periodicFbm(u, v, 28, 2, 277);
+        const dimpleFine = periodicFbm(u, v, 64, 2, 419);
+        const dimpleRaw = dimpleBroad * 0.34 + dimpleMid * 0.40 + dimpleFine * 0.26;
+        // Stretch dimple contrast smoothly around 0 into [-1, 1]
+        const dimpleCentered = Math.max(-1, Math.min(1, (dimpleRaw - 0.5) * 3.1));
+
+        // Subtle cross-hatched woven canvas/linen warp & weft with organic hand-stretched wobble
+        const warpWob = (periodicValueNoise(u, v, 8, 563) - 0.5) * 0.38;
+        const weftWob = (periodicValueNoise(u, v, 8, 691) - 0.5) * 0.38;
+        const warpThread = Math.sin(TWO_PI * (u * 64 + warpWob));
+        const weftThread = Math.sin(TWO_PI * (v * 64 + weftWob));
+        // Plain-weave over/under basket modulation (half-frequency alternating crossing)
+        const overUnder = Math.sin(TWO_PI * u * 32) * Math.sin(TWO_PI * v * 32);
+        const weaveCentered =
+          (warpThread * 0.5 + weftThread * 0.5) * 0.72 + overUnder * 0.28;
+
+        // Gentle organic micro-tooth (tiny weight so texture stays velvety, never gritty)
+        const microSoft = (periodicValueNoise(u, v, 96, 733) - 0.5) * 0.36;
+
+        // Combine & center around 0.84, dipping cleanly down to ~0.64 and highlighting to 1.0
+        const combined = dimpleCentered * 0.68 + weaveCentered * 0.28 + microSoft * 0.08;
+        const toothHeight =
+          combined < 0
+            ? 0.84 + combined * 0.21
+            : 0.84 + combined * 0.18;
+        const toothClamped = Math.max(0.64, Math.min(1.0, toothHeight));
+        const toothByte = Math.round(toothClamped * 255);
+        const toothNorm = (toothClamped - 0.64) / 0.36;
+
+        // G: Preserve painted cotton fibers & sepia foxing coupled softly with linen weave
+        const fiberBase = data[idx + 1] / 255;
+        const gVal = Math.max(0.42, Math.min(1.0, fiberBase * 0.92 + toothNorm * 0.08));
+        const gByte = Math.round(gVal * 255);
+
+        // B: Soft domain-warped watercolor tea-stain / cloudy pigment wash variation
+        const warpX1 = (periodicValueNoise(u, v, 2, 911) - 0.5) * 0.22;
+        const warpY1 = (periodicValueNoise(u, v, 2, 1123) - 0.5) * 0.22;
+        const warpX2 = (periodicValueNoise(u + warpX1, v + warpY1, 4, 1297) - 0.5) * 0.11;
+        const warpY2 = (periodicValueNoise(u + warpX1, v + warpY1, 4, 1361) - 0.5) * 0.11;
+        const teaCloud = periodicFbm(u + warpX1 + warpX2, v + warpY1 + warpY2, 5, 3, 1451);
+        const broadBloom = periodicFbm(u - warpY1 * 0.6, v + warpX1 * 0.6, 3, 2, 1597);
+        const washRaw = teaCloud * 0.62 + broadBloom * 0.38;
+        const backrun = Math.max(0, Math.min(1, (washRaw - 0.22) / 0.56));
+        const bByte = Math.round(backrun * 255);
+
+        // A: Smooth low-frequency blotch mask for ragged organic wet-edge boundaries
+        const blotchWarpX = periodicValueNoise(u, v, 3, 1789) * 0.16;
+        const blotchWarpY = periodicValueNoise(u, v, 3, 2081) * 0.16;
+        const blotchRaw = periodicFbm(u + blotchWarpX, v + blotchWarpY, 4, 3, 2371);
+        const blotch = Math.max(0, Math.min(1, (blotchRaw - 0.14) / 0.72));
+        const aByte = Math.round(blotch * 255);
+
+        data[idx] = toothByte;
+        data[idx + 1] = gByte;
+        data[idx + 2] = bByte;
+        data[idx + 3] = aByte;
       }
     }
-    ctx.putImageData(img, 0, 0);
 
+    ctx.putImageData(img, 0, 0);
     return finalizeTexture(canvas);
   });
 }
 
-/** Soft dark-brown ink radial fade for feathered contact shadows. */
+/** Soft warm-walnut watercolor wash shadow fading cleanly to transparent. */
 export function getSoftShadowTexture(): THREE.Texture {
-  return getOrCreate('softShadow', '#241A13', () => {
+  return getOrCreate('softShadow', '#34241B', () => {
     const size = 128;
     const { canvas, ctx } = makeCanvas(size, size);
     const half = size * 0.5;
     const grad = ctx.createRadialGradient(half, half, 0, half, half, half);
-    grad.addColorStop(0.0, 'rgba(36, 26, 19, 0.88)');
-    grad.addColorStop(0.42, 'rgba(36, 26, 19, 0.58)');
-    grad.addColorStop(0.72, 'rgba(36, 26, 19, 0.22)');
-    grad.addColorStop(1.0, 'rgba(36, 26, 19, 0.0)');
+    grad.addColorStop(0.0, 'rgba(52, 36, 27, 0.62)');
+    grad.addColorStop(0.38, 'rgba(52, 36, 27, 0.42)');
+    grad.addColorStop(0.68, 'rgba(66, 48, 38, 0.16)');
+    grad.addColorStop(0.88, 'rgba(82, 62, 50, 0.05)');
+    grad.addColorStop(1.0, 'rgba(52, 36, 27, 0.0)');
     ctx.clearRect(0, 0, size, size);
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, size, size);

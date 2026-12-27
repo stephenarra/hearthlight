@@ -550,6 +550,7 @@ export function App() {
         className={`vignette-overlay${isNight ? ' is-night' : ''}${isSlowMo ? ' is-slowmo' : ''}`}
         aria-hidden="true"
       />
+      <div className="paper-grain-ui" aria-hidden="true" />
 
       <div className="sr-only" aria-live="polite" aria-atomic="true">
         {liveMessage}
