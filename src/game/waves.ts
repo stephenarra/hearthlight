@@ -267,7 +267,7 @@ function getForecastTag(archetype: WaveArchetype, isDay1CrowScout = false, isFog
   if (isFoggyBoss) return 'Foggy Boss';
   switch (archetype) {
     case 'runner_pack':
-      return 'Runner Pack';
+      return 'Weasel Swarm';
     case 'lantern_raiders':
       return 'Lantern Raid';
     case 'creek_flank':
@@ -402,8 +402,8 @@ function composeArchetypeSpec(
         forecastTag: getForecastTag(archetype),
         flavorText:
           day === 2
-            ? 'The pack returns bolder along the twilight lane.'
-            : 'Fast paws swarm the clearing—hold the choke points!',
+            ? 'The weasel pack returns bolder along the twilight lane.'
+            : 'Fast weasels swarm the clearing—hold the choke points!',
       };
     }
     case 'lantern_raiders': {
@@ -544,7 +544,7 @@ function getEndlessWaveSpec(day: number, seed: number): DayWaveSpec {
         weather: 'clear',
         archetype,
         forecastTag: getForecastTag(archetype),
-        flavorText: `Night ${day}: an endless tide of runners floods the clearing.`,
+        flavorText: `Night ${day}: an endless tide of fast weasels floods the clearing.`,
       };
     case 'lantern_raiders':
       return {

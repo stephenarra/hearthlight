@@ -65,28 +65,76 @@ function blurIfPointer(e: React.MouseEvent<HTMLButtonElement>): void {
   }
 }
 
-function formatSquadStatus(squad: SquadState): { text: string; bg: string; color: string } {
+/** Tapered hand-painted watercolor brush-stroke progress meter */
+const BrushMeter: React.FC<{
+  pct: number;
+  width?: number;
+  height?: number;
+  color: string;
+  trackColor?: string;
+}> = ({ pct, width = 68, height = 8, color, trackColor = 'rgba(56, 37, 26, 0.16)' }) => {
+  const clamped = Math.max(0, Math.min(100, pct));
+  const fillW = (width * clamped) / 100;
+  return (
+    <svg
+      className="hl-brush-meter"
+      width={width}
+      height={height}
+      viewBox={`0 0 ${width} ${height}`}
+      style={{ width: '100%', maxWidth: width, height }}
+      aria-hidden="true"
+    >
+      <path
+        d={`M1.5 ${height * 0.56} Q ${width * 0.28} ${height * 0.38}, ${width * 0.52} ${height * 0.52} T ${width - 1.5} ${height * 0.48}`}
+        stroke={trackColor}
+        strokeWidth={height * 0.58}
+        strokeLinecap="round"
+        fill="none"
+        style={{ filter: 'url(#hl-ink-wobble)' }}
+      />
+      {clamped > 0 && (
+        <path
+          d={`M1.5 ${height * 0.54} Q ${width * 0.28} ${height * 0.4}, ${width * 0.52} ${height * 0.52} T ${width - 1.5} ${height * 0.49}`}
+          stroke={color}
+          strokeWidth={height * 0.54}
+          strokeLinecap="round"
+          fill="none"
+          strokeDasharray={`${width} ${width}`}
+          strokeDashoffset={Math.max(0, width - fillW)}
+          style={{
+            filter: 'url(#hl-ink-wobble)',
+            transition: 'stroke-dashoffset 0.24s ease, stroke 0.2s ease',
+          }}
+        />
+      )}
+    </svg>
+  );
+};
+
+function formatSquadStatus(squad: SquadState): { text: string; bg: string; color: string; cls: string } {
   if (squad.isKnockedOut) {
-    return { text: 'KO', bg: '#7E3538', color: '#FFEBEB' };
+    return { text: 'Resting', bg: '#7E3538', color: '#8f3638', cls: 'is-resting' };
   }
   if (squad.shieldwallActive) {
-    return { text: 'SHIELD', bg: '#4E6B80', color: '#F5FAFD' };
+    return { text: 'Shield', bg: '#4E6B80', color: '#3b5d72', cls: 'is-shield' };
   }
   if (squad.abilityActiveRemaining > 0) {
     return {
-      text: `ACT ${Math.ceil(squad.abilityActiveRemaining)}s`,
+      text: `${Math.ceil(squad.abilityActiveRemaining)}s active`,
       bg: '#D48324',
-      color: '#FFF9E8',
+      color: '#a86214',
+      cls: 'is-active',
     };
   }
   if (squad.abilityCooldownRemaining > 0) {
     return {
-      text: `CD ${Math.ceil(squad.abilityCooldownRemaining)}s`,
+      text: `${Math.ceil(squad.abilityCooldownRemaining)}s`,
       bg: '#BFA98B',
-      color: '#3B2B1E',
+      color: '#6e5a49',
+      cls: 'is-cooldown',
     };
   }
-  return { text: 'READY', bg: '#5B803A', color: '#F6FFE8' };
+  return { text: 'Ready', bg: '#5B803A', color: '#456a2c', cls: 'is-ready' };
 }
 
 interface TopLeftProps {
@@ -131,60 +179,43 @@ const TopLeftCluster = React.memo<TopLeftProps>(({
   const hearthPct = Math.max(0, Math.min(100, (hearthHp / Math.max(1, hearthMaxHp)) * 100));
 
   return (
-    <div className="hl-top-left">
+    <div className="hl-top-left hl-wash-cluster">
       <div className="hl-top-left-row">
         <div
-          className="parchment-ribbon hl-interactive hl-resource-pill"
-          style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 13px' }}
+          className="hl-interactive hl-bare-resource hl-resource-pill"
           title={`Central Hearth HP: ${hearthHp} of ${hearthMaxHp}`}
         >
-          <HearthIcon size={20} />
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-            <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 4 }}>
-              <span className="hl-resource-val" style={{ fontFamily: 'var(--font-display)', fontSize: 16.5, fontWeight: 700, lineHeight: 1 }}>
-                {hearthHp}
-                <span className="hl-hide-mobile" style={{ fontSize: 12, fontWeight: 600, opacity: 0.72 }}>
-                  {' '}/ {hearthMaxHp}
-                </span>
+          <HearthIcon size={22} />
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+            <span className="hl-resource-val" style={{ fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 700, lineHeight: 1 }}>
+              {hearthHp}
+              <span className="hl-hide-mobile" style={{ fontSize: 13.5, fontWeight: 600, opacity: 0.68 }}>
+                {' '}/ {hearthMaxHp}
               </span>
-            </div>
-            <div
-              className="hl-hide-mobile"
-              style={{
-                width: 68,
-                height: 5.5,
-                borderRadius: 2,
-                background: 'rgba(52, 36, 27, 0.16)',
-                border: '1.1px solid rgba(52, 36, 27, 0.42)',
-                overflow: 'hidden',
-              }}
-            >
-              <div
-                style={{
-                  width: `${hearthPct}%`,
-                  height: '100%',
-                  background:
-                    hearthPct <= 30
-                      ? 'linear-gradient(90deg, #b84244 0%, #e67855 100%)'
-                      : 'linear-gradient(90deg, #c96f34 0%, #f7ca62 100%)',
-                  transition: 'width 0.25s ease',
-                }}
+            </span>
+            <div className="hl-hide-mobile" style={{ width: 68 }}>
+              <BrushMeter
+                pct={hearthPct}
+                width={68}
+                height={7}
+                color={hearthPct <= 30 ? '#b84244' : '#d48836'}
               />
             </div>
           </div>
         </div>
 
+        <span className="hl-bare-sep" aria-hidden="true" />
+
         <div
-          className="parchment-ribbon hl-interactive hl-resource-pill"
-          style={{ display: 'flex', alignItems: 'center', gap: 7, padding: '6px 13px' }}
+          className="hl-interactive hl-bare-resource hl-resource-pill"
           title={`Berries: ${berries} (Estimated +${estimatedBerryIncome} at Dawn)`}
         >
-          <BerryIcon size={19} />
-          <span className="hl-resource-val" style={{ fontFamily: 'var(--font-display)', fontSize: 16.5, fontWeight: 700, lineHeight: 1 }}>
+          <BerryIcon size={21} />
+          <span className="hl-resource-val" style={{ fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 700, lineHeight: 1 }}>
             {berries}
           </span>
           <span className="hl-hide-mobile hl-berry-income">
-            +{estimatedBerryIncome} / day
+            +{estimatedBerryIncome}/day
           </span>
         </div>
       </div>
@@ -200,19 +231,19 @@ const TopLeftCluster = React.memo<TopLeftProps>(({
       >
         <span
           className="hl-hide-mobile"
-          style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
+          style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
           title="Glowing light lines connected to the Hearth"
         >
-          <TetherIcon size={16} />
+          <TetherIcon size={17} />
           <span>{tethersLitCount} Lit</span>
         </span>
         <span className="hl-hide-mobile" style={{ opacity: 0.4 }}>·</span>
         <span
           className="hl-hide-mobile"
-          style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
+          style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
           title={landmarkSummary}
         >
-          <LandmarkIcon size={15} />
+          <LandmarkIcon size={16} />
           <span>
             Landmarks {litLandmarksCount}/{totalLandmarks}
           </span>
@@ -226,12 +257,13 @@ const TopLeftCluster = React.memo<TopLeftProps>(({
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: 4,
-                padding: '2px 8px',
+                padding: '1px 7px',
                 borderRadius: 'var(--radius-stamp)',
-                fontSize: 11.5,
+                fontFamily: 'var(--font-hand)',
+                fontSize: 15,
                 fontWeight: 700,
                 color: '#FFF9EC',
-                border: '1.2px solid #2E1F16',
+                border: 'none',
                 letterSpacing: '0.02em',
               }}
               title="Snuffed Lantern Posts can be relit with the Relight button or Hares' Kindle Dash!"
@@ -251,21 +283,21 @@ const TopLeftCluster = React.memo<TopLeftProps>(({
           className="hl-win-seal"
           title={`Hearthkeeper Victory: Survive until Day ${maxDays} (${day}/${maxDays}).`}
         >
-          <HearthIcon size={13} />
+          <HearthIcon size={15} />
           <span>Day {day}/{maxDays}</span>
         </span>
         <span
           className={`hl-win-seal${allLandmarksLit ? ' is-active is-lit' : ''}`}
           title={`Grand Illumination Victory: Keep all 3 landmarks lit for ${illuminationGoal} unbroken nights (${illuminationStreak}/${illuminationGoal}).`}
         >
-          <LandmarkIcon size={13} />
+          <LandmarkIcon size={15} />
           <span>Lit {illuminationStreak}/{illuminationGoal}n</span>
         </span>
         <span
           className={`hl-win-seal${harvestOffered >= harvestGoal ? ' is-active is-lit' : ''}`}
           title={`Bountiful Harvest Victory: Offer ${harvestGoal} berries at the Hearth during the day (${harvestOffered}/${harvestGoal}).`}
         >
-          <BerryIcon size={13} />
+          <BerryIcon size={15} />
           <span>Feast {harvestOffered}/{harvestGoal}</span>
         </span>
       </div>
@@ -281,7 +313,8 @@ const TopLeftCluster = React.memo<TopLeftProps>(({
                 style={{ borderColor: spec.accent }}
                 title={`${spec.name} — ${spec.description}`}
               >
-                <BoonIcon boonId={boonId} size={16} />
+                <BoonIcon boonId={boonId} size={17} />
+                <span className="hl-boon-seal-name">{spec.name}</span>
               </span>
             );
           })}
@@ -307,61 +340,59 @@ const TopCenterBanner = React.memo<TopCenterProps>(({
     <div className="hl-top-center">
       {slowActive && (
         <div
-          className="parchment-ribbon hl-slowmo-banner"
+          className="hl-night-whisper"
           style={{
             display: 'flex',
-            alignItems: 'center',
+            alignItems: 'baseline',
             gap: 8,
-            padding: '5px 15px',
-          }}
-        >
-              <span
-                style={{
-                  fontFamily: 'var(--font-display)',
-                  fontSize: 13.5,
-                  fontWeight: 700,
-                  letterSpacing: '0.03em',
-                }}
-              >
-                Tactical Slow-Mo
-              </span>
-              <span
-                style={{
-                  fontFamily: 'var(--font-hand)',
-                  fontSize: 16,
-                  fontWeight: 700,
-                  color: '#FFF8EA',
-                  background: '#7b4c24',
-                  border: '1.2px solid #2e1f16',
-                  borderRadius: 'var(--radius-stamp)',
-                  padding: '0 7px',
-                  lineHeight: 1.2,
-                }}
-              >
-                0.2x
-              </span>
-        </div>
-      )}
-
-      {isPaused && (
-        <div
-          className="parchment-ribbon"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-            padding: '5px 15px',
+            padding: '2px 12px',
           }}
         >
           <span
             style={{
               fontFamily: 'var(--font-display)',
-              fontSize: 12,
-              fontWeight: 700,
-              letterSpacing: '0.08em',
+              fontSize: 13.5,
+              fontWeight: 600,
+              letterSpacing: '0.03em',
+              color: '#faf0da',
             }}
           >
-            PAUSED
+            Tactical Slow-Mo
+          </span>
+          <span
+            style={{
+              fontFamily: 'var(--font-hand)',
+              fontSize: 19,
+              fontWeight: 700,
+              color: '#f4ce7e',
+              lineHeight: 1.05,
+            }}
+          >
+            0.2x
+          </span>
+        </div>
+      )}
+
+      {isPaused && (
+        <div
+          className="hl-night-whisper"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            padding: '2px 12px',
+          }}
+        >
+          <span
+            style={{
+              fontFamily: 'var(--font-display)',
+              fontSize: 13.5,
+              fontWeight: 600,
+              letterSpacing: '0.06em',
+              color: '#faf0da',
+            }}
+          >
+            Paused
           </span>
         </div>
       )}
@@ -514,13 +545,13 @@ const TopRightCluster = React.memo<TopRightProps>(({
   };
 
   return (
-    <div className="hl-top-right">
-      {/* Row 1: Consolidated Folio Menu + Audio + Day Tab + Journal Book */}
+    <div className="hl-top-right hl-wash-cluster hl-wash-cluster--right">
+      {/* Row 1: Subtle unboxed stationery menu + Audio + Day reading + Cloth-bound Journal */}
       <div className="hl-top-right-row">
         <div ref={mobileMenuRef} style={{ position: 'relative' }}>
           <button
             type="button"
-            className="storybook-btn hl-icon-btn hl-interactive"
+            className="hl-stationery-icon-btn hl-icon-btn hl-interactive"
             onClick={(e) => {
               blurIfPointer(e);
               setShowMobileMenu((v) => !v);
@@ -538,6 +569,7 @@ const TopRightCluster = React.memo<TopRightProps>(({
               role="dialog"
               aria-label="Folio overview and view controls"
             >
+              <div className="hl-mobile-menu-scroll">
               <div className="hl-mobile-menu-stats hl-show-mobile">
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                   <TetherIcon size={14} /> {tethersLitCount} Lit
@@ -587,10 +619,11 @@ const TopRightCluster = React.memo<TopRightProps>(({
                       <span
                         key={boonId}
                         className="hl-boon-seal"
-                        style={{ borderColor: spec.accent, width: 26, height: 26 }}
+                        style={{ borderColor: spec.accent }}
                         title={`${spec.name} — ${spec.description}`}
                       >
                         <BoonIcon boonId={boonId} size={15} />
+                        <span className="hl-boon-seal-name">{spec.name}</span>
                       </span>
                     );
                   })}
@@ -661,7 +694,7 @@ const TopRightCluster = React.memo<TopRightProps>(({
                     fontFamily: 'var(--font-display)',
                     fontSize: 11,
                     fontWeight: 700,
-                    borderBottom: '1px dashed rgba(52, 36, 27, 0.25)',
+                    borderBottom: '1px solid rgba(58, 38, 26, 0.16)',
                     paddingBottom: 3,
                     marginBottom: 4,
                   }}
@@ -674,13 +707,14 @@ const TopRightCluster = React.memo<TopRightProps>(({
                 <div className="hl-controls-row"><span>Pan · Zoom</span><span className="hl-kbd">WASD · Scroll</span></div>
                 <div className="hl-controls-row"><span>Cancel</span><span className="hl-kbd">Esc / R-Click</span></div>
               </div>
+              </div>
             </div>
           )}
         </div>
 
         <button
           type="button"
-          className="storybook-btn hl-icon-btn hl-interactive"
+          className="hl-stationery-icon-btn hl-icon-btn hl-interactive"
           onClick={(e) => {
             blurIfPointer(e);
             onToggleMute();
@@ -692,13 +726,15 @@ const TopRightCluster = React.memo<TopRightProps>(({
           {muted ? <SoundOffIcon size={17} /> : <SoundOnIcon size={17} />}
         </button>
 
+        <span className="hl-bare-sep" aria-hidden="true" />
+
         <div
-          className={`parchment-ribbon hl-interactive hl-day-pill${isNight ? ' is-night-tab' : ''}`}
+          className={`hl-interactive hl-bare-resource hl-day-pill${isNight ? ' is-night-tab' : ''}`}
           style={{
             display: 'flex',
             alignItems: 'center',
             gap: 6,
-            padding: '5px 12px',
+            padding: '2px 6px',
           }}
           title={`Day ${day} of ${maxDays} (${isNight ? 'Night' : 'Morning'})`}
         >
@@ -723,7 +759,7 @@ const TopRightCluster = React.memo<TopRightProps>(({
           <span className="hl-show-mobile" style={{ fontFamily: 'var(--font-display)', fontSize: 14.5, fontWeight: 700 }}>
             D{day}
           </span>
-          <span className="hl-hide-mobile" style={{ fontSize: 12, fontWeight: 600, opacity: isNight ? 0.78 : 0.65 }}>
+          <span className="hl-hide-mobile" style={{ fontSize: 13.5, fontWeight: 600, opacity: isNight ? 0.78 : 0.68 }}>
             /{maxDays}
           </span>
         </div>
@@ -737,9 +773,9 @@ const TopRightCluster = React.memo<TopRightProps>(({
           }}
           aria-label="Open Field Guide journal"
           title="Open Field Guide & Almanac (J)"
-          style={{ width: 40, height: 40 }}
+          style={{ width: 38, height: 38 }}
         >
-          <JournalIcon size={21} />
+          <JournalIcon size={20} />
         </button>
       </div>
 
@@ -762,27 +798,25 @@ const TopRightCluster = React.memo<TopRightProps>(({
               fontSize: 13.5,
             }}
           >
-            <BellIcon size={20} />
-            <span>DUSK BELL</span>
+            <BellIcon size={19} />
+            <span>Dusk Bell</span>
             <span
               style={{
-                fontSize: 10.5,
-                fontWeight: 700,
-                background: 'rgba(255, 244, 214, 0.22)',
-                border: '1px solid rgba(255, 244, 214, 0.5)',
-                borderRadius: 'var(--radius-stamp)',
-                padding: '1px 6px',
-                letterSpacing: '0.04em',
+                fontFamily: 'var(--font-hand)',
+                fontSize: 14,
+                fontWeight: 600,
+                opacity: 0.78,
+                letterSpacing: '0.02em',
               }}
             >
-              SPACE
+              Space
             </span>
           </button>
 
-          <div ref={forecastRef} style={{ position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 5 }}>
+          <div ref={forecastRef} style={{ position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
             <button
               type="button"
-              className="parchment-panel hl-interactive hl-dusk-scout-btn"
+              className="hl-interactive hl-dusk-scout-btn"
               onClick={(e) => {
                 blurIfPointer(e);
                 setShowForecastInfo((v) => !v);
@@ -795,8 +829,19 @@ const TopRightCluster = React.memo<TopRightProps>(({
                 Dusk:
               </span>
               {(nightTitle || forecastTag) && (
-                <span className="hl-show-mobile hl-scout-title">
-                  {nightTitle ?? forecastTag}
+                <span
+                  className={`hl-scout-title${
+                    bossKind
+                      ? ' is-special is-boss'
+                      : weather === 'fog'
+                        ? ' is-special is-fog'
+                        : weather === 'murmuration'
+                          ? ' is-special is-murmuration'
+                          : ''
+                  }`}
+                >
+                  {bossKind && <BossCrownIcon size={11} />}
+                  <span>{nightTitle ?? forecastTag}</span>
                 </span>
               )}
               {incomingCounts.weasel > 0 && (
@@ -845,10 +890,6 @@ const TopRightCluster = React.memo<TopRightProps>(({
                 </div>
               </div>
             )}
-
-            <div className="hl-night-ribbon-wrap hl-hide-mobile">
-              {renderNightRibbon()}
-            </div>
           </div>
         </div>
       )}
@@ -860,38 +901,26 @@ const TopRightCluster = React.memo<TopRightProps>(({
             {renderNightRibbon()}
           </div>
           <div className="hl-night-controls-row">
-            <div className="parchment-panel hl-interactive hl-raiders-card">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                <span style={{ fontFamily: 'var(--font-display)', fontSize: 10.5, fontWeight: 700, letterSpacing: '0.03em' }}>
-                  RAIDERS
+            <div className="hl-interactive hl-raiders-card" style={{ color: '#faf0da' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
+                <span style={{ fontFamily: 'var(--font-hand)', fontSize: 17, fontWeight: 600, opacity: 0.9 }}>
+                  Raiders
                 </span>
-                <span style={{ fontFamily: 'var(--font-display)', fontSize: 13, fontWeight: 800 }}>
+                <span style={{ fontFamily: 'var(--font-display)', fontSize: 14, fontWeight: 700 }}>
                   {enemiesRemaining}/{enemiesTotal}
                 </span>
               </div>
-              <div
-                style={{
-                  width: '100%',
-                  height: 5.5,
-                  borderRadius: 2,
-                  background: 'rgba(22, 18, 32, 0.42)',
-                  border: '1px solid rgba(235, 198, 138, 0.4)',
-                  overflow: 'hidden',
-                }}
-              >
-                <div
-                  style={{
-                    width: `${raiderPct}%`,
-                    height: '100%',
-                    background: 'linear-gradient(90deg, #6d4785 0%, #c94b4d 100%)',
-                    transition: 'width 0.2s ease',
-                  }}
-                />
-              </div>
+              <BrushMeter
+                pct={raiderPct}
+                width={156}
+                height={7}
+                color="#c95b5d"
+                trackColor="rgba(250, 232, 198, 0.2)"
+              />
             </div>
 
             <div
-              className="parchment-panel hl-interactive hl-speed-pill"
+              className="hl-interactive hl-speed-pill"
               role="group"
               aria-label="Simulation speed controls"
             >
@@ -1127,11 +1156,11 @@ const SquadStrip = React.memo<SquadStripProps>(({
                 <span
                   key={i}
                   style={{
-                    width: 6,
-                    height: 6,
+                    width: 5.5,
+                    height: 5.5,
                     borderRadius: '50%',
-                    background: '#F0BE59',
-                    border: '1px solid #34241B',
+                    background: '#e5a949',
+                    border: '1px solid rgba(92, 54, 18, 0.55)',
                   }}
                 />
               ))}
@@ -1193,37 +1222,18 @@ const SquadStrip = React.memo<SquadStripProps>(({
               {squad.name}
             </span>
 
-            <div
-              className="hl-squad-meta"
-              style={{
-                width: '100%',
-                height: 5,
-                borderRadius: 2,
-                background: 'rgba(52, 36, 27, 0.18)',
-                border: '1px solid rgba(52, 36, 27, 0.42)',
-                overflow: 'hidden',
-                marginTop: 3,
-              }}
-            >
-              <div
-                style={{
-                  width: `${squad.isKnockedOut ? 0 : hpPct}%`,
-                  height: '100%',
-                  background:
-                    hpPct > 55
-                      ? '#6e8f48'
-                      : hpPct > 28
-                        ? '#e3a13b'
-                        : '#b84244',
-                  transition: 'width 0.18s ease',
-                }}
+            <div className="hl-squad-meta" style={{ width: '100%', marginTop: 3 }}>
+              <BrushMeter
+                pct={squad.isKnockedOut ? 0 : hpPct}
+                width={66}
+                height={6}
+                color={hpPct > 55 ? '#6e8f48' : hpPct > 28 ? '#df9f42' : '#b84244'}
               />
             </div>
 
             <span
-              className="hl-squad-status"
+              className={`hl-squad-status ${status.cls}`}
               style={{
-                background: status.bg,
                 color: status.color,
               }}
             >
@@ -1726,10 +1736,10 @@ const BottomCenterDeck = React.memo<BottomCenterProps>(({
                   </>
                 ) : (
                   <>
-                    <span className="hl-only-pointer" style={{ fontSize: 11.5, fontWeight: 700, color: '#9cd2c0' }}>
-                      Move: L-Click Tile
+                    <span className="hl-only-pointer" style={{ fontFamily: 'var(--font-hand)', fontSize: 15, fontWeight: 700, color: '#cbd9c2' }}>
+                      Move: L-Click tile
                     </span>
-                    <span className="hl-only-touch" style={{ fontSize: 11.5, fontWeight: 700, color: '#9cd2c0' }}>
+                    <span className="hl-only-touch" style={{ fontFamily: 'var(--font-hand)', fontSize: 15, fontWeight: 700, color: '#cbd9c2' }}>
                       Tap tile to move
                     </span>
                   </>
@@ -1752,9 +1762,9 @@ const BottomCenterDeck = React.memo<BottomCenterProps>(({
             <div
               className="hl-night-cmd-divider"
               style={{
-                width: 1.5,
-                height: 44,
-                background: 'rgba(52, 36, 27, 0.2)',
+                width: 1,
+                height: 40,
+                background: 'linear-gradient(180deg, rgba(232,196,134,0) 0%, rgba(232,196,134,0.34) 22%, rgba(232,196,134,0.34) 78%, rgba(232,196,134,0) 100%)',
                 flexShrink: 0,
               }}
             />
@@ -1809,46 +1819,45 @@ const BottomCenterDeck = React.memo<BottomCenterProps>(({
                 <span
                   style={{
                     position: 'relative',
-                    fontSize: 10.5,
+                    fontFamily: 'var(--font-hand)',
+                    fontSize: 14.5,
                     fontWeight: 700,
-                    padding: '2px 7px',
-                    borderRadius: 'var(--radius-stamp)',
-                    background: isArmed
-                      ? '#B85D19'
+                    padding: '0 4px',
+                    color: isArmed
+                      ? '#8a3e10'
                       : isActive
-                        ? '#5B803A'
+                        ? '#3a6226'
                         : onCooldown
-                          ? '#34241B'
-                          : 'rgba(52, 36, 27, 0.16)',
-                    color: isArmed || isActive || onCooldown ? '#FFF8E8' : '#2E1F16',
+                          ? '#4a3628'
+                          : '#3a281c',
                     whiteSpace: 'nowrap',
                     flexShrink: 0,
                   }}
                 >
                   {selectedSquad.isKnockedOut
-                    ? 'KO'
+                    ? 'Resting'
                     : isActive
-                      ? `ACTIVE ${Math.ceil(selectedSquad.abilityActiveRemaining)}s`
+                      ? `Active ${Math.ceil(selectedSquad.abilityActiveRemaining)}s`
                       : onCooldown
                         ? `${selectedSquad.abilityCooldownRemaining.toFixed(1)}s`
                         : isArmed
                           ? (
                             <>
-                              <span className="hl-only-pointer">CLICK TILE · ESC</span>
-                              <span className="hl-only-touch">TAP TARGET</span>
+                              <span className="hl-only-pointer">Click tile · Esc</span>
+                              <span className="hl-only-touch">Tap target</span>
                             </>
                           )
                           : isInstant
                             ? (
                               <>
-                                <span className="hl-only-pointer">CAST (SPACE)</span>
-                                <span className="hl-only-touch">CAST</span>
+                                <span className="hl-only-pointer">Cast · Space</span>
+                                <span className="hl-only-touch">Cast</span>
                               </>
                             )
                             : (
                               <>
-                                <span className="hl-only-pointer">ARM (SPACE)</span>
-                                <span className="hl-only-touch">AIM</span>
+                                <span className="hl-only-pointer">Aim · Space</span>
+                                <span className="hl-only-touch">Aim</span>
                               </>
                             )}
                 </span>
@@ -1911,51 +1920,54 @@ const HoverTooltip = React.memo<HoverTooltipProps>(({
               </span>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 9, flexWrap: 'wrap' }}>
               <span
+                className={`hl-hover-status ${info.isSnuffed ? 'is-snuffed' : info.isConnected ? 'is-lit' : 'is-unlit'}`}
                 style={{
-                  fontFamily: 'var(--font-display)',
-                  fontSize: 10.5,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  fontFamily: 'var(--font-hand)',
+                  fontSize: 15,
                   fontWeight: 700,
-                  padding: '1.5px 7px',
-                  borderRadius: 'var(--radius-stamp)',
-                  border: '1.2px solid #2E1F16',
-                  background: statusBg,
-                  color: statusLabel === 'LIT' ? '#2E1F16' : '#FFF8EA',
+                  color: info.isSnuffed ? '#a64a1c' : info.isConnected ? '#9a6418' : '#6c5d50',
                 }}
               >
-                {statusLabel}
+                <span
+                  aria-hidden="true"
+                  style={{
+                    width: 7,
+                    height: 7,
+                    borderRadius: '50%',
+                    background: statusBg,
+                  }}
+                />
+                {statusLabel === 'SNUFFED' ? 'Snuffed' : statusLabel === 'LIT' ? 'Lit' : 'Unlit'}
               </span>
               {info.terrain === 'creek' && (
                 <span
+                  className="hl-hover-creek"
                   style={{
-                    fontFamily: 'var(--font-display)',
-                    fontSize: 10.5,
+                    fontFamily: 'var(--font-hand)',
+                    fontSize: 15,
                     fontWeight: 700,
-                    padding: '1.5px 7px',
-                    borderRadius: 'var(--radius-stamp)',
-                    border: '1.2px solid #2E1F16',
-                    background: '#5E98A4',
-                    color: '#F4FDFF',
+                    color: '#346978',
                   }}
                 >
-                  CREEK
+                  · Creek
                 </span>
               )}
               {hoveredLandmark?.raidedThisNight && (
                 <span
+                  className="hl-hover-raided"
                   style={{
-                    fontFamily: 'var(--font-display)',
-                    fontSize: 10.5,
+                    fontFamily: 'var(--font-hand)',
+                    fontSize: 15,
                     fontWeight: 700,
-                    padding: '1.5px 7px',
-                    borderRadius: 'var(--radius-stamp)',
-                    border: '1.2px solid #2E1F16',
-                    background: '#9B3A42',
-                    color: '#FFF5F5',
+                    color: '#8f3038',
                   }}
                 >
-                  RAIDED
+                  · Raided
                 </span>
               )}
             </div>
@@ -1963,14 +1975,14 @@ const HoverTooltip = React.memo<HoverTooltipProps>(({
             {info.landmarkName && (
               <div
                 style={{
-                  marginTop: 1,
+                  marginTop: 2,
                   padding: '4px 7px',
-                  borderRadius: 'var(--radius-stamp)',
+                  borderRadius: 3,
                   background: info.landmarkLit
-                    ? 'rgba(240, 190, 89, 0.26)'
-                    : 'rgba(52, 36, 27, 0.07)',
-                  border: '1px solid rgba(52, 36, 27, 0.22)',
-                  fontSize: 11.8,
+                    ? 'rgba(232, 184, 92, 0.16)'
+                    : 'rgba(56, 37, 26, 0.05)',
+                  borderLeft: `2px solid ${info.landmarkLit ? 'rgba(196, 134, 42, 0.55)' : 'rgba(56, 37, 26, 0.22)'}`,
+                  fontSize: 12,
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
@@ -1979,14 +1991,15 @@ const HoverTooltip = React.memo<HoverTooltipProps>(({
                     {info.landmarkName}
                   </span>
                   <span
+                    className={`hl-hover-lm-state ${info.landmarkLit ? 'is-active' : 'is-dormant'}`}
                     style={{
-                      fontFamily: 'var(--font-display)',
-                      fontSize: 10.5,
-                      fontWeight: 800,
+                      fontFamily: 'var(--font-hand)',
+                      fontSize: 14,
+                      fontWeight: 700,
                       color: info.landmarkLit ? '#446b24' : '#635147',
                     }}
                   >
-                    {info.landmarkLit ? 'ACTIVE' : 'DORMANT'}
+                    {info.landmarkLit ? 'Active' : 'Dormant'}
                   </span>
                 </div>
                 {hoveredLandmark?.description && (
@@ -1998,24 +2011,14 @@ const HoverTooltip = React.memo<HoverTooltipProps>(({
             )}
 
             {showHp && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 1 }}>
-                <span style={{ fontSize: 11.5, fontWeight: 700 }}>HP {Math.ceil(info.hp)}/{info.maxHp}</span>
-                <div
-                  style={{
-                    flex: 1,
-                    height: 5,
-                    borderRadius: 2,
-                    background: 'rgba(52, 36, 27, 0.18)',
-                    overflow: 'hidden',
-                    border: '1px solid rgba(52, 36, 27, 0.42)',
-                  }}
-                >
-                  <div
-                    style={{
-                      width: `${hpPct}%`,
-                      height: '100%',
-                      background: hpPct > 50 ? '#6DA35D' : hpPct > 25 ? '#E3A13B' : '#C24B4A',
-                    }}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 2 }}>
+                <span style={{ fontSize: 11.5, fontWeight: 700, whiteSpace: 'nowrap' }}>HP {Math.ceil(info.hp)}/{info.maxHp}</span>
+                <div style={{ flex: 1 }}>
+                  <BrushMeter
+                    pct={hpPct}
+                    width={110}
+                    height={6}
+                    color={hpPct > 50 ? '#6e8f48' : hpPct > 25 ? '#df9f42' : '#b84244'}
                   />
                 </div>
               </div>
@@ -2040,26 +2043,37 @@ const HoverTooltip = React.memo<HoverTooltipProps>(({
             {isDay && selectedCardUid && (
               <div
                 style={{
-                  marginTop: 2,
-                  padding: '3px 9px',
-                  borderRadius: 'var(--radius-stamp)',
-                  fontFamily: 'var(--font-display)',
-                  fontSize: 11.5,
-                  fontWeight: 800,
-                  border: '1.5px solid #2E1F16',
+                  marginTop: 3,
+                  padding: '3px 8px',
+                  borderRadius: 2,
+                  fontFamily: 'var(--font-hand)',
+                  fontSize: 16,
+                  fontWeight: 700,
+                  border: 'none',
+                  borderTop: `1px solid ${
+                    info.canPlaceSelectedCard
+                      ? info.willAutoBridge
+                        ? 'rgba(72, 128, 140, 0.42)'
+                        : 'rgba(84, 126, 56, 0.42)'
+                      : 'rgba(162, 58, 60, 0.42)'
+                  }`,
                   background: info.canPlaceSelectedCard
                     ? info.willAutoBridge
-                      ? '#5C98A4'
-                      : '#6B9443'
-                    : '#B84244',
-                  color: '#FFF9ED',
+                      ? 'rgba(92, 152, 164, 0.16)'
+                      : 'rgba(107, 148, 67, 0.16)'
+                    : 'rgba(184, 66, 68, 0.14)',
+                  color: info.canPlaceSelectedCard
+                    ? info.willAutoBridge
+                      ? '#2c6472'
+                      : '#3e6224'
+                    : '#8f2c30',
                   textAlign: 'center',
                 }}
               >
                 {info.canPlaceSelectedCard
                   ? info.willAutoBridge
-                    ? 'AUTO-BRIDGE'
-                    : '✓ VALID'
+                    ? 'Auto-Bridge'
+                    : '✓ Valid spot'
                   : `✗ ${info.placeReason ?? 'Invalid tile'}`}
               </div>
             )}
