@@ -184,15 +184,14 @@ const TopLeftCluster = React.memo<TopLeftProps>(({
       </div>
 
       <div
-        className={`parchment-panel hl-interactive hl-status-strip${snuffedLanternCount === 0 ? ' hl-hide-mobile' : ''}`}
+        className={`hl-interactive hl-status-strip${snuffedLanternCount === 0 ? ' hl-hide-mobile' : ''}`}
         style={{
           display: 'flex',
           alignItems: 'center',
           gap: 8,
-          padding: '3px 11px',
+          padding: '2px 6px',
           fontSize: 12,
           fontWeight: 600,
-          borderRadius: 999,
         }}
       >
         <span
@@ -261,118 +260,82 @@ const TopLeftCluster = React.memo<TopLeftProps>(({
 });
 
 interface TopCenterProps {
-  isDay: boolean;
   isNight: boolean;
   slowActive: boolean;
   isPaused: boolean;
-  objectiveText: string;
 }
 
 const TopCenterBanner = React.memo<TopCenterProps>(({
-  isDay,
   isNight,
   slowActive,
   isPaused,
-  objectiveText,
-}) => (
-  <div className="hl-top-center">
-    {isDay && (
-      <div
-        className="parchment-ribbon hl-hide-mobile"
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 7,
-          padding: '5px 15px',
-          fontSize: 13.5,
-          fontWeight: 600,
-          fontStyle: 'italic',
-          textAlign: 'center',
-          lineHeight: 1.2,
-        }}
-      >
-        <span
+}) => {
+  if (!isNight || (!slowActive && !isPaused)) return null;
+  return (
+    <div className="hl-top-center">
+      {slowActive && (
+        <div
+          className="parchment-ribbon hl-slowmo-banner"
           style={{
-            width: 7,
-            height: 7,
-            borderRadius: '50%',
-            background: '#D47D44',
-            border: '1px solid #34241B',
-            flexShrink: 0,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            padding: '5px 15px',
           }}
-        />
-        <span>{objectiveText}</span>
-      </div>
-    )}
+        >
+          <span
+            style={{
+              fontFamily: 'var(--font-display)',
+              fontSize: 12,
+              fontWeight: 700,
+              letterSpacing: '0.04em',
+            }}
+          >
+            Tactical Slow-Mo
+          </span>
+          <span
+            style={{
+              fontFamily: 'var(--font-hand)',
+              fontSize: 14,
+              fontWeight: 700,
+              color: '#FFF8EA',
+              background: '#7b4c24',
+              border: '1px solid #34241B',
+              borderRadius: 4,
+              padding: '0 7px',
+              lineHeight: 1.25,
+            }}
+          >
+            0.2x
+          </span>
+        </div>
+      )}
 
-    {isNight && slowActive && (
-      <div
-        className="parchment-ribbon hl-slowmo-banner"
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 8,
-          padding: '5px 15px',
-          background: 'linear-gradient(180deg, #fff6dc 0%, #f5d896 100%)',
-          borderColor: '#9c6222',
-        }}
-      >
-        <span
+      {isPaused && (
+        <div
+          className="parchment-ribbon"
           style={{
-            fontFamily: 'var(--font-display)',
-            fontSize: 12.5,
-            fontWeight: 700,
-            letterSpacing: '0.04em',
-            color: '#34241B',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            padding: '5px 15px',
           }}
         >
-          Tactical Slow-Mo
-        </span>
-        <span
-          style={{
-            fontFamily: 'var(--font-hand)',
-            fontSize: 14,
-            fontWeight: 700,
-            color: '#FFF8EA',
-            background: '#7b4c24',
-            border: '1px solid #34241B',
-            borderRadius: 99,
-            padding: '0 8px',
-            lineHeight: 1.25,
-          }}
-        >
-          0.2x
-        </span>
-      </div>
-    )}
-
-    {isNight && isPaused && (
-      <div
-        className="parchment-ribbon"
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 8,
-          padding: '5px 15px',
-          background: 'linear-gradient(180deg, #f0ecf4 0%, #d8d1e0 100%)',
-          borderColor: '#26263D',
-        }}
-      >
-        <span
-          style={{
-            fontFamily: 'var(--font-display)',
-            fontSize: 12.5,
-            fontWeight: 700,
-            letterSpacing: '0.06em',
-            color: '#26263D',
-          }}
-        >
-          PAUSED
-        </span>
-      </div>
-    )}
-  </div>
-));
+          <span
+            style={{
+              fontFamily: 'var(--font-display)',
+              fontSize: 12,
+              fontWeight: 700,
+              letterSpacing: '0.08em',
+            }}
+          >
+            PAUSED
+          </span>
+        </div>
+      )}
+    </div>
+  );
+});
 
 interface TopRightProps {
   isDay: boolean;
@@ -437,24 +400,18 @@ const TopRightCluster = React.memo<TopRightProps>(({
   onTogglePause,
   onSetSpeed,
 }) => {
-  const [showControls, setShowControls] = useState(false);
   const [showMobileMenu, setShowMobileMenu] = useState(false);
-  const helpRef = useRef<HTMLDivElement | null>(null);
   const mobileMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!showControls && !showMobileMenu) return;
+    if (!showMobileMenu) return;
     const onPointerDown = (e: PointerEvent) => {
-      if (showControls && helpRef.current && !helpRef.current.contains(e.target as Node)) {
-        setShowControls(false);
-      }
-      if (showMobileMenu && mobileMenuRef.current && !mobileMenuRef.current.contains(e.target as Node)) {
+      if (mobileMenuRef.current && !mobileMenuRef.current.contains(e.target as Node)) {
         setShowMobileMenu(false);
       }
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setShowControls(false);
         setShowMobileMenu(false);
       }
     };
@@ -464,7 +421,7 @@ const TopRightCluster = React.memo<TopRightProps>(({
       window.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('keydown', onKey);
     };
-  }, [showControls, showMobileMenu]);
+  }, [showMobileMenu]);
 
   const speed1Active = !isPaused && !slowActive && speedPreference === 1;
   const speed2Active = !isPaused && !slowActive && speedPreference === 2;
@@ -473,54 +430,9 @@ const TopRightCluster = React.memo<TopRightProps>(({
 
   return (
     <div className="hl-top-right">
-      {/* Row 1: Utility icons + Day Ribbon + Sage-Mint Journal Stamp */}
+      {/* Row 1: Consolidated Folio Menu + Audio + Day Tab + Journal Book */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-        <div ref={helpRef} className="hl-hide-mobile" style={{ position: 'relative' }}>
-          <button
-            type="button"
-            className="storybook-btn hl-icon-btn hl-interactive"
-            onClick={(e) => {
-              blurIfPointer(e);
-              setShowControls((v) => !v);
-            }}
-            aria-label="Controls guide"
-            aria-expanded={showControls}
-            title="Controls guide (?)"
-          >
-            ?
-          </button>
-
-          {showControls && (
-            <div
-              className="parchment-panel hl-controls-popover hl-interactive"
-              role="dialog"
-              aria-label="Keyboard and mouse controls"
-            >
-              <div
-                style={{
-                  fontFamily: 'var(--font-display)',
-                  fontSize: 12.5,
-                  fontWeight: 700,
-                  borderBottom: '1px dashed rgba(52, 36, 27, 0.25)',
-                  paddingBottom: 4,
-                  marginBottom: 2,
-                }}
-              >
-                Field Guide Controls
-              </div>
-              <div className="hl-controls-row"><span>Select Squads</span><span className="hl-kbd">1–4</span></div>
-              <div className="hl-controls-row"><span>Bell / Ability / Slow-Mo</span><span className="hl-kbd">Space</span></div>
-              <div className="hl-controls-row"><span>Pause (Night)</span><span className="hl-kbd">P</span></div>
-              <div className="hl-controls-row"><span>Mute Audio</span><span className="hl-kbd">M</span></div>
-              <div className="hl-controls-row"><span>Reset Camera</span><span className="hl-kbd">R</span></div>
-              <div className="hl-controls-row"><span>Pan Camera</span><span className="hl-kbd">WASD / Arrows</span></div>
-              <div className="hl-controls-row"><span>Zoom Diorama</span><span className="hl-kbd">Scroll Wheel</span></div>
-              <div className="hl-controls-row"><span>Cancel Selection</span><span className="hl-kbd">Esc / R-Click</span></div>
-            </div>
-          )}
-        </div>
-
-        <div ref={mobileMenuRef} className="hl-show-mobile" style={{ position: 'relative' }}>
+        <div ref={mobileMenuRef} style={{ position: 'relative' }}>
           <button
             type="button"
             className="storybook-btn hl-icon-btn hl-interactive"
@@ -528,9 +440,9 @@ const TopRightCluster = React.memo<TopRightProps>(({
               blurIfPointer(e);
               setShowMobileMenu((v) => !v);
             }}
-            aria-label="Folio menu: stats, season, reset view"
+            aria-label="Folio menu: season, camera reset, and controls"
             aria-expanded={showMobileMenu}
-            title="More controls & stats"
+            title="Folio menu (Season, Reset View, Controls)"
           >
             <CompassDotsIcon size={17} />
           </button>
@@ -541,7 +453,7 @@ const TopRightCluster = React.memo<TopRightProps>(({
               role="dialog"
               aria-label="Folio overview and view controls"
             >
-              <div className="hl-mobile-menu-stats">
+              <div className="hl-mobile-menu-stats hl-show-mobile">
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                   <TetherIcon size={14} /> {tethersLitCount} Lit
                 </span>
@@ -554,7 +466,7 @@ const TopRightCluster = React.memo<TopRightProps>(({
               </div>
 
               {activeBoons.length > 0 && (
-                <div className="hl-mobile-menu-boons" aria-label="Active Hearthlight Boons">
+                <div className="hl-mobile-menu-boons hl-show-mobile" aria-label="Active Hearthlight Boons">
                   {activeBoons.map((boonId) => {
                     const spec = BOON_SPECS[boonId];
                     return (
@@ -581,7 +493,7 @@ const TopRightCluster = React.memo<TopRightProps>(({
                 }}
               >
                 <SeasonIcon theme={seasonTheme} size={15} />
-                <span>{SEASON_THEMES[seasonTheme]?.name ?? seasonTheme}</span>
+                <span>Season: {SEASON_THEMES[seasonTheme]?.name ?? seasonTheme}</span>
               </button>
 
               <button
@@ -594,8 +506,28 @@ const TopRightCluster = React.memo<TopRightProps>(({
                 }}
               >
                 <ResetCameraIcon size={15} />
-                <span>Reset View</span>
+                <span>Reset View (R)</span>
               </button>
+
+              <div className="hl-hide-mobile hl-folio-controls">
+                <div
+                  style={{
+                    fontFamily: 'var(--font-display)',
+                    fontSize: 11,
+                    fontWeight: 700,
+                    borderBottom: '1px dashed rgba(52, 36, 27, 0.25)',
+                    paddingBottom: 3,
+                    marginBottom: 4,
+                  }}
+                >
+                  Controls
+                </div>
+                <div className="hl-controls-row"><span>Squads</span><span className="hl-kbd">1–4</span></div>
+                <div className="hl-controls-row"><span>Bell / Ability / Slow</span><span className="hl-kbd">Space</span></div>
+                <div className="hl-controls-row"><span>Pause · Mute · Reset</span><span className="hl-kbd">P · M · R</span></div>
+                <div className="hl-controls-row"><span>Pan · Zoom</span><span className="hl-kbd">WASD · Scroll</span></div>
+                <div className="hl-controls-row"><span>Cancel</span><span className="hl-kbd">Esc / R-Click</span></div>
+              </div>
             </div>
           )}
         </div>
@@ -614,44 +546,13 @@ const TopRightCluster = React.memo<TopRightProps>(({
           {muted ? <SoundOffIcon size={17} /> : <SoundOnIcon size={17} />}
         </button>
 
-        <button
-          type="button"
-          className="storybook-btn hl-icon-btn hl-interactive hl-hide-mobile"
-          onClick={(e) => {
-            blurIfPointer(e);
-            const nextIdx = (SEASON_ORDER.indexOf(seasonTheme) + 1) % SEASON_ORDER.length;
-            onSetSeasonTheme?.(SEASON_ORDER[nextIdx]);
-          }}
-          aria-label={`Cycle season theme (current: ${SEASON_THEMES[seasonTheme]?.name ?? seasonTheme})`}
-          title={`Season: ${SEASON_THEMES[seasonTheme]?.name ?? seasonTheme} (click to cycle)`}
-        >
-          <SeasonIcon theme={seasonTheme} size={16} />
-        </button>
-
-        <button
-          type="button"
-          className="storybook-btn hl-icon-btn hl-interactive hl-hide-mobile"
-          onClick={(e) => {
-            blurIfPointer(e);
-            onResetCamera();
-          }}
-          aria-label="Reset camera view"
-          title="Reset camera view (R)"
-        >
-          <ResetCameraIcon size={16} />
-        </button>
-
         <div
-          className="parchment-ribbon hl-interactive hl-day-pill"
+          className={`parchment-ribbon hl-interactive hl-day-pill${isNight ? ' is-night-tab' : ''}`}
           style={{
             display: 'flex',
             alignItems: 'center',
             gap: 6,
             padding: '5px 12px',
-            background: isNight
-              ? 'linear-gradient(180deg, #3c3e5d 0%, #26263d 100%)'
-              : undefined,
-            color: isNight ? '#FFF4D8' : '#34241B',
           }}
           title={`Day ${day} of ${maxDays} (${isNight ? 'Night' : 'Morning'})`}
         >
@@ -671,7 +572,7 @@ const TopRightCluster = React.memo<TopRightProps>(({
           <span className="hl-show-mobile" style={{ fontFamily: 'var(--font-display)', fontSize: 14, fontWeight: 700 }}>
             {day}
           </span>
-          <span className="hl-hide-mobile" style={{ fontSize: 10.5, fontWeight: 600, opacity: isNight ? 0.7 : 0.6 }}>
+          <span className="hl-hide-mobile" style={{ fontSize: 10.5, fontWeight: 600, opacity: isNight ? 0.72 : 0.6 }}>
             /{maxDays}
           </span>
         </div>
@@ -684,7 +585,7 @@ const TopRightCluster = React.memo<TopRightProps>(({
             onOpenJournal?.();
           }}
           aria-label="Open Field Guide journal"
-          title="Open Field Guide & Almanac"
+          title="Open Field Guide & Almanac (J)"
           style={{ width: 36, height: 36 }}
         >
           <JournalIcon size={20} />
@@ -706,9 +607,8 @@ const TopRightCluster = React.memo<TopRightProps>(({
               display: 'inline-flex',
               alignItems: 'center',
               gap: 8,
-              padding: '7px 16px',
+              padding: '8px 16px',
               fontSize: 12.5,
-              borderRadius: 999,
             }}
           >
             <BellIcon size={19} />
@@ -1166,22 +1066,22 @@ const BottomCenterDeck = React.memo<BottomCenterProps>(({
     <div className="hl-dock-center">
       {isDay && (
         <>
-          <div className="hl-center-top-chips" style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap', justifyContent: 'center', marginBottom: 4 }}>
+          <div className="hl-center-top-chips" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', justifyContent: 'center', marginBottom: 4 }}>
             <div
-              className="parchment-panel hl-interactive"
-              style={{
-                padding: '3px 12px',
-                fontFamily: 'var(--font-display)',
-                fontSize: 11,
-                fontWeight: 700,
-                borderRadius: 999,
-                background:
-                  snapshot.placementsLeft > 0
-                    ? 'linear-gradient(180deg, #fff7df 0%, #f3d99d 100%)'
-                    : undefined,
-              }}
+              className="hl-placement-pips hl-interactive"
+              role="status"
+              aria-label={`Placements remaining: ${snapshot.placementsLeft} of ${snapshot.maxPlacementsPerDay}`}
+              title={`${snapshot.placementsLeft} of ${snapshot.maxPlacementsPerDay} tile placements left today`}
             >
-              Placements: {snapshot.placementsLeft} / {snapshot.maxPlacementsPerDay}
+              <span className="hl-placement-label">Place</span>
+              <span className="hl-pips-row" aria-hidden="true">
+                {Array.from({ length: snapshot.maxPlacementsPerDay }).map((_, i) => (
+                  <span
+                    key={i}
+                    className={`hl-pip${i < snapshot.placementsLeft ? ' is-lit' : ''}`}
+                  />
+                ))}
+              </span>
             </div>
 
             {selectedSquad && (
@@ -1191,15 +1091,13 @@ const BottomCenterDeck = React.memo<BottomCenterProps>(({
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: 7,
-                  padding: '2px 8px',
-                  borderRadius: 999,
+                  padding: '3px 9px',
                   fontSize: 11.5,
                 }}
               >
                 <span style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 10.5 }}>
                   {selectedSquad.name} Lv.{selectedSquad.level}
                 </span>
-                <span className="hl-hide-mobile" style={{ fontSize: 10.5, opacity: 0.72 }}>Move: L-Click Tile</span>
                 <button
                   type="button"
                   className="storybook-btn storybook-btn--amber"
@@ -1215,7 +1113,6 @@ const BottomCenterDeck = React.memo<BottomCenterProps>(({
                     gap: 4,
                     padding: '2px 8px',
                     fontSize: 10,
-                    borderRadius: 999,
                   }}
                 >
                   <span>Upgrade</span>
@@ -1267,29 +1164,27 @@ const BottomCenterDeck = React.memo<BottomCenterProps>(({
               <span>{snapshot.extraTileCost}</span>
             </button>
 
-            <button
-              type="button"
-              className={`storybook-btn storybook-btn--amber hl-interactive${snapshot.needsRepair && snapshot.snuffedLanternCount > 0 && snapshot.berries >= snapshot.repairCost ? ' hl-snuffed-alert' : ''}`}
-              disabled={!snapshot.needsRepair || snapshot.berries < snapshot.repairCost}
-              onClick={(e) => {
-                blurIfPointer(e);
-                onRepairAll();
-              }}
-              aria-label={
-                snapshot.needsRepair
-                  ? `${repairLabel} lanterns and hearth for ${snapshot.repairCost} berries`
-                  : 'Nothing needs repair'
-              }
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 5,
-              }}
-            >
-              <span>{repairLabel}</span>
-              <BerryIcon size={12} />
-              <span>{snapshot.repairCost}</span>
-            </button>
+            {snapshot.needsRepair && (
+              <button
+                type="button"
+                className={`storybook-btn storybook-btn--amber hl-interactive${snapshot.snuffedLanternCount > 0 && snapshot.berries >= snapshot.repairCost ? ' hl-snuffed-alert' : ''}`}
+                disabled={snapshot.berries < snapshot.repairCost}
+                onClick={(e) => {
+                  blurIfPointer(e);
+                  onRepairAll();
+                }}
+                aria-label={`${repairLabel} lanterns and hearth for ${snapshot.repairCost} berries`}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                }}
+              >
+                <span>{repairLabel}</span>
+                <BerryIcon size={12} />
+                <span>{snapshot.repairCost}</span>
+              </button>
+            )}
           </div>
 
           <div className="hl-card-tray">
@@ -1325,10 +1220,10 @@ const BottomCenterDeck = React.memo<BottomCenterProps>(({
                           className="hl-tile-nudge"
                           style={{
                             position: 'absolute',
-                            top: -22,
+                            top: -26,
                             left: '50%',
                             transform: 'translateX(-50%)',
-                            padding: '2px 8px',
+                            padding: '1px 8px',
                             borderRadius: 999,
                             fontFamily: 'var(--font-hand)',
                             fontSize: 13,
@@ -1469,37 +1364,34 @@ const BottomCenterDeck = React.memo<BottomCenterProps>(({
                   </span>
                 </button>
 
-                <button
-                  type="button"
-                  className={`storybook-btn storybook-btn--amber hl-interactive${snapshot.needsRepair && snapshot.snuffedLanternCount > 0 && snapshot.berries >= snapshot.repairCost ? ' hl-snuffed-alert' : ''}`}
-                  disabled={!snapshot.needsRepair || snapshot.berries < snapshot.repairCost}
-                  onClick={(e) => {
-                    blurIfPointer(e);
-                    onRepairAll();
-                  }}
-                  aria-label={
-                    snapshot.needsRepair
-                      ? `${repairLabel} lanterns and hearth for ${snapshot.repairCost} berries`
-                      : 'Nothing needs repair'
-                  }
-                  title={snapshot.needsRepair ? `Repair/relight all (${snapshot.repairCost} berries)` : 'All lanterns & Hearth are intact'}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 5,
-                    padding: '5px 9px',
-                    fontSize: 10,
-                    minWidth: 88,
-                    borderRadius: 999,
-                  }}
-                >
-                  <span>{repairLabel}</span>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-                    <BerryIcon size={12} />
-                    {snapshot.repairCost}
-                  </span>
-                </button>
+                {snapshot.needsRepair && (
+                  <button
+                    type="button"
+                    className={`storybook-btn storybook-btn--amber hl-interactive${snapshot.snuffedLanternCount > 0 && snapshot.berries >= snapshot.repairCost ? ' hl-snuffed-alert' : ''}`}
+                    disabled={snapshot.berries < snapshot.repairCost}
+                    onClick={(e) => {
+                      blurIfPointer(e);
+                      onRepairAll();
+                    }}
+                    aria-label={`${repairLabel} lanterns and hearth for ${snapshot.repairCost} berries`}
+                    title={`Repair/relight all (${snapshot.repairCost} berries)`}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 5,
+                      padding: '5px 9px',
+                      fontSize: 10,
+                      minWidth: 88,
+                    }}
+                  >
+                    <span>{repairLabel}</span>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                      <BerryIcon size={12} />
+                      {snapshot.repairCost}
+                    </span>
+                  </button>
+                )}
               </div>
             </div>
 
@@ -1647,18 +1539,8 @@ const BottomCenterDeck = React.memo<BottomCenterProps>(({
       })()}
 
       {isNight && !selectedSquad && (
-        <div
-          className="parchment-panel"
-          style={{
-            padding: '4px 12px',
-            fontSize: 12,
-            fontStyle: 'italic',
-            fontWeight: 600,
-            borderRadius: 99,
-            opacity: 0.92,
-          }}
-        >
-          Select a squad (1–4) for 0.2x Tactical Slow-Mo &amp; abilities
+        <div className="hl-night-whisper">
+          Select a squad (1–4) for 0.2x Slow-Mo
         </div>
       )}
     </div>
@@ -1679,12 +1561,7 @@ const HoverTooltip = React.memo<HoverTooltipProps>(({
   hoveredTile,
   hoveredTileInfo,
   hoveredLandmark,
-}) => {
-  const hintText = isDay
-    ? 'L-Click: Place / Select · R-Click: Cancel · Space: Dusk Bell'
-    : 'L-Click Squad: Slow-Mo · R-Click/Space: Ability · P: Pause';
-
-  return (
+}) => (
     <div className="hl-dock-right">
       {hoveredTileInfo && hoveredTile && (() => {
         const info = hoveredTileInfo;
@@ -1868,13 +1745,8 @@ const HoverTooltip = React.memo<HoverTooltipProps>(({
           </div>
         );
       })()}
-
-      <div className="hl-control-hint" title={hintText}>
-        {hintText}
-      </div>
     </div>
-  );
-});
+  ));
 
 export const Hud: React.FC<HudProps> = ({
   snapshot,
@@ -1944,7 +1816,7 @@ export const Hud: React.FC<HudProps> = ({
   const autoSlowMoActive = slowActive && snapshot.selectedSquadId !== null;
 
   return (
-    <div className="hl-hud-root" role="region" aria-label="Hearthlight HUD">
+    <div className={`hl-hud-root${isNight ? ' is-night' : ''}`} role="region" aria-label="Hearthlight HUD">
       <div
         className={`hl-slowmo-vignette${isNight && slowActive ? ' is-active' : ''}`}
         aria-hidden="true"
@@ -1964,11 +1836,9 @@ export const Hud: React.FC<HudProps> = ({
       />
 
       <TopCenterBanner
-        isDay={isDay}
         isNight={isNight}
         slowActive={slowActive}
         isPaused={snapshot.isPaused}
-        objectiveText={snapshot.objectiveText}
       />
 
       <TopRightCluster

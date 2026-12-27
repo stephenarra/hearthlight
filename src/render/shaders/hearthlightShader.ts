@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { MAX_LIGHTS, PALETTE, SEASON_THEMES } from '../../game/constants';
 import type { SeasonTheme } from '../../game/types';
 import { LIGHTMAP_WORLD_HALF } from '../lightmap';
-import { getParchmentGrainTexture } from '../textures';
+import { getPbrMapsForTexture, getParchmentGrainTexture } from '../textures';
 
 /**
  * Color-space note:
@@ -29,6 +29,14 @@ export interface HearthlightUniforms {
   uSeasonParchment: { value: THREE.Color };
   uSeasonTwilight: { value: THREE.Color };
   uSeasonFoliage: { value: THREE.Color };
+  // AAA HDRI / IBL & Shadow Map uniforms
+  uEnvMapDay: { value: THREE.Texture };
+  uEnvMapNight: { value: THREE.Texture };
+  uHasEnvMap: { value: number };
+  uShadowMap: { value: THREE.Texture };
+  uShadowMatrix: { value: THREE.Matrix4 };
+  uShadowTexelSize: { value: THREE.Vector2 };
+  uHasShadowMap: { value: number };
 }
 
 export interface HearthlightMaterialOptions {
@@ -46,6 +54,9 @@ export interface HearthlightMaterialOptions {
   alwaysLit?: boolean;
   unlitTint?: string | number;
   inkBias?: number;
+  roughness?: number;
+  metalness?: number;
+  normalScale?: number;
 }
 
 /** Convert hex string (#RGB / #RRGGBB) or number (0xRRGGBB) to raw sRGB THREE.Color. */
@@ -114,6 +125,13 @@ export function createSharedUniforms(): HearthlightUniforms {
     uSeasonParchment: { value: toSrgbColor(PALETTE.parchment) },
     uSeasonTwilight: { value: toSrgbColor(PALETTE.twilightIndigo) },
     uSeasonFoliage: { value: toSrgbColor(PALETTE.grassLit) },
+    uEnvMapDay: { value: createZeroLightMapTexture() },
+    uEnvMapNight: { value: createZeroLightMapTexture() },
+    uHasEnvMap: { value: 0.0 },
+    uShadowMap: { value: createZeroLightMapTexture() },
+    uShadowMatrix: { value: new THREE.Matrix4() },
+    uShadowTexelSize: { value: new THREE.Vector2(1 / 2048, 1 / 2048) },
+    uHasShadowMap: { value: 0.0 },
   };
 }
 
@@ -136,11 +154,13 @@ uniform int uLightCount;
 uniform float uTime;
 uniform float uIsFoliage;
 uniform float uIsBloomCrown;
+uniform mat4 uShadowMatrix;
 
 varying vec3 vWorldPos;
 varying vec3 vWorldNormal;
 varying vec2 vUv;
 varying vec3 vViewDir;
+varying vec4 vShadowCoord;
 
 void main() {
   vec3 pos = position;
@@ -187,6 +207,7 @@ void main() {
   vWorldNormal = normalize(mat3(modelMatrix) * (normal * invScaleSq));
   vUv = uv;
   vViewDir = normalize(cameraPosition - worldPos.xyz);
+  vShadowCoord = uShadowMatrix * worldPos;
 
   gl_Position = projectionMatrix * viewMatrix * worldPos;
 }
@@ -208,10 +229,24 @@ uniform sampler2D uParchmentGrain;
 uniform vec3 uSeasonParchment;
 uniform vec3 uSeasonTwilight;
 uniform vec3 uSeasonFoliage;
+// AAA HDRI / IBL & Shadow Map uniforms
+uniform sampler2D uEnvMapDay;
+uniform sampler2D uEnvMapNight;
+uniform float uHasEnvMap;
+uniform sampler2D uShadowMap;
+uniform vec2 uShadowTexelSize;
+uniform float uHasShadowMap;
 
 uniform vec3 uBaseColor;
 uniform sampler2D uMap;
 uniform float uHasMap;
+uniform sampler2D uNormalMap;
+uniform float uHasNormalMap;
+uniform sampler2D uRoughnessMap;
+uniform float uHasRoughnessMap;
+uniform float uNormalScale;
+uniform float uRoughness;
+uniform float uMetalness;
 uniform vec2 uUvScale;
 uniform vec3 uEmissive;
 uniform float uEmissiveStrength;
@@ -230,6 +265,94 @@ varying vec3 vWorldPos;
 varying vec3 vWorldNormal;
 varying vec2 vUv;
 varying vec3 vViewDir;
+varying vec4 vShadowCoord;
+
+const float PI = 3.14159265359;
+const float ENV_RGBM_RANGE = 8.0;
+
+// Perceptual sRGB <-> Linear HDR conversion helpers
+vec3 srgbToLinear(vec3 c) {
+  return pow(max(c, vec3(0.0)), vec3(2.2));
+}
+
+// Decode equirectangular RGBM HDRI texture sample to linear HDR radiance
+vec3 decodeRgbm(vec4 rgba) {
+  return rgba.rgb * (rgba.a * ENV_RGBM_RANGE);
+}
+
+vec2 dirToEquirectUv(vec3 dir) {
+  float phi = atan(dir.z, dir.x);
+  float theta = acos(clamp(dir.y, -1.0, 1.0));
+  return vec2(phi / (2.0 * PI) + 0.5, 1.0 - theta / PI);
+}
+
+// Roughness-aware HDRI radiance lookup with multi-tap cone softening
+vec3 sampleEnvRadiance(vec3 dir, float roughness, float nightFactor) {
+  vec2 uv = dirToEquirectUv(normalize(dir));
+  vec3 dCol = decodeRgbm(texture2D(uEnvMapDay, uv));
+  vec3 nCol = decodeRgbm(texture2D(uEnvMapNight, uv));
+  if (roughness > 0.14) {
+    float r = roughness * 0.085;
+    vec2 o1 = vec2(r, 0.0);
+    vec2 o2 = vec2(-r, 0.0);
+    vec2 o3 = vec2(0.0, r * 0.72);
+    vec2 o4 = vec2(0.0, -r * 0.72);
+    dCol = (
+      dCol * 2.0 +
+      decodeRgbm(texture2D(uEnvMapDay, uv + o1)) +
+      decodeRgbm(texture2D(uEnvMapDay, uv + o2)) +
+      decodeRgbm(texture2D(uEnvMapDay, clamp(uv + o3, 0.0, 1.0))) +
+      decodeRgbm(texture2D(uEnvMapDay, clamp(uv + o4, 0.0, 1.0)))
+    ) / 6.0;
+    nCol = (
+      nCol * 2.0 +
+      decodeRgbm(texture2D(uEnvMapNight, uv + o1)) +
+      decodeRgbm(texture2D(uEnvMapNight, uv + o2)) +
+      decodeRgbm(texture2D(uEnvMapNight, clamp(uv + o3, 0.0, 1.0))) +
+      decodeRgbm(texture2D(uEnvMapNight, clamp(uv + o4, 0.0, 1.0)))
+    ) / 6.0;
+  }
+  return mix(dCol, nCol, nightFactor);
+}
+
+// Screen-space derivative cotangent-frame TBN normal mapping (no vertex tangents needed)
+vec3 perturbNormal(vec3 N, vec3 worldPos, vec2 uv, vec3 mapN, float strength) {
+  vec3 dp1 = dFdx(worldPos);
+  vec3 dp2 = dFdy(worldPos);
+  vec2 duv1 = dFdx(uv);
+  vec2 duv2 = dFdy(uv);
+  vec3 dp2perp = cross(dp2, N);
+  vec3 dp1perp = cross(N, dp1);
+  vec3 T = dp2perp * duv1.x + dp1perp * duv2.x;
+  vec3 B = dp2perp * duv1.y + dp1perp * duv2.y;
+  float invMax = inversesqrt(max(dot(T, T), max(dot(B, B), 0.000001)));
+  vec3 nPert = normalize(T * (mapN.x * strength * invMax) + B * (mapN.y * strength * invMax) + N * mapN.z);
+  return nPert;
+}
+
+// Cook-Torrance GGX microfacet BRDF helpers
+float distributionGGX(float ndoth, float roughness) {
+  float a = roughness * roughness;
+  float a2 = a * a;
+  float denom = ndoth * ndoth * (a2 - 1.0) + 1.0;
+  return a2 / max(PI * denom * denom, 0.0001);
+}
+
+float geometrySmith(float ndotv, float ndotl, float roughness) {
+  float r = roughness + 1.0;
+  float k = (r * r) / 8.0;
+  float ggxV = ndotv / (ndotv * (1.0 - k) + k);
+  float ggxL = ndotl / (ndotl * (1.0 - k) + k);
+  return ggxV * ggxL;
+}
+
+vec3 fresnelSchlick(float cosTheta, vec3 F0) {
+  return F0 + (1.0 - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
+}
+
+vec3 fresnelSchlickRoughness(float cosTheta, vec3 F0, float roughness) {
+  return F0 + (max(vec3(1.0 - roughness), F0) - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
+}
 
 float hash21(vec2 p) {
   p = fract(p * vec2(123.34, 456.21));
@@ -258,6 +381,42 @@ float fbm2(vec2 p) {
     a *= 0.5;
   }
   return v;
+}
+
+// 9-tap rotated Poisson PCF soft directional contact shadows
+float sampleShadowPCF(vec3 N, vec3 L) {
+  if (uHasShadowMap < 0.5) return 1.0;
+  vec3 sc = vShadowCoord.xyz / max(0.0001, vShadowCoord.w);
+  if (sc.x < 0.01 || sc.x > 0.99 || sc.y < 0.01 || sc.y > 0.99 || sc.z < 0.0 || sc.z > 1.0) {
+    return 1.0;
+  }
+  float ndotl = max(dot(N, L), 0.0);
+  float bias = max(0.0022 * (1.0 - ndotl), 0.00095);
+
+  float ang = hash21(floor(gl_FragCoord.xy)) * 6.2831853;
+  float ca = cos(ang);
+  float sa = sin(ang);
+  mat2 rot = mat2(ca, -sa, sa, ca);
+
+  float spread = 2.15;
+  float shadow = 0.0;
+  vec2 offsets[9];
+  offsets[0] = vec2( 0.0,    0.0);
+  offsets[1] = vec2(-0.707, -0.707);
+  offsets[2] = vec2( 0.707, -0.707);
+  offsets[3] = vec2(-0.707,  0.707);
+  offsets[4] = vec2( 0.707,  0.707);
+  offsets[5] = vec2(-1.15,   0.0);
+  offsets[6] = vec2( 1.15,   0.0);
+  offsets[7] = vec2( 0.0,   -1.15);
+  offsets[8] = vec2( 0.0,    1.15);
+
+  for (int i = 0; i < 9; i++) {
+    vec2 ofs = rot * offsets[i] * uShadowTexelSize * spread;
+    float pcfDepth = texture2D(uShadowMap, sc.xy + ofs).r;
+    shadow += (sc.z - bias > pcfDepth) ? 0.0 : 1.0;
+  }
+  return shadow / 9.0;
 }
 
 void main() {
@@ -674,33 +833,231 @@ void main() {
   //     APPLIED AFTER distFade so the ENTIRE viewport (even far outer corners!) reads as real paper/canvas.
   float toothDelta = paperTooth - 0.84; // centered ~0.0 (3-sample blend gives smooth cotton variance)
   float paintPresence = colorFactor * (1.0 - distFade);
-  float toothStrength = mix(mix(1.15, 1.48, paintPresence), 0.92, localNight);
-  float toothMult = clamp(1.0 + toothDelta * toothStrength, 0.78, 1.14);
+  float toothStrength = mix(mix(1.05, 1.32, paintPresence), 0.88, localNight);
+  float toothMult = clamp(1.0 + toothDelta * toothStrength, 0.80, 1.12);
   // Subtle warm cotton dimple tint inside deeper paper valleys (daytime)
-  float valleyWarmth = clamp(-toothDelta * 3.4, 0.0, 0.42) * (1.0 - localNight);
+  float valleyWarmth = clamp(-toothDelta * 3.2, 0.0, 0.36) * (1.0 - localNight);
   vec3 toothTint = mix(vec3(1.0), vec3(0.95, 0.91, 0.84), valleyWarmth);
   // Organic cotton fibers & faint sepia foxing specks anchored around neutral paper brightness
-  float fiberDip = clamp((0.95 - paperFiber) * 0.68, 0.0, 0.28);
-  float fiberMult = 1.0 - fiberDip * mix(0.92, 0.52, localNight);
+  float fiberDip = clamp((0.95 - paperFiber) * 0.62, 0.0, 0.24);
+  float fiberMult = 1.0 - fiberDip * mix(0.88, 0.48, localNight);
   finalColor = finalColor * toothTint * toothMult * fiberMult;
   // Gentle moonlight tooth highlight keeps woven cotton texture softly readable across dark twilight sumi
   finalColor += vec3(0.055, 0.062, 0.095) * toothDelta * localNight;
 
-  // 15. Clean warm ivory hit flash on damage
-  vec3 flashIvory = vec3(1.0, 0.96, 0.87);
-  finalColor = mix(finalColor, flashIvory, clamp(uFlash, 0.0, 1.0));
+  // =========================================================================
+  // 15. AAA Physically Based Rendering Upgrade (Linear HDR Space)
+  //     - Tangent-space normal mapping (matched procedural maps + animated water waves)
+  //     - Roughness/metalness calibrated Cook-Torrance GGX specular BRDF
+  //     - HDRI Image-Based Lighting (diffuse irradiance + Fresnel reflections)
+  //     - 9-tap soft PCF directional contact shadows + ground seam AO
+  //     - Foliage subsurface scattering & atmospheric aerial perspective
+  // =========================================================================
 
-  gl_FragColor = vec4(clamp(finalColor, 0.0, 1.0), finalAlpha);
+  // Surface normal perturbation via matched procedural normal map or animated water waves
+  vec3 pbrN = N;
+  float roughness = clamp(uRoughness, 0.045, 0.98);
+  float metalness = clamp(uMetalness, 0.0, 1.0);
+
+  if (uIsWater > 0.5) {
+    // Crisp animated dual-scroll water wave normal perturbation
+    vec2 wn1 = vec2(vUv.x * 1.4 - uTime * 0.12, vUv.y * 1.3 + sin(uTime * 0.5 + vUv.x * 2.5) * 0.06);
+    vec2 wn2 = vec2(vUv.x * 2.3 + uTime * 0.07, vUv.y * 2.1 - uTime * 0.05);
+    vec3 wMap1 = uHasNormalMap > 0.5 ? texture2D(uNormalMap, wn1).rgb * 2.0 - 1.0 : vec3(0.0, 0.0, 1.0);
+    vec3 wMap2 = uHasNormalMap > 0.5 ? texture2D(uNormalMap, wn2).rgb * 2.0 - 1.0 : vec3(0.0, 0.0, 1.0);
+    vec3 waterN = normalize(vec3((wMap1.xy + wMap2.xy) * 0.5, 1.0));
+    float ripStr = mix(0.25, 0.85, colorFactor);
+    pbrN = perturbNormal(N, vWorldPos, vUv, waterN, ripStr);
+    roughness = mix(0.32, 0.055, colorFactor);
+  } else if (uHasNormalMap > 0.5) {
+    vec3 mapN = texture2D(uNormalMap, scaledUv).rgb * 2.0 - 1.0;
+    float normAmt = uNormalScale * mix(0.45, 1.0, colorFactor);
+    pbrN = perturbNormal(N, vWorldPos, scaledUv, mapN, normAmt);
+    if (uHasRoughnessMap > 0.5) {
+      float rTex = texture2D(uRoughnessMap, scaledUv).r;
+      roughness = clamp(mix(roughness, rTex, 0.82), 0.06, 0.98);
+    }
+  } else {
+    // Subtle micro-tooth normal relief on untextured props/critters/roofs
+    vec3 toothBump = vec3(
+      (valueNoise(vWorldPos.xz * 18.0 + 1.3) - 0.5) * 0.28,
+      (valueNoise(vWorldPos.xz * 18.0 - 2.7) - 0.5) * 0.28,
+      1.0
+    );
+    pbrN = normalize(pbrN + toothBump * 0.14 * mix(0.4, 1.0, colorFactor));
+  }
+
+  // Illuminated Field-Journal Gouache: subtle top-to-bottom pigment pooling
+  // (sunlit cream paper peeks through high edges; dusty umber/plum settles near bases)
+  float verticalWash = smoothstep(0.02, 0.62, vWorldPos.y);
+  vec3 basePoolTint = mix(vec3(0.84, 0.78, 0.74), vec3(1.06, 1.03, 0.96), verticalWash);
+  if (uIsWater < 0.5 && uAlwaysLit < 0.5) {
+    float gouachePoolAmt = mix(0.28, 0.16, localNight) * (1.0 - distFade * 0.65);
+    finalColor = mix(finalColor, finalColor * basePoolTint, gouachePoolAmt);
+    // Gentle matte highlight wash on upward-facing painted planes
+    float topWash = smoothstep(0.45, 0.95, N.y) * colorFactor * (1.0 - localNight * 0.55);
+    finalColor = mix(finalColor, paperBright, topWash * 0.08);
+  }
+
+  // Convert stylized sRGB albedo base to Linear HDR space for physically accurate shading
+  vec3 albedoLin = srgbToLinear(clamp(finalColor, 0.0, 1.0));
+  vec3 F0 = mix(vec3(0.04), albedoLin, metalness);
+
+  // Soft 9-tap PCF directional contact shadow (cast cleanly on both lit watercolor & bare parchment!)
+  float shadowVis = 1.0;
+  if (uAlwaysLit < 0.5 && uIsWater < 0.5) {
+    shadowVis = sampleShadowPCF(N, L);
+  }
+
+  // Ground-contact AO darkening where trunks, walls, rocks, bridges & critters meet terrain
+  float seamAo = 1.0;
+  if (uAlwaysLit < 0.5 && uIsWater < 0.5 && uIsFoliage < 0.5) {
+    float nearGround = 1.0 - smoothstep(0.04, 0.34, vWorldPos.y);
+    seamAo = mix(1.0, 0.82, nearGround * sideMask * (1.0 - localNight * 0.35));
+  }
+
+  // Direct Key Light (Golden-hour Sun in Day / Silver Crescent Moon in Night)
+  float pbrNdotL = max(dot(pbrN, L), 0.0);
+  float pbrNdotV = max(dot(pbrN, V), 0.001);
+  vec3 H = normalize(L + V);
+  float pbrNdotH = max(dot(pbrN, H), 0.0);
+  float pbrVdotH = max(dot(V, H), 0.0);
+
+  vec3 dayKeyRadiance   = vec3(1.28, 1.18, 1.02); // Soft golden storybook sunlight
+  vec3 nightKeyRadiance = vec3(0.30, 0.33, 0.48); // Muted silver-lavender moonlight
+  vec3 keyRadiance = mix(dayKeyRadiance, nightKeyRadiance, localNight);
+
+  // Cook-Torrance GGX specular BRDF for key light
+  float D = distributionGGX(pbrNdotH, roughness);
+  float G = geometrySmith(pbrNdotV, pbrNdotL, roughness);
+  vec3 F = fresnelSchlick(pbrVdotH, F0);
+  vec3 keySpec = (D * G * F) / max(4.0 * pbrNdotV * pbrNdotL, 0.001);
+  float keySpecAtten = mix(0.18, 0.85, colorFactor);
+
+  // Grounded diorama shadows inside the painted pool; faint pencil-wash shadow outside on bare parchment!
+  float shadowInPaint = mix(0.24, 1.0, colorFactor);
+  float shadowStrength = mix(0.46, 0.32, localNight) * shadowInPaint;
+  vec3 dayShadowWash = vec3(0.56, 0.50, 0.44);   // Warm sepia-umber shadow tint
+  vec3 nightShadowWash = vec3(0.32, 0.30, 0.42); // Soft plum-indigo shadow tint
+  vec3 shadowTintCol = mix(dayShadowWash, nightShadowWash, localNight);
+  vec3 shadowMul = mix(mix(vec3(1.0), shadowTintCol, shadowStrength), vec3(1.0), shadowVis) * seamAo;
+
+  // Base diffuse + HDRI Image-Based Lighting (IBL)
+  vec3 litHdr = albedoLin * shadowMul;
+  if (uHasEnvMap > 0.5) {
+    vec3 R = reflect(-V, pbrN);
+    vec3 envIrrad = sampleEnvRadiance(pbrN, 0.85, localNight);
+    vec3 envPrefilt = sampleEnvRadiance(R, roughness, localNight);
+    vec3 kS = fresnelSchlickRoughness(pbrNdotV, F0, roughness);
+    vec3 kD = (1.0 - kS) * (1.0 - metalness);
+
+    // Subtle colored HDRI sky/ground bounce enriches shadow tones without bleaching paper
+    float iblDiffAmt = mix(0.18, 0.24, localNight) * (1.0 - distFade * 0.70);
+    litHdr = mix(litHdr, litHdr * (0.80 + envIrrad * 0.62), iblDiffAmt * (0.5 + 0.5 * kD.r));
+
+  // Restrained specular HDRI reflection lobe (matte gouache on wood/stone/thatch;
+  // shimmer & Fresnel reflections reserved for magic, brass, and creek water!)
+    float reflBoost = mix(0.06, 0.85, metalness) * mix(0.18, 0.88, colorFactor);
+    if (uIsWater > 0.5) {
+      // Painterly Fresnel sky/moon reflection keeps the cerulean-teal watercolor creek intact
+      float wFresnel = fresnelSchlick(pbrNdotV, vec3(0.035)).r;
+      vec3 skyRefl = envPrefilt * mix(0.60, 0.88, localNight);
+      litHdr = mix(litHdr, skyRefl, clamp((0.08 + wFresnel * 0.42) * colorFactor, 0.0, 0.46));
+      // Warm amber lantern reflection shimmer dancing across water at night
+      vec3 lanternRefl = srgbToLinear(amberGlow) * amberBounce * (0.65 + 0.35 * sin(uTime * 6.0 + vWorldPos.x * 9.0 + pbrN.x * 12.0));
+      litHdr += lanternRefl * (0.22 + 0.46 * localNight) * (0.40 + wFresnel);
+    } else {
+      litHdr += envPrefilt * kS * reflBoost * mix(0.60, 1.0, shadowVis);
+    }
+  }
+
+  // Matte paper on wood/stone/thatch; real glint only on water, brass/steel & hearth magic
+  float specScale = uIsWater > 0.5 ? 2.1 * colorFactor : mix(0.06, 1.02, metalness) * keySpecAtten;
+  litHdr += keySpec * keyRadiance * pbrNdotL * shadowVis * specScale;
+
+  // Dynamic point-light GGX specular sheen from nearest warm Hearth / Lanterns
+  if (uLightCount > 0 && (metalness > 0.25 || uIsWater > 0.5 || roughness < 0.52)) {
+    vec3 lanternSpecCol = vec3(1.85, 1.08, 0.42) * mix(0.45, 1.15, localNight);
+    float sheen = pow(max(pbrNdotV, 0.0), mix(16.0, 3.5, roughness));
+    litHdr += lanternSpecCol * amberBounce * sheen * (uIsWater > 0.5 ? 0.65 : metalness * 0.55);
+  }
+
+  // Warm golden-green subsurface scattering (SSS) through backlit tree canopies & bushes
+  if ((uIsFoliage > 0.5 || uIsBloomCrown > 0.5) && colorFactor > 0.05) {
+    vec3 backDir = normalize(L + pbrN * 0.35);
+    float sss = pow(clamp(dot(V, -backDir), 0.0, 1.0), 3.0) * (1.0 - localNight * 0.72);
+    vec3 sssTint = vec3(0.88, 1.02, 0.38);
+    litHdr += albedoLin * sssTint * sss * 0.45 * colorFactor;
+  }
+
+  // HDR Emissive boost keeps lantern glass & hearth flame luminous without blowing out thatch
+  if (uEmissiveStrength > 0.001) {
+    float eFlicker = 1.0 + 0.08 * sin(uTime * 8.4 + vWorldPos.x * 4.2 + vWorldPos.z * 3.7);
+    vec3 emLin = srgbToLinear(uEmissive);
+    litHdr += emLin * uEmissiveStrength * eFlicker * mix(1.08, 1.48, localNight);
+  }
+
+  // Gentle World-space Atmospheric Depth / Aerial Perspective (preserves outer dip-pen ink!)
+  float worldRadius = length(vWorldPos.xz);
+  float distFog = smoothstep(9.0, 23.0, worldRadius);
+  float heightMist = (1.0 - smoothstep(-0.35, 1.25, vWorldPos.y)) * 0.14 * smoothstep(8.0, 18.0, worldRadius);
+  float fogFactor = clamp(distFog * mix(0.22, 0.32, localNight) + heightMist, 0.0, 0.38);
+  vec3 dayAtmoColor   = srgbToLinear(vec3(0.94, 0.90, 0.82));
+  vec3 nightAtmoColor = srgbToLinear(vec3(0.15, 0.15, 0.23));
+  litHdr = mix(litHdr, mix(dayAtmoColor, nightAtmoColor, localNight), fogFactor);
+
+  // Clean warm ivory hit flash on damage
+  vec3 flashLin = srgbToLinear(vec3(1.0, 0.96, 0.87));
+  litHdr = mix(litHdr, flashLin * 1.4, clamp(uFlash, 0.0, 1.0));
+
+  // Output linear HDR radiance (PostProcessPipeline applies ACES Filmic + Linear->sRGB!)
+  gl_FragColor = vec4(max(vec3(0.0), litHdr), finalAlpha);
 }
 `;
 
-/** Build a Hearthlight painterly ShaderMaterial bound to the shared global uniforms. */
+/** Build a Hearthlight painterly PBR ShaderMaterial bound to the shared global uniforms. */
 export function createHearthlightMaterial(
   shared: HearthlightUniforms,
   opts: HearthlightMaterialOptions
 ): THREE.ShaderMaterial {
   const alpha = opts.alpha ?? 1.0;
   const isTransparent = alpha < 0.999;
+
+  // Automatically resolve matched procedural Normal & Roughness PBR maps
+  const pbrMaps = getPbrMapsForTexture(opts.map);
+
+  // Smartly infer physical metalness & roughness across every object in the scene
+  // (brass/gold/bronze/steel trim automatically gleam with HDRI Fresnel reflections!)
+  const baseSrgb = toSrgbColor(opts.color);
+  const maxC = Math.max(baseSrgb.r, baseSrgb.g, baseSrgb.b);
+  const minC = Math.min(baseSrgb.r, baseSrgb.g, baseSrgb.b);
+  const sat = maxC > 0.01 ? (maxC - minC) / maxC : 0;
+  const isGoldBrassHue =
+    baseSrgb.r > 0.62 && baseSrgb.g > 0.45 && baseSrgb.b < 0.45 && sat > 0.35;
+  const isSteelSilver =
+    !opts.map && maxC > 0.68 && sat < 0.14 && !opts.isFoliage && !opts.isBloomCrown;
+
+  const autoMetalness =
+    opts.metalness ??
+    (opts.isWater || opts.isFoliage || opts.isBloomCrown || opts.isEnemy
+      ? 0.0
+      : isGoldBrassHue
+        ? 0.78
+        : isSteelSilver
+          ? 0.68
+          : 0.0);
+
+  const autoRoughness =
+    opts.roughness ??
+    (opts.isWater
+      ? 0.06
+      : autoMetalness > 0.5
+        ? 0.26
+        : opts.isFoliage || opts.isBloomCrown
+          ? 0.64
+          : opts.map
+            ? 0.72
+            : 0.76);
 
   const mat = new THREE.ShaderMaterial({
     uniforms: {
@@ -718,10 +1075,25 @@ export function createHearthlightMaterial(
       uSeasonParchment: shared.uSeasonParchment,
       uSeasonTwilight: shared.uSeasonTwilight,
       uSeasonFoliage: shared.uSeasonFoliage,
+      // AAA HDRI / IBL & Shadow Map references
+      uEnvMapDay: shared.uEnvMapDay,
+      uEnvMapNight: shared.uEnvMapNight,
+      uHasEnvMap: shared.uHasEnvMap,
+      uShadowMap: shared.uShadowMap,
+      uShadowMatrix: shared.uShadowMatrix,
+      uShadowTexelSize: shared.uShadowTexelSize,
+      uHasShadowMap: shared.uHasShadowMap,
       // Per-material parameters
-      uBaseColor: { value: toSrgbColor(opts.color) },
+      uBaseColor: { value: baseSrgb },
       uMap: { value: opts.map ?? null },
       uHasMap: { value: opts.map ? 1.0 : 0.0 },
+      uNormalMap: { value: pbrMaps?.normalMap ?? null },
+      uHasNormalMap: { value: pbrMaps ? 1.0 : 0.0 },
+      uRoughnessMap: { value: pbrMaps?.roughnessMap ?? null },
+      uHasRoughnessMap: { value: pbrMaps ? 1.0 : 0.0 },
+      uNormalScale: { value: opts.normalScale ?? (pbrMaps ? Math.min(0.42, pbrMaps.normalStrength * 0.14) : 0.24) },
+      uRoughness: { value: autoRoughness },
+      uMetalness: { value: autoMetalness },
       uUvScale: { value: new THREE.Vector2(opts.uvScale?.[0] ?? 1.0, opts.uvScale?.[1] ?? 1.0) },
       uEmissive: { value: toSrgbColor(opts.emissive ?? 0x000000) },
       uEmissiveStrength: { value: opts.emissiveStrength ?? 0.0 },
@@ -753,19 +1125,20 @@ const OUTLINE_VERTEX_SHADER = /* glsl */ `
 uniform float uThickness;
 
 varying float vWorldDist;
+varying vec3 vWorldPos;
 
 void main() {
   vec4 worldPos = modelMatrix * vec4(position, 1.0);
+  vWorldPos = worldPos.xyz;
   vWorldDist = length(worldPos.xz);
 
-  // Deterministic dip-pen nib thickness wobble (+/- 22%) for hand-inked organic contours
+  // Deterministic dip-pen nib thickness wobble (+/- 28%) for hand-inked organic contours
   float wobble =
-    sin(position.x * 11.3 + position.y * 9.7 + worldPos.z * 5.1) * 0.14 +
-    cos(position.z * 13.1 - position.y * 7.9 + worldPos.x * 4.3) * 0.08;
-  float nibWeight = 1.0 + clamp(wobble, -0.22, 0.22);
+    sin(position.x * 11.3 + position.y * 9.7 + worldPos.z * 5.1) * 0.18 +
+    cos(position.z * 13.1 - position.y * 7.9 + worldPos.x * 4.3) * 0.10;
+  float nibWeight = 1.0 + clamp(wobble, -0.28, 0.28);
 
   // View-space normal extrusion avoids distortion on non-uniformly scaled meshes.
-  // Scale gently with distance so hand-inked contours hold consistent visual weight across zoom levels.
   vec4 mvPosition = viewMatrix * worldPos;
   vec3 mvNormal = normalize(normalMatrix * normal);
   float distScale = clamp(-mvPosition.z / 20.0, 0.72, 1.45);
@@ -778,13 +1151,22 @@ const OUTLINE_FRAGMENT_SHADER = /* glsl */ `
 uniform vec3 uColor;
 
 varying float vWorldDist;
+varying vec3 vWorldPos;
 
 void main() {
-  // Softly lighten & cool walnut ink toward graphite-umber (#6B5D58) with distance
-  vec3 graphiteUmber = vec3(0.4196, 0.3647, 0.3451); // #6B5D58
-  float distLift = smoothstep(5.5, 16.5, vWorldDist);
-  vec3 col = mix(uColor, graphiteUmber, distLift * 0.72);
-  gl_FragColor = vec4(col, 1.0);
+  // Hand-drawn dip-pen variation: ink lifts slightly warm/light where nib crosses tooth
+  float nibPressure =
+    sin(vWorldPos.x * 17.3 + vWorldPos.z * 13.7 + vWorldPos.y * 9.1) * 0.5 +
+    cos(vWorldPos.x * 7.1 - vWorldPos.z * 19.3) * 0.5;
+  vec3 warmSepiaLift = vec3(0.46, 0.39, 0.33);
+  vec3 col = mix(uColor, warmSepiaLift, smoothstep(0.25, 0.95, nibPressure) * 0.34);
+
+  // Softly shift walnut ink toward sepia-graphite with distance while keeping dip-pen weight crisp
+  vec3 graphiteUmber = vec3(0.3216, 0.2667, 0.2431);
+  float distLift = smoothstep(6.5, 18.0, vWorldDist);
+  col = mix(col, graphiteUmber, distLift * 0.42);
+  // Output linear HDR space to match the ACES Filmic post-processing pipeline
+  gl_FragColor = vec4(pow(max(col, vec3(0.0)), vec3(2.2)), 1.0);
 }
 `;
 

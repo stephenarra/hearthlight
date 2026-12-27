@@ -113,6 +113,9 @@ function getSharedTileMat(
     opts.alwaysLit ? 1 : 0,
     String(opts.unlitTint ?? ''),
     String(opts.inkBias ?? 0.1),
+    String(opts.normalScale ?? ''),
+    String(opts.roughness ?? ''),
+    String(opts.metalness ?? ''),
   ].join('|');
 
   const cached = tileMatCache.get(key);
@@ -714,18 +717,20 @@ void main() {
 
   // Preserve crisp dark walnut-sepia ink outlines in both unlit & lit states
   float luma = dot(tex.rgb, vec3(0.299, 0.587, 0.114));
-  float inkMask = 1.0 - smoothstep(0.16, 0.34, luma);
-  vec3 inkBrown = vec3(0.2039, 0.1412, 0.1059); // #34241B
-  vec3 inkGraphite = vec3(0.3529, 0.3020, 0.2784); // richer sepia-graphite outline
+  float inkMask = 1.0 - smoothstep(0.16, 0.36, luma);
+  vec3 inkBrown = vec3(0.1843, 0.1255, 0.0941); // crisp dip-pen walnut
+  vec3 inkGraphite = vec3(0.3020, 0.2510, 0.2157); // warm sepia-graphite outline
 
-  vec3 paintedLeaf = tex.rgb * uTint;
+  // Vertical gouache pigment pooling (brighter sunlit tips, deeper cool-sage bases)
+  float tipLift = smoothstep(0.08, 0.92, vUv.y);
+  vec3 paintedLeaf = tex.rgb * uTint * mix(0.86, 1.09, tipLift);
   paintedLeaf = mix(paintedLeaf, paintedLeaf * 0.58 + uSeasonFoliage * 0.48, 0.28);
 
-  // Unlit sketch leaf: soft monochrome wash tint with subtle tonal depth (reads crisply on cream paper!)
-  float shade = mix(0.84, 1.04, smoothstep(0.22, 0.78, luma));
-  vec3 sketchLeaf = mix(uSeasonParchment * 0.94, uSketchTint, 0.5) * shade;
+  // Unlit sketch leaf: soft monochrome wash tint with gentle top-to-bottom wash variation
+  float shade = mix(0.86, 1.05, smoothstep(0.22, 0.78, luma)) * mix(0.93, 1.04, tipLift);
+  vec3 sketchLeaf = mix(uSeasonParchment * 0.95, uSketchTint, 0.48) * shade;
   if (uIsBloomCrown > 0.5) {
-    sketchLeaf = mix(uSeasonParchment * 0.95, uSketchTint * 0.98, 0.46) * shade;
+    sketchLeaf = mix(uSeasonParchment * 0.96, uSketchTint * 0.98, 0.44) * shade;
   }
 
   float localNight = uNightFactor;
@@ -736,7 +741,8 @@ void main() {
   }
 
   vec3 dayCol = mix(sketchLeaf, paintedLeaf, colorFactor);
-  vec3 nightUnlit = mix(uSeasonTwilight * 1.15, uSeasonTwilight * 0.85, 0.5);
+  // Translucent dusty indigo-plum sumi wash at Night (never flat black blobs!)
+  vec3 nightUnlit = mix(uSeasonTwilight * 1.42, uSeasonTwilight * 1.06, smoothstep(0.22, 0.80, luma)) * mix(0.92, 1.08, tipLift);
   vec3 amberGlow = vec3(1.0, 0.7216, 0.3608);
   vec3 nightLit = paintedLeaf * 0.9 + amberGlow * amberBounce * 0.28;
   vec3 nightCol = mix(nightUnlit, nightLit, colorFactor);
@@ -744,14 +750,26 @@ void main() {
   vec3 col = mix(dayCol, nightCol, localNight);
   col += mix(vec3(0.95, 0.82, 0.58), vec3(1.0, 0.78, 0.42), localNight) * wetRipple * 0.22;
   vec3 activeInk = mix(inkGraphite, inkBrown, colorFactor);
-  col = mix(col, mix(activeInk, vec3(0.08, 0.08, 0.13), localNight * 0.45), inkMask * 0.94);
+  vec3 nightInk = mix(vec3(0.16, 0.15, 0.24), activeInk, colorFactor);
+  float inkStrength = mix(0.78, 0.88, max(colorFactor, localNight * 0.6));
+  col = mix(col, mix(activeInk, nightInk, localNight), inkMask * inkStrength);
 
-  // Gentle folio horizon dissolve (keeps lush outer forest vividly readable to viewport edge)
-  float distFade = smoothstep(12.5, 24.5, length(vWorldPos.xz));
+  // Gentle folio horizon dissolve (keeps lush outer forest vividly inked to viewport edge)
+  float distFade = smoothstep(13.5, 26.0, length(vWorldPos.xz));
   vec3 pageCol = mix(uSeasonParchment, uSeasonTwilight * 0.72, localNight);
-  col = mix(col, pageCol, distFade * 0.52);
+  col = mix(col, pageCol, distFade * 0.30);
 
-  gl_FragColor = vec4(col, 1.0);
+  // Convert sRGB watercolor output -> Linear HDR space
+  vec3 linCol = pow(max(col, vec3(0.0)), vec3(2.2));
+  // Subtle sunlit warmth on lit foliage & velvety dusk depth at night
+  float sunLift = mix(1.00, 0.82, localNight);
+  linCol *= mix(sunLift * 0.92, sunLift, colorFactor);
+  // Light atmospheric depth haze so outer inked trees retain crisp storybook linework!
+  float atmo = smoothstep(9.5, 23.0, length(vWorldPos.xz)) * mix(0.12, 0.24, localNight);
+  vec3 atmoCol = pow(mix(vec3(0.94, 0.90, 0.82), vec3(0.15, 0.15, 0.23), localNight), vec3(2.2));
+  linCol = mix(linCol, atmoCol, atmo);
+
+  gl_FragColor = vec4(max(vec3(0.0), linCol), 1.0);
 }
 `;
 
@@ -879,7 +897,9 @@ void main() {
   vec3 nightLit = base * 0.88 + amberGlow * amberBounce * 0.25;
   vec3 col = mix(dayCol, mix(nightUnlit, nightLit, colorFactor), localNight);
 
-  gl_FragColor = vec4(col, a);
+  // Output Linear HDR space to match ACES Filmic post-processing pipeline
+  vec3 linCol = pow(max(col, vec3(0.0)), vec3(2.2));
+  gl_FragColor = vec4(linCol, a);
 }
 `;
 
@@ -1156,25 +1176,28 @@ function buildOakTree(
   shared: HearthlightUniforms,
   rng: () => number,
   scale = 1.0,
-  tint = '#7D654C'
+  tint = '#9E856B'
 ): THREE.Group {
   const g = new THREE.Group();
   const barkMat = getSharedTileMat(shared, {
     color: tint,
     map: getBarkTexture(),
     uvScale: [1, 2],
-    unlitTint: '#C8B08F',
-    inkBias: 0.18,
+    unlitTint: '#D2C0A4',
+    inkBias: 0.09,
+    normalScale: 0.2,
+    roughness: 0.95,
   });
 
-  const crownPalette = ['#7EA452', '#90B160', '#6E9448'];
+  const crownPalette = ['#84A660', '#96B371', '#769857'];
   const crownMats = crownPalette.map((col) =>
     getSharedTileMat(shared, {
       color: col,
       isFoliage: true,
       isBloomCrown: true,
-      alpha: 0.88,
-      inkBias: 0.08,
+      alpha: 0.86,
+      inkBias: 0.05,
+      roughness: 0.94,
     })
   );
 
@@ -1193,7 +1216,7 @@ function buildOakTree(
   const trunk = setMatColorMesh(
     wobbleGeo(new THREE.LatheGeometry(trunkPts, 10), 0.032, 4.6, rng() * 12),
     barkMat,
-    0.015
+    0.009
   );
   trunk.rotation.z = -leanX * 0.24;
   trunk.rotation.x = leanZ * 0.24;
@@ -1207,7 +1230,7 @@ function buildOakTree(
       new THREE.Vector3(Math.cos(ra) * 0.26, 0.06, Math.sin(ra) * 0.26),
       new THREE.Vector3(Math.cos(ra) * 0.36, -0.04, Math.sin(ra) * 0.36),
     ]);
-    g.add(setMatColorMesh(new THREE.TubeGeometry(rc, 5, 0.032, 5, false), barkMat, 0.009));
+    g.add(setMatColorMesh(new THREE.TubeGeometry(rc, 5, 0.032, 5, false), barkMat, 0.006));
   }
 
   const branches = 5 + Math.floor(rng() * 2);
@@ -1231,7 +1254,7 @@ function buildOakTree(
       new THREE.Vector3(midX, midY, midZ),
       new THREE.Vector3(endX, endY, endZ),
     ]);
-    g.add(setMatColorMesh(new THREE.TubeGeometry(bCurve, 6, 0.03, 6, false), barkMat, 0.01));
+    g.add(setMatColorMesh(new THREE.TubeGeometry(bCurve, 6, 0.03, 6, false), barkMat, 0.006));
 
     const sprig = buildSprigTuft(
       shared,
@@ -1272,7 +1295,7 @@ function buildOakTree(
   fern.position.set(Math.cos(fa) * 0.24, -0.02, Math.sin(fa) * 0.24);
   g.add(fern);
 
-  const rootSketchMat = getSharedTileMat(shared, { color: '#70604E', unlitTint: '#B9AA96', inkBias: 0.22 });
+  const rootSketchMat = getSharedTileMat(shared, { color: '#917F6C', unlitTint: '#C7B8A6', inkBias: 0.11, roughness: 0.96 });
   for (let r = 0; r < 3; r++) {
     const ra = r * 2.1 + rng() * 0.6;
     const stroke = new THREE.Mesh(new THREE.BoxGeometry(0.28 + rng() * 0.12, 0.012, 0.026), rootSketchMat);
@@ -1296,18 +1319,21 @@ function buildPineTree(
 ): THREE.Group {
   const g = new THREE.Group();
   const barkMat = getSharedTileMat(shared, {
-    color: '#6B523E',
+    color: '#8E7760',
     map: getBarkTexture(),
     uvScale: [1, 2.4],
-    unlitTint: '#BFA78C',
-    inkBias: 0.2,
+    unlitTint: '#CCB8A0',
+    inkBias: 0.1,
+    normalScale: 0.2,
+    roughness: 0.95,
   });
   const pinePuffMat = getSharedTileMat(shared, {
-    color: '#4F6E52',
+    color: '#638065',
     isFoliage: true,
     isBloomCrown: true,
-    alpha: 0.82,
-    inkBias: 0.08,
+    alpha: 0.8,
+    inkBias: 0.05,
+    roughness: 0.95,
   });
 
   const h = 2.05 + rng() * 0.95;
@@ -1317,7 +1343,7 @@ function buildPineTree(
   const trunk = setMatColorMesh(
     wobbleGeo(new THREE.CylinderGeometry(0.026, 0.098, h * 0.92, 7), 0.015, 5.2, rng() * 9),
     barkMat,
-    0.012
+    0.008
   );
   trunk.position.set(leanX * 0.2, h * 0.44 - 0.08, leanZ * 0.2);
   trunk.rotation.z = -leanX * 0.14;
@@ -1362,10 +1388,10 @@ function buildPineTree(
     new THREE.Vector3(leanX * 0.55 + 0.06, h * 1.04, leanZ * 0.55),
     new THREE.Vector3(leanX * 0.62 + 0.14, h * 1.1, leanZ * 0.62 + 0.04),
   ]);
-  g.add(setMatColorMesh(new THREE.TubeGeometry(spireCurve, 6, 0.014, 5, false), barkMat, 0.008));
+  g.add(setMatColorMesh(new THREE.TubeGeometry(spireCurve, 6, 0.014, 5, false), barkMat, 0.005));
 
   // Basal ink strokes + mossy fern tuft grounding trunk
-  const rootSketchMat = getSharedTileMat(shared, { color: '#6A5B4B', unlitTint: '#B6A896', inkBias: 0.22 });
+  const rootSketchMat = getSharedTileMat(shared, { color: '#8A7A68', unlitTint: '#C4B6A4', inkBias: 0.11, roughness: 0.96 });
   for (let r = 0; r < 2; r++) {
     const ra = r * 2.6 + rng() * 0.9;
     const stroke = new THREE.Mesh(new THREE.BoxGeometry(0.24 + rng() * 0.1, 0.011, 0.022), rootSketchMat);
@@ -1392,19 +1418,22 @@ function buildBirchClump(
 ): THREE.Group {
   const g = new THREE.Group();
   const birchBarkMat = getSharedTileMat(shared, {
-    color: '#EAE0CE',
-    unlitTint: '#EFE8DB',
-    inkBias: 0.2,
+    color: '#EFE7D8',
+    unlitTint: '#F2ECE0',
+    inkBias: 0.09,
+    roughness: 0.94,
   });
   const lenticelMat = getSharedTileMat(shared, {
-    color: '#3A2C23',
-    unlitTint: '#62544D',
-    inkBias: 0.25,
+    color: '#6B584A',
+    unlitTint: '#8C7D72',
+    inkBias: 0.12,
+    roughness: 0.95,
   });
   const twigMat = getSharedTileMat(shared, {
-    color: '#6E5B4C',
-    unlitTint: '#9C8D7E',
-    inkBias: 0.18,
+    color: '#8D7A69',
+    unlitTint: '#B2A394',
+    inkBias: 0.1,
+    roughness: 0.95,
   });
 
   const stemCount = rng() > 0.42 ? 3 : 2;
@@ -1421,7 +1450,7 @@ function buildBirchClump(
     const p2 = new THREE.Vector3(bx + Math.cos(baseAngle) * spread * 0.88, h * 0.74, bz + Math.sin(baseAngle) * spread * 0.88);
     const p3 = new THREE.Vector3(bx + Math.cos(baseAngle) * spread * 1.15, h, bz + Math.sin(baseAngle) * spread * 1.15);
     const curve = new THREE.CatmullRomCurve3([p0, p1, p2, p3]);
-    const stem = setMatColorMesh(new THREE.TubeGeometry(curve, 9, 0.044 - s * 0.005, 7, false), birchBarkMat, 0.011);
+    const stem = setMatColorMesh(new THREE.TubeGeometry(curve, 9, 0.044 - s * 0.005, 7, false), birchBarkMat, 0.008);
     g.add(stem);
 
     // Signature horizontal dark ink birch lenticel marks along the pale trunk
@@ -1450,7 +1479,7 @@ function buildBirchClump(
         bp.z + Math.sin(ba) * (0.34 + rng() * 0.18)
       );
       const tc = new THREE.CatmullRomCurve3([bp, bEnd]);
-      g.add(setMatColorMesh(new THREE.TubeGeometry(tc, 4, 0.014, 5, false), twigMat, 0.006));
+      g.add(setMatColorMesh(new THREE.TubeGeometry(tc, 4, 0.014, 5, false), twigMat, 0.0045));
 
       const leaf = buildSprigTuft(
         shared,
@@ -1494,10 +1523,10 @@ function buildMossyBoulderCluster(
   scale = 1.0
 ): THREE.Group {
   const g = new THREE.Group();
-  const stoneLight = getSharedTileMat(shared, { color: '#9D978C', unlitTint: '#D8D1C4', inkBias: 0.22 });
-  const stoneDark = getSharedTileMat(shared, { color: '#837E75', unlitTint: '#C4BCB0', inkBias: 0.24 });
-  const mossMat = getSharedTileMat(shared, { color: '#6E8E49', isFoliage: true, unlitTint: '#CBD1BD', inkBias: 0.14 });
-  const hatchMat = getSharedTileMat(shared, { color: '#46382E', unlitTint: '#6E6158', inkBias: 0.28 });
+  const stoneLight = getSharedTileMat(shared, { color: '#C2B9A8', unlitTint: '#DDD6CA', inkBias: 0.08, roughness: 0.94 });
+  const stoneDark = getSharedTileMat(shared, { color: '#ACA393', unlitTint: '#CEC6B8', inkBias: 0.1, roughness: 0.95 });
+  const mossMat = getSharedTileMat(shared, { color: '#84A063', isFoliage: true, unlitTint: '#D2D8C4', inkBias: 0.06, roughness: 0.95 });
+  const hatchMat = getSharedTileMat(shared, { color: '#6E5E52', unlitTint: '#8F8278', inkBias: 0.14, roughness: 0.96 });
 
   const specs: Array<[number, number, number, number, number, number]> = [
     [0, 0.14, 0, 0.28, 0.22, 0.24],
@@ -1508,8 +1537,7 @@ function buildMossyBoulderCluster(
     const rock = setMatColorMesh(
       wobbleGeo(new THREE.IcosahedronGeometry(1, 1), 0.14, 5.5, i * 2.3 + rng() * 6),
       i === 0 ? stoneLight : stoneDark,
-      0.032,
-      36
+      0.016
     );
     rock.scale.set(rx, ry, rz);
     rock.position.set(x, y, z);
@@ -1521,7 +1549,7 @@ function buildMossyBoulderCluster(
       const moss = setMatColorMesh(
         wobbleGeo(new THREE.SphereGeometry(rx * 0.72, 7, 5), 0.02, 12, i + rng() * 3),
         mossMat,
-        0.012
+        0.008
       );
       moss.scale.set(1.12, 0.34, 0.92);
       moss.position.set(x - rx * 0.12, y + ry * 0.72, z - rz * 0.1);
@@ -1560,18 +1588,20 @@ function buildFallenMossyLog(
 ): THREE.Group {
   const g = new THREE.Group();
   const barkMat = getSharedTileMat(shared, {
-    color: '#76573E',
+    color: '#A4886A',
     map: getBarkTexture(),
     uvScale: [2, 1],
-    unlitTint: '#C2AD92',
-    inkBias: 0.22,
+    unlitTint: '#D0BEA4',
+    inkBias: 0.09,
+    normalScale: 0.2,
+    roughness: 0.95,
   });
-  const hollowMat = getSharedTileMat(shared, { color: '#33241B', unlitTint: '#594A40', inkBias: 0.28 });
-  const rimMat = getSharedTileMat(shared, { color: '#D4BE98', unlitTint: '#E5D8C2', inkBias: 0.18 });
-  const mossMat = getSharedTileMat(shared, { color: '#6E8F4B', isFoliage: true, unlitTint: '#C8D0B6', inkBias: 0.14 });
-  const stemMat = getSharedTileMat(shared, { color: '#EDE2CE', unlitTint: '#F2ECE0', inkBias: 0.16 });
-  const capMat = getSharedTileMat(shared, { color: '#C15548', unlitTint: '#C7A9A2', inkBias: 0.2 });
-  const spotMat = getSharedTileMat(shared, { color: '#F6EEE0', unlitTint: '#FAF6EE', inkBias: 0.08 });
+  const hollowMat = getSharedTileMat(shared, { color: '#504136', unlitTint: '#78695F', inkBias: 0.14, roughness: 0.96 });
+  const rimMat = getSharedTileMat(shared, { color: '#DED0B4', unlitTint: '#ECE2D0', inkBias: 0.08, roughness: 0.94 });
+  const mossMat = getSharedTileMat(shared, { color: '#84A063', isFoliage: true, unlitTint: '#D0D6C0', inkBias: 0.06, roughness: 0.95 });
+  const stemMat = getSharedTileMat(shared, { color: '#F0E7D6', unlitTint: '#F4EFE4', inkBias: 0.08, roughness: 0.94 });
+  const capMat = getSharedTileMat(shared, { color: '#C97A6A', unlitTint: '#CEB4AC', inkBias: 0.09, roughness: 0.92 });
+  const spotMat = getSharedTileMat(shared, { color: '#F6EEE0', unlitTint: '#FAF6EE', inkBias: 0.04, roughness: 0.94 });
 
   const logCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(-0.48, 0.11, -0.04),
@@ -1581,7 +1611,7 @@ function buildFallenMossyLog(
   const log = setMatColorMesh(
     wobbleGeo(new THREE.TubeGeometry(logCurve, 10, 0.115, 8, false), 0.012, 11, rng() * 5),
     barkMat,
-    0.015
+    0.009
   );
   g.add(log);
 
@@ -1665,11 +1695,13 @@ function buildCrookedFenceRun(
 ): THREE.Group {
   const g = new THREE.Group();
   const woodMat = getSharedTileMat(shared, {
-    color: '#916E4C',
+    color: '#B09472',
     map: getWoodTexture(),
     uvScale: [1.5, 1],
-    unlitTint: '#C8B59B',
-    inkBias: 0.22,
+    unlitTint: '#D2C2AA',
+    inkBias: 0.08,
+    normalScale: 0.2,
+    roughness: 0.94,
   });
 
   const spacing = 0.46;
@@ -1685,7 +1717,7 @@ function buildCrookedFenceRun(
     const post = setMatColorMesh(
       wobbleGeo(makeRoundedSlab(0.062, ph, 0.062, 0.016), 0.006, 13, i * 2 + rng() * 4),
       woodMat,
-      0.011
+      0.007
     );
     post.position.set(px, ph * 0.46, pz);
     post.rotation.set((rng() - 0.5) * 0.14, (rng() - 0.5) * 0.22, (rng() - 0.5) * 0.2);
@@ -1703,7 +1735,7 @@ function buildCrookedFenceRun(
         ),
         new THREE.Vector3(postXs[i + 1], ry + (rng() - 0.5) * 0.03, postZs[i + 1]),
       ]);
-      const rail = setMatColorMesh(new THREE.TubeGeometry(rCurve, 6, 0.018, 5, false), woodMat, 0.008);
+      const rail = setMatColorMesh(new THREE.TubeGeometry(rCurve, 6, 0.018, 5, false), woodMat, 0.0055);
       g.add(rail);
     }
   }
@@ -1725,8 +1757,8 @@ function buildFernBrambleClump(
   scale = 1.0
 ): THREE.Group {
   const g = new THREE.Group();
-  const stemMat = getSharedTileMat(shared, { color: '#4E392C', unlitTint: '#7A685C', inkBias: 0.22 });
-  const berryMat = getSharedTileMat(shared, { color: '#8F3C46', unlitTint: '#8C7A7D', inkBias: 0.18 });
+  const stemMat = getSharedTileMat(shared, { color: '#786352', unlitTint: '#9C8B7E', inkBias: 0.1, roughness: 0.95 });
+  const berryMat = getSharedTileMat(shared, { color: '#A85F68', unlitTint: '#A59396', inkBias: 0.08, roughness: 0.9 });
 
   const mainFern = buildSprigTuft(shared, '#DCE5C2', 0.58 + rng() * 0.18, rng, false, 3, 'fern', 0.92);
   mainFern.position.set(0, -0.02, 0);
@@ -2886,54 +2918,75 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
 
 function buildHearthProp(shared: HearthlightUniforms, animRefs: BuiltTileAnimRefs): THREE.Group {
   const g = new THREE.Group();
+  // Harmonized faded clay-terracotta, warm limestone & weathered driftwood gouache
   const brickMat = getSharedTileMat(shared, {
-    color: '#C27754',
+    color: '#C9987B',
     map: getBrickTexture(),
-    uvScale: [2.0, 1.5],
+    uvScale: [1.6, 1.2],
+    inkBias: 0.05,
+    normalScale: 0.20,
+    roughness: 0.92,
   });
   const warmBrickMat = getSharedTileMat(shared, {
-    color: '#B56948',
+    color: '#BD896D',
     map: getBrickTexture(),
-    uvScale: [1.8, 1.4],
+    uvScale: [1.4, 1.1],
+    inkBias: 0.05,
+    normalScale: 0.20,
+    roughness: 0.92,
   });
   const stoneMat = getSharedTileMat(shared, {
-    color: '#CAB99E',
+    color: '#D2C5AE',
     map: getCobbleTexture(),
-    uvScale: [1.5, 1.5],
+    uvScale: [1.2, 1.2],
+    inkBias: 0.04,
+    normalScale: 0.18,
+    roughness: 0.92,
   });
-  const darkSootMat = getSharedTileMat(shared, { color: '#3B2B23', alwaysLit: true });
-  const woodMat = getSharedTileMat(shared, { color: '#9E6E46', map: getWoodTexture() });
-  const barkMat = getSharedTileMat(shared, { color: '#7D5438', map: getBarkTexture() });
-  const cutWoodMat = getSharedTileMat(shared, { color: '#E2C99A' });
-  const ironMat = getSharedTileMat(shared, { color: '#453A36' });
+  const darkSootMat = getSharedTileMat(shared, { color: '#463832', alwaysLit: true });
+  const woodMat = getSharedTileMat(shared, {
+    color: '#B59876',
+    map: getWoodTexture(),
+    inkBias: 0.04,
+    normalScale: 0.18,
+    roughness: 0.92,
+  });
+  const barkMat = getSharedTileMat(shared, {
+    color: '#967B62',
+    map: getBarkTexture(),
+    inkBias: 0.05,
+    normalScale: 0.22,
+    roughness: 0.94,
+  });
+  const cutWoodMat = getSharedTileMat(shared, { color: '#E4D2AF', roughness: 0.92 });
+  const ironMat = getSharedTileMat(shared, { color: '#635952', roughness: 0.62, metalness: 0.35 });
 
   // Slightly wobbled cobblestone hearth patio disc anchored cleanly into meadow
   const patio = setMatColorMesh(
     wobbleGeo(new THREE.CylinderGeometry(0.47, 0.51, 0.09, 16), 0.014, 7.5, 1.2),
     stoneMat,
-    0.016,
-    38
+    0.0085
   );
   patio.position.y = 0.002;
   g.add(patio);
 
-  // Softly wobbled warm terracotta brick plinth base
+  // Softly wobbled faded-clay plinth base
   const plinth = setMatColorMesh(
     wobbleGeo(makeRoundedSlab(0.56, 0.145, 0.48, 0.05, 2), 0.01, 9.0, 2.1),
     warmBrickMat,
-    0.018
+    0.009
   );
   plinth.position.set(0, 0.10, -0.04);
   g.add(plinth);
 
-  // Whimsical hand-molded stone/brick dome oven
+  // Whimsical hand-molded stone/clay dome oven (delicate sepia silhouette ink)
   const domeGeo = wobbleGeo(
     new THREE.SphereGeometry(0.26, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.64),
     0.014,
     8.5,
     3.3
   );
-  const dome = setMatColorMesh(domeGeo, brickMat, 0.022);
+  const dome = setMatColorMesh(domeGeo, brickMat, 0.011);
   dome.scale.set(1.06, 1.24, 0.92);
   dome.position.set(0, 0.15, -0.1);
   g.add(dome);
@@ -2942,7 +2995,7 @@ function buildHearthProp(shared: HearthlightUniforms, animRefs: BuiltTileAnimRef
   const arch = setMatColorMesh(
     wobbleGeo(new THREE.TorusGeometry(0.118, 0.04, 8, 16, Math.PI), 0.006, 14, 4.1),
     warmBrickMat,
-    0.015
+    0.008
   );
   arch.position.set(0, 0.22, 0.185);
   g.add(arch);
@@ -2950,7 +3003,7 @@ function buildHearthProp(shared: HearthlightUniforms, animRefs: BuiltTileAnimRef
   const leftJamb = setMatColorMesh(
     wobbleGeo(makeRoundedSlab(0.074, 0.145, 0.105, 0.022), 0.005, 16, 4.8),
     warmBrickMat,
-    0.011
+    0.0065
   );
   leftJamb.position.set(-0.116, 0.18, 0.175);
   g.add(leftJamb);
@@ -3012,7 +3065,7 @@ function buildHearthProp(shared: HearthlightUniforms, animRefs: BuiltTileAnimRef
   const chimney = setMatColorMesh(
     wobbleGeo(makeRoundedSlab(0.16, 0.37, 0.16, 0.032), 0.008, 11, 5.5),
     brickMat,
-    0.018
+    0.0095
   );
   chimney.position.set(0.0, 0.55, -0.15);
   chimney.rotation.z = 0.03;
@@ -3021,7 +3074,7 @@ function buildHearthProp(shared: HearthlightUniforms, animRefs: BuiltTileAnimRef
   const chimCap = setMatColorMesh(
     wobbleGeo(makeRoundedSlab(0.215, 0.05, 0.215, 0.02), 0.006, 12, 6.2),
     stoneMat,
-    0.014
+    0.008
   );
   chimCap.position.set(0.005, 0.74, -0.15);
   g.add(chimCap);
@@ -3125,9 +3178,9 @@ function buildHearthProp(shared: HearthlightUniforms, animRefs: BuiltTileAnimRef
 /** Organic cobble path: soft feathered ochre wash decal + 10-12 irregular wobbled stepping stones! */
 function buildCobblePathProp(shared: HearthlightUniforms, rng: () => number): THREE.Group {
   const g = new THREE.Group();
-  const stoneLightMat = getSharedTileMat(shared, { color: '#D4C3A7', inkBias: 0.14 });
-  const stoneWarmMat = getSharedTileMat(shared, { color: '#C5AE8D', inkBias: 0.16 });
-  const stoneCoolMat = getSharedTileMat(shared, { color: '#B8AC96', inkBias: 0.16 });
+  const stoneLightMat = getSharedTileMat(shared, { color: '#E1D5C1', inkBias: 0.05, normalScale: 0.18, roughness: 0.94 });
+  const stoneWarmMat = getSharedTileMat(shared, { color: '#D6C5AA', inkBias: 0.06, normalScale: 0.18, roughness: 0.94 });
+  const stoneCoolMat = getSharedTileMat(shared, { color: '#CBC1AE', inkBias: 0.06, normalScale: 0.18, roughness: 0.94 });
   const stoneMats = [stoneLightMat, stoneWarmMat, stoneCoolMat];
 
   // Soft feathered ochre earth-wash decal (zero square border!)
@@ -3171,7 +3224,7 @@ function buildCobblePathProp(shared: HearthlightUniforms, rng: () => number): TH
       14,
       i * 1.7 + rng() * 5
     );
-    const stone = setMatColorMesh(sGeo, stoneMats[i % stoneMats.length], 0.01);
+    const stone = setMatColorMesh(sGeo, stoneMats[i % stoneMats.length], 0.006);
     stone.scale.set(1.0 + (rng() - 0.5) * 0.28, 1.0, 0.84 + rng() * 0.34);
     stone.position.set(sx, 0.016 + rng() * 0.008, sz);
     stone.rotation.set((rng() - 0.5) * 0.06, rng() * Math.PI * 2, (rng() - 0.5) * 0.06);
@@ -3207,22 +3260,41 @@ function buildCobblePathProp(shared: HearthlightUniforms, rng: () => number): TH
 
 function buildBridgeProp(shared: HearthlightUniforms): THREE.Group {
   const g = new THREE.Group();
+  // Harmonized weathered driftwood & honey-birch watercolor palette (sits naturally
+  // beside the sage meadow, straw thatch, and dusty teal creek!)
   const woodMat = getSharedTileMat(shared, {
-    color: '#A5754A',
+    color: '#B89B78',
     map: getWoodTexture(),
-    uvScale: [1.5, 1.0],
-    inkBias: 0.16,
+    uvScale: [1.1, 0.85],
+    inkBias: 0.04,
+    normalScale: 0.22,
+    roughness: 0.90,
+  });
+  const plankAltMat = getSharedTileMat(shared, {
+    color: '#AE8F6E',
+    map: getWoodTexture(),
+    uvScale: [0.9, 0.95],
+    inkBias: 0.04,
+    normalScale: 0.22,
+    roughness: 0.92,
   });
   const darkWoodMat = getSharedTileMat(shared, {
-    color: '#765031',
+    color: '#8E7358',
     map: getWoodTexture(),
-    uvScale: [1.0, 1.0],
+    uvScale: [0.85, 0.85],
+    inkBias: 0.05,
+    normalScale: 0.24,
+    roughness: 0.90,
   });
-  const ironMat = getSharedTileMat(shared, { color: '#473D38' });
+  const ironMat = getSharedTileMat(shared, {
+    color: '#645850',
+    roughness: 0.62,
+    metalness: 0.35,
+  });
 
   const foamRingMat = getSharedTileMat(shared, {
     color: '#F6F2E8',
-    alpha: 0.5,
+    alpha: 0.44,
     doubleSided: true,
     inkBias: 0.0,
   });
@@ -3231,7 +3303,7 @@ function buildBridgeProp(shared: HearthlightUniforms): THREE.Group {
       const pile = setMatColorMesh(
         wobbleGeo(new THREE.CylinderGeometry(0.044, 0.052, 0.4, 7), 0.008, 12, px * 5 + pz * 3),
         darkWoodMat,
-        0.013
+        0.008
       );
       pile.position.set(px, 0.07, pz);
       g.add(pile);
@@ -3247,7 +3319,8 @@ function buildBridgeProp(shared: HearthlightUniforms): THREE.Group {
     }
   }
 
-  // Slightly arched wooden plank footbridge (9 hand-hewn slightly varied planks)
+  // Slightly arched hand-painted plank footbridge — zero harsh internal box-crease
+  // wires; alternate subtle driftwood washes so planks read as brush strokes!
   const plankCount = 9;
   const deckHalfLen = 0.54;
   for (let i = 0; i < plankCount; i++) {
@@ -3256,17 +3329,16 @@ function buildBridgeProp(shared: HearthlightUniforms): THREE.Group {
     const archH = Math.sin(t * Math.PI) * 0.155;
     const slope = Math.cos(t * Math.PI) * Math.PI * 0.14;
     const plank = setMatColorMesh(
-      wobbleGeo(makeRoundedSlab(0.114, 0.046, 0.69 + (i % 2) * 0.02, 0.013), 0.006, 13, i * 1.4),
-      woodMat,
-      0.011,
-      40
+      wobbleGeo(makeRoundedSlab(0.118, 0.048, 0.69 + (i % 2) * 0.02, 0.015), 0.007, 13, i * 1.4),
+      i % 2 === 0 ? woodMat : plankAltMat,
+      0.0045
     );
     plank.position.set(px, 0.095 + archH, 0);
     plank.rotation.z = slope * 0.66;
     g.add(plank);
   }
 
-  // Gently bowed hand-railings & arched timber stringers
+  // Gently bowed hand-railings & arched timber stringers with soft silhouette ink
   for (const side of [-1, 1]) {
     const zRail = side * 0.32;
     const bowOut = side * 0.028;
@@ -3280,7 +3352,7 @@ function buildBridgeProp(shared: HearthlightUniforms): THREE.Group {
     const handrail = setMatColorMesh(
       wobbleGeo(new THREE.TubeGeometry(railCurve, 14, 0.026, 6, false), 0.004, 15, side + 2),
       darkWoodMat,
-      0.011
+      0.0085
     );
     g.add(handrail);
 
@@ -3289,7 +3361,11 @@ function buildBridgeProp(shared: HearthlightUniforms): THREE.Group {
       new THREE.Vector3(0.0, 0.245, zRail + bowOut * 0.45),
       new THREE.Vector3(0.52, 0.085, zRail),
     ]);
-    const beam = setMatColorMesh(new THREE.TubeGeometry(beamCurve, 12, 0.032, 6, false), darkWoodMat, 0.011);
+    const beam = setMatColorMesh(
+      wobbleGeo(new THREE.TubeGeometry(beamCurve, 12, 0.032, 6, false), 0.004, 15, side + 4),
+      darkWoodMat,
+      0.008
+    );
     g.add(beam);
 
     for (const px of [-0.5, -0.25, 0.0, 0.25, 0.5]) {
@@ -3298,9 +3374,9 @@ function buildBridgeProp(shared: HearthlightUniforms): THREE.Group {
       const postH = px === -0.5 || px === 0.5 ? 0.27 : 0.235;
       const zOff = zRail + bowOut * Math.sin(nt * Math.PI);
       const post = setMatColorMesh(
-        wobbleGeo(makeRoundedSlab(0.052, postH, 0.052, 0.014), 0.004, 16, px * 7 + side),
+        wobbleGeo(makeRoundedSlab(0.052, postH, 0.052, 0.015), 0.004, 16, px * 7 + side),
         woodMat,
-        0.01
+        Math.abs(px) > 0.45 ? 0.0085 : 0.0055
       );
       post.position.set(px, baseY + postH * 0.5, zOff);
       post.rotation.z = px * 0.06;
@@ -3323,19 +3399,32 @@ function buildLanternPostProp(
 ): THREE.Group {
   const g = new THREE.Group();
   const stoneMat = getSharedTileMat(shared, {
-    color: '#BFA98B',
+    color: '#CFC3AF',
     map: getCobbleTexture(),
     uvScale: [1.0, 1.0],
+    inkBias: 0.04,
+    normalScale: 0.18,
+    roughness: 0.92,
   });
-  const ironMat = getSharedTileMat(shared, { color: '#3E332E', inkBias: 0.2 });
-  const woodMat = getSharedTileMat(shared, { color: '#7D5638', map: getWoodTexture() });
+  const ironMat = getSharedTileMat(shared, {
+    color: '#5E544E',
+    inkBias: 0.06,
+    roughness: 0.62,
+    metalness: 0.35,
+  });
+  const woodMat = getSharedTileMat(shared, {
+    color: '#967C62',
+    map: getWoodTexture(),
+    inkBias: 0.04,
+    normalScale: 0.20,
+    roughness: 0.92,
+  });
 
   // Slightly wobbled stone plinth anchored into meadow
   const plinth = setMatColorMesh(
     wobbleGeo(new THREE.CylinderGeometry(0.185, 0.23, 0.15, 9), 0.011, 10, 1.7),
     stoneMat,
-    0.017,
-    38
+    0.009
   );
   plinth.position.y = 0.035;
   g.add(plinth);
@@ -3464,14 +3553,20 @@ function buildSquirrelBelfryProp(
 ): THREE.Group {
   const g = new THREE.Group();
   const woodMat = getSharedTileMat(shared, {
-    color: '#A17147',
+    color: '#B59876',
     map: getWoodTexture(),
-    uvScale: [1.5, 1.0],
+    uvScale: [1.2, 0.9],
+    inkBias: 0.04,
+    normalScale: 0.18,
+    roughness: 0.92,
   });
   const thatchMat = getSharedTileMat(shared, {
-    color: '#DFBE7A',
+    color: '#DFCA94',
     map: getThatchTexture(),
-    uvScale: [2.2, 1.2],
+    uvScale: [1.8, 1.1],
+    inkBias: 0.04,
+    normalScale: 0.18,
+    roughness: 0.94,
   });
   const brassMat = getSharedTileMat(shared, {
     color: '#D9A744',
@@ -3633,10 +3728,16 @@ function buildSquirrelBelfryProp(
 
 function buildBerryPatchProp(shared: HearthlightUniforms, rng: () => number): THREE.Group {
   const g = new THREE.Group();
-  const soilMat = getSharedTileMat(shared, { color: '#5F422D', inkBias: 0.18 });
-  const woodMat = getSharedTileMat(shared, { color: '#A3774F', map: getWoodTexture() });
-  const bushMatA = getSharedTileMat(shared, { color: '#6E9546', isFoliage: true });
-  const bushMatB = getSharedTileMat(shared, { color: '#84AB57', isFoliage: true });
+  const soilMat = getSharedTileMat(shared, { color: '#7D6652', inkBias: 0.06, roughness: 0.95 });
+  const woodMat = getSharedTileMat(shared, {
+    color: '#B79A78',
+    map: getWoodTexture(),
+    inkBias: 0.04,
+    normalScale: 0.18,
+    roughness: 0.92,
+  });
+  const bushMatA = getSharedTileMat(shared, { color: '#7E9F5A', isFoliage: true, inkBias: 0.04 });
+  const bushMatB = getSharedTileMat(shared, { color: '#92B26B', isFoliage: true, inkBias: 0.04 });
   const berryMat = getSharedTileMat(shared, {
     color: PALETTE.berryRed,
     emissive: '#8A1C22',
@@ -3752,18 +3853,18 @@ function buildBerryPatchProp(shared: HearthlightUniforms, rng: () => number): TH
 
 function buildBrambleHedgeProp(shared: HearthlightUniforms, rng: () => number): THREE.Group {
   const g = new THREE.Group();
-  const stoneMat = getSharedTileMat(shared, { color: '#8A8374', inkBias: 0.18 });
-  const hedgeDark = getSharedTileMat(shared, { color: '#475C34', isFoliage: true, inkBias: 0.22 });
-  const hedgeMid = getSharedTileMat(shared, { color: '#394D32', isFoliage: true, inkBias: 0.22 });
-  const vineMat = getSharedTileMat(shared, { color: '#3F281B', inkBias: 0.25 });
-  const budMat = getSharedTileMat(shared, { color: '#B488A5' });
+  const stoneMat = getSharedTileMat(shared, { color: '#B8B0A0', inkBias: 0.06, normalScale: 0.18, roughness: 0.94 });
+  const hedgeDark = getSharedTileMat(shared, { color: '#688055', isFoliage: true, inkBias: 0.06, roughness: 0.94 });
+  const hedgeMid = getSharedTileMat(shared, { color: '#768E5E', isFoliage: true, inkBias: 0.06, roughness: 0.94 });
+  const vineMat = getSharedTileMat(shared, { color: '#7A6350', inkBias: 0.07, roughness: 0.95 });
+  const budMat = getSharedTileMat(shared, { color: '#C7A0B4', roughness: 0.9 });
 
   for (let i = 0; i < 4; i++) {
     const a = (i / 4) * Math.PI * 2 + rng() * 0.5;
     const stone = setMatColorMesh(
       wobbleGeo(new THREE.IcosahedronGeometry(0.11 + rng() * 0.04, 1), 0.018, 13, i + 1),
       stoneMat,
-      0.015
+      0.008
     );
     stone.scale.set(1.2, 0.65, 1.0);
     stone.position.set(Math.cos(a) * 0.24, 0.04, Math.sin(a) * 0.24);
@@ -3782,7 +3883,7 @@ function buildBrambleHedgeProp(shared: HearthlightUniforms, rng: () => number): 
     const puff = setMatColorMesh(
       wobbleGeo(new THREE.IcosahedronGeometry(r, 1), 0.022, 11, i * 2.1),
       i % 2 === 0 ? hedgeDark : hedgeMid,
-      0.018
+      0.009
     );
     puff.scale.set(1.12, 0.85, 1.04);
     puff.position.set(x, y, z);
@@ -3791,7 +3892,7 @@ function buildBrambleHedgeProp(shared: HearthlightUniforms, rng: () => number): 
 
   // Layer feathery thorny-sage leaf sprigs into the bramble silhouette
   for (let s = 0; s < 3; s++) {
-    const sp = buildSprigTuft(shared, '#9AB382', 0.36 + rng() * 0.12, rng, false, 2);
+    const sp = buildSprigTuft(shared, '#A6BC8E', 0.36 + rng() * 0.12, rng, false, 2);
     sp.position.set((rng() - 0.5) * 0.36, 0.18, (rng() - 0.5) * 0.32);
     g.add(sp);
   }
@@ -3807,7 +3908,7 @@ function buildBrambleHedgeProp(shared: HearthlightUniforms, rng: () => number): 
     const vine = setMatColorMesh(
       wobbleGeo(new THREE.TubeGeometry(vCurve, 12, 0.02, 5, false), 0.004, 15, v + 3),
       vineMat,
-      0.009
+      0.006
     );
     g.add(vine);
 
@@ -3835,19 +3936,37 @@ function buildCottageProp(
   animRefs: BuiltTileAnimRefs
 ): THREE.Group {
   const g = new THREE.Group();
-  const plasterMat = getSharedTileMat(shared, { color: '#EDE2CE', inkBias: 0.14 });
+  const plasterMat = getSharedTileMat(shared, { color: '#EFE5D3', inkBias: 0.05, roughness: 0.94 });
   const stoneMat = getSharedTileMat(shared, {
-    color: '#BFA98B',
+    color: '#CEC1AB',
     map: getCobbleTexture(),
-    uvScale: [1.5, 0.8],
+    uvScale: [1.3, 0.8],
+    inkBias: 0.04,
+    normalScale: 0.18,
+    roughness: 0.92,
   });
-  const woodMat = getSharedTileMat(shared, { color: '#7D5436', map: getWoodTexture() });
+  const woodMat = getSharedTileMat(shared, {
+    color: '#9B7F62',
+    map: getWoodTexture(),
+    inkBias: 0.04,
+    normalScale: 0.18,
+    roughness: 0.92,
+  });
   const thatchMat = getSharedTileMat(shared, {
-    color: '#DCBA74',
+    color: '#DFC78E',
     map: getThatchTexture(),
-    uvScale: [2.6, 1.4],
+    uvScale: [2.2, 1.2],
+    inkBias: 0.04,
+    normalScale: 0.18,
+    roughness: 0.94,
   });
-  const brickMat = getSharedTileMat(shared, { color: '#A56D56', map: getBrickTexture() });
+  const brickMat = getSharedTileMat(shared, {
+    color: '#BE8E76',
+    map: getBrickTexture(),
+    inkBias: 0.05,
+    normalScale: 0.18,
+    roughness: 0.92,
+  });
   const windowGlowMat = createHearthlightMaterial(shared, {
     color: PALETTE.creamLight,
     emissive: PALETTE.amberGlow,
@@ -3859,14 +3978,14 @@ function buildCottageProp(
   const base = setMatColorMesh(
     wobbleGeo(new THREE.CylinderGeometry(0.325, 0.36, 0.15, 14), 0.012, 9.0, 1.5),
     stoneMat,
-    0.017
+    0.009
   );
   base.position.y = 0.035;
   g.add(base);
 
   // Softly bowed cream plaster wall
   const wallGeo = wobbleGeo(new THREE.CylinderGeometry(0.282, 0.304, 0.33, 14, 2), 0.012, 8.5, 2.4);
-  const wall = setMatColorMesh(wallGeo, plasterMat, 0.019);
+  const wall = setMatColorMesh(wallGeo, plasterMat, 0.010);
   wall.position.y = 0.25;
   g.add(wall);
 
@@ -3985,29 +4104,43 @@ function buildWatermillLandmark(
 ): THREE.Group {
   const g = new THREE.Group();
   const stoneMat = getSharedTileMat(shared, {
-    color: '#AEA08A',
+    color: '#C2B7A4',
     map: getCobbleTexture(),
-    uvScale: [1.6, 1.0],
+    uvScale: [1.4, 0.9],
+    inkBias: 0.04,
+    normalScale: 0.18,
+    roughness: 0.92,
   });
-  const plasterMat = getSharedTileMat(shared, { color: '#E8DBC3' });
+  const plasterMat = getSharedTileMat(shared, { color: '#ECE1CE', inkBias: 0.05, roughness: 0.94 });
   const woodMat = getSharedTileMat(shared, {
-    color: '#93643E',
+    color: '#AF9070',
     map: getWoodTexture(),
-    uvScale: [1.5, 1.0],
+    uvScale: [1.2, 0.9],
+    inkBias: 0.04,
+    normalScale: 0.18,
+    roughness: 0.92,
   });
   const roofMat = getSharedTileMat(shared, {
-    color: '#9E5A44',
+    color: '#B8846D',
     map: getBrickTexture(),
-    uvScale: [2.2, 1.8],
+    uvScale: [1.8, 1.4],
+    inkBias: 0.05,
+    normalScale: 0.18,
+    roughness: 0.92,
   });
-  const brickMat = getSharedTileMat(shared, { color: '#9A634C', map: getBrickTexture() });
-  const ironMat = getSharedTileMat(shared, { color: '#423934' });
+  const brickMat = getSharedTileMat(shared, {
+    color: '#B5836C',
+    map: getBrickTexture(),
+    inkBias: 0.05,
+    normalScale: 0.18,
+    roughness: 0.92,
+  });
+  const ironMat = getSharedTileMat(shared, { color: '#635952', roughness: 0.62, metalness: 0.35 });
 
   const found = setMatColorMesh(
     wobbleGeo(makeRoundedSlab(0.68, 0.26, 0.62, 0.045), 0.012, 8, 1.1),
     stoneMat,
-    0.018,
-    38
+    0.0095
   );
   found.position.set(-0.08, 0.07, -0.06);
   g.add(found);
@@ -4015,8 +4148,7 @@ function buildWatermillLandmark(
   const house = setMatColorMesh(
     wobbleGeo(makeRoundedSlab(0.58, 0.48, 0.5, 0.036), 0.01, 7.5, 2.2),
     plasterMat,
-    0.02,
-    38
+    0.0105
   );
   house.position.set(-0.08, 0.42, -0.08);
   g.add(house);
@@ -4154,17 +4286,23 @@ function buildHollowOakLandmark(
 ): THREE.Group {
   const g = new THREE.Group();
   const barkMat = getSharedTileMat(shared, {
-    color: '#7A5438',
+    color: '#A08568',
     map: getBarkTexture(),
     uvScale: [2.0, 2.2],
+    inkBias: 0.06,
+    normalScale: 0.2,
+    roughness: 0.94,
   });
   const woodMat = getSharedTileMat(shared, {
-    color: '#9F7045',
+    color: '#B99C7A',
     map: getWoodTexture(),
     uvScale: [2.0, 1.0],
+    inkBias: 0.05,
+    normalScale: 0.2,
+    roughness: 0.93,
   });
-  const brassMat = getSharedTileMat(shared, { color: '#D9A744' });
-  const darkHoleMat = getSharedTileMat(shared, { color: '#2B1B12', alwaysLit: true });
+  const brassMat = getSharedTileMat(shared, { color: '#D6AE68', metalness: 0.35, roughness: 0.55 });
+  const darkHoleMat = getSharedTileMat(shared, { color: '#47362A', alwaysLit: true });
 
   const trunkPts = [
     new THREE.Vector2(0.0, -0.05),
@@ -4178,7 +4316,7 @@ function buildHollowOakLandmark(
   const trunk = setMatColorMesh(
     wobbleGeo(new THREE.LatheGeometry(trunkPts, 12), 0.02, 5.5, 1.9),
     barkMat,
-    0.022
+    0.011
   );
   g.add(trunk);
 
@@ -4192,7 +4330,7 @@ function buildHollowOakLandmark(
     const root = setMatColorMesh(
       wobbleGeo(new THREE.TubeGeometry(rc, 6, 0.056, 6, false), 0.008, 12, i + 2),
       barkMat,
-      0.013
+      0.008
     );
     g.add(root);
   }
@@ -4200,7 +4338,7 @@ function buildHollowOakLandmark(
   const arch = setMatColorMesh(
     wobbleGeo(new THREE.TorusGeometry(0.102, 0.027, 7, 12, Math.PI), 0.005, 15, 3.2),
     barkMat,
-    0.011
+    0.007
   );
   arch.position.set(0, 0.16, 0.245);
   g.add(arch);
@@ -4229,15 +4367,14 @@ function buildHollowOakLandmark(
   const deck = setMatColorMesh(
     wobbleGeo(new THREE.CylinderGeometry(0.4, 0.38, 0.052, 14), 0.01, 9, 4.1),
     woodMat,
-    0.014,
-    38
+    0.008
   );
   deck.position.y = 0.62;
   g.add(deck);
   const railRing = setMatColorMesh(
     wobbleGeo(new THREE.TorusGeometry(0.37, 0.02, 6, 16), 0.006, 12, 4.7),
     woodMat,
-    0.01
+    0.0065
   );
   railRing.rotation.x = Math.PI * 0.5;
   railRing.position.y = 0.74;
@@ -4254,7 +4391,7 @@ function buildHollowOakLandmark(
     new THREE.Vector3(0.36, 0.9, 0.12),
     new THREE.Vector3(0.48, 0.86, 0.18),
   ]);
-  const bough = setMatColorMesh(new THREE.TubeGeometry(boughCurve, 7, 0.036, 6, false), barkMat, 0.011);
+  const bough = setMatColorMesh(new THREE.TubeGeometry(boughCurve, 7, 0.036, 6, false), barkMat, 0.007);
   g.add(bough);
 
   const bellPivot = new THREE.Group();
@@ -4266,7 +4403,7 @@ function buildHollowOakLandmark(
     new THREE.Vector2(0.068, -0.12),
     new THREE.Vector2(0.0, -0.12),
   ];
-  const bellMesh = setMatColorMesh(new THREE.LatheGeometry(bellPts, 10), brassMat, 0.011);
+  const bellMesh = setMatColorMesh(new THREE.LatheGeometry(bellPts, 10), brassMat, 0.008);
   bellPivot.add(bellMesh);
   g.add(bellPivot);
   animRefs.bell = bellPivot;
@@ -4274,7 +4411,7 @@ function buildHollowOakLandmark(
   // Lush wobbled canopy puffs layered with crisp alpha-cutout leaf sprig cards!
   const canopy = new THREE.Group();
   canopy.position.y = 1.12;
-  const leafPalette = ['#698E45', '#7DA452', '#95B05A', '#56783A', '#88A653'];
+  const leafPalette = ['#7F9E5D', '#91AE6C', '#A2BA7A', '#728F55', '#8DA968'];
   const puffs: Array<[number, number, number, number]> = [
     [0.0, 0.24, 0.0, 0.36],
     [-0.28, 0.08, 0.14, 0.27],
@@ -4288,13 +4425,14 @@ function buildHollowOakLandmark(
     const fMat = getSharedTileMat(shared, {
       color: leafPalette[idx % leafPalette.length],
       isFoliage: true,
-      unlitTint: '#C8B48F',
-      inkBias: 0.12,
+      unlitTint: '#D2C2A4',
+      inkBias: 0.05,
+      roughness: 0.94,
     });
     const puff = setMatColorMesh(
       wobbleGeo(new THREE.IcosahedronGeometry(r, 1), r * 0.12, 7.5, idx + 1.5),
       fMat,
-      0.022
+      0.011
     );
     puff.scale.set(1.12, 0.84, 1.06);
     puff.position.set(px, py, pz);
@@ -4319,20 +4457,22 @@ function buildBlackberryThicketLandmark(
 ): THREE.Group {
   const g = new THREE.Group();
   const stoneMat = getSharedTileMat(shared, {
-    color: '#91897A',
+    color: '#C3BAAB',
     map: getCobbleTexture(),
     uvScale: [1.0, 1.0],
-    inkBias: 0.2,
+    inkBias: 0.06,
+    normalScale: 0.2,
+    roughness: 0.94,
   });
-  const bushMatA = getSharedTileMat(shared, { color: '#4E6B38', isFoliage: true });
-  const bushMatB = getSharedTileMat(shared, { color: '#648543', isFoliage: true });
-  const vineMat = getSharedTileMat(shared, { color: '#3E2A1E' });
-  const blossomMat = getSharedTileMat(shared, { color: '#F2DCE3' });
+  const bushMatA = getSharedTileMat(shared, { color: '#708A58', isFoliage: true, inkBias: 0.05, roughness: 0.94 });
+  const bushMatB = getSharedTileMat(shared, { color: '#839D68', isFoliage: true, inkBias: 0.05, roughness: 0.94 });
+  const vineMat = getSharedTileMat(shared, { color: '#79624F', inkBias: 0.07, roughness: 0.95 });
+  const blossomMat = getSharedTileMat(shared, { color: '#F2DCE3', roughness: 0.92 });
 
   const mound = setMatColorMesh(
     wobbleGeo(new THREE.CylinderGeometry(0.42, 0.49, 0.14, 14), 0.018, 7.5, 1.1),
     bushMatB,
-    0.015
+    0.008
   );
   mound.position.y = 0.02;
   g.add(mound);
@@ -4343,7 +4483,7 @@ function buildBlackberryThicketLandmark(
     const stone = setMatColorMesh(
       wobbleGeo(makeRoundedSlab(0.13, h, 0.088, 0.032), 0.012, 10, i + 2),
       stoneMat,
-      0.016
+      0.009
     );
     stone.position.set(Math.cos(a) * 0.36, h * 0.45, Math.sin(a) * 0.36);
     stone.rotation.y = -a + Math.PI * 0.5;
@@ -4363,7 +4503,7 @@ function buildBlackberryThicketLandmark(
     const vine = setMatColorMesh(
       wobbleGeo(new THREE.TubeGeometry(c, 12, 0.024, 6, false), 0.005, 13, v + 5),
       vineMat,
-      0.009
+      0.006
     );
     g.add(vine);
   }
@@ -4380,7 +4520,7 @@ function buildBlackberryThicketLandmark(
     const p = setMatColorMesh(
       wobbleGeo(new THREE.IcosahedronGeometry(r, 1), r * 0.13, 9, i * 2.1),
       i % 2 === 0 ? bushMatA : bushMatB,
-      0.017
+      0.009
     );
     p.scale.set(1.12, 0.82, 1.05);
     p.position.set(x, y, z);
@@ -4428,29 +4568,31 @@ function buildSunkenBellShrineLandmark(
 ): THREE.Group {
   const g = new THREE.Group();
   const stoneMat = getSharedTileMat(shared, {
-    color: '#969184',
+    color: '#C8C0B0',
     map: getCobbleTexture(),
     uvScale: [1.4, 1.4],
-    inkBias: 0.18,
+    inkBias: 0.05,
+    normalScale: 0.2,
+    roughness: 0.92,
   });
   const mossMat = getSharedTileMat(shared, {
-    color: '#5F8447',
+    color: '#7A995E',
     isFoliage: true,
-    inkBias: 0.12,
+    inkBias: 0.05,
+    roughness: 0.94,
   });
   const bronzeMat = createHearthlightMaterial(shared, {
-    color: '#B8914A',
+    color: '#C4A262',
     emissive: PALETTE.amberGlow,
     emissiveStrength: 0.0,
     alwaysLit: true,
   });
-  const darkClapperMat = getSharedTileMat(shared, { color: '#3E3228' });
+  const darkClapperMat = getSharedTileMat(shared, { color: '#5E5146', roughness: 0.9 });
 
   const base = setMatColorMesh(
     wobbleGeo(new THREE.CylinderGeometry(0.42, 0.47, 0.14, 12), 0.015, 7.5, 1.4),
     stoneMat,
-    0.016,
-    38
+    0.009
   );
   base.position.y = 0.02;
   g.add(base);
@@ -4459,8 +4601,7 @@ function buildSunkenBellShrineLandmark(
     const pillar = setMatColorMesh(
       wobbleGeo(makeRoundedSlab(0.132, 0.72, 0.132, 0.028), 0.01, 9, sx * 10),
       stoneMat,
-      0.017,
-      38
+      0.009
     );
     pillar.position.set(sx, 0.4, 0);
     pillar.rotation.z = sx * -0.09;
@@ -4469,7 +4610,7 @@ function buildSunkenBellShrineLandmark(
     const drape = setMatColorMesh(
       wobbleGeo(new THREE.IcosahedronGeometry(0.11, 1), 0.016, 13, sx * 7),
       mossMat,
-      0.012
+      0.007
     );
     drape.scale.set(1.15, 0.85, 1.0);
     drape.position.set(sx * 1.15, 0.6 + (rng() - 0.5) * 0.1, 0.06);
@@ -4479,7 +4620,7 @@ function buildSunkenBellShrineLandmark(
   const arch = setMatColorMesh(
     wobbleGeo(new THREE.TorusGeometry(0.24, 0.072, 8, 16, Math.PI), 0.01, 9, 4.1),
     stoneMat,
-    0.018
+    0.01
   );
   arch.position.set(0, 0.72, 0);
   g.add(arch);
@@ -4487,7 +4628,7 @@ function buildSunkenBellShrineLandmark(
     const ivy = setMatColorMesh(
       wobbleGeo(new THREE.SphereGeometry(0.085, 7, 5), 0.012, 14, ax * 10),
       mossMat,
-      0.011
+      0.0065
     );
     ivy.scale.set(1.25, 0.65, 1.05);
     ivy.position.set(ax, 0.96 - Math.abs(ax) * 0.45, 0.04);
@@ -4509,7 +4650,7 @@ function buildSunkenBellShrineLandmark(
     new THREE.Vector2(0.145, -0.34),
     new THREE.Vector2(0.0, -0.34),
   ];
-  const bellMesh = setMatColorMesh(new THREE.LatheGeometry(bellPts, 12), bronzeMat, 0.013);
+  const bellMesh = setMatColorMesh(new THREE.LatheGeometry(bellPts, 12), bronzeMat, 0.008);
   bellPivot.add(bellMesh);
   const clapper = new THREE.Mesh(new THREE.SphereGeometry(0.03, 6, 5), darkClapperMat);
   clapper.position.y = -0.355;
@@ -4535,21 +4676,30 @@ function buildOldApiaryLandmark(
 ): THREE.Group {
   const g = new THREE.Group();
   const woodMat = getSharedTileMat(shared, {
-    color: '#8E623C',
+    color: '#B49876',
     map: getWoodTexture(),
     uvScale: [1.5, 1.0],
+    inkBias: 0.05,
+    normalScale: 0.18,
+    roughness: 0.94,
   });
   const strawMat = getSharedTileMat(shared, {
-    color: '#D8B465',
+    color: '#E0C98E',
     map: getThatchTexture(),
     uvScale: [2.2, 1.4],
+    inkBias: 0.05,
+    normalScale: 0.18,
+    roughness: 0.94,
   });
   const strawDarkMat = getSharedTileMat(shared, {
-    color: '#B68C44',
+    color: '#CDB06E',
     map: getThatchTexture(),
     uvScale: [2.0, 1.2],
+    inkBias: 0.05,
+    normalScale: 0.18,
+    roughness: 0.94,
   });
-  const beeHoleMat = getSharedTileMat(shared, { color: '#2B1B12', alwaysLit: true });
+  const beeHoleMat = getSharedTileMat(shared, { color: '#47362A', alwaysLit: true });
   const beeGlowMat = createHearthlightMaterial(shared, {
     color: '#FFD966',
     emissive: '#FFB14F',
@@ -4560,8 +4710,7 @@ function buildOldApiaryLandmark(
   const bench = setMatColorMesh(
     wobbleGeo(makeRoundedSlab(0.76, 0.06, 0.36, 0.018), 0.008, 10, 1.3),
     woodMat,
-    0.014,
-    38
+    0.008
   );
   bench.position.set(0, 0.16, -0.04);
   g.add(bench);
@@ -4570,7 +4719,7 @@ function buildOldApiaryLandmark(
       const leg = setMatColorMesh(
         wobbleGeo(new THREE.CylinderGeometry(0.026, 0.032, 0.2, 6), 0.004, 14, lx + lz),
         woodMat,
-        0.009
+        0.006
       );
       leg.position.set(lx, 0.065, lz);
       g.add(leg);
@@ -4589,7 +4738,7 @@ function buildOldApiaryLandmark(
       const coil = setMatColorMesh(
         wobbleGeo(new THREE.TorusGeometry(Math.max(0.025, rad), 0.034, 7, 14), 0.005, 16, r + sk.x * 5),
         r % 2 === 0 ? strawMat : strawDarkMat,
-        0.009
+        0.0055
       );
       coil.rotation.x = Math.PI * 0.5;
       coil.position.y = r * 0.056 + 0.03;

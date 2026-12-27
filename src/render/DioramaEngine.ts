@@ -30,7 +30,10 @@ import type {
   WavePlan,
 } from '../game/types';
 import { EffectsManager } from './effects';
+import { createHearthlightEnvMaps, type HearthlightEnvMaps } from './envMap';
 import { LIGHTMAP_WORLD_HALF, LightMapField } from './lightmap';
+import { PostProcessPipeline } from './PostProcessPipeline';
+import { ShadowMapPass } from './ShadowMapPass';
 import {
   buildDioramaBase,
   buildTileMesh,
@@ -125,7 +128,11 @@ export class DioramaEngine {
   private camera: THREE.PerspectiveCamera;
   private sharedUniforms: HearthlightUniforms;
   private lightMap: LightMapField;
+  private envMaps: HearthlightEnvMaps;
+  private shadowPass: ShadowMapPass;
+  private postProcess: PostProcessPipeline;
   private isCoarsePointer: boolean;
+  private tempKeyLightDir = new THREE.Vector3();
 
   private dioramaBase: THREE.Group | null = null;
   private tileGroup = new THREE.Group();
@@ -224,6 +231,22 @@ export class DioramaEngine {
     this.updateCameraTransform(0);
 
     this.sharedUniforms = createSharedUniforms();
+    this.envMaps = createHearthlightEnvMaps();
+    this.shadowPass = new ShadowMapPass(this.isCoarsePointer);
+
+    const drawSize = this.renderer.getDrawingBufferSize(new THREE.Vector2());
+    this.postProcess = new PostProcessPipeline(this.renderer, drawSize.x, drawSize.y);
+
+    this.sharedUniforms.uEnvMapDay.value = this.envMaps.dayTex;
+    this.sharedUniforms.uEnvMapNight.value = this.envMaps.nightTex;
+    this.sharedUniforms.uHasEnvMap.value = 1.0;
+    this.sharedUniforms.uShadowMap.value = this.shadowPass.depthTexture;
+    this.sharedUniforms.uShadowTexelSize.value.set(
+      1 / this.shadowPass.resolution,
+      1 / this.shadowPass.resolution
+    );
+    this.sharedUniforms.uHasShadowMap.value = 1.0;
+
     this.lightMap = new LightMapField();
     const lmUniforms = this.sharedUniforms as LightMapUniforms;
     if (lmUniforms.uLightMap) {
@@ -332,6 +355,8 @@ export class DioramaEngine {
     const maxDpr = this.isCoarsePointer ? 1.75 : 2.0;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
     this.renderer.setSize(width, height, false);
+    const drawSize = this.renderer.getDrawingBufferSize(new THREE.Vector2());
+    this.postProcess.setSize(drawSize.x, drawSize.y);
   }
 
   private rebuildWorld(): void {
@@ -789,7 +814,21 @@ export class DioramaEngine {
 
     this.updateCameraTransform(this.elapsedTime);
     if (!this.contextLost) {
-      this.renderer.render(this.scene, this.camera);
+      // Smoothly shift key directional light angle from golden-hour sun to moonlit sky
+      this.tempKeyLightDir
+        .copy(this.envMaps.sunDirDay)
+        .lerp(this.envMaps.moonDirNight, this.sim.nightFactor)
+        .normalize();
+      this.sharedUniforms.uLightDir.value.copy(this.tempKeyLightDir);
+
+      // 1. Render dedicated directional Shadow Depth Map (soft PCF contact shadows)
+      this.shadowPass.render(this.renderer, this.scene, this.tempKeyLightDir, [
+        this.effects.group,
+      ]);
+      this.sharedUniforms.uShadowMatrix.value.copy(this.shadowPass.shadowMatrix);
+
+      // 2. Render HDR scene -> SSAO -> Bloom -> Motion Blur -> TAA -> ACES Filmic Composite
+      this.postProcess.render(this.scene, this.camera, this.sim.nightFactor, this.elapsedTime);
     }
 
     // Snapshot churn gating: skip 15 Hz churn on static screens unless phase/events change
@@ -1124,6 +1163,7 @@ export class DioramaEngine {
   private onWebGLContextRestored = (): void => {
     this.contextLost = false;
     this.handleResize();
+    this.postProcess.resetHistory();
     this.rebuildWorld();
   };
 
@@ -1187,6 +1227,9 @@ export class DioramaEngine {
 
     this.effects.dispose();
     this.lightMap.dispose();
+    this.postProcess.dispose();
+    this.shadowPass.dispose();
+    this.envMaps.dispose();
     clearTileMaterialCache();
     disposeOutlineMaterials();
     this.renderer.dispose();

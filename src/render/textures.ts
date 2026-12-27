@@ -24,6 +24,179 @@ type TextureKey =
   | 'glowHalo';
 
 const textureCache = new Map<TextureKey, THREE.Texture>();
+const normalCache = new Map<TextureKey, THREE.Texture>();
+const roughnessCache = new Map<TextureKey, THREE.Texture>();
+const albedoToKey = new WeakMap<THREE.Texture, TextureKey>();
+
+interface PbrProfile {
+  normalStrength: number;
+  roughMin: number;
+  roughMax: number;
+  invertHeight?: boolean;
+}
+
+const PBR_PROFILES: Partial<Record<TextureKey, PbrProfile>> = {
+  grass: { normalStrength: 2.2, roughMin: 0.68, roughMax: 0.94 },
+  cobble: { normalStrength: 3.6, roughMin: 0.44, roughMax: 0.88 },
+  water: { normalStrength: 3.2, roughMin: 0.04, roughMax: 0.16 },
+  soilCliff: { normalStrength: 3.8, roughMin: 0.78, roughMax: 0.96 },
+  wood: { normalStrength: 2.8, roughMin: 0.50, roughMax: 0.82 },
+  brick: { normalStrength: 3.5, roughMin: 0.64, roughMax: 0.92 },
+  thatch: { normalStrength: 3.2, roughMin: 0.78, roughMax: 0.96 },
+  bark: { normalStrength: 3.9, roughMin: 0.76, roughMax: 0.96 },
+  parchmentGrain: { normalStrength: 1.5, roughMin: 0.82, roughMax: 0.98 },
+};
+
+function makeFallbackNormalTexture(): THREE.DataTexture {
+  const data = new Uint8Array([128, 128, 255, 255]);
+  const tex = new THREE.DataTexture(data, 1, 1, THREE.RGBAFormat);
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function makeFallbackRoughnessTexture(val = 0.78): THREE.DataTexture {
+  const b = Math.round(Math.max(0, Math.min(1, val)) * 255);
+  const data = new Uint8Array([b, b, b, 255]);
+  const tex = new THREE.DataTexture(data, 1, 1, THREE.RGBAFormat);
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Derive matched seamless tangent-space Normal Map (Sobel filter) & Roughness Map
+ * directly from any procedural albedo CanvasTexture so every material in Hearthlight
+ * has true micro-surface relief and physically accurate specular response.
+ */
+function buildDerivedPbrMaps(
+  key: TextureKey,
+  albedoTex: THREE.Texture
+): { normal: THREE.Texture; roughness: THREE.Texture } {
+  const profile = PBR_PROFILES[key] ?? { normalStrength: 2.0, roughMin: 0.6, roughMax: 0.9 };
+  const img = albedoTex.image as HTMLCanvasElement | undefined;
+  if (typeof document === 'undefined' || !img || !('getContext' in img)) {
+    const n = makeFallbackNormalTexture();
+    const r = makeFallbackRoughnessTexture((profile.roughMin + profile.roughMax) * 0.5);
+    normalCache.set(key, n);
+    roughnessCache.set(key, r);
+    return { normal: n, roughness: r };
+  }
+
+  // Downsample to max 256 for instant startup + ultra-fast mobile memory footprint
+  const w = Math.min(256, img.width || 256);
+  const h = Math.min(256, img.height || 256);
+  const { canvas: srcCanvas, ctx: srcCtx } = makeCanvas(w, h);
+  srcCtx.drawImage(img, 0, 0, w, h);
+  const srcData = srcCtx.getImageData(0, 0, w, h).data;
+
+  // Height field from perceptual luminance (for parchment, R channel holds tooth height)
+  const height = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i++) {
+    const p = i * 4;
+    if (key === 'parchmentGrain') {
+      height[i] = srcData[p] / 255;
+    } else {
+      const lum = (0.299 * srcData[p] + 0.587 * srcData[p + 1] + 0.114 * srcData[p + 2]) / 255;
+      height[i] = profile.invertHeight ? 1 - lum : lum;
+    }
+  }
+
+  const normalCanvas = makeCanvas(w, h);
+  const nImg = normalCanvas.ctx.createImageData(w, h);
+  const nData = nImg.data;
+
+  const roughCanvas = makeCanvas(w, h);
+  const rImg = roughCanvas.ctx.createImageData(w, h);
+  const rData = rImg.data;
+
+  const sampleH = (x: number, y: number): number => {
+    const wx = ((x % w) + w) % w;
+    const wy = ((y % h) + h) % h;
+    return height[wy * w + wx];
+  };
+
+  const str = profile.normalStrength;
+  const rRange = profile.roughMax - profile.roughMin;
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      // Seamless 3x3 Sobel gradient
+      const tl = sampleH(x - 1, y - 1);
+      const t  = sampleH(x,     y - 1);
+      const tr = sampleH(x + 1, y - 1);
+      const l  = sampleH(x - 1, y);
+      const r  = sampleH(x + 1, y);
+      const bl = sampleH(x - 1, y + 1);
+      const b  = sampleH(x,     y + 1);
+      const br = sampleH(x + 1, y + 1);
+
+      const dx = (tr + 2 * r + br) - (tl + 2 * l + bl);
+      const dy = (bl + 2 * b + br) - (tl + 2 * t + tr);
+      let nx = -dx * str;
+      let ny = -dy * str;
+      let nz = 1.0;
+      const invLen = 1 / Math.sqrt(nx * nx + ny * ny + nz * nz);
+      nx *= invLen;
+      ny *= invLen;
+      nz *= invLen;
+
+      const idx = (y * w + x) * 4;
+      nData[idx] = Math.round((nx * 0.5 + 0.5) * 255);
+      nData[idx + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+      nData[idx + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+      nData[idx + 3] = 255;
+
+      // Higher surfaces (polished stone tops, wet crests, sunlit planks) are slightly smoother;
+      // recessed mortar, deep bark fissures, and soil cracks are rougher/matte.
+      const hv = height[y * w + x];
+      const roughVal = Math.max(
+        0.04,
+        Math.min(1.0, profile.roughMax - hv * rRange)
+      );
+      const rb = Math.round(roughVal * 255);
+      rData[idx] = rb;
+      rData[idx + 1] = rb;
+      rData[idx + 2] = rb;
+      rData[idx + 3] = 255;
+    }
+  }
+
+  normalCanvas.ctx.putImageData(nImg, 0, 0);
+  roughCanvas.ctx.putImageData(rImg, 0, 0);
+
+  const normalTex = finalizeTexture(normalCanvas.canvas, albedoTex.wrapS, albedoTex.wrapT);
+  const roughTex = finalizeTexture(roughCanvas.canvas, albedoTex.wrapS, albedoTex.wrapT);
+  normalCache.set(key, normalTex);
+  roughnessCache.set(key, roughTex);
+  return { normal: normalTex, roughness: roughTex };
+}
+
+/** Look up matched procedural normal & roughness maps for any albedo texture created here. */
+export function getPbrMapsForTexture(
+  albedoTex: THREE.Texture | undefined
+): { normalMap: THREE.Texture; roughnessMap: THREE.Texture; normalStrength: number } | null {
+  if (!albedoTex) return null;
+  const key = albedoToKey.get(albedoTex);
+  if (!key) return null;
+  const profile = PBR_PROFILES[key];
+  let normalMap = normalCache.get(key);
+  let roughnessMap = roughnessCache.get(key);
+  if (!normalMap || !roughnessMap) {
+    const built = buildDerivedPbrMaps(key, albedoTex);
+    normalMap = built.normal;
+    roughnessMap = built.roughness;
+  }
+  return {
+    normalMap,
+    roughnessMap,
+    normalStrength: profile?.normalStrength ?? 2.0,
+  };
+}
 
 // ---------------------------------------------------------------------------
 // Seeded PRNG & smooth periodic helpers (deterministic across reloads)
@@ -148,10 +321,12 @@ function getOrCreate(
   if (typeof document === 'undefined') {
     const fb = makeFallbackTexture(fallbackHex);
     textureCache.set(key, fb);
+    albedoToKey.set(fb, key);
     return fb;
   }
   const tex = builder();
   textureCache.set(key, tex);
+  albedoToKey.set(tex, key);
   return tex;
 }
 
@@ -1217,5 +1392,13 @@ export function disposeAllTextures(): void {
   for (const tex of textureCache.values()) {
     tex.dispose();
   }
+  for (const tex of normalCache.values()) {
+    tex.dispose();
+  }
+  for (const tex of roughnessCache.values()) {
+    tex.dispose();
+  }
   textureCache.clear();
+  normalCache.clear();
+  roughnessCache.clear();
 }
