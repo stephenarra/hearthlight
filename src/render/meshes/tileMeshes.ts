@@ -1,6 +1,14 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { GRID_SIZE, HEARTH_POS, MAX_LIGHTS, PALETTE, TILE_SIZE, gridToWorld } from '../../game/constants';
+import {
+  GRID_SIZE,
+  HEARTH_POS,
+  MAX_LIGHTS,
+  PALETTE,
+  TILE_SIZE,
+  gridToWorld,
+  isInBounds,
+} from '../../game/constants';
 import type { LandmarkNode, TileNode } from '../../game/types';
 import {
   addInkOutline,
@@ -4543,6 +4551,41 @@ function buildCreekWaterGeometry(
   return { geo, landDirs, edgeMaskKey };
 }
 
+/**
+ * Compute the Y rotation for a Timber Bridge at `(gx, gy)` so its deck spans
+ * across the creek (perpendicular to neighboring creek flow).
+ * `buildBridgeProp` spans along local X (`0`) by default; `Math.PI / 2` spans along local Z.
+ */
+export function getBridgeRotationY(
+  gx: number,
+  gy: number,
+  grid: TileNode[][] | null | undefined
+): number {
+  if (!grid) return 0;
+
+  const isCreekAt = (cx: number, cy: number): boolean =>
+    isInBounds(cx, cy) && grid[cy]?.[cx]?.terrain === 'creek';
+  const isPathAt = (cx: number, cy: number): boolean => {
+    if (!isInBounds(cx, cy)) return false;
+    const t = grid[cy]?.[cx];
+    return Boolean(t && (t.tileId === 'cobble_path' || t.tileId === 'hearth'));
+  };
+
+  const creekEW = (isCreekAt(gx - 1, gy) ? 1 : 0) + (isCreekAt(gx + 1, gy) ? 1 : 0);
+  const creekNS = (isCreekAt(gx, gy - 1) ? 1 : 0) + (isCreekAt(gx, gy + 1) ? 1 : 0);
+
+  // Bridge deck spans perpendicular to the creek direction
+  if (creekEW > creekNS) return Math.PI * 0.5;
+  if (creekNS > creekEW) return 0;
+
+  // On creek bends or isolated creek cells, align with adjacent cobble paths / Hearth
+  const pathEW = (isPathAt(gx - 1, gy) ? 1 : 0) + (isPathAt(gx + 1, gy) ? 1 : 0);
+  const pathNS = (isPathAt(gx, gy - 1) ? 1 : 0) + (isPathAt(gx, gy + 1) ? 1 : 0);
+  if (pathNS > pathEW) return Math.PI * 0.5;
+
+  return 0;
+}
+
 /** Build a complete handcrafted tile visual group centered at local (0, 0, 0). */
 export function buildTileMesh(
   shared: HearthlightUniforms,
@@ -4555,13 +4598,17 @@ export function buildTileMesh(
   const animRefs: BuiltTileAnimRefs = {};
   const rng = makeRng(tile.variant + tile.gridPos.x * 0.17 + tile.gridPos.y * 0.31);
 
+  const activeGrid = grid ?? lastBuildGrid;
   const isCreek = tile.terrain === 'creek';
   const topY = isCreek ? 0.03 : Math.max(0.08, tile.elevation || 0.12);
+  const bridgeRotY =
+    tile.tileId === 'bridge'
+      ? getBridgeRotationY(tile.gridPos.x, tile.gridPos.y, activeGrid)
+      : 0;
 
   // 1. Ground interaction layer (seamless — NO boxy tile slabs, NO permanent corner ticks!)
   if (isCreek) {
     // Smooth organic rounded neighbor-aware creek surface (zero hard 90° rectangular blue corners!)
-    const activeGrid = grid ?? lastBuildGrid;
     const jitterY = ((tile.gridPos.x * 3 + tile.gridPos.y * 5) % 4) * 0.0005;
     const { geo: waterGeo, landDirs, edgeMaskKey } = buildCreekWaterGeometry(
       tile.gridPos.x,
@@ -4631,8 +4678,14 @@ export function buildTileMesh(
     const padCount = tile.tileId === 'bridge' ? 1 : rng() > 0.35 ? 2 : 1;
     for (let i = 0; i < padCount; i++) {
       const pad = buildLilyPad(shared, rng, i === 0 && rng() > 0.45);
-      const px = tile.tileId === 'bridge' ? -0.26 : (rng() - 0.5) * 0.44;
-      const pz = tile.tileId === 'bridge' ? 0.3 : (rng() - 0.5) * 0.44;
+      let px = tile.tileId === 'bridge' ? -0.26 : (rng() - 0.5) * 0.44;
+      let pz = tile.tileId === 'bridge' ? 0.3 : (rng() - 0.5) * 0.44;
+      if (tile.tileId === 'bridge' && bridgeRotY !== 0) {
+        const rotX = pz;
+        const rotZ = -px;
+        px = rotX;
+        pz = rotZ;
+      }
       pad.position.set(px, topY + 0.012, pz);
       pad.userData.baseY = topY + 0.012;
       pad.userData.phase = rng() * Math.PI * 2;
@@ -4681,9 +4734,12 @@ export function buildTileMesh(
       case 'cobble_path':
         hitGroup.add(buildCobblePathProp(shared, rng));
         break;
-      case 'bridge':
-        hitGroup.add(buildBridgeProp(shared));
+      case 'bridge': {
+        const bridge = buildBridgeProp(shared);
+        bridge.rotation.y = bridgeRotY;
+        hitGroup.add(bridge);
         break;
+      }
       case 'lantern_post':
         hitGroup.add(buildLanternPostProp(shared, animRefs));
         break;
