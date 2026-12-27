@@ -36,6 +36,7 @@ import {
   buildTileMesh,
   clearTileMaterialCache,
   disposeObject3D,
+  getBridgeRotationY,
   updateTileVisualState,
   type BuiltTileVisual,
 } from './meshes/tileMeshes';
@@ -382,7 +383,9 @@ export class DioramaEngine {
       for (let x = 0; x < GRID_SIZE; x++) {
         const tile = grid[y][x];
         const lm = this.getLandmarkAt(x, y);
-        const key = `${tile.tileId}|${tile.placed ? 1 : 0}|${tile.landmarkId ?? ''}`;
+        const bridgeRotKey =
+          tile.tileId === 'bridge' ? Math.round(getBridgeRotationY(x, y, grid) * 100) : 0;
+        const key = `${tile.tileId}|${tile.placed ? 1 : 0}|${tile.landmarkId ?? ''}|${bridgeRotKey}`;
         const cacheId = `${x},${y}`;
         let entry = this.tileCache.get(cacheId);
 
@@ -391,7 +394,7 @@ export class DioramaEngine {
             this.tileGroup.remove(entry.visual.group);
             disposeObject3D(entry.visual.group);
           }
-          const visual = buildTileMesh(this.sharedUniforms, tile, lm);
+          const visual = buildTileMesh(this.sharedUniforms, tile, lm, grid);
           const world = gridToWorld(x, y);
           visual.group.position.set(world.x, 0, world.z);
           this.tileGroup.add(visual.group);
