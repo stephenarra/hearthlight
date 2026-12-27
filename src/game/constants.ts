@@ -2,6 +2,8 @@ import type {
   BoonId,
   BoonSpec,
   CardTileKind,
+  CharterId,
+  CharterSpec,
   EnemyKind,
   GridPos,
   LandmarkKind,
@@ -26,11 +28,24 @@ export const BELFRY_RANGE = 2.5;
 export const OAK_RANGE = 3.5;
 export const HARE_PERSONAL_LIGHT = 1.5;
 export const SHRINE_STUN_RADIUS = 3.0;
-export const SHRINE_STUN_DURATION = 2.2;
-export const SHRINE_DAMAGE = 28;
+export const SHRINE_STUN_DURATION = 2.6;
+export const SHRINE_DAMAGE = 34;
+export const SHRINE_COOLDOWN = 14.0;
 export const APIARY_DAMAGE_BONUS = 0.2;
 export const APIARY_SPEED_BONUS = 0.15;
 export const FOG_LIGHT_MULTIPLIER = 0.8;
+
+export const PATROL_LEASH_RADIUS = 2.0;
+export const BRAMBLE_THORN_DPS = 4;
+export const BELFRY_DAMAGE_VALUE = 21;
+export const CREEK_SPLASH_DMG = 22;
+export const CREEK_SPLASH_SLOW_DUR = 2.0;
+export const CREEK_SPLASH_SLOW_FAC = 0.55;
+export const OTTER_AUTO_KNOCKBACK_CD = 2.2;
+
+export const ILLUMINATION_HOLD_NIGHTS = 3;
+export const HARVEST_OFFERING_GOAL = 90;
+export const FEAST_OFFERING_STEP = 15;
 
 export const STARTING_BERRIES = 12;
 export const PLACEMENTS_PER_DAY = 2;
@@ -161,7 +176,7 @@ export const TILE_SPECS: Record<TileKind, TileSpec> = {
     id: 'bramble_hedge',
     name: 'Bramble Hedge',
     category: 'defense',
-    shortDesc: 'Passable thorns; slows raiders crossing or adjacent by 35%.',
+    shortDesc: 'Thorns slow raiders 35% (50% by bridge) & deal 4 DPS.',
     maxHp: 60,
     baseLightRadius: 0,
     placeable: true,
@@ -261,16 +276,119 @@ export const BOON_SPECS: Record<BoonId, BoonSpec> = {
     description: 'Central Hearth pulses periodically, scorching close raiders & mending neighbors.',
     accent: '#D96B27',
   },
+  briar_blood: {
+    id: 'briar_blood',
+    name: 'Briar Blood',
+    tagline: 'Cruel Thorns',
+    description: 'Bramble Hedges deal 2× thorn DPS & slow 50%, but card rerolls cost +1 berry.',
+    accent: '#8D3B43',
+  },
+  crows_tithe: {
+    id: 'crows_tithe',
+    name: "Crow's Tithe",
+    tagline: 'Sky Bounty',
+    description: 'Slaying each Crow Swooper grants +1 Berry immediately.',
+    accent: '#4F5D75',
+  },
+  gilded_feast: {
+    id: 'gilded_feast',
+    name: 'Gilded Feast',
+    tagline: 'Golden Table',
+    description: 'Harvest Victory requires 15 fewer berries, and offers grant +2 Dawn bonus.',
+    accent: '#C99A2E',
+  },
+  long_ember: {
+    id: 'long_ember',
+    name: 'Long Ember',
+    tagline: 'Steady Oil',
+    description: 'Repairs & relights cost only 1 berry; Lantern Posts gain +25% max HP.',
+    accent: '#C66B3D',
+  },
+  wayfarers_bell: {
+    id: 'wayfarers_bell',
+    name: "Wayfarer's Bell",
+    tagline: 'Quick Call',
+    description: 'All squad abilities recharge 25% faster.',
+    accent: '#578275',
+  },
+  starlit_spire: {
+    id: 'starlit_spire',
+    name: 'Starlit Spire',
+    tagline: 'Lit Tithe',
+    description: 'Every lit landmark grants +2 bonus Berries at Dawn.',
+    accent: '#6376B5',
+  },
 };
 
 export const ALL_BOON_IDS: BoonId[] = Object.keys(BOON_SPECS) as BoonId[];
 
+export const CHARTER_SPECS: Record<CharterId, CharterSpec> = {
+  hearthwardens: {
+    id: 'hearthwardens',
+    name: 'Hearthwardens',
+    tagline: 'Steady & True',
+    description: 'Badgers & Hares. Starts with Long Ember boon (1-berry repairs, sturdy lamps).',
+    starterSquads: ['badger', 'hare'],
+    startingBerries: 13,
+    startingBoon: 'long_ember',
+    accent: '#D97A32',
+  },
+  riverfolk: {
+    id: 'riverfolk',
+    name: 'Riverfolk',
+    tagline: 'Creek & Current',
+    description: 'Otters & Squirrels. Starts with River Current boon; path/belfry bias.',
+    starterSquads: ['otter', 'squirrel'],
+    startingBerries: 11,
+    startingBoon: 'river_current',
+    deckBias: { cobble_path: 8, squirrel_belfry: 8 },
+    accent: '#4F9DA6',
+  },
+  foragers: {
+    id: 'foragers',
+    name: 'Foragers',
+    tagline: 'Feast & Briar',
+    description: 'Badgers & Squirrels. +4 berries, Gilded Feast boon, berry/bramble bias.',
+    starterSquads: ['badger', 'squirrel'],
+    startingBerries: 16,
+    startingBoon: 'gilded_feast',
+    deckBias: { berry_patch: 10, bramble_hedge: 8 },
+    accent: '#7FA352',
+  },
+  lampliters: {
+    id: 'lampliters',
+    name: 'Lampliters',
+    tagline: 'Long Flame',
+    description: 'Hares & Otters. Starts with Stained-Glass Bulbs boon; lantern bias.',
+    starterSquads: ['hare', 'otter'],
+    startingBerries: 12,
+    startingBoon: 'stained_glass',
+    deckBias: { lantern_post: 12 },
+    accent: '#E8A838',
+  },
+};
+
+export const ALL_CHARTER_IDS: CharterId[] = [
+  'hearthwardens',
+  'riverfolk',
+  'foragers',
+  'lampliters',
+];
+
+export const RECRUITABLE_SPECIES_POOL: SquadSpecies[] = [
+  'badger',
+  'hare',
+  'otter',
+  'squirrel',
+];
+
 export const SEASON_THEMES: Record<
   SeasonTheme,
-  { name: string; parchment: string; twilight: string; grassLit: string; foliageTint: string }
+  { name: string; twist: string; parchment: string; twilight: string; grassLit: string; foliageTint: string }
 > = {
   autumn: {
     name: 'Golden Autumn',
+    twist: 'Balanced harvests, tethers, and raiding packs.',
     parchment: '#F3ECE0',
     twilight: '#26263D',
     grassLit: '#7E9A54',
@@ -278,6 +396,7 @@ export const SEASON_THEMES: Record<
   },
   frost: {
     name: 'First Frost',
+    twist: 'Creeks & bridges chill raiders (−20% speed); +10% Stoat HP.',
     parchment: '#EFF2F5',
     twilight: '#1F273B',
     grassLit: '#84A398',
@@ -285,11 +404,29 @@ export const SEASON_THEMES: Record<
   },
   spring: {
     name: 'Spring Blossom',
+    twist: 'Lit Berry Patches yield +1 extra berry at Dawn; +15% Weasel spawns.',
     parchment: '#F4EDE4',
     twilight: '#262A44',
     grassLit: '#7FB264',
     foliageTint: '#F2B8C2',
   },
+};
+
+export function getDailySeed(date = new Date()): number {
+  const y = date.getUTCFullYear();
+  const m = date.getUTCMonth() + 1;
+  const d = date.getUTCDate();
+  return ((y * 10000 + m * 100 + d) ^ 0x484c4954) >>> 0;
+}
+
+export const MAP_ARCHETYPE_LABELS: Record<
+  'winding_creek' | 'forked_delta' | 'highland_ridge' | 'twin_ponds',
+  string
+> = {
+  winding_creek: 'Winding Creek',
+  forked_delta: 'Forked Delta',
+  highland_ridge: 'Highland Ridge',
+  twin_ponds: 'Twin Ponds',
 };
 
 export interface SquadSpec {
@@ -326,9 +463,9 @@ export const SQUAD_SPECS: Record<SquadSpecies, SquadSpec> = {
     critterCount: 3,
     trait: '-20% melee damage taken',
     abilityName: 'Oak Shieldwall',
-    abilityDesc: 'Locks on tile 5s; blocks all raiders & -60% damage.',
-    abilityCooldown: 15,
-    recruitCost: 0,
+    abilityDesc: 'Locks on tile 5s; blocks all raiders, -60% damage & reflects thorns.',
+    abilityCooldown: 16,
+    recruitCost: 8,
   },
   hare: {
     species: 'hare',
@@ -344,9 +481,9 @@ export const SQUAD_SPECS: Record<SquadSpecies, SquadSpec> = {
     critterCount: 3,
     trait: 'Carries 1.5-tile lantern aura',
     abilityName: 'Kindle Dash',
-    abilityDesc: 'Sprints to relight snuffed Lantern Post & +30% tower rate 5s.',
-    abilityCooldown: 15,
-    recruitCost: 0,
+    abilityDesc: 'Dashes to target or snuffed Lantern; stuns raiders & +35% tower rate.',
+    abilityCooldown: 14,
+    recruitCost: 8,
   },
   otter: {
     species: 'otter',
@@ -360,10 +497,10 @@ export const SQUAD_SPECS: Record<SquadSpecies, SquadSpec> = {
     range: 0.9,
     personalLightRadius: 0,
     critterCount: 3,
-    trait: 'Swims Creeks at 150% speed',
+    trait: 'Swims Creeks 150% speed; knocks foes into water',
     abilityName: 'River Ambush',
-    abilityDesc: 'Lunges to deal burst damage & knock raiders back 1 tile.',
-    abilityCooldown: 15,
+    abilityDesc: 'Lunges to deal burst damage & hurl raiders back 1.2 tiles.',
+    abilityCooldown: 14,
     recruitCost: 8,
   },
   squirrel: {
@@ -380,8 +517,8 @@ export const SQUAD_SPECS: Record<SquadSpecies, SquadSpec> = {
     critterCount: 3,
     trait: 'Fires over Creeks & Bridges (2.5)',
     abilityName: 'Acorn Volley',
-    abilityDesc: 'Rains 6 acorns on target tile; slows raiders 50% for 3s.',
-    abilityCooldown: 15,
+    abilityDesc: 'Rains 8 acorns on target tile; slows raiders 55% for 3.2s.',
+    abilityCooldown: 16,
     recruitCost: 10,
   },
 };

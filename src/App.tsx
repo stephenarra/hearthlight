@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AudioEngine } from './game/audio';
+import { getDailySeed } from './game/constants';
 import { GameSim } from './game/sim';
-import type { BoonId, GamePhase, HudSnapshot, SeasonTheme, SquadSpecies } from './game/types';
+import type { BoonId, CharterId, GamePhase, HudSnapshot, SeasonTheme, SquadSpecies } from './game/types';
 import { DioramaEngine } from './render/DioramaEngine';
 import { Hud } from './ui/Hud';
 import { JournalModal } from './ui/JournalModal';
@@ -10,6 +11,7 @@ import { type BestStats, Overlays } from './ui/Overlays';
 const STORAGE_MUTED_KEY = 'hearthlight_muted_v1';
 const STORAGE_STATS_KEY = 'hearthlight_stats_v1';
 const STORAGE_SEASON_KEY = 'hearthlight_season_v1';
+const STORAGE_CHARTER_KEY = 'hearthlight_charter_v1';
 const STORAGE_DISCOVERED_KEY = 'hearthlight_discovered_v1';
 
 const DEFAULT_STATS: BestStats = {
@@ -79,6 +81,26 @@ function saveSeasonTheme(theme: SeasonTheme): void {
   }
 }
 
+function loadCharterPref(): CharterId {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_CHARTER_KEY);
+    if (raw === 'hearthwardens' || raw === 'riverfolk' || raw === 'foragers' || raw === 'lampliters') {
+      return raw;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return 'hearthwardens';
+}
+
+function saveCharterPref(charterId: CharterId): void {
+  try {
+    window.localStorage.setItem(STORAGE_CHARTER_KEY, charterId);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 function loadDiscoveredIds(): string[] {
   try {
     const raw = window.localStorage.getItem(STORAGE_DISCOVERED_KEY);
@@ -125,8 +147,10 @@ export function App() {
     const audio = new AudioEngine();
     const initialMuted = loadMutedPref();
     const initialSeason = loadSeasonTheme();
+    const initialCharter = loadCharterPref();
     sim.setMuted(initialMuted);
     sim.setSeasonTheme(initialSeason);
+    sim.setCharter(initialCharter);
     audio.setMuted(initialMuted);
 
     simRef.current = sim;
@@ -235,8 +259,10 @@ export function App() {
           sim.continueFromDawn();
         } else if (sim.phase === 'DAY_PHASE') {
           sim.ringDuskBell();
+        } else if (sim.phase === 'NIGHT_PHASE' && sim.armedAbilitySquadId) {
+          sim.triggerSquadAbility(sim.armedAbilitySquadId, sim.hoveredTile ?? undefined);
         } else if (sim.phase === 'NIGHT_PHASE' && sim.selectedSquadId) {
-          sim.triggerSquadAbility(sim.selectedSquadId, sim.hoveredTile ?? undefined);
+          sim.armAbility(sim.selectedSquadId);
         } else if (sim.phase === 'NIGHT_PHASE') {
           sim.toggleSlowMo();
         }
@@ -293,7 +319,15 @@ export function App() {
         const earned = snapshot.dawnReport?.totalBerriesEarned ?? 0;
         setLiveMessage(`Dawn breaks on Day ${snapshot.day}. Earned ${earned} berries.`);
       } else if (snapshot.phase === 'VICTORY') {
-        setLiveMessage(`Victory! The Hearth endured all ${snapshot.maxDays} days with ${snapshot.hearthHp} HP remaining.`);
+        const pathLabel =
+          snapshot.victoryPath === 'illumination'
+            ? 'Grand Illumination'
+            : snapshot.victoryPath === 'harvest'
+              ? 'Bountiful Harvest'
+              : 'Hearthkeeper';
+        setLiveMessage(
+          `Victory (${pathLabel})! Achieved on Day ${snapshot.day} with ${snapshot.hearthHp} Hearth HP remaining.`,
+        );
         setBestStats((prev) => {
           const next: BestStats = {
             bestDay: Math.max(prev.bestDay, snapshot.day),
@@ -386,6 +420,16 @@ export function App() {
     [sync],
   );
 
+  const handleSelectCharter = useCallback(
+    (charterId: CharterId) => {
+      audioRef.current?.playUi('click');
+      simRef.current?.setCharter(charterId);
+      saveCharterPref(charterId);
+      sync();
+    },
+    [sync],
+  );
+
   const handleOpenJournal = useCallback(() => {
     audioRef.current?.playUi('click');
     setJournalOpen(true);
@@ -400,6 +444,13 @@ export function App() {
     audioRef.current?.unlock();
     audioRef.current?.playUi('click');
     simRef.current?.startGame();
+    sync();
+  }, [sync]);
+
+  const handleStartDaily = useCallback(() => {
+    audioRef.current?.unlock();
+    audioRef.current?.playUi('click');
+    simRef.current?.startGame(getDailySeed());
     sync();
   }, [sync]);
 
@@ -438,6 +489,12 @@ export function App() {
     sync();
   }, [sync]);
 
+  const handleOfferFeast = useCallback(() => {
+    audioRef.current?.playUi('click');
+    simRef.current?.offerFeastBerries();
+    sync();
+  }, [sync]);
+
   const handleRingDuskBell = useCallback(() => {
     audioRef.current?.unlock();
     simRef.current?.ringDuskBell();
@@ -457,7 +514,7 @@ export function App() {
     (squadId: string) => {
       const sim = simRef.current;
       if (!sim) return;
-      sim.triggerSquadAbility(squadId, sim.hoveredTile ?? undefined);
+      sim.armAbility(squadId);
       sync();
     },
     [sync],
@@ -563,6 +620,7 @@ export function App() {
             onSelectCard={handleSelectCard}
             onReroll={handleReroll}
             onBuyExtraTile={handleBuyExtraTile}
+            onOfferFeast={handleOfferFeast}
             onRingDuskBell={handleRingDuskBell}
             onSelectSquad={handleSelectSquad}
             onTriggerAbility={handleTriggerAbility}
@@ -580,10 +638,12 @@ export function App() {
             snapshot={snapshot}
             bestStats={bestStats}
             onStartGame={handleStartGame}
+            onStartDaily={handleStartDaily}
             onContinueFromDawn={handleContinueFromDawn}
             onRestart={handleRestart}
             onPickBoon={handlePickBoon}
             onContinueEndless={handleContinueEndless}
+            onSelectCharter={handleSelectCharter}
           />
           <JournalModal
             isOpen={journalOpen}
