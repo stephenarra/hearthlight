@@ -300,26 +300,99 @@ void main() {
     1.0
   );
 
-  // 1. Base albedo (+ animated dual-layer ripples when water)
+  // 1. Base albedo (+ animated spline-following watercolor & ink when water)
   vec2 scaledUv = vUv * uUvScale;
   vec3 baseCol = uBaseColor;
   float foamMask = 0.0;
+  float waterShoreLine = 0.0;
+  float waterInnerLine = 0.0;
+  float waterBankHatch = 0.0;
+  float waterInkCurrent = 0.0;
+  float waterInkCurrentStatic = 0.0;
+  float waterDepthT = 0.0;
+  float waterBankMask = 1.0;
+  float waterShoreEdge = 0.86;
+  float waterBankDistWob = 0.0;
 
   if (uIsWater > 0.5) {
-    vec2 wUv1 = scaledUv + vec2(uTime * 0.065, sin(uTime * 0.45 + vWorldPos.x * 1.4) * 0.03);
-    vec2 wUv2 = scaledUv * 1.18 + vec2(-uTime * 0.042 + 0.37, uTime * 0.025 + 0.19);
+    // Ribbon UV.x = continuous arc-length along river flow; UV.y = cross-channel 0..1
+    float bankDist = abs(vUv.y - 0.5) * 2.0;
+    float bankNoise =
+      (valueNoise(vec2(vUv.x * 5.2, vUv.y * 3.1 + 1.7)) - 0.5) * 0.085 +
+      (valueNoise(vec2(vUv.x * 11.4 - 3.2, vUv.y * 6.0)) - 0.5) * 0.045;
+    waterBankDistWob = clamp(bankDist + bankNoise, 0.0, 1.25);
+    waterDepthT = clamp(1.0 - waterBankDistWob / waterShoreEdge, 0.0, 1.0);
+    waterBankMask = 1.0 - smoothstep(waterShoreEdge - 0.05, waterShoreEdge + 0.04, waterBankDistWob);
+
+    // Sample water wash strictly along the curved ribbon flow so ripples bend naturally
+    vec2 wUv1 = vec2(vUv.x * 0.92 - uTime * 0.058, vUv.y * 0.82 + sin(uTime * 0.45 + vUv.x * 2.2) * 0.025);
+    vec2 wUv2 = vec2(vUv.x * 1.35 - uTime * 0.036 + 0.37, vUv.y * 1.15 + 0.19);
     vec3 tex1 = uHasMap > 0.5 ? texture2D(uMap, wUv1).rgb : uBaseColor;
     vec3 tex2 = uHasMap > 0.5 ? texture2D(uMap, wUv2).rgb : uBaseColor;
     vec3 waterMix = mix(tex1, tex2, 0.46);
     if (uHasMap > 0.5) {
-      baseCol = mix(waterMix, waterMix * uBaseColor * 1.38, 0.40);
+      baseCol = mix(waterMix, waterMix * uBaseColor * 1.34, 0.42);
     }
+
+    // Layered watercolor depth: pale airy aqua-cream shallows -> richer cerulean-teal channel
+    vec3 shallowCol = mix(vec3(0.77, 0.86, 0.83), vec3(0.86, 0.82, 0.72), 0.28);
+    vec3 deepCol = mix(baseCol, vec3(0.28, 0.53, 0.61), 0.38);
+    baseCol = mix(shallowCol, deepCol, smoothstep(0.06, 0.78, waterDepthT));
+
+    // Hand-drawn variable-weight dip-pen ink shoreline along both banks
+    float penWeight = 0.021 + 0.014 * valueNoise(vec2(vUv.x * 6.8, sign(vUv.y - 0.5) * 4.3));
+    float rawShore = exp(-pow((waterBankDistWob - waterShoreEdge) / penWeight, 2.0));
+    float nibBreak = smoothstep(0.06, 0.28, valueNoise(vec2(vUv.x * 4.1 + 7.2, vUv.y * 2.0)));
+    waterShoreLine = rawShore * (0.74 + 0.26 * nibBreak);
+
+    // Delicate broken secondary contour line just inside the shoreline
+    float innerDist = waterShoreEdge - 0.12 - 0.022 * sin(vUv.x * 3.7 + backrunCloud * 1.5);
+    float rawInner = exp(-pow((waterBankDistWob - innerDist) / 0.016, 2.0));
+    float innerBreak = smoothstep(0.32, 0.66, valueNoise(vec2(vUv.x * 3.4 - 2.1, vUv.y * 5.1)));
+    waterInnerLine = rawInner * innerBreak;
+
+    // Fine ink bank hatch ticks tucked gently along the outside bank
+    float hatchZone = smoothstep(waterShoreEdge - 0.005, waterShoreEdge + 0.015, waterBankDistWob)
+                    * (1.0 - smoothstep(waterShoreEdge + 0.055, waterShoreEdge + 0.115, waterBankDistWob));
+    float hatchStroke = smoothstep(0.42, 0.84, sin(vUv.x * 34.0 + (vUv.y - 0.5) * 14.0 + backrunCloud * 2.2));
+    float hatchCluster = smoothstep(0.30, 0.64, valueNoise(vec2(vUv.x * 2.6 + 5.1, sign(vUv.y - 0.5) * 2.9)));
+    waterBankHatch = hatchZone * hatchStroke * hatchCluster;
+
+    // Flowing hand-drawn ink current & ripple strokes curving along the river's tangent:
+    // - Static (frozen ink drawing) where unlit on bare parchment
+    // - Gently animated downstream where lit with hearthlight watercolor!
+    float channelMask = 1.0 - smoothstep(0.54, waterShoreEdge - 0.07, waterBankDistWob);
+    float flowCoordAnim = vUv.x * 3.8 - uTime * 0.20;
+    float stream1 = sin((vUv.y - 0.5) * 22.0 + sin(flowCoordAnim * 1.45 + backrunCloud * 2.0) * 1.35);
+    float stream2 = sin((vUv.y - 0.5) * 13.0 + sin(flowCoordAnim * 0.92 + 1.8) * 1.15);
+    float dash1 = smoothstep(0.16, 0.56, sin(flowCoordAnim * 2.5 + vUv.y * 19.0 + backrunCloud * 3.2));
+    float dash2 = smoothstep(0.26, 0.66, sin(flowCoordAnim * 1.85 - vUv.y * 14.0 + 1.4));
+    waterInkCurrent = clamp(
+      (smoothstep(0.82, 0.96, stream1) * dash1 * 0.88 +
+       smoothstep(0.85, 0.97, stream2) * dash2 * 0.72) * channelMask,
+      0.0,
+      1.0
+    );
+
+    float flowCoordStatic = vUv.x * 3.8;
+    float sStream1 = sin((vUv.y - 0.5) * 22.0 + sin(flowCoordStatic * 1.45 + backrunCloud * 2.0) * 1.35);
+    float sStream2 = sin((vUv.y - 0.5) * 13.0 + sin(flowCoordStatic * 0.92 + 1.8) * 1.15);
+    float sDash1 = smoothstep(0.16, 0.56, sin(flowCoordStatic * 2.5 + vUv.y * 19.0 + backrunCloud * 3.2));
+    float sDash2 = smoothstep(0.26, 0.66, sin(flowCoordStatic * 1.85 - vUv.y * 14.0 + 1.4));
+    waterInkCurrentStatic = clamp(
+      (smoothstep(0.82, 0.96, sStream1) * sDash1 * 0.88 +
+       smoothstep(0.85, 0.97, sStream2) * sDash2 * 0.72) * channelMask,
+      0.0,
+      1.0
+    );
+
+    // Subtle flowing watercolor foam highlights inside the channel
     float rippleWave =
-      sin(vWorldPos.x * 6.5 + uTime * 2.2 + valueNoise(vWorldPos.xz * 3.0) * 3.2) * 0.5 +
-      sin(vWorldPos.z * 8.0 - uTime * 1.7 + vWorldPos.x * 2.2) * 0.5;
-    foamMask = smoothstep(0.56, 0.90, rippleWave);
-    float texFoam = smoothstep(0.72, 0.90, (tex1.r + tex1.g) * 0.5);
-    foamMask = clamp(foamMask * 0.65 + texFoam * 0.55, 0.0, 1.0);
+      sin(vUv.x * 11.0 - uTime * 1.9 + valueNoise(vec2(vUv.x * 4.0, vUv.y * 6.0)) * 3.0) * 0.5 +
+      sin(vUv.y * 14.0 - uTime * 1.1 + vUv.x * 5.0) * 0.5;
+    foamMask = smoothstep(0.58, 0.92, rippleWave) * channelMask;
+    float texFoam = smoothstep(0.74, 0.92, (tex1.r + tex1.g) * 0.5) * channelMask;
+    foamMask = clamp(foamMask * 0.62 + texFoam * 0.52, 0.0, 1.0);
   } else if (uHasMap > 0.5) {
     vec3 texCol = texture2D(uMap, scaledUv).rgb;
     baseCol = uBaseColor * texCol;
@@ -443,15 +516,21 @@ void main() {
   vec3 sketchTarget = mix(sketchPaper, uUnlitTint, uHasUnlitTint * 0.28);
   // Subtle graphite contour wash so props, roofs, trees & stones read distinctly on bare paper
   vec3 unlitDay = mix(sketchTarget, sketchTarget * (0.85 + 0.19 * luma), 0.40 + sideMask * 0.22);
-  // Water reads gracefully as organic wavy slate-ink ripples on hand-washed paper
+  // Water reads as pure monochrome dip-pen ink linework on untouched bare parchment (zero color wash!)
   if (uIsWater > 0.5) {
-    vec3 unlitWaterDay = mix(vec3(0.76, 0.82, 0.83), lavenderWash, 0.24);
-    float riverFlow = sin(vWorldPos.x * 4.2 + fbm2(vWorldPos.xz * 0.85) * 4.0 + uTime * 0.35) * 0.5 + 0.5;
-    float riverSketchWave = smoothstep(0.30, 0.74, foamMask * 0.85 + riverFlow * 0.24);
-    unlitDay = mix(sketchTarget, unlitWaterDay, 0.34 + 0.12 * riverFlow);
-    unlitDay = mix(unlitDay, mix(slateInk, sketchInk, 0.34), riverSketchWave * 0.28);
+    vec3 riverInkCol = mix(inkWalnut, inkGraphite, 0.24);
+    float inkMaskUnlit = clamp(
+      waterShoreLine * 0.86 +
+      waterInnerLine * 0.48 +
+      waterBankHatch * 0.46 +
+      waterInkCurrentStatic * 0.62,
+      0.0,
+      0.92
+    );
+    unlitDay = mix(sketchTarget, riverInkCol, inkMaskUnlit);
+  } else {
+    unlitDay = mix(unlitDay, sketchInk, clamp(hatchMask * (0.34 + uInkBias * 0.72), 0.0, 0.30));
   }
-  unlitDay = mix(unlitDay, sketchInk, clamp(hatchMask * (0.34 + uInkBias * 0.72), 0.0, 0.30));
 
   // Lit watercolor wash: pronounced pigment granulation + chromatic cool shadow shift + bright paper highlights
   vec3 litDay = baseCol;
@@ -467,6 +546,23 @@ void main() {
   litDay = mix(litDay, paperBright, negHighlight * 0.24);
   // Delicate ink hatching tucked lightly inside deep watercolor crevices
   litDay = mix(litDay, inkWalnut, clamp(hatchMask * inkStrength * 0.38, 0.0, 0.14));
+
+  // Harmonized hand-drawn bank contour, dried pigment backrun rim & delicate ink current inside color
+  if (uIsWater > 0.5) {
+    float backrunBank = exp(-pow((waterBankDistWob - (waterShoreEdge - 0.04)) / 0.045, 2.0));
+    vec3 bankPigment = mix(vec3(0.32, 0.49, 0.53), inkWalnut, 0.28);
+    litDay = mix(litDay, bankPigment, backrunBank * (0.30 + 0.22 * backrunCloud));
+    vec3 litRiverInk = mix(inkWalnut, slateInk, 0.48);
+    float inkMaskLit = clamp(
+      waterShoreLine * 0.62 +
+      waterInnerLine * 0.28 +
+      waterBankHatch * 0.28 +
+      waterInkCurrent * 0.28,
+      0.0,
+      0.72
+    );
+    litDay = mix(litDay, litRiverInk, inkMaskLit);
+  }
 
   vec3 dayColor = mix(unlitDay, litDay, colorFactor);
 
@@ -530,14 +626,22 @@ void main() {
     finalColor += rippleCol * rStrength * mix(0.08, 0.18, localNight);
   }
 
-  // 10. Animated water foam crests & amber night sparkle
+  // 10. Animated water foam crests, amber night sparkle & soft feathered ink-bank alpha
   if (uIsWater > 0.5) {
     vec3 dayFoam = mix(vec3(0.88, 0.87, 0.85), paperBright, colorFactor);
     vec3 nightFoam = mix(vec3(0.38, 0.47, 0.62), creamGouache, colorFactor);
     vec3 foamCol = mix(dayFoam, nightFoam, localNight);
-    finalColor = mix(finalColor, foamCol, foamMask * (0.28 + 0.26 * colorFactor));
+    finalColor = mix(finalColor, foamCol, foamMask * colorFactor * (0.34 + 0.20 * localNight));
     float sparkle = pow(foamMask, 3.0) * (0.5 + 0.5 * sin(uTime * 5.2 + vWorldPos.x * 11.0 - vWorldPos.z * 9.0));
     finalColor += amberGlow * sparkle * amberBounce * localNight * 0.56;
+
+    // Where unlit (colorFactor = 0), keep the water background 100% transparent so pure static ink
+    // lines sit directly on the untouched bare parchment canvas with zero tint or motion!
+    float inkCurrentAlpha = mix(waterInkCurrentStatic, waterInkCurrent, smoothstep(0.05, 0.45, colorFactor));
+    float inkAlphaBoost = clamp(waterShoreLine * 0.96 + waterBankHatch * 0.74 + waterInnerLine * 0.62 + inkCurrentAlpha * 0.66, 0.0, 1.0);
+    float washAlpha = waterBankMask * colorFactor * mix(0.72, 0.94, waterDepthT);
+    finalAlpha = clamp(max(washAlpha, inkAlphaBoost * (1.0 - 0.18 * localNight)), 0.0, 1.0) * uAlpha;
+    if (finalAlpha < 0.015) discard;
   }
 
   // 11. High-contrast deep sumi-charcoal/plum ink treatment for enemy raiders

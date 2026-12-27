@@ -69,6 +69,18 @@ let cachedFernClusterTex: THREE.CanvasTexture | null = null;
 let cachedOchreWashTex: THREE.CanvasTexture | null = null;
 const creekEdgeMaskCache = new Map<string, THREE.CanvasTexture>();
 let lastBuildGrid: TileNode[][] | null = null;
+let lastCreekRibbonSamples: CreekSplineSample[] = [];
+
+interface CreekSplineSample {
+  x: number;
+  z: number;
+  tx: number;
+  tz: number;
+  nx: number;
+  nz: number;
+  arcLen: number;
+  halfW: number;
+}
 
 type BotanicalKind = 'oak' | 'pine' | 'fern';
 
@@ -1807,12 +1819,308 @@ function computeMapExits(grid: TileNode[][]): { creeks: ExitRay[]; paths: ExitRa
   return { creeks, paths };
 }
 
+/** Deterministic world-space organic riverbank width modulation. */
+function creekWidthWobble(arcLen: number, seed: number): number {
+  return (
+    Math.sin(arcLen * 0.85 + seed) * 0.048 +
+    Math.cos(arcLen * 1.65 - seed * 0.7) * 0.026 +
+    Math.sin(arcLen * 2.9 + seed * 1.3) * 0.012
+  );
+}
+
+/**
+ * Trace the orthogonally connected creek ribbon on `grid`, extend both outer ends gracefully
+ * into the unlit parchment hills, round sharp 90° grid corners with weighted Laplacian smoothing
+ * (pinning bridge tile centers so bridges always span dead-center across the stream), and sample
+ * a smooth centripetal Catmull-Rom spline with continuous arc length, tangents, normals & widths.
+ */
+function buildCreekSplineSamples(grid: TileNode[][]): CreekSplineSample[] {
+  const creekCells = new Map<string, { x: number; y: number }>();
+  const bridgeKeys = new Set<string>();
+  const watermillCells: Array<{ x: number; y: number }> = [];
+
+  for (let gy = 0; gy < GRID_SIZE; gy++) {
+    for (let gx = 0; gx < GRID_SIZE; gx++) {
+      const tile = grid[gy]?.[gx];
+      if (!tile) continue;
+      if (tile.terrain === 'creek') {
+        const k = `${gx},${gy}`;
+        creekCells.set(k, { x: gx, y: gy });
+        if (tile.tileId === 'bridge') bridgeKeys.add(k);
+      } else if (tile.landmarkId === 'abandoned_watermill') {
+        watermillCells.push({ x: gx, y: gy });
+      }
+    }
+  }
+  if (creekCells.size === 0) return [];
+
+  const getNeighbors = (x: number, y: number): Array<{ x: number; y: number }> => {
+    const out: Array<{ x: number; y: number }> = [];
+    const dirs = [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ];
+    for (const [dx, dy] of dirs) {
+      const n = creekCells.get(`${x + dx},${y + dy}`);
+      if (n) out.push(n);
+    }
+    return out;
+  };
+
+  // Pick a border endpoint first so the chain walks cleanly from one side of the clearing to the other
+  const allCells = Array.from(creekCells.values());
+  const isBorder = (c: { x: number; y: number }) =>
+    c.x === 0 || c.x === GRID_SIZE - 1 || c.y === 0 || c.y === GRID_SIZE - 1;
+  const startCell =
+    allCells.find((c) => isBorder(c) && getNeighbors(c.x, c.y).length <= 1) ??
+    allCells.find((c) => getNeighbors(c.x, c.y).length <= 1) ??
+    allCells[0];
+
+  const ordered: Array<{ x: number; y: number }> = [startCell];
+  const visited = new Set<string>([`${startCell.x},${startCell.y}`]);
+  let curr = startCell;
+  while (ordered.length < creekCells.size) {
+    const nexts = getNeighbors(curr.x, curr.y).filter((n) => !visited.has(`${n.x},${n.y}`));
+    if (nexts.length === 0) break;
+    curr = nexts[0];
+    visited.add(`${curr.x},${curr.y}`);
+    ordered.push(curr);
+  }
+
+  // Helper to compute outward direction at an endpoint so extensions leave the board smoothly
+  const outwardDir = (
+    end: { x: number; y: number },
+    adj?: { x: number; y: number }
+  ): { dx: number; dz: number } => {
+    if (end.x === 0) return { dx: -1, dz: 0 };
+    if (end.x === GRID_SIZE - 1) return { dx: 1, dz: 0 };
+    if (end.y === 0) return { dx: 0, dz: -1 };
+    if (end.y === GRID_SIZE - 1) return { dx: 0, dz: 1 };
+    if (adj) {
+      const dx = end.x - adj.x;
+      const dz = end.y - adj.y;
+      const len = Math.hypot(dx, dz) || 1;
+      return { dx: dx / len, dz: dz / len };
+    }
+    return { dx: 1, dz: 0 };
+  };
+
+  interface CtrlPt {
+    x: number;
+    z: number;
+    pinned: boolean;
+  }
+
+  const pts: CtrlPt[] = [];
+  const startDir = outwardDir(ordered[0], ordered[1]);
+  const endDir = outwardDir(ordered[ordered.length - 1], ordered[ordered.length - 2]);
+
+  const buildExtension = (
+    cell: { x: number; y: number },
+    dir: { dx: number; dz: number },
+    phaseSeed: number
+  ): CtrlPt[] => {
+    const base = gridToWorld(cell.x, cell.y);
+    const px = -dir.dz;
+    const pz = dir.dx;
+    const dists = [1.0, 2.3, 4.1, 6.4, 9.2, 12.6, 16.4, 20.4];
+    return dists.map((dist) => {
+      const sway =
+        Math.sin(dist * 0.34 + phaseSeed) * (0.42 + dist * 0.11) +
+        Math.cos(dist * 0.19 - phaseSeed * 0.7) * (0.28 + dist * 0.03);
+      return {
+        x: base.x + dir.dx * dist + px * sway,
+        z: base.z + dir.dz * dist + pz * sway,
+        pinned: true,
+      };
+    });
+  };
+
+  const startExt = buildExtension(ordered[0], startDir, 0.45);
+  for (let i = startExt.length - 1; i >= 0; i--) {
+    pts.push(startExt[i]);
+  }
+  const interiorStart = pts.length;
+  for (let i = 0; i < ordered.length; i++) {
+    const c = ordered[i];
+    const w = gridToWorld(c.x, c.y);
+    const k = `${c.x},${c.y}`;
+    const nearWatermill = watermillCells.some(
+      (wm) => Math.abs(wm.x - c.x) + Math.abs(wm.y - c.y) <= 1
+    );
+    // Keep bridges pinned strictly at tile center; lightly anchor cells directly adjacent to the watermill
+    pts.push({ x: w.x, z: w.z, pinned: bridgeKeys.has(k) || (nearWatermill && i > 0 && i < ordered.length - 1 && isBorder(c)) });
+  }
+  const interiorEnd = pts.length - 1;
+  const endExt = buildExtension(ordered[ordered.length - 1], endDir, 2.35);
+  for (const ep of endExt) {
+    pts.push(ep);
+  }
+
+  // Gentle weighted Laplacian smoothing on interior non-pinned grid vertices:
+  // turns sharp 90° grid corners & zig-zags into sweeping, painterly S-bends!
+  const iters = 7;
+  for (let it = 0; it < iters; it++) {
+    const next = pts.map((p) => ({ ...p }));
+    for (let i = interiorStart; i <= interiorEnd; i++) {
+      if (pts[i].pinned) continue;
+      // Preserve a soft tether to original tile center only near the watermill so its wheel still kisses the stream
+      const cell = ordered[i - interiorStart];
+      const nearMill = watermillCells.some(
+        (wm) => Math.abs(wm.x - cell.x) + Math.abs(wm.y - cell.y) <= 1
+      );
+      const prev = pts[i - 1];
+      const nxt = pts[i + 1];
+      const smoothX = pts[i].x * 0.36 + (prev.x + nxt.x) * 0.32;
+      const smoothZ = pts[i].z * 0.36 + (prev.z + nxt.z) * 0.32;
+      if (nearMill) {
+        const orig = gridToWorld(cell.x, cell.y);
+        next[i].x = smoothX * 0.72 + orig.x * 0.28;
+        next[i].z = smoothZ * 0.72 + orig.z * 0.28;
+      } else {
+        next[i].x = smoothX;
+        next[i].z = smoothZ;
+      }
+    }
+    for (let i = interiorStart; i <= interiorEnd; i++) {
+      pts[i].x = next[i].x;
+      pts[i].z = next[i].z;
+    }
+  }
+
+  const curvePts = pts.map((p) => new THREE.Vector3(p.x, 0, p.z));
+  const curve = new THREE.CatmullRomCurve3(curvePts, false, 'centripetal', 0.5);
+  const sampleCount = Math.max(120, Math.min(260, pts.length * 10));
+  const sampled = curve.getPoints(sampleCount);
+
+  const seed = ordered[0].x * 1.37 + ordered[0].y * 2.19;
+  const out: CreekSplineSample[] = [];
+  let arcLen = 0;
+
+  for (let i = 0; i < sampled.length; i++) {
+    const p = sampled[i];
+    if (i > 0) {
+      const prev = sampled[i - 1];
+      arcLen += Math.hypot(p.x - prev.x, p.z - prev.z);
+    }
+    const pPrev = sampled[Math.max(0, i - 1)];
+    const pNext = sampled[Math.min(sampled.length - 1, i + 1)];
+    const dx = pNext.x - pPrev.x;
+    const dz = pNext.z - pPrev.z;
+    const len = Math.hypot(dx, dz) || 1;
+    const tx = dx / len;
+    const tz = dz / len;
+    const nx = -tz;
+    const nz = tx;
+
+    // Gentle hand-painted width variation; subtly widens as river meanders into distant hills
+    const distFromCenter = Math.hypot(p.x, p.z);
+    const farBoost = Math.max(0, distFromCenter - 5.2) * 0.012;
+    const halfW = 0.44 + creekWidthWobble(arcLen, seed) + Math.min(0.18, farBoost);
+
+    out.push({ x: p.x, z: p.z, tx, tz, nx, nz, arcLen, halfW });
+  }
+
+  return out;
+}
+
+/** Find the closest point and signed lateral distance to the smoothed creek spline. */
+function queryClosestCreekSample(
+  samples: CreekSplineSample[],
+  wx: number,
+  wz: number
+): { sample: CreekSplineSample; dist: number; signedDist: number } | null {
+  if (samples.length === 0) return null;
+  let best = samples[0];
+  let bestD2 = Infinity;
+  for (let i = 0; i < samples.length; i++) {
+    const s = samples[i];
+    const dx = wx - s.x;
+    const dz = wz - s.z;
+    const d2 = dx * dx + dz * dz;
+    if (d2 < bestD2) {
+      bestD2 = d2;
+      best = s;
+    }
+  }
+  const dx = wx - best.x;
+  const dz = wz - best.z;
+  const signedDist = dx * best.nx + dz * best.nz;
+  return { sample: best, dist: Math.sqrt(bestD2), signedDist };
+}
+
+/** Build a continuous ribbon BufferGeometry following the smooth creek spline. */
+function buildCreekRibbonGeometry(
+  samples: CreekSplineSample[],
+  waterY: number
+): THREE.BufferGeometry {
+  const cols = 7; // smooth cross-section across bends (v from 0..1)
+  const rows = samples.length;
+  const vertCount = rows * cols;
+  const positions = new Float32Array(vertCount * 3);
+  const normals = new Float32Array(vertCount * 3);
+  const uvs = new Float32Array(vertCount * 2);
+  const indices: number[] = [];
+
+  for (let r = 0; r < rows; r++) {
+    const s = samples[r];
+    // Subtle extra bank wobble so the physical edge feels genuinely hand-drawn
+    const bankWobL =
+      Math.sin(s.arcLen * 1.9 + 0.7) * 0.022 + Math.cos(s.arcLen * 3.7 - 0.5) * 0.011;
+    const bankWobR =
+      Math.sin(s.arcLen * 2.1 - 1.2) * 0.022 + Math.cos(s.arcLen * 3.3 + 0.9) * 0.011;
+    // Slight feather margin outside nominal shoreline so the shader can draw soft wet wash + ink edge
+    const pad = 0.065;
+
+    for (let c = 0; c < cols; c++) {
+      const vCross = c / (cols - 1); // 0 = left bank, 0.5 = center, 1 = right bank
+      const side = vCross * 2 - 1; // -1 .. +1
+      const wob = side < 0 ? bankWobL * -side : bankWobR * side;
+      const offset = side * (s.halfW + pad) + wob;
+
+      const idx = r * cols + c;
+      positions[idx * 3] = s.x + s.nx * offset;
+      positions[idx * 3 + 1] = waterY;
+      positions[idx * 3 + 2] = s.z + s.nz * offset;
+
+      normals[idx * 3] = 0;
+      normals[idx * 3 + 1] = 1;
+      normals[idx * 3 + 2] = 0;
+
+      // UV.x = continuous distance along river flow; UV.y = exact cross-channel position (0..1)
+      uvs[idx * 2] = s.arcLen * 0.58;
+      uvs[idx * 2 + 1] = vCross;
+    }
+  }
+
+  for (let r = 0; r < rows - 1; r++) {
+    for (let c = 0; c < cols - 1; c++) {
+      const a = r * cols + c;
+      const b = a + 1;
+      const d = (r + 1) * cols + c;
+      const e = d + 1;
+      indices.push(a, d, b);
+      indices.push(b, d, e);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  return geo;
+}
+
 /** Paint a richly illustrated 1024x1024 world-space Field Folio CanvasTexture directly from `grid`. */
 function paintWorldSplatTexture(
   grid: TileNode[][],
   worldSize: number,
   treeSpots: Array<[number, number, number]>,
-  exits: { creeks: ExitRay[]; paths: ExitRay[] }
+  exits: { creeks: ExitRay[]; paths: ExitRay[] },
+  creekSamples: CreekSplineSample[]
 ): THREE.CanvasTexture {
   const S = 1024;
   const canvas = document.createElement('canvas');
@@ -1994,35 +2302,31 @@ function paintWorldSplatTexture(
     }
   }
 
-  // 6. Damp umber-olive mossy bank wash hugging every creek cell
-  const creekCells: Array<{ x: number; z: number }> = [];
-  for (let gy = 0; gy < GRID_SIZE; gy++) {
-    for (let gx = 0; gx < GRID_SIZE; gx++) {
-      const tile = grid[gy]?.[gx];
-      if (tile?.terrain === 'creek') creekCells.push(gridToWorld(gx, gy));
-    }
-  }
-  for (const c of creekCells) {
-    for (let s = 0; s < 3; s++) {
+  // 6. Damp umber-olive mossy bank wash hugging the smooth curved creek spline
+  if (creekSamples.length > 0) {
+    const step = Math.max(1, Math.floor(creekSamples.length / 80));
+    for (let i = 0; i < creekSamples.length; i += step) {
+      const s = creekSamples[i];
+      if (Math.hypot(s.x, s.z) > 10.5) continue;
+      for (let k = 0; k < 2; k++) {
+        paintBloom(
+          s.x + (rng() - 0.5) * 0.24,
+          s.z + (rng() - 0.5) * 0.24,
+          0.95 + s.halfW * 0.8 + rng() * 0.24,
+          'rgba(108, 114, 72, 0.56)',
+          'rgba(96, 104, 64, 0.30)',
+          'rgba(96, 104, 64, 0)'
+        );
+      }
       paintBloom(
-        c.x + (rng() - 0.5) * 0.34,
-        c.z + (rng() - 0.5) * 0.34,
-        1.12 + rng() * 0.32,
-        'rgba(108, 114, 72, 0.68)',
-        'rgba(96, 104, 64, 0.38)',
-        'rgba(96, 104, 64, 0)'
+        s.x + (rng() - 0.5) * 0.14,
+        s.z + (rng() - 0.5) * 0.14,
+        0.58 + s.halfW * 0.65 + rng() * 0.14,
+        'rgba(72, 78, 58, 0.62)',
+        'rgba(82, 92, 66, 0.36)',
+        'rgba(82, 92, 66, 0)'
       );
     }
-  }
-  for (const c of creekCells) {
-    paintBloom(
-      c.x + (rng() - 0.5) * 0.18,
-      c.z + (rng() - 0.5) * 0.18,
-      0.84 + rng() * 0.18,
-      'rgba(72, 78, 58, 0.72)',
-      'rgba(82, 92, 66, 0.42)',
-      'rgba(82, 92, 66, 0)'
-    );
   }
 
   // 7. Meandering continuous uncolored ink path extensions winding into the wilds
@@ -2087,63 +2391,27 @@ function paintWorldSplatTexture(
     }
   }
 
-  // 8. Continuous sketched creek bank extensions curving gracefully into distant hills
-  for (let idx = 0; idx < exits.creeks.length; idx++) {
-    const cr = exits.creeks[idx];
-    const dLen = Math.hypot(cr.dx, cr.dz) || 1;
-    const ux = cr.dx / dLen;
-    const uz = cr.dz / dLen;
-    const px = -uz;
-    const pz = ux;
-
-    const pts: Array<{ x: number; z: number; halfW: number }> = [];
-    const steps = 32;
-    const totalLen = 20.0;
-    for (let k = 0; k <= steps; k++) {
-      const dist = (k / steps) * totalLen;
-      const sway =
-        Math.sin(dist * 0.34 + idx * 2.4) * (0.65 + dist * 0.14) +
-        Math.cos(dist * 0.19 - idx * 1.3) * 0.55;
-      const halfW = 0.42 + Math.sin(dist * 0.55 + idx) * 0.08 + dist * 0.015;
-      pts.push({ x: cr.x + ux * dist + px * sway, z: cr.z + uz * dist + pz * sway, halfW });
-    }
-
-    // Cool misty slate-blue-grey river whisper wash
-    ctx.strokeStyle = 'rgba(182, 196, 202, 0.44)';
-    ctx.lineWidth = 0.88 * pxPerUnit;
+  // 8. Delicate outer-bank cartographic contour ticks along the continuous curved river spline
+  if (creekSamples.length > 0) {
+    ctx.strokeStyle = 'rgba(84, 70, 58, 0.30)';
+    ctx.lineWidth = 1.25;
     ctx.lineCap = 'round';
-    ctx.beginPath();
-    pts.forEach((pt, i) => {
-      const q = toPx(pt.x, pt.z);
-      if (i === 0) ctx.moveTo(q.x, q.y);
-      else ctx.lineTo(q.x, q.y);
-    });
-    ctx.stroke();
-
-    // Double-line curved dark walnut-sepia riverbanks
-    ctx.strokeStyle = 'rgba(78, 66, 56, 0.52)';
-    ctx.lineWidth = 2.0;
-    for (const side of [-1, 1]) {
-      ctx.beginPath();
-      pts.forEach((pt, i) => {
-        const q = toPx(pt.x + px * side * pt.halfW, pt.z + pz * side * pt.halfW);
-        if (i === 0) ctx.moveTo(q.x, q.y);
-        else ctx.lineTo(q.x, q.y);
-      });
-      ctx.stroke();
-    }
-
-    // Tiny delicate ink current ripple arcs along sketched stream
-    ctx.strokeStyle = 'rgba(92, 108, 114, 0.42)';
-    ctx.lineWidth = 1.3;
-    for (let k = 1; k < steps; k += 2) {
-      const pt = pts[k];
-      const next = pts[Math.min(steps, k + 1)];
-      const tangAng = Math.atan2(next.z - pt.z, next.x - pt.x);
-      const q = toPx(pt.x + px * (rng() - 0.5) * pt.halfW * 0.9, pt.z + pz * (rng() - 0.5) * pt.halfW * 0.9);
-      ctx.beginPath();
-      ctx.arc(q.x, q.y, 7 + rng() * 4, tangAng - 0.7, tangAng + 0.7);
-      ctx.stroke();
+    for (let i = 1; i < creekSamples.length - 1; i += 2) {
+      const s = creekSamples[i];
+      if (Math.hypot(s.x, s.z) < 5.0) continue; // Keep lit inner clearing clean; river mesh owns inner ink
+      for (const side of [-1, 1]) {
+        if (rng() > 0.55) continue;
+        const inner = toPx(s.x + s.nx * side * (s.halfW + 0.08), s.z + s.nz * side * (s.halfW + 0.08));
+        const len = 0.09 + rng() * 0.14;
+        const outer = toPx(
+          s.x + s.nx * side * (s.halfW + 0.08 + len) + s.tx * (rng() - 0.5) * 0.05,
+          s.z + s.nz * side * (s.halfW + 0.08 + len) + s.tz * (rng() - 0.5) * 0.05
+        );
+        ctx.beginPath();
+        ctx.moveTo(inner.x, inner.y);
+        ctx.lineTo(outer.x, outer.y);
+        ctx.stroke();
+      }
     }
   }
   ctx.restore();
@@ -2289,13 +2557,15 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
   const rng = makeRng(0.4242);
 
   const exits = computeMapExits(grid);
+  const creekSamples = buildCreekSplineSamples(grid);
+  lastCreekRibbonSamples = creekSamples;
 
   const cellTargetY = (gx: number, gy: number): number => {
     const cx = Math.max(0, Math.min(GRID_SIZE - 1, gx));
     const cy = Math.max(0, Math.min(GRID_SIZE - 1, gy));
     const t = grid[cy]?.[cx];
     if (!t) return 0.08;
-    if (t.terrain === 'creek') return -0.105;
+    // Keep base grid flat-ish around dry land; the smooth spline carves the actual riverbed!
     const topY = Math.max(0.08, t.elevation || 0.12);
     return Math.max(0.066, topY - 0.009);
   };
@@ -2336,6 +2606,21 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
         Math.sin(x * 0.23 + 0.4) * Math.cos(z * 0.21 - 0.2) * 0.95 +
         Math.sin(x * 0.45 - z * 0.34) * 0.34;
       y += Math.max(0, ridge) * t * t * (1.85 - 0.45 * t) * southSuppress;
+    }
+
+    // Carve a silky-smooth riverbed depression along the continuous river spline so banks curve
+    // organically and the river NEVER clips into a straight terrain wall at the board edges!
+    if (creekSamples.length > 0) {
+      const closest = queryClosestCreekSample(creekSamples, x, z);
+      if (closest) {
+        const inner = closest.sample.halfW * 0.82;
+        const outer = closest.sample.halfW + 0.72;
+        const bankT = Math.max(0, Math.min(1, (outer - closest.dist) / (outer - inner)));
+        const carve = bankT * bankT * (3 - 2 * bankT);
+        if (carve > 0.001) {
+          y = y * (1 - carve) + -0.095 * carve;
+        }
+      }
     }
 
     return y;
@@ -2413,7 +2698,7 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
   }
   terrainGeo.computeVertexNormals();
 
-  const splatTex = paintWorldSplatTexture(grid, worldSize, treeSpots, exits);
+  const splatTex = paintWorldSplatTexture(grid, worldSize, treeSpots, exits, creekSamples);
   const terrainMat = createHearthlightMaterial(shared, {
     color: '#FFFFFF',
     map: splatTex,
@@ -2424,6 +2709,26 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
   terrainMesh.name = 'painted_paper_terrain';
   terrainMesh.raycast = () => {};
   root.add(terrainMesh);
+
+  // 1b. Continuous spline-smoothed hand-painted watercolor & dip-pen ink river ribbon
+  if (creekSamples.length > 1) {
+    const riverGeo = buildCreekRibbonGeometry(creekSamples, 0.036);
+    const riverMat = createHearthlightMaterial(shared, {
+      color: '#6BA9B4',
+      map: getWaterTexture(),
+      uvScale: [1.0, 1.0],
+      isWater: true,
+      alpha: 0.94,
+      unlitTint: '#F3ECE0',
+      inkBias: 0.14,
+      doubleSided: true,
+    });
+    const riverMesh = new THREE.Mesh(riverGeo, riverMat);
+    riverMesh.name = 'painted_river_ribbon';
+    riverMesh.renderOrder = 1;
+    riverMesh.raycast = () => {};
+    root.add(riverMesh);
+  }
 
   // 2. Soft distant watercolor hill silhouettes framing north/west/east horizon
   const hillConfigs: Array<{ x: number; z: number; rx: number; ry: number; rz: number; c: string }> = [
@@ -4553,14 +4858,25 @@ function buildCreekWaterGeometry(
 
 /**
  * Compute the Y rotation for a Timber Bridge at `(gx, gy)` so its deck spans
- * across the creek (perpendicular to neighboring creek flow).
- * `buildBridgeProp` spans along local X (`0`) by default; `Math.PI / 2` spans along local Z.
+ * perpendicular to the smoothed creek ribbon tangent (falling back to grid
+ * neighbors if no spline samples are available).
+ * `buildBridgeProp` spans along local X (`0`) by default.
  */
 export function getBridgeRotationY(
   gx: number,
   gy: number,
   grid: TileNode[][] | null | undefined
 ): number {
+  // Align directly with the rendered spline-smoothed river ribbon when available
+  if (lastCreekRibbonSamples.length > 0) {
+    const tileWorld = gridToWorld(gx, gy);
+    const closest = queryClosestCreekSample(lastCreekRibbonSamples, tileWorld.x, tileWorld.z);
+    if (closest) {
+      const { nx, nz } = closest.sample;
+      return Math.atan2(-nz, nx);
+    }
+  }
+
   if (!grid) return 0;
 
   const isCreekAt = (cx: number, cy: number): boolean =>
@@ -4608,91 +4924,74 @@ export function buildTileMesh(
 
   // 1. Ground interaction layer (seamless — NO boxy tile slabs, NO permanent corner ticks!)
   if (isCreek) {
-    // Smooth organic rounded neighbor-aware creek surface (zero hard 90° rectangular blue corners!)
-    const jitterY = ((tile.gridPos.x * 3 + tile.gridPos.y * 5) % 4) * 0.0005;
-    const { geo: waterGeo, landDirs, edgeMaskKey } = buildCreekWaterGeometry(
-      tile.gridPos.x,
-      tile.gridPos.y,
-      activeGrid
-    );
-    // Warm the cached alpha mask texture for this cardinal edge mask
-    getCreekEdgeMaskTexture(
-      edgeMaskKey[0] === '1',
-      edgeMaskKey[1] === '1',
-      edgeMaskKey[2] === '1',
-      edgeMaskKey[3] === '1'
-    );
-    const waterMat = createHearthlightMaterial(shared, {
-      color: '#72B0BA',
-      map: getWaterTexture(),
-      uvScale: [1.0, 1.0],
-      isWater: true,
-      alpha: 0.86,
-      unlitTint: '#F3ECE0',
-      inkBias: 0.06,
+    // Invisible raycast hit plane so clicking/hovering creek tiles stays crisp while the
+    // continuous spline-smoothed river ribbon in `buildDioramaBase` renders the water seamlessly!
+    const hitGeo = new THREE.PlaneGeometry(TILE_SIZE, TILE_SIZE);
+    hitGeo.rotateX(-Math.PI * 0.5);
+    const hitMat = new THREE.MeshBasicMaterial({
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
     });
-    const waterMesh = new THREE.Mesh(waterGeo, waterMat);
-    waterMesh.position.y = topY + jitterY;
-    waterMesh.renderOrder = 1;
-    waterMesh.userData.tilePos = tile.gridPos;
-    group.add(waterMesh);
-    animRefs.waterMat = waterMat;
-    animRefs.tileBaseMat = waterMat;
+    const hitPlane = new THREE.Mesh(hitGeo, hitMat);
+    hitPlane.position.y = topY;
+    hitPlane.userData.tilePos = tile.gridPos;
+    group.add(hitPlane);
 
-    // Rounded mossy bank pebbles & delicate fern tufts tucked specifically along land-facing banks
-    if (landDirs.length > 0) {
+    // Align mossy bank pebbles, delicate fern tufts & bobbing lily pads to the smooth curved spline
+    const tileWorld = gridToWorld(tile.gridPos.x, tile.gridPos.y);
+    const closest = queryClosestCreekSample(lastCreekRibbonSamples, tileWorld.x, tileWorld.z);
+
+    if (closest) {
+      const s = closest.sample;
       const pebbleCount = tile.tileId === 'bridge' ? 2 : 2 + Math.floor(rng() * 2);
       for (let p = 0; p < pebbleCount; p++) {
-        const dir = landDirs[p % landDirs.length];
-        const tang = (rng() - 0.5) * 0.58;
-        const px = dir.dx * (0.43 + rng() * 0.06) + -dir.dz * tang;
-        const pz = dir.dz * (0.43 + rng() * 0.06) + dir.dx * tang;
+        const side = p % 2 === 0 ? -1 : 1;
+        const along = (rng() - 0.5) * 0.65;
+        const lateral = side * (s.halfW + 0.03 + rng() * 0.12);
+        const wx = s.x + s.tx * along + s.nx * lateral;
+        const wz = s.z + s.tz * along + s.nz * lateral;
         const peb = buildPebble(
           shared,
-          0.048 + rng() * 0.032,
+          0.044 + rng() * 0.032,
           p % 2 === 0 ? '#8B8976' : '#738262',
           tile.gridPos.x * 3 + tile.gridPos.y * 7 + p,
           0.011
         );
-        peb.position.set(px, topY + 0.004, pz);
+        peb.position.set(wx - tileWorld.x, topY + 0.008, wz - tileWorld.z);
         peb.rotation.y = rng() * Math.PI * 2;
         peb.raycast = () => {};
         group.add(peb);
       }
 
       if (tile.tileId !== 'bridge' && rng() > 0.35) {
-        const dir = landDirs[Math.floor(rng() * landDirs.length)];
-        const tang = (rng() - 0.5) * 0.5;
+        const side = rng() > 0.5 ? 1 : -1;
+        const along = (rng() - 0.5) * 0.55;
+        const lateral = side * (s.halfW + 0.14 + rng() * 0.12);
+        const wx = s.x + s.tx * along + s.nx * lateral;
+        const wz = s.z + s.tz * along + s.nz * lateral;
         const bankFern = buildSprigTuft(shared, '#D4DFBC', 0.3 + rng() * 0.1, rng, false, 1, 'fern', 0.9);
-        bankFern.position.set(
-          dir.dx * 0.48 + -dir.dz * tang,
-          topY + 0.005,
-          dir.dz * 0.48 + dir.dx * tang
-        );
+        bankFern.position.set(wx - tileWorld.x, topY + 0.008, wz - tileWorld.z);
         group.add(bankFern);
       }
-    }
 
-    // Charming lily pads & blossoms gently bobbing on the creek
-    const lilyPads: THREE.Object3D[] = [];
-    const padCount = tile.tileId === 'bridge' ? 1 : rng() > 0.35 ? 2 : 1;
-    for (let i = 0; i < padCount; i++) {
-      const pad = buildLilyPad(shared, rng, i === 0 && rng() > 0.45);
-      let px = tile.tileId === 'bridge' ? -0.26 : (rng() - 0.5) * 0.44;
-      let pz = tile.tileId === 'bridge' ? 0.3 : (rng() - 0.5) * 0.44;
-      if (tile.tileId === 'bridge' && bridgeRotY !== 0) {
-        const rotX = pz;
-        const rotZ = -px;
-        px = rotX;
-        pz = rotZ;
+      // Charming lily pads & blossoms gently bobbing inside the smooth curved channel
+      const lilyPads: THREE.Object3D[] = [];
+      const padCount = tile.tileId === 'bridge' ? 1 : rng() > 0.35 ? 2 : 1;
+      for (let i = 0; i < padCount; i++) {
+        const pad = buildLilyPad(shared, rng, i === 0 && rng() > 0.45);
+        const along = tile.tileId === 'bridge' ? 0.34 * (rng() > 0.5 ? 1 : -1) : (rng() - 0.5) * 0.48;
+        const lateral = (rng() - 0.5) * (s.halfW * 0.95);
+        const wx = s.x + s.tx * along + s.nx * lateral;
+        const wz = s.z + s.tz * along + s.nz * lateral;
+        pad.position.set(wx - tileWorld.x, topY + 0.016, wz - tileWorld.z);
+        pad.userData.baseY = topY + 0.016;
+        pad.userData.phase = rng() * Math.PI * 2;
+        group.add(pad);
+        lilyPads.push(pad);
       }
-      pad.position.set(px, topY + 0.012, pz);
-      pad.userData.baseY = topY + 0.012;
-      pad.userData.phase = rng() * Math.PI * 2;
-      group.add(pad);
-      lilyPads.push(pad);
+      animRefs.lilyPads = lilyPads;
     }
-    animRefs.lilyPads = lilyPads;
   } else {
     // Invisible raycast hit plane so clicking/hovering stays crisp without any visible grid box!
     const hitGeo = new THREE.PlaneGeometry(TILE_SIZE, TILE_SIZE);
