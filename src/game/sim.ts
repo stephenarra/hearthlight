@@ -8,6 +8,7 @@ import {
   BRAMBLE_THORN_DPS,
   CARDINAL_DIRS,
   CHARTER_SPECS,
+  COBBLE_PATH_SQUAD_SPEED_MULT,
   CREEK_SPLASH_DMG,
   CREEK_SPLASH_SLOW_DUR,
   CREEK_SPLASH_SLOW_FAC,
@@ -99,7 +100,7 @@ import {
 const CARD_META: Record<CardTileKind, { name: string; shortDesc: string }> = {
   cobble_path: {
     name: TILE_SPECS.cobble_path.name,
-    shortDesc: 'Path / Auto-Bridge on creek',
+    shortDesc: 'Path (+30% squad speed) / Auto-Bridge',
   },
   lantern_post: {
     name: TILE_SPECS.lantern_post.name,
@@ -115,7 +116,7 @@ const CARD_META: Record<CardTileKind, { name: string; shortDesc: string }> = {
   },
   bramble_hedge: {
     name: TILE_SPECS.bramble_hedge.name,
-    shortDesc: 'Slows adjacent raiders 35%',
+    shortDesc: 'Slows 35% (50% by bridge) & 4 DPS',
   },
 };
 
@@ -348,6 +349,11 @@ export class GameSim {
     this.emit({ type: 'DAWN_CHIME', day: 1 });
   }
 
+  public returnToTitle(): void {
+    const nextSeed = (this.seed + 7919) >>> 0;
+    this.initRun(nextSeed, 'TITLE');
+  }
+
   public drainEvents(): SimEvent[] {
     if (this.events.length === 0) return [];
     const out = this.events;
@@ -511,6 +517,7 @@ export class GameSim {
     this.selectedCardUid = null;
     this.selectedSquadId = null;
     this.armedAbilitySquadId = null;
+    this.hoveredTile = null;
     this.manualSlowMo = false;
     this.isPaused = false;
     this.enemies = [];
@@ -683,8 +690,14 @@ export class GameSim {
 
   private drawHand(count = 4): TileCard[] {
     const out: TileCard[] = [];
+    const seen = new Set<string>();
     for (let i = 0; i < count; i++) {
-      out.push(this.drawWeightedCard());
+      let card = this.drawWeightedCard();
+      for (let tries = 0; tries < 4 && seen.has(card.tileId); tries++) {
+        card = this.drawWeightedCard();
+      }
+      seen.add(card.tileId);
+      out.push(card);
     }
     return out;
   }
@@ -1053,6 +1066,7 @@ export class GameSim {
     this.selectedCardUid = null;
     this.selectedSquadId = null;
     this.armedAbilitySquadId = null;
+    this.hoveredTile = null;
     this.manualSlowMo = false;
     this.isPaused = false;
     this.nightElapsed = 0;
@@ -1098,6 +1112,7 @@ export class GameSim {
     this.hand = this.drawHand(4);
     this.selectedCardUid = null;
     this.selectedSquadId = null;
+    this.hoveredTile = null;
     this.manualSlowMo = false;
     this.isPaused = false;
     this.enemies = [];
@@ -1230,6 +1245,7 @@ export class GameSim {
     }
     this.selectedCardUid = null;
     this.selectedSquadId = null;
+    this.hoveredTile = null;
     this.manualSlowMo = false;
     this.updateTimeScale();
   }
@@ -1988,7 +2004,12 @@ export class GameSim {
         const gy = Math.max(0, Math.min(GRID_SIZE - 1, Math.round(squad.pos.y)));
         const tile = this.grid[gy][gx];
         const inUnbridgedCreek = tile.terrain === 'creek' && tile.tileId !== 'bridge';
-        const speed = squad.moveSpeed * (inUnbridgedCreek ? squad.creekSpeedMultiplier : 1);
+        const terrainSpeedMult = inUnbridgedCreek
+          ? squad.creekSpeedMultiplier
+          : tile.tileId === 'cobble_path'
+            ? COBBLE_PATH_SQUAD_SPEED_MULT
+            : 1;
+        const speed = squad.moveSpeed * terrainSpeedMult;
         const stepDist = speed * dt;
 
         if (dist <= stepDist) {
@@ -2735,6 +2756,7 @@ export class GameSim {
     this.phase = 'DAWN_PHASE';
     this.selectedSquadId = null;
     this.armedAbilitySquadId = null;
+    this.hoveredTile = null;
     this.manualSlowMo = false;
     this.isPaused = false;
     this.updateTimeScale();

@@ -14,7 +14,46 @@ export interface SquadPortraitProps {
   className?: string;
 }
 
+const SQUAD_WATERCOLOR_ART: Record<SquadSpecies, string> = {
+  badger: '/art/squads/badger.jpg',
+  hare: '/art/squads/hare.jpg',
+  otter: '/art/squads/otter.jpg',
+  squirrel: '/art/squads/squirrel.jpg',
+};
+
 export const SquadPortrait: React.FC<SquadPortraitProps> = ({
+  species,
+  knockedOut = false,
+  active = false,
+  size = 48,
+  className,
+}) => {
+  const artUrl = SQUAD_WATERCOLOR_ART[species];
+  return (
+    <span
+      aria-hidden="true"
+      className={[
+        'hl-squad-watercolor',
+        active ? 'is-active' : '',
+        knockedOut ? 'is-ko' : '',
+        className ?? '',
+      ]
+        .filter(Boolean)
+        .join(' ')}
+      style={{ width: size, height: size }}
+    >
+      <img
+        src={artUrl}
+        alt=""
+        width={size}
+        height={size}
+        draggable={false}
+      />
+    </span>
+  );
+};
+
+export const SquadPortraitSvgFallback: React.FC<SquadPortraitProps> = ({
   species,
   knockedOut = false,
   active = false,
@@ -409,13 +448,36 @@ export interface TileCardArtProps {
   className?: string;
 }
 
+const TILE_WATERCOLOR_ART: Record<CardTileKind, string> = {
+  cobble_path: '/art/tiles/cobble_path.jpg',
+  lantern_post: '/art/tiles/lantern_post.jpg',
+  squirrel_belfry: '/art/tiles/squirrel_belfry.jpg',
+  berry_patch: '/art/tiles/berry_patch.jpg',
+  bramble_hedge: '/art/tiles/bramble_hedge.jpg',
+};
+
 export const TileCardArt: React.FC<TileCardArtProps> = ({
   tileId,
   size = 54,
   className,
 }) => {
+  const artUrl = TILE_WATERCOLOR_ART[tileId];
   const id = useSafeId(`tile-${tileId}`);
   const ink = '#34241B';
+
+  if (artUrl) {
+    return (
+      <img
+        src={artUrl}
+        alt=""
+        width={size}
+        height={size}
+        aria-hidden="true"
+        draggable={false}
+        className={className ? `hl-watercolor-art ${className}` : 'hl-watercolor-art'}
+      />
+    );
+  }
 
   return (
     <svg
@@ -828,14 +890,13 @@ export const LandmarkIcon: React.FC<LandmarkIconProps> = ({ landmarkId, size = 2
   }
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
-      <path
-        d="M12 2.8 L14.7 8.8 L21.2 9.5 L16.2 13.9 L17.7 20.4 L12 16.9 L6.3 20.4 L7.8 13.9 L2.8 9.5 L9.3 8.8 Z"
-        fill="#F0BE59"
-        stroke="#34241B"
-        strokeWidth="1.7"
-        strokeLinejoin="round"
-      />
-      <circle cx="12" cy="12" r="2.2" fill="#FFF7CA" />
+      {/* Stone archway woodland landmark silhouette */}
+      <path d="M4.5 20.5 H19.5" stroke="#34241B" strokeWidth="1.8" strokeLinecap="round" />
+      <path d="M6.5 20.2 V11.5 C6.5 7.4 9 4.8 12 4.8 C15 4.8 17.5 7.4 17.5 11.5 V20.2" fill="#D9C7AB" stroke="#34241B" strokeWidth="1.7" strokeLinejoin="round" />
+      <path d="M9.4 20.2 V12.5 C9.4 10.6 10.5 9.2 12 9.2 C13.5 9.2 14.6 10.6 14.6 12.5 V20.2" fill="#3E3028" stroke="#34241B" strokeWidth="1.3" />
+      <circle cx="12" cy="13.8" r="2.2" fill="#F0BE59" />
+      <circle cx="12" cy="13.8" r="1.1" fill="#FFF7D1" />
+      <path d="M12 2.4 L13.1 4.2 L12 5.4 L10.9 4.2 Z" fill="#E8A838" stroke="#34241B" strokeWidth="1.1" strokeLinejoin="round" />
     </svg>
   );
 };
@@ -867,6 +928,20 @@ export const BossCrownIcon: React.FC<SmallIconProps> = ({ size = 16, className, 
     />
     <rect x="3.8" y="17.8" width="16.4" height="3" rx="1" fill="#C24B4A" stroke="#34241B" strokeWidth="1.4" />
     <circle cx="12" cy="5.2" r="1.4" fill="#FFF3B8" stroke="#34241B" strokeWidth="1" />
+  </svg>
+);
+
+export const StagIcon: React.FC<SmallIconProps> = ({ size = 20, className, style }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
+    {/* Branching antlers */}
+    <path d="M9.5 9.5 L6.8 5.2 L4 4.2 M6.8 5.2 L7.8 2.8 M5.6 7.5 L3.2 7.2" stroke="#5A4B42" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+    <path d="M14.5 9.5 L17.2 5.2 L20 4.2 M17.2 5.2 L16.2 2.8 M18.4 7.5 L20.8 7.2" stroke="#5A4B42" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+    {/* Pale stag head silhouette */}
+    <path d="M8.5 10.2 C8.5 8.2 10.2 7.5 12 7.5 C13.8 7.5 15.5 8.2 15.5 10.2 L14.4 17.5 C14 19.6 13.1 20.6 12 20.6 C10.9 20.6 10 19.6 9.6 17.5 Z" fill="#E8E1D6" stroke="#34241B" strokeWidth="1.6" strokeLinejoin="round" />
+    {/* Glowing ember eyes */}
+    <circle cx="10.4" cy="12.8" r="1.25" fill="#FF6B5B" />
+    <circle cx="13.6" cy="12.8" r="1.25" fill="#FF6B5B" />
+    <path d="M11 17.8 L12 19 L13 17.8" stroke="#34241B" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
   </svg>
 );
 
@@ -1059,18 +1134,22 @@ export const AbilityIcon: React.FC<AbilityIconProps> = ({ species, size = 16, cl
   }
 
   if (species === 'hare') {
-    // Kindle Lantern-Bolt
+    // Kindle Dash: warm lantern flame sweeping forward on motion trails
     return (
       <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
+        <path d="M3 10 H8.5 M2.5 14 H7.5 M4 17.5 H8.5" stroke="#B56E28" strokeWidth="1.8" strokeLinecap="round" />
         <path
-          d="M13.8 2.4 L5.8 13.2 L11.4 13.2 L10.2 21.6 L18.4 10.8 L12.8 10.8 Z"
-          fill="#FFD166"
+          d="M14.2 3.2 C16.4 6.6 19.6 9.4 19.6 13.6 C19.6 17.2 17 19.8 13.8 19.8 C10.6 19.8 8.2 17.4 8.2 14 C8.2 10.6 10.6 8.2 12.2 6.8 C12.4 8.6 13.2 9.4 13.8 9.6 C13.2 7.2 13.6 5.2 14.2 3.2 Z"
+          fill="#FFB84D"
           stroke="#34241B"
-          strokeWidth="1.8"
+          strokeWidth="1.7"
           strokeLinejoin="round"
         />
-        <path d="M12.6 6.2 L8.8 11.4 L12.2 11.4" fill="#FFF7D1" />
-        <circle cx="18.2" cy="5.5" r="1.4" fill="#FFF3B0" stroke="#34241B" strokeWidth="0.9" />
+        <path
+          d="M14.2 10.6 C15.4 12.1 16.4 13.4 16.4 15 C16.4 16.6 15.2 17.8 13.8 17.8 C12.4 17.8 11.4 16.6 11.4 15 C11.4 13.4 12.6 12.1 14.2 10.6 Z"
+          fill="#FFF6C8"
+        />
+        <circle cx="20.4" cy="6.6" r="1.4" fill="#FFF3B0" stroke="#34241B" strokeWidth="0.9" />
       </svg>
     );
   }
@@ -1119,8 +1198,11 @@ export const PlayIcon: React.FC<SmallIconProps> = ({ size = 14, className, style
 
 export const CompassDotsIcon: React.FC<SmallIconProps> = ({ size = 18, className, style }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
-    <circle cx="5.5" cy="12" r="2.1" fill="#34241B" />
-    <circle cx="12" cy="12" r="2.1" fill="#34241B" />
-    <circle cx="18.5" cy="12" r="2.1" fill="#34241B" />
+    {/* Hand-inked storybook compass rose */}
+    <circle cx="12" cy="12" r="8.8" stroke="#34241B" strokeWidth="1.8" />
+    <path d="M12 2.4 V4.8 M12 19.2 V21.6 M2.4 12 H4.8 M19.2 12 H21.6" stroke="#34241B" strokeWidth="1.6" strokeLinecap="round" />
+    <path d="M12 5.4 L14.4 12 L12 10.6 L9.6 12 Z" fill="#C96F34" stroke="#34241B" strokeWidth="1.2" strokeLinejoin="round" />
+    <path d="M12 18.6 L9.6 12 L12 13.4 L14.4 12 Z" fill="#E8D7B9" stroke="#34241B" strokeWidth="1.2" strokeLinejoin="round" />
+    <circle cx="12" cy="12" r="1.4" fill="#34241B" />
   </svg>
 );

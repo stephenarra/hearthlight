@@ -500,7 +500,7 @@ export function canPlaceTile(
     if (cardTileId === 'cobble_path') {
       return { valid: false, reason: 'Path already exists here' };
     }
-    return { valid: false, reason: 'Cannot block path' };
+    return { valid: true, reason: 'Replaces cobble path' };
   }
 
   // Auto-Bridge rule for unbridged creek tiles.

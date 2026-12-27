@@ -13,6 +13,7 @@ import {
   worldToGrid,
 } from '../game/constants';
 import { canPlaceTile } from '../game/pathfinding';
+import { recomputeWavePreviews } from '../game/waves';
 import type {
   CardTileKind,
   EnemyState,
@@ -188,6 +189,9 @@ export class DioramaEngine {
   private elapsedTime = 0;
   private snapshotAccum = 0;
   private lastSnapshotPhase: GamePhase | null = null;
+  private hoverPreviewKey = '';
+  private hoverPreviewSourcePlan: WavePlan | null = null;
+  private hoverPreviewPlan: WavePlan | null = null;
   private disposed = false;
   private contextLost = false;
   private resizeObserver: ResizeObserver | null = null;
@@ -756,10 +760,56 @@ export class DioramaEngine {
     this.syncSquads(this.elapsedTime, realDt);
     this.syncEnemies(this.elapsedTime);
 
+    const selectedCard = this.sim.hand.find((c) => c.uid === this.sim.selectedCardUid) ?? null;
+
+    // Live path preview when hovering a valid Cobble Path (or auto-bridge) placement
+    let displayWavePlan = this.sim.wavePlan;
+    if (
+      this.sim.phase === 'DAY_PHASE' &&
+      selectedCard?.tileId === 'cobble_path' &&
+      this.sim.hoveredTile
+    ) {
+      const hover = this.sim.hoveredTile;
+      const hoverCheck = canPlaceTile(this.sim.grid, hover, selectedCard.tileId);
+      if (hoverCheck.valid) {
+        const previewKey = `${this.sim.wavePlan.day}|${hover.x},${hover.y}|${hoverCheck.willAutoBridge ? 1 : 0}`;
+        if (
+          this.hoverPreviewSourcePlan !== this.sim.wavePlan ||
+          this.hoverPreviewKey !== previewKey ||
+          !this.hoverPreviewPlan
+        ) {
+          this.hoverPreviewSourcePlan = this.sim.wavePlan;
+          this.hoverPreviewKey = previewKey;
+          const nextTileId: TileNode['tileId'] = hoverCheck.willAutoBridge
+            ? 'bridge'
+            : 'cobble_path';
+          const previewGrid = this.sim.grid.map((row, y) =>
+            y === hover.y
+              ? row.map((cell, x) =>
+                  x === hover.x ? { ...cell, tileId: nextTileId, placed: true } : cell
+                )
+              : row
+          );
+          this.hoverPreviewPlan = recomputeWavePreviews(
+            this.sim.wavePlan,
+            previewGrid,
+            this.sim.landmarks
+          );
+        }
+        displayWavePlan = this.hoverPreviewPlan;
+      } else {
+        this.hoverPreviewKey = '';
+        this.hoverPreviewPlan = null;
+      }
+    } else {
+      this.hoverPreviewKey = '';
+      this.hoverPreviewPlan = null;
+    }
+
     // Effects layers
     this.effects.updateTethers(this.sim.tethers, this.sim.grid, this.sim.simTime, this.sim.nightFactor);
     this.effects.updateWavePreviews(
-      this.sim.wavePlan,
+      displayWavePlan,
       this.sim.grid,
       this.sim.phase === 'DAY_PHASE',
       this.elapsedTime
@@ -767,8 +817,41 @@ export class DioramaEngine {
 
     const selectedSquad = this.sim.squads.find((s) => s.id === this.sim.selectedSquadId) ?? null;
     const isArmed = Boolean(selectedSquad && this.sim.armedAbilitySquadId === selectedSquad.id);
+    if (this.sim.phase === 'DAY_PHASE' && selectedCard) {
+      const validTiles: GridPos[] = [];
+      const linkTiles: GridPos[] = [];
+      for (let gy = 0; gy < GRID_SIZE; gy++) {
+        for (let gx = 0; gx < GRID_SIZE; gx++) {
+          const p = { x: gx, y: gy };
+          const check = canPlaceTile(this.sim.grid, p, selectedCard.tileId);
+          if (!check.valid) continue;
+          const tile = this.sim.grid[gy][gx];
+          const links = this.sim.getPreviewLinks
+            ? this.sim.getPreviewLinks(p, selectedCard.tileId)
+            : { neighborPositions: [], wouldLightLandmarks: [] };
+          const isTactical =
+            selectedCard.tileId === 'lantern_post'
+              ? links.neighborPositions.length > 0 || links.wouldLightLandmarks.length > 0
+              : tile.isConnectedToHearth || links.neighborPositions.length > 0;
+          if (isTactical) {
+            validTiles.push(p);
+            if (links.wouldLightLandmarks.length > 0) {
+              linkTiles.push(p);
+            }
+          }
+        }
+      }
+      this.effects.updateValidTilesOverlay(
+        validTiles,
+        linkTiles,
+        this.sim.grid,
+        this.elapsedTime,
+        true
+      );
+    } else {
+      this.effects.updateValidTilesOverlay([], [], this.sim.grid, this.elapsedTime, false);
+    }
 
-    const selectedCard = this.sim.hand.find((c) => c.uid === this.sim.selectedCardUid) ?? null;
     if (this.sim.phase === 'DAY_PHASE' && selectedCard && this.sim.hoveredTile) {
       const check = canPlaceTile(this.sim.grid, this.sim.hoveredTile, selectedCard.tileId);
       const tetherRange = this.sim.getTetherRange ? this.sim.getTetherRange() : TETHER_RANGE;

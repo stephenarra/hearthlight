@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { ALL_CHARTER_IDS, BOON_SPECS, CHARTER_SPECS, MAP_ARCHETYPE_LABELS } from '../game/constants';
 import type { BoonId, CharterId, HudSnapshot } from '../game/types';
+import { BoonCardEffects, CHARTER_CARD_COPY, CharterCardEffects } from './cardCopy';
 import { BerryIcon, BoonIcon, HearthIcon, LandmarkIcon, SquadPortrait, TetherIcon } from './icons';
 
 export interface BestStats {
@@ -107,26 +108,41 @@ export const Overlays: React.FC<OverlaysProps> = ({
             {ALL_CHARTER_IDS.map((id) => {
               const spec = CHARTER_SPECS[id];
               const selected = snapshot.charterId === id;
+              const frameClass = CHARTER_CARD_COPY[id].frameClass;
               return (
                 <button
                   key={id}
                   type="button"
                   aria-pressed={selected}
                   className={`hl-charter-card${selected ? ' is-selected' : ''}`}
-                  style={{ borderTopColor: spec.accent }}
                   onClick={() => onSelectCharter?.(id)}
                 >
-                  <div className="hl-charter-header">
-                    <span className="hl-charter-name">{spec.name}</span>
-                    <span className="hl-charter-tagline" style={{ color: spec.accent }}>
+                  <span
+                    className="hl-tile-cost hl-charter-berry-orb"
+                    title={`Starts with ${spec.startingBerries} berries`}
+                  >
+                    <BerryIcon size={11} />
+                    <span>{spec.startingBerries}</span>
+                  </span>
+
+                  <div className={`hl-card-frame hl-card-frame--${frameClass}`}>
+                    <div className="hl-card-art-window hl-charter-art-window" aria-hidden="true">
+                      <SquadPortrait species={spec.starterSquads[0]} size={36} />
+                      <SquadPortrait species={spec.starterSquads[1]} size={36} />
+                    </div>
+
+                    <span className="hl-card-name-ribbon hl-charter-name-ribbon">
+                      {spec.name}
+                    </span>
+
+                    <div className="hl-card-text-box hl-charter-text-box">
+                      <CharterCardEffects charterId={id} className="hl-charter-desc" />
+                    </div>
+
+                    <span className="hl-tile-type hl-charter-tagline-stamp" style={{ color: '#2e1f16' }}>
                       {spec.tagline}
                     </span>
                   </div>
-                  <div className="hl-charter-squads" aria-hidden="true">
-                    <SquadPortrait species={spec.starterSquads[0]} size={22} />
-                    <SquadPortrait species={spec.starterSquads[1]} size={22} />
-                  </div>
-                  <span className="hl-charter-desc">{spec.description}</span>
                 </button>
               );
             })}
@@ -184,17 +200,16 @@ export const Overlays: React.FC<OverlaysProps> = ({
           backdropFilter: 'blur(2px)',
         }}
       >
-        <div
-          className="parchment-panel hl-journal-card"
-          style={{
-            width: mustPickBoon ? 'min(620px, 95vw)' : 'min(430px, 94vw)',
-            padding: '20px 22px 20px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 12,
-            borderRadius: 18,
-          }}
-        >
+          <div
+            className="parchment-panel hl-journal-card"
+            style={{
+              width: mustPickBoon ? 'min(660px, 95vw)' : 'min(450px, 94vw)',
+              padding: '22px 24px 22px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 13,
+            }}
+          >
           <div
             style={{
               display: 'flex',
@@ -216,7 +231,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
                 margin: 0,
               }}
             >
-              Dawn · Day {dayCompleted}
+              Dawn of Day {nextDay}
             </h2>
           </div>
 
@@ -316,14 +331,14 @@ export const Overlays: React.FC<OverlaysProps> = ({
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
-                  padding: '9px 14px',
+                  padding: '10px 14px',
                   background: 'linear-gradient(180deg, #fff5d8 0%, #f3d696 100%)',
-                  border: '1.5px solid rgba(52, 36, 27, 0.62)',
-                  borderRadius: 12,
+                  border: '1.6px solid rgba(46, 31, 22, 0.72)',
+                  borderRadius: 'var(--radius-slip)',
                   boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.85)',
                 }}
               >
-                <span style={{ fontFamily: 'var(--font-display)', fontSize: 14, fontWeight: 800, letterSpacing: '0.03em' }}>
+                <span style={{ fontFamily: 'var(--font-display)', fontSize: 15, fontWeight: 800, letterSpacing: '0.02em' }}>
                   Total Berries Earned
                 </span>
                 <span
@@ -371,32 +386,28 @@ export const Overlays: React.FC<OverlaysProps> = ({
                       onClick={() => onPickBoon?.(boonId)}
                       aria-label={`Choose ${spec.name}: ${spec.description}`}
                     >
-                      <BoonIcon boonId={boonId} size={26} />
-                      <span
+                      <div
+                        className="hl-card-frame hl-boon-frame"
                         style={{
-                          fontFamily: 'var(--font-display)',
-                          fontSize: 10,
-                          fontWeight: 700,
-                          color: spec.accent,
-                          textTransform: 'uppercase',
-                          letterSpacing: '0.05em',
+                          backgroundImage: `var(--paper-grain-svg), linear-gradient(175deg, color-mix(in srgb, ${spec.accent} 34%, #fdf8ee) 0%, color-mix(in srgb, ${spec.accent} 52%, #e8d8bc) 100%)`,
                         }}
                       >
-                        {spec.tagline}
-                      </span>
-                      <span
-                        style={{
-                          fontFamily: 'var(--font-display)',
-                          fontSize: 12,
-                          fontWeight: 800,
-                          lineHeight: 1.12,
-                        }}
-                      >
-                        {spec.name}
-                      </span>
-                      <span style={{ fontSize: 11, lineHeight: 1.2, color: '#6B5D58' }}>
-                        {spec.description}
-                      </span>
+                        <div className="hl-card-art-window hl-boon-art-window">
+                          <BoonIcon boonId={boonId} size={38} />
+                        </div>
+
+                        <span className="hl-card-name-ribbon hl-boon-name-ribbon">
+                          {spec.name}
+                        </span>
+
+                        <div className="hl-card-text-box hl-boon-text-box">
+                          <BoonCardEffects boonId={boonId} className="hl-boon-card-desc" />
+                        </div>
+
+                        <span className="hl-tile-type hl-boon-tagline-stamp">
+                          {spec.tagline}
+                        </span>
+                      </div>
                     </button>
                   );
                 })}
@@ -413,11 +424,11 @@ export const Overlays: React.FC<OverlaysProps> = ({
             className="storybook-btn storybook-btn--amber hl-overlay-btn"
             style={{
               marginTop: 4,
-              padding: '11px 18px',
-              fontSize: 15,
-              letterSpacing: '0.04em',
+              padding: '12px 20px',
+              fontSize: 16,
+              letterSpacing: '0.03em',
               width: '100%',
-              borderRadius: 999,
+              borderRadius: 'var(--radius-slip)',
             }}
           >
             {mustPickBoon ? 'Choose a boon above' : `Begin Day ${nextDay}`}
@@ -470,20 +481,19 @@ export const Overlays: React.FC<OverlaysProps> = ({
         <div
           className="parchment-panel hl-journal-card"
           style={{
-            width: 'min(450px, 94vw)',
+            width: 'min(470px, 94vw)',
             padding: 8,
-            borderRadius: 19,
-            background: 'linear-gradient(170deg, #fcf7ea 0%, #f4e2bc 58%, #e9cb92 100%)',
+            backgroundImage: 'var(--paper-grain-svg), linear-gradient(170deg, #fcf7ea 0%, #f4e2bc 58%, #e9cb92 100%)',
           }}
         >
           <div
             style={{
-              border: '1.4px dashed rgba(114, 76, 32, 0.4)',
-              borderRadius: 13,
-              padding: '20px 22px 18px',
+              border: '1.4px dashed rgba(114, 76, 32, 0.44)',
+              borderRadius: 'var(--radius-slip)',
+              padding: '22px 24px 20px',
               display: 'flex',
               flexDirection: 'column',
-              gap: 12,
+              gap: 13,
               alignItems: 'center',
               textAlign: 'center',
             }}
@@ -497,15 +507,15 @@ export const Overlays: React.FC<OverlaysProps> = ({
             <span
               style={{
                 fontFamily: 'var(--font-display)',
-                fontSize: 10.5,
+                fontSize: 11.5,
                 fontWeight: 700,
-                letterSpacing: '0.09em',
+                letterSpacing: '0.08em',
                 textTransform: 'uppercase',
-                padding: '3px 11px',
-                borderRadius: 999,
+                padding: '3px 12px',
+                borderRadius: 'var(--radius-stamp)',
                 background: 'rgba(132, 179, 164, 0.28)',
-                border: '1.2px solid rgba(87, 130, 117, 0.62)',
-                color: '#2e5147',
+                border: '1.3px solid rgba(73, 114, 101, 0.65)',
+                color: '#26473e',
               }}
             >
               {victoryMeta.badge}
@@ -602,10 +612,10 @@ export const Overlays: React.FC<OverlaysProps> = ({
                 className="storybook-btn storybook-btn--bell hl-overlay-btn"
                 style={{
                   width: '100%',
-                  padding: '11px 20px',
-                  fontSize: 15.5,
+                  padding: '12px 20px',
+                  fontSize: 16,
                   letterSpacing: '0.06em',
-                  borderRadius: 999,
+                  borderRadius: 'var(--radius-slip)',
                 }}
               >
                 PLAY AGAIN
@@ -617,10 +627,10 @@ export const Overlays: React.FC<OverlaysProps> = ({
                   className="storybook-btn hl-journal-btn hl-overlay-btn"
                   style={{
                     width: '100%',
-                    padding: '9px 20px',
-                    fontSize: 13.5,
-                    letterSpacing: '0.05em',
-                    borderRadius: 999,
+                    padding: '10px 20px',
+                    fontSize: 14,
+                    letterSpacing: '0.04em',
+                    borderRadius: 'var(--radius-slip)',
                   }}
                 >
                   CONTINUE ENDLESS
@@ -656,21 +666,20 @@ export const Overlays: React.FC<OverlaysProps> = ({
       <div
         className="parchment-panel hl-journal-card"
         style={{
-          width: 'min(430px, 94vw)',
-          padding: 7,
-          borderRadius: 18,
+          width: 'min(450px, 94vw)',
+          padding: 8,
           borderColor: '#26263D',
-          background: 'linear-gradient(175deg, #f3ede2 0%, #e4d9c8 100%)',
+          backgroundImage: 'var(--paper-grain-svg), linear-gradient(175deg, #f3ede2 0%, #e4d9c8 100%)',
         }}
       >
         <div
           style={{
-            border: '1.4px dashed rgba(38, 38, 61, 0.34)',
-            borderRadius: 12,
-            padding: '20px 22px 18px',
+            border: '1.4px dashed rgba(38, 38, 61, 0.36)',
+            borderRadius: 'var(--radius-slip)',
+            padding: '22px 24px 20px',
             display: 'flex',
             flexDirection: 'column',
-            gap: 12,
+            gap: 13,
             alignItems: 'center',
             textAlign: 'center',
           }}
@@ -740,10 +749,10 @@ export const Overlays: React.FC<OverlaysProps> = ({
             style={{
               marginTop: 4,
               width: '100%',
-              padding: '11px 20px',
-              fontSize: 15,
+              padding: '12px 20px',
+              fontSize: 16,
               letterSpacing: '0.06em',
-              borderRadius: 999,
+              borderRadius: 'var(--radius-slip)',
             }}
           >
             TRY AGAIN

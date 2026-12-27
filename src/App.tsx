@@ -133,6 +133,7 @@ export function App() {
   const [bestStats, setBestStats] = useState<BestStats>(() => loadBestStats());
   const [liveMessage, setLiveMessage] = useState<string>('');
   const [journalOpen, setJournalOpen] = useState<boolean>(false);
+  const [isDailyRun, setIsDailyRun] = useState<boolean>(false);
   const [persistedDiscovered, setPersistedDiscovered] = useState<string[]>(() => loadDiscoveredIds());
 
   useEffect(() => {
@@ -443,6 +444,7 @@ export function App() {
   const handleStartGame = useCallback(() => {
     audioRef.current?.unlock();
     audioRef.current?.playUi('click');
+    setIsDailyRun(false);
     simRef.current?.startGame();
     sync();
   }, [sync]);
@@ -450,6 +452,7 @@ export function App() {
   const handleStartDaily = useCallback(() => {
     audioRef.current?.unlock();
     audioRef.current?.playUi('click');
+    setIsDailyRun(true);
     simRef.current?.startGame(getDailySeed());
     sync();
   }, [sync]);
@@ -457,7 +460,16 @@ export function App() {
   const handleRestart = useCallback(() => {
     audioRef.current?.unlock();
     audioRef.current?.playUi('click');
+    setIsDailyRun(false);
     simRef.current?.restart();
+    sync();
+  }, [sync]);
+
+  const handleReturnToTitle = useCallback(() => {
+    audioRef.current?.unlock();
+    audioRef.current?.playUi('click');
+    setIsDailyRun(false);
+    simRef.current?.returnToTitle();
     sync();
   }, [sync]);
 
@@ -617,6 +629,7 @@ export function App() {
         <>
           <Hud
             snapshot={snapshot}
+            isDailyRun={isDailyRun}
             onSelectCard={handleSelectCard}
             onReroll={handleReroll}
             onBuyExtraTile={handleBuyExtraTile}
@@ -633,6 +646,8 @@ export function App() {
             onResetCamera={handleResetCamera}
             onSetSeasonTheme={handleSetSeasonTheme}
             onOpenJournal={handleOpenJournal}
+            onRestartRun={handleRestart}
+            onReturnToTitle={handleReturnToTitle}
           />
           <Overlays
             snapshot={snapshot}

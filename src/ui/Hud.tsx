@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BOON_SPECS, SEASON_THEMES, SQUAD_SPECS, TILE_SPECS } from '../game/constants';
 import type { BoonId, EnemyKind, HudSnapshot, SeasonTheme, SquadSpecies, SquadState } from '../game/types';
+import { TILE_CARD_COPY, TileCardEffects } from './cardCopy';
 import {
   AbilityIcon,
   BellIcon,
@@ -19,6 +20,7 @@ import {
   SoundOffIcon,
   SoundOnIcon,
   SquadPortrait,
+  StagIcon,
   StoatIcon,
   TetherIcon,
   TileCardArt,
@@ -27,6 +29,7 @@ import {
 
 export interface HudProps {
   snapshot: HudSnapshot;
+  isDailyRun?: boolean;
   onSelectCard: (uid: string | null) => void;
   onReroll: () => void;
   onBuyExtraTile: () => void;
@@ -43,6 +46,8 @@ export interface HudProps {
   onResetCamera: () => void;
   onSetSeasonTheme?: (theme: SeasonTheme) => void;
   onOpenJournal?: () => void;
+  onRestartRun?: () => void;
+  onReturnToTitle?: () => void;
 }
 
 const SEASON_ORDER: SeasonTheme[] = ['autumn', 'frost', 'spring'];
@@ -130,15 +135,15 @@ const TopLeftCluster = React.memo<TopLeftProps>(({
       <div style={{ display: 'flex', gap: 7, alignItems: 'center' }}>
         <div
           className="parchment-ribbon hl-interactive hl-resource-pill"
-          style={{ display: 'flex', alignItems: 'center', gap: 7, padding: '5px 12px' }}
+          style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 13px' }}
           title={`Central Hearth HP: ${hearthHp} of ${hearthMaxHp}`}
         >
-          <HearthIcon size={21} />
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+          <HearthIcon size={22} />
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
             <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 4 }}>
-              <span style={{ fontFamily: 'var(--font-display)', fontSize: 14, fontWeight: 700, lineHeight: 1 }}>
+              <span style={{ fontFamily: 'var(--font-display)', fontSize: 16.5, fontWeight: 700, lineHeight: 1 }}>
                 {hearthHp}
-                <span className="hl-hide-mobile" style={{ fontSize: 10.5, fontWeight: 600, opacity: 0.68 }}>
+                <span className="hl-hide-mobile" style={{ fontSize: 12, fontWeight: 600, opacity: 0.72 }}>
                   {' '}/ {hearthMaxHp}
                 </span>
               </span>
@@ -146,11 +151,11 @@ const TopLeftCluster = React.memo<TopLeftProps>(({
             <div
               className="hl-hide-mobile"
               style={{
-                width: 64,
-                height: 4.5,
-                borderRadius: 99,
+                width: 68,
+                height: 5.5,
+                borderRadius: 2,
                 background: 'rgba(52, 36, 27, 0.16)',
-                border: '1px solid rgba(52, 36, 27, 0.35)',
+                border: '1.1px solid rgba(52, 36, 27, 0.42)',
                 overflow: 'hidden',
               }}
             >
@@ -158,11 +163,10 @@ const TopLeftCluster = React.memo<TopLeftProps>(({
                 style={{
                   width: `${hearthPct}%`,
                   height: '100%',
-                  borderRadius: 99,
                   background:
                     hearthPct <= 30
-                      ? 'linear-gradient(90deg, #c24b4a 0%, #e67855 100%)'
-                      : 'linear-gradient(90deg, #d47d44 0%, #ffcf6d 100%)',
+                      ? 'linear-gradient(90deg, #b84244 0%, #e67855 100%)'
+                      : 'linear-gradient(90deg, #c96f34 0%, #f7ca62 100%)',
                   transition: 'width 0.25s ease',
                 }}
               />
@@ -172,27 +176,14 @@ const TopLeftCluster = React.memo<TopLeftProps>(({
 
         <div
           className="parchment-ribbon hl-interactive hl-resource-pill"
-          style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '5px 12px' }}
+          style={{ display: 'flex', alignItems: 'center', gap: 7, padding: '6px 13px' }}
           title={`Berries: ${berries} (Estimated +${estimatedBerryIncome} at Dawn)`}
         >
-          <BerryIcon size={20} />
-          <span style={{ fontFamily: 'var(--font-display)', fontSize: 14, fontWeight: 700, lineHeight: 1 }}>
+          <BerryIcon size={21} />
+          <span style={{ fontFamily: 'var(--font-display)', fontSize: 16.5, fontWeight: 700, lineHeight: 1 }}>
             {berries}
           </span>
-          <span
-            className="hl-hide-mobile"
-            style={{
-              fontFamily: 'var(--font-hand)',
-              fontSize: 14,
-              fontWeight: 700,
-              color: '#3f6338',
-              background: 'rgba(132, 179, 164, 0.26)',
-              border: '1px solid rgba(87, 130, 117, 0.45)',
-              borderRadius: 99,
-              padding: '0 7px',
-              lineHeight: 1.25,
-            }}
-          >
+          <span className="hl-hide-mobile hl-berry-income">
             +{estimatedBerryIncome} / day
           </span>
         </div>
@@ -205,8 +196,6 @@ const TopLeftCluster = React.memo<TopLeftProps>(({
           alignItems: 'center',
           gap: 8,
           padding: '2px 6px',
-          fontSize: 12,
-          fontWeight: 600,
         }}
       >
         <span
@@ -214,35 +203,35 @@ const TopLeftCluster = React.memo<TopLeftProps>(({
           style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
           title="Glowing String-Light Tethers connected to the Hearth"
         >
-          <TetherIcon size={15} />
+          <TetherIcon size={16} />
           <span>{tethersLitCount} Lit</span>
         </span>
-        <span className="hl-hide-mobile" style={{ opacity: 0.35 }}>·</span>
+        <span className="hl-hide-mobile" style={{ opacity: 0.4 }}>·</span>
         <span
           className="hl-hide-mobile"
           style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
           title={landmarkSummary}
         >
-          <LandmarkIcon size={14} />
+          <LandmarkIcon size={15} />
           <span>
             Landmarks {litLandmarksCount}/{totalLandmarks}
           </span>
         </span>
         {snuffedLanternCount > 0 && (
           <>
-            <span className="hl-hide-mobile" style={{ opacity: 0.35 }}>·</span>
+            <span className="hl-hide-mobile" style={{ opacity: 0.4 }}>·</span>
             <span
               className="hl-snuffed-alert"
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: 3,
-                padding: '1px 7px',
-                borderRadius: 999,
-                fontSize: 10.5,
+                gap: 4,
+                padding: '2px 8px',
+                borderRadius: 'var(--radius-stamp)',
+                fontSize: 11.5,
                 fontWeight: 700,
                 color: '#FFF9EC',
-                border: '1px solid #34241B',
+                border: '1.2px solid #2E1F16',
                 letterSpacing: '0.02em',
               }}
               title="Snuffed Lantern Posts can be relit with the Relight button or Hares' Kindle Dash!"
@@ -263,21 +252,21 @@ const TopLeftCluster = React.memo<TopLeftProps>(({
           title={`Hearthkeeper Victory: Survive until Day ${maxDays} (${day}/${maxDays}).`}
         >
           <HearthIcon size={13} />
-          <span>{day}/{maxDays}</span>
+          <span>Day {day}/{maxDays}</span>
         </span>
         <span
           className={`hl-win-seal${allLandmarksLit ? ' is-active is-lit' : ''}`}
           title={`Grand Illumination Victory: Keep all 3 landmarks lit for ${illuminationGoal} unbroken nights (${illuminationStreak}/${illuminationGoal}).`}
         >
           <LandmarkIcon size={13} />
-          <span>{illuminationStreak}/{illuminationGoal}</span>
+          <span>Lit {illuminationStreak}/{illuminationGoal}n</span>
         </span>
         <span
           className={`hl-win-seal${harvestOffered >= harvestGoal ? ' is-active is-lit' : ''}`}
           title={`Bountiful Harvest Victory: Offer ${harvestGoal} berries at the Hearth during the day (${harvestOffered}/${harvestGoal}).`}
         >
           <BerryIcon size={13} />
-          <span>{harvestOffered}/{harvestGoal}</span>
+          <span>Feast {harvestOffered}/{harvestGoal}</span>
         </span>
       </div>
 
@@ -326,31 +315,31 @@ const TopCenterBanner = React.memo<TopCenterProps>(({
             padding: '5px 15px',
           }}
         >
-          <span
-            style={{
-              fontFamily: 'var(--font-display)',
-              fontSize: 12,
-              fontWeight: 700,
-              letterSpacing: '0.04em',
-            }}
-          >
-            Tactical Slow-Mo
-          </span>
-          <span
-            style={{
-              fontFamily: 'var(--font-hand)',
-              fontSize: 14,
-              fontWeight: 700,
-              color: '#FFF8EA',
-              background: '#7b4c24',
-              border: '1px solid #34241B',
-              borderRadius: 4,
-              padding: '0 7px',
-              lineHeight: 1.25,
-            }}
-          >
-            0.2x
-          </span>
+              <span
+                style={{
+                  fontFamily: 'var(--font-display)',
+                  fontSize: 13.5,
+                  fontWeight: 700,
+                  letterSpacing: '0.03em',
+                }}
+              >
+                Tactical Slow-Mo
+              </span>
+              <span
+                style={{
+                  fontFamily: 'var(--font-hand)',
+                  fontSize: 16,
+                  fontWeight: 700,
+                  color: '#FFF8EA',
+                  background: '#7b4c24',
+                  border: '1.2px solid #2e1f16',
+                  borderRadius: 'var(--radius-stamp)',
+                  padding: '0 7px',
+                  lineHeight: 1.2,
+                }}
+              >
+                0.2x
+              </span>
         </div>
       )}
 
@@ -383,6 +372,7 @@ const TopCenterBanner = React.memo<TopCenterProps>(({
 interface TopRightProps {
   isDay: boolean;
   isNight: boolean;
+  isDailyRun?: boolean;
   day: number;
   maxDays: number;
   muted: boolean;
@@ -413,6 +403,8 @@ interface TopRightProps {
   onResetCamera: () => void;
   onSetSeasonTheme?: (theme: SeasonTheme) => void;
   onOpenJournal?: () => void;
+  onRestartRun?: () => void;
+  onReturnToTitle?: () => void;
   onRingDuskBell: () => void;
   onTogglePause: () => void;
   onSetSpeed: (speed: 'slow' | 1 | 2) => void;
@@ -421,6 +413,7 @@ interface TopRightProps {
 const TopRightCluster = React.memo<TopRightProps>(({
   isDay,
   isNight,
+  isDailyRun,
   day,
   maxDays,
   muted,
@@ -451,6 +444,8 @@ const TopRightCluster = React.memo<TopRightProps>(({
   onResetCamera,
   onSetSeasonTheme,
   onOpenJournal,
+  onRestartRun,
+  onReturnToTitle,
   onRingDuskBell,
   onTogglePause,
   onSetSpeed,
@@ -482,6 +477,35 @@ const TopRightCluster = React.memo<TopRightProps>(({
   const speed2Active = !isPaused && !slowActive && speedPreference === 2;
   const raiderPct =
     enemiesTotal > 0 ? Math.max(0, Math.min(100, (enemiesRemaining / enemiesTotal) * 100)) : 0;
+
+  const renderNightRibbon = () => {
+    if (!nightTitle && !forecastTag) return null;
+    const label = nightTitle ?? forecastTag;
+    const tooltip =
+      forecastTag && nightTitle && nightTitle !== forecastTag
+        ? `${forecastTag} — ${waveFlavorText}`
+        : waveFlavorText;
+    const hasSpecialWeather =
+      Boolean(bossKind) || weather === 'fog' || weather === 'murmuration';
+    if (hasSpecialWeather) {
+      return (
+        <div
+          className={`hl-night-ribbon hl-interactive ${
+            bossKind ? 'is-boss' : weather === 'fog' ? 'is-fog' : 'is-murmuration'
+          }`}
+          title={tooltip}
+        >
+          {bossKind && <BossCrownIcon size={13} />}
+          <span>{label}</span>
+        </div>
+      );
+    }
+    return (
+      <div className="hl-forecast-tag hl-interactive" title={tooltip}>
+        <span>{label}</span>
+      </div>
+    );
+  };
 
   return (
     <div className="hl-top-right">
@@ -538,7 +562,7 @@ const TopRightCluster = React.memo<TopRightProps>(({
                   title={`Grand Illumination Victory: Keep all 3 landmarks lit for ${illuminationGoal} unbroken nights (${illuminationStreak}/${illuminationGoal}).`}
                 >
                   <LandmarkIcon size={12} />
-                  <span>{illuminationStreak}/{illuminationGoal}</span>
+                  <span>{illuminationStreak}/{illuminationGoal}n</span>
                 </span>
                 <span
                   className={`hl-win-seal${harvestOffered >= harvestGoal ? ' is-active is-lit' : ''}`}
@@ -549,35 +573,7 @@ const TopRightCluster = React.memo<TopRightProps>(({
                 </span>
               </div>
 
-              <div
-        className="hl-win-seals hl-interactive hl-hide-mobile"
-        role="group"
-        aria-label="Victory path progress"
-      >
-        <span
-          className="hl-win-seal"
-          title={`Hearthkeeper Victory: Survive until Day ${maxDays} (${day}/${maxDays}).`}
-        >
-          <HearthIcon size={13} />
-          <span>{day}/{maxDays}</span>
-        </span>
-        <span
-          className={`hl-win-seal${allLandmarksLit ? ' is-active is-lit' : ''}`}
-          title={`Grand Illumination Victory: Keep all 3 landmarks lit for ${illuminationGoal} unbroken nights (${illuminationStreak}/${illuminationGoal}).`}
-        >
-          <LandmarkIcon size={13} />
-          <span>{illuminationStreak}/{illuminationGoal}</span>
-        </span>
-        <span
-          className={`hl-win-seal${harvestOffered >= harvestGoal ? ' is-active is-lit' : ''}`}
-          title={`Bountiful Harvest Victory: Offer ${harvestGoal} berries at the Hearth during the day (${harvestOffered}/${harvestGoal}).`}
-        >
-          <BerryIcon size={13} />
-          <span>{harvestOffered}/{harvestGoal}</span>
-        </span>
-      </div>
-
-      {activeBoons.length > 0 && (
+              {activeBoons.length > 0 && (
                 <div className="hl-mobile-menu-boons hl-show-mobile" aria-label="Active Hearthlight Boons">
                   {activeBoons.map((boonId) => {
                     const spec = BOON_SPECS[boonId];
@@ -621,6 +617,37 @@ const TopRightCluster = React.memo<TopRightProps>(({
                 <ResetCameraIcon size={15} />
                 <span>Reset View (R)</span>
               </button>
+
+              {(onRestartRun || onReturnToTitle) && (
+                <div style={{ display: 'flex', gap: 6 }}>
+                  {onRestartRun && (
+                    <button
+                      type="button"
+                      className="storybook-btn hl-mobile-menu-btn"
+                      onClick={(e) => {
+                        blurIfPointer(e);
+                        setShowMobileMenu(false);
+                        onRestartRun();
+                      }}
+                    >
+                      <span>Restart</span>
+                    </button>
+                  )}
+                  {onReturnToTitle && (
+                    <button
+                      type="button"
+                      className="storybook-btn hl-mobile-menu-btn"
+                      onClick={(e) => {
+                        blurIfPointer(e);
+                        setShowMobileMenu(false);
+                        onReturnToTitle();
+                      }}
+                    >
+                      <span>Title</span>
+                    </button>
+                  )}
+                </div>
+              )}
 
               <div className="hl-hide-mobile hl-folio-controls">
                 <div
@@ -679,13 +706,18 @@ const TopRightCluster = React.memo<TopRightProps>(({
               <path d="M12 3 V5.2 M12 18.8 V21 M3 12 H5.2 M18.8 12 H21 M5.6 5.6 L7.2 7.2 M16.8 16.8 L18.4 18.4 M18.4 5.6 L16.8 7.2 M7.2 16.8 L5.6 18.4" stroke="#34241B" strokeWidth="1.4" strokeLinecap="round" />
             </svg>
           )}
-          <span className="hl-hide-mobile" style={{ fontFamily: 'var(--font-display)', fontSize: 13, fontWeight: 700, letterSpacing: '0.02em' }}>
+          <span className="hl-hide-mobile" style={{ fontFamily: 'var(--font-display)', fontSize: 14.5, fontWeight: 700, letterSpacing: '0.015em' }}>
             Day {day} · {isNight ? 'Night' : 'Morning'}
           </span>
-          <span className="hl-show-mobile" style={{ fontFamily: 'var(--font-display)', fontSize: 14, fontWeight: 700 }}>
+          {isDailyRun && (
+            <span className="hl-daily-tag hl-hide-mobile" title="Today's shared daily seed">
+              Daily
+            </span>
+          )}
+          <span className="hl-show-mobile" style={{ fontFamily: 'var(--font-display)', fontSize: 15.5, fontWeight: 700 }}>
             {day}
           </span>
-          <span className="hl-hide-mobile" style={{ fontSize: 10.5, fontWeight: 600, opacity: isNight ? 0.72 : 0.6 }}>
+          <span className="hl-hide-mobile" style={{ fontSize: 12, fontWeight: 600, opacity: isNight ? 0.78 : 0.65 }}>
             /{maxDays}
           </span>
         </div>
@@ -699,9 +731,9 @@ const TopRightCluster = React.memo<TopRightProps>(({
           }}
           aria-label="Open Field Guide journal"
           title="Open Field Guide & Almanac (J)"
-          style={{ width: 36, height: 36 }}
+          style={{ width: 40, height: 40 }}
         >
-          <JournalIcon size={20} />
+          <JournalIcon size={21} />
         </button>
       </div>
 
@@ -719,20 +751,20 @@ const TopRightCluster = React.memo<TopRightProps>(({
             style={{
               display: 'inline-flex',
               alignItems: 'center',
-              gap: 8,
-              padding: '8px 16px',
-              fontSize: 12.5,
+              gap: 9,
+              padding: '9px 17px',
+              fontSize: 13.5,
             }}
           >
-            <BellIcon size={19} />
+            <BellIcon size={20} />
             <span>DUSK BELL</span>
             <span
               style={{
-                fontSize: 10,
+                fontSize: 10.5,
                 fontWeight: 700,
                 background: 'rgba(255, 244, 214, 0.22)',
-                border: '1px solid rgba(255, 244, 214, 0.48)',
-                borderRadius: 999,
+                border: '1px solid rgba(255, 244, 214, 0.5)',
+                borderRadius: 'var(--radius-stamp)',
                 padding: '1px 6px',
                 letterSpacing: '0.04em',
               }}
@@ -747,14 +779,14 @@ const TopRightCluster = React.memo<TopRightProps>(({
               display: 'flex',
               alignItems: 'center',
               gap: 8,
-              padding: '3px 10px',
-              fontSize: 11.5,
+              padding: '4px 11px',
+              fontSize: 13,
               fontWeight: 700,
-              borderRadius: 999,
+              borderRadius: 'var(--radius-stamp)',
             }}
             title={waveFlavorText}
           >
-            <span style={{ fontFamily: 'var(--font-hand)', fontSize: 14, color: '#6b5d58' }}>
+            <span style={{ fontFamily: 'var(--font-hand)', fontSize: 16.5, color: 'var(--ink-soft)' }}>
               Dusk:
             </span>
             {incomingCounts.weasel > 0 && (
@@ -777,103 +809,53 @@ const TopRightCluster = React.memo<TopRightProps>(({
             )}
             {incomingCounts.stoat_boss > 0 && (
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, color: '#9c2d30' }} title="The Lantern Thief (Boss)">
-                <BossCrownIcon size={14} />
+                <StoatIcon size={15} />
+                <BossCrownIcon size={12} />
                 <span>{incomingCounts.stoat_boss}</span>
               </span>
             )}
             {incomingCounts.briarback_boss > 0 && (
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, color: '#9c2d30' }} title="The Pale Stag (Boss)">
-                <BossCrownIcon size={14} />
+                <StagIcon size={16} />
+                <BossCrownIcon size={12} />
                 <span>{incomingCounts.briarback_boss}</span>
               </span>
             )}
           </div>
 
-          {(nightTitle || forecastTag) && (() => {
-            const label = nightTitle ?? forecastTag;
-            const tooltip =
-              forecastTag && nightTitle && nightTitle !== forecastTag
-                ? `${forecastTag} — ${waveFlavorText}`
-                : waveFlavorText;
-            const hasSpecialWeather =
-              Boolean(bossKind) || weather === 'fog' || weather === 'murmuration';
-            if (hasSpecialWeather) {
-              return (
-                <div
-                  className={`hl-night-ribbon hl-interactive ${
-                    bossKind ? 'is-boss' : weather === 'fog' ? 'is-fog' : 'is-murmuration'
-                  }`}
-                  title={tooltip}
-                >
-                  {bossKind && <BossCrownIcon size={13} />}
-                  <span>{label}</span>
-                </div>
-              );
-            }
-            return (
-              <div className="hl-forecast-tag hl-interactive" title={tooltip}>
-                <span>{label}</span>
-              </div>
-            );
-          })()}
+          {renderNightRibbon()}
         </div>
       )}
 
       {/* Row 2 (Night): Raiders Remaining + Speed Pill */}
       {isNight && (
         <>
-          {(nightTitle || forecastTag) && (() => {
-            const label = nightTitle ?? forecastTag;
-            const tooltip =
-              forecastTag && nightTitle && nightTitle !== forecastTag
-                ? `${forecastTag} — ${waveFlavorText}`
-                : waveFlavorText;
-            const hasSpecialWeather =
-              Boolean(bossKind) || weather === 'fog' || weather === 'murmuration';
-            if (hasSpecialWeather) {
-              return (
-                <div
-                  className={`hl-night-ribbon hl-interactive ${
-                    bossKind ? 'is-boss' : weather === 'fog' ? 'is-fog' : 'is-murmuration'
-                  }`}
-                  title={tooltip}
-                >
-                  {bossKind && <BossCrownIcon size={13} />}
-                  <span>{label}</span>
-                </div>
-              );
-            }
-            return (
-              <div className="hl-forecast-tag hl-interactive" title={tooltip}>
-                <span>{label}</span>
-              </div>
-            );
-          })()}
+          {renderNightRibbon()}
           <div
             className="parchment-panel hl-interactive"
             style={{
               display: 'flex',
               flexDirection: 'column',
-              gap: 3,
-              padding: '5px 10px',
-              minWidth: 168,
+              gap: 4,
+              padding: '7px 12px',
+              minWidth: 186,
             }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-              <span style={{ fontFamily: 'var(--font-display)', fontSize: 10, fontWeight: 700, letterSpacing: '0.04em' }}>
-                RAIDERS REMAINING
+              <span style={{ fontFamily: 'var(--font-display)', fontSize: 11, fontWeight: 700, letterSpacing: '0.03em' }}>
+                RAIDERS
               </span>
-              <span style={{ fontFamily: 'var(--font-display)', fontSize: 12, fontWeight: 800 }}>
+              <span style={{ fontFamily: 'var(--font-display)', fontSize: 13.5, fontWeight: 800 }}>
                 {enemiesRemaining} / {enemiesTotal}
               </span>
             </div>
             <div
               style={{
                 width: '100%',
-                height: 5,
-                borderRadius: 99,
-                background: 'rgba(38, 38, 61, 0.18)',
-                border: '1px solid rgba(52, 36, 27, 0.45)',
+                height: 6,
+                borderRadius: 2,
+                background: 'rgba(22, 18, 32, 0.42)',
+                border: '1px solid rgba(235, 198, 138, 0.4)',
                 overflow: 'hidden',
               }}
             >
@@ -881,8 +863,7 @@ const TopRightCluster = React.memo<TopRightProps>(({
                 style={{
                   width: `${raiderPct}%`,
                   height: '100%',
-                  borderRadius: 99,
-                  background: 'linear-gradient(90deg, #4D3562 0%, #B63D41 100%)',
+                  background: 'linear-gradient(90deg, #6d4785 0%, #c94b4d 100%)',
                   transition: 'width 0.2s ease',
                 }}
               />
@@ -896,9 +877,9 @@ const TopRightCluster = React.memo<TopRightProps>(({
             style={{
               display: 'inline-flex',
               alignItems: 'center',
-              gap: 2,
-              padding: 3,
-              borderRadius: 999,
+              gap: 3,
+              padding: '4px 5px',
+              borderRadius: 'var(--radius-slip)',
             }}
           >
             <button
@@ -934,9 +915,6 @@ const TopRightCluster = React.memo<TopRightProps>(({
               style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}
             >
               <span>0.2x</span>
-              {slowActive && autoSlowMoActive && (
-                <span style={{ fontSize: 9, opacity: 0.85, letterSpacing: '0.02em' }}>[AUTO]</span>
-              )}
             </button>
             <button
               type="button"
@@ -1037,7 +1015,13 @@ const SquadStrip = React.memo<SquadStripProps>(({
             }}
             aria-label={`${squad.name} squad (hotkey ${idx + 1}), level ${squad.level}, ${Math.ceil(squad.hp)} of ${squad.maxHp} HP, ${status.text}`}
             aria-pressed={isSelected}
-            title={`[${idx + 1}] ${squad.name} (${SQUAD_SPECS[squad.species].role}) — ${SQUAD_SPECS[squad.species].trait}`}
+            title={`[${idx + 1}] ${squad.name} (${SQUAD_SPECS[squad.species].role}) — ${SQUAD_SPECS[squad.species].trait}${
+              squad.isKnockedOut
+                ? ' · KO’d squads recover partially at Dawn.'
+                : squad.hp < squad.maxHp
+                  ? ' · Heals partially at Dawn.'
+                  : ''
+            }`}
           >
             <span className="hl-hotkey-badge" aria-hidden="true">
               {idx + 1}
@@ -1068,17 +1052,7 @@ const SquadStrip = React.memo<SquadStripProps>(({
               ))}
             </div>
 
-            <span
-              className="hl-squad-role"
-              style={{
-                fontFamily: 'var(--font-hand)',
-                fontSize: 13,
-                fontWeight: 700,
-                color: '#6b5d58',
-                lineHeight: 1,
-                marginBottom: 2,
-              }}
-            >
+            <span className="hl-squad-role">
               {ROLE_TAGS[squad.species]}
             </span>
 
@@ -1086,19 +1060,10 @@ const SquadStrip = React.memo<SquadStripProps>(({
               species={squad.species}
               knockedOut={squad.isKnockedOut}
               active={isSelected}
-              size={40}
+              size={44}
             />
 
-            <span
-              className="hl-squad-name"
-              style={{
-                fontFamily: 'var(--font-display)',
-                fontSize: 10,
-                fontWeight: 700,
-                lineHeight: 1.15,
-                marginTop: 2,
-              }}
-            >
+            <span className="hl-squad-name">
               {squad.name}
             </span>
 
@@ -1106,12 +1071,12 @@ const SquadStrip = React.memo<SquadStripProps>(({
               className="hl-squad-meta"
               style={{
                 width: '100%',
-                height: 4.5,
-                borderRadius: 99,
+                height: 5,
+                borderRadius: 2,
                 background: 'rgba(52, 36, 27, 0.18)',
-                border: '1px solid rgba(52, 36, 27, 0.4)',
+                border: '1px solid rgba(52, 36, 27, 0.42)',
                 overflow: 'hidden',
-                marginTop: 2,
+                marginTop: 3,
               }}
             >
               <div
@@ -1120,10 +1085,10 @@ const SquadStrip = React.memo<SquadStripProps>(({
                   height: '100%',
                   background:
                     hpPct > 55
-                      ? '#7E9A54'
+                      ? '#6e8f48'
                       : hpPct > 28
-                        ? '#E3A13B'
-                        : '#C24B4A',
+                        ? '#e3a13b'
+                        : '#b84244',
                   transition: 'width 0.18s ease',
                 }}
               />
@@ -1132,21 +1097,8 @@ const SquadStrip = React.memo<SquadStripProps>(({
             <span
               className="hl-squad-status"
               style={{
-                marginTop: 3,
-                width: '100%',
-                fontFamily: 'var(--font-display)',
-                fontSize: 8.5,
-                fontWeight: 700,
-                letterSpacing: '0.02em',
-                padding: '1px 3px',
-                borderRadius: 999,
                 background: status.bg,
                 color: status.color,
-                textAlign: 'center',
-                whiteSpace: 'nowrap',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                border: '1px solid rgba(52, 36, 27, 0.35)',
               }}
             >
               {status.text}
@@ -1249,7 +1201,7 @@ const BottomCenterDeck = React.memo<BottomCenterProps>(({
                   fontSize: 11.5,
                 }}
               >
-                <span style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 10.5 }}>
+                <span style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 12 }}>
                   {selectedSquad.name} Lv.{selectedSquad.level}
                 </span>
                 <button
@@ -1265,8 +1217,8 @@ const BottomCenterDeck = React.memo<BottomCenterProps>(({
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: 4,
-                    padding: '2px 8px',
-                    fontSize: 10,
+                    padding: '3px 9px',
+                    fontSize: 11.5,
                   }}
                 >
                   <span>Upgrade</span>
@@ -1306,14 +1258,15 @@ const BottomCenterDeck = React.memo<BottomCenterProps>(({
                 blurIfPointer(e);
                 onBuyExtraTile();
               }}
-              aria-label={`Buy extra tile placement for ${snapshot.extraTileCost} berries`}
+              aria-label={`Draw 1 card and gain 1 placement today for ${snapshot.extraTileCost} berries`}
+              title={`Draw 1 card & gain +1 placement today (${snapshot.extraTileCost} berries)`}
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: 5,
               }}
             >
-              <span>+Tile</span>
+              <span>+Card</span>
               <BerryIcon size={12} />
               <span>{snapshot.extraTileCost}</span>
             </button>
@@ -1348,7 +1301,7 @@ const BottomCenterDeck = React.memo<BottomCenterProps>(({
                   blurIfPointer(e);
                   onRepairAll();
                 }}
-                aria-label={`${repairLabel} lanterns and hearth for ${snapshot.repairCost} berries`}
+                aria-label={`${repairLabel} lanterns and hearth for ${snapshot.repairCost} ${snapshot.repairCost === 1 ? 'berry' : 'berries'}`}
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
@@ -1378,107 +1331,45 @@ const BottomCenterDeck = React.memo<BottomCenterProps>(({
                     <button
                       key={card.uid}
                       type="button"
+                      data-tile-kind={card.tileId}
                       className={`hl-tile-card hl-interactive${isSelected ? ' is-selected' : ''}${isNudge ? ' is-onboard-nudge' : ''}`}
                       disabled={disabled}
                       onClick={(e) => {
                         blurIfPointer(e);
                         onSelectCard(isSelected ? null : card.uid);
                       }}
-                      aria-label={`${card.name} card, ${card.cost === 0 ? 'free' : `${card.cost} berries`}. ${card.shortDesc}`}
+                      aria-label={`${card.name} card${card.cost > 0 ? `, ${card.cost} berries` : ''}. ${card.shortDesc}`}
                       aria-pressed={isSelected}
                       style={{
                         transform: `translateY(${archDrop}px) rotate(${angle}deg)`,
                       }}
                     >
-                      {isNudge && (
+                      {card.cost > 0 && (
                         <span
-                          className="hl-tile-nudge"
-                          style={{
-                            position: 'absolute',
-                            top: -26,
-                            left: '50%',
-                            transform: 'translateX(-50%)',
-                            padding: '1px 8px',
-                            borderRadius: 999,
-                            fontFamily: 'var(--font-hand)',
-                            fontSize: 13,
-                            fontWeight: 700,
-                            whiteSpace: 'nowrap',
-                            background: '#ffe9a8',
-                            color: '#34241B',
-                            border: '1.3px solid #34241B',
-                            boxShadow: '0 2px 6px rgba(52, 36, 27, 0.18)',
-                            pointerEvents: 'none',
-                          }}
+                          className={`hl-tile-cost${canAfford ? '' : ' is-unaffordable'}`}
                         >
-                          Light a Landmark!
+                          <BerryIcon size={11} />
+                          <span>{card.cost}</span>
                         </span>
                       )}
 
-                      <span
-                        className="hl-tile-cost"
-                        style={{
-                          position: 'absolute',
-                          top: -7,
-                          right: 6,
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 2,
-                          padding: '1px 6px',
-                          borderRadius: 999,
-                          fontFamily: 'var(--font-display)',
-                          fontSize: 9.5,
-                          fontWeight: 700,
-                          border: '1.3px solid #34241B',
-                          background:
-                            card.cost === 0
-                              ? '#84B3A4'
-                              : canAfford
-                                ? '#F5D282'
-                                : '#C24B4A',
-                          color: !canAfford ? '#FFF8EA' : '#34241B',
-                        }}
-                      >
-                        {card.cost === 0 ? (
-                          'FREE'
-                        ) : (
-                          <>
-                            <BerryIcon size={10} />
-                            {card.cost}
-                          </>
-                        )}
-                      </span>
+                      <div className={`hl-card-frame hl-card-frame--${TILE_CARD_COPY[card.tileId].typeClass}`}>
+                        <div className="hl-card-art-window">
+                          <TileCardArt tileId={card.tileId} size={78} className="hl-card-art-svg" />
+                        </div>
 
-                      <TileCardArt tileId={card.tileId} size={48} />
+                        <span className="hl-card-name-ribbon">
+                          {card.name}
+                        </span>
 
-                      <span
-                        className="hl-tile-title"
-                        style={{
-                          fontFamily: 'var(--font-display)',
-                          fontSize: 10.5,
-                          fontWeight: 700,
-                          marginTop: 4,
-                          lineHeight: 1.12,
-                        }}
-                      >
-                        {card.name}
-                      </span>
+                        <div className="hl-card-text-box">
+                          <TileCardEffects tileId={card.tileId} className="hl-tile-desc" />
+                        </div>
 
-                      <span
-                        className="hl-tile-desc"
-                        style={{
-                          fontSize: 10.5,
-                          lineHeight: 1.16,
-                          marginTop: 2,
-                          color: '#5a4638',
-                          display: '-webkit-box',
-                          WebkitLineClamp: 2,
-                          WebkitBoxOrient: 'vertical',
-                          overflow: 'hidden',
-                        }}
-                      >
-                        {card.shortDesc}
-                      </span>
+                        <span className={`hl-tile-type hl-tile-type--${TILE_CARD_COPY[card.tileId].typeClass}`}>
+                          {TILE_CARD_COPY[card.tileId].typeLabel}
+                        </span>
+                      </div>
                     </button>
                   );
                 })}
@@ -1487,61 +1378,42 @@ const BottomCenterDeck = React.memo<BottomCenterProps>(({
               <div className="hl-day-actions hl-hide-mobile">
                 <button
                   type="button"
-                  className="storybook-btn hl-interactive"
+                  className="storybook-btn hl-action-slip hl-interactive"
                   disabled={snapshot.berries < snapshot.rerollCost}
                   onClick={(e) => {
                     blurIfPointer(e);
                     onReroll();
                   }}
                   aria-label={`Reroll tile hand for ${snapshot.rerollCost} berries`}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 6,
-                    padding: '5px 9px',
-                    fontSize: 10.5,
-                    minWidth: 88,
-                    borderRadius: 999,
-                  }}
                 >
                   <span>Reroll</span>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-                    <BerryIcon size={12} />
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                    <BerryIcon size={13} />
                     {snapshot.rerollCost}
                   </span>
                 </button>
 
                 <button
                   type="button"
-                  className="storybook-btn hl-interactive"
+                  className="storybook-btn hl-action-slip hl-interactive"
                   disabled={snapshot.berries < snapshot.extraTileCost}
                   onClick={(e) => {
                     blurIfPointer(e);
                     onBuyExtraTile();
                   }}
-                  aria-label={`Buy extra tile placement for ${snapshot.extraTileCost} berries`}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 6,
-                    padding: '5px 9px',
-                    fontSize: 10.5,
-                    minWidth: 88,
-                    borderRadius: 999,
-                  }}
+                  aria-label={`Draw 1 card and gain 1 placement today for ${snapshot.extraTileCost} berries`}
+                  title={`Draw 1 card & gain +1 placement today (${snapshot.extraTileCost} berries)`}
                 >
-                  <span>+Tile</span>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-                    <BerryIcon size={12} />
+                  <span>+Card</span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                    <BerryIcon size={13} />
                     {snapshot.extraTileCost}
                   </span>
                 </button>
 
                 <button
                   type="button"
-                  className="storybook-btn hl-feast-btn hl-interactive"
+                  className="storybook-btn hl-feast-btn hl-action-slip hl-interactive"
                   disabled={feastDisabled}
                   onClick={(e) => {
                     blurIfPointer(e);
@@ -1549,20 +1421,10 @@ const BottomCenterDeck = React.memo<BottomCenterProps>(({
                   }}
                   aria-label={`Offer ${feastStep} berries toward Bountiful Harvest victory (${snapshot.harvestOffered} of ${snapshot.harvestGoal})`}
                   title={`Offer ${feastStep} berries toward Bountiful Harvest victory (${snapshot.harvestOffered}/${snapshot.harvestGoal}).`}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 6,
-                    padding: '5px 9px',
-                    fontSize: 10.5,
-                    minWidth: 88,
-                    borderRadius: 999,
-                  }}
                 >
                   <span>Feast</span>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-                    <BerryIcon size={12} />
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                    <BerryIcon size={13} />
                     {feastStep}
                   </span>
                 </button>
@@ -1570,27 +1432,18 @@ const BottomCenterDeck = React.memo<BottomCenterProps>(({
                 {snapshot.needsRepair && (
                   <button
                     type="button"
-                    className={`storybook-btn storybook-btn--amber hl-interactive${snapshot.snuffedLanternCount > 0 && snapshot.berries >= snapshot.repairCost ? ' hl-snuffed-alert' : ''}`}
+                    className={`storybook-btn storybook-btn--amber hl-action-slip hl-interactive${snapshot.snuffedLanternCount > 0 && snapshot.berries >= snapshot.repairCost ? ' hl-snuffed-alert' : ''}`}
                     disabled={snapshot.berries < snapshot.repairCost}
                     onClick={(e) => {
                       blurIfPointer(e);
                       onRepairAll();
                     }}
-                    aria-label={`${repairLabel} lanterns and hearth for ${snapshot.repairCost} berries`}
-                    title={`Repair/relight all (${snapshot.repairCost} berries)`}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 5,
-                      padding: '5px 9px',
-                      fontSize: 10,
-                      minWidth: 88,
-                    }}
+                    aria-label={`${repairLabel} lanterns and hearth for ${snapshot.repairCost} ${snapshot.repairCost === 1 ? 'berry' : 'berries'}`}
+                    title={`Repair/relight all (${snapshot.repairCost} ${snapshot.repairCost === 1 ? 'berry' : 'berries'})`}
                   >
                     <span>{repairLabel}</span>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-                      <BerryIcon size={12} />
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                      <BerryIcon size={13} />
                       {snapshot.repairCost}
                     </span>
                   </button>
@@ -1617,7 +1470,8 @@ const BottomCenterDeck = React.memo<BottomCenterProps>(({
       {isNight && selectedSquad && (() => {
         const onCooldown = selectedSquad.abilityCooldownRemaining > 0;
         const isActive = selectedSquad.abilityActiveRemaining > 0;
-        const isArmed = snapshot.armedAbilitySquadId === selectedSquad.id;
+        const isInstant = selectedSquad.species === 'badger';
+        const isArmed = !isInstant && snapshot.armedAbilitySquadId === selectedSquad.id;
         const cdPct =
           selectedSquad.abilityCooldown > 0
             ? Math.max(0, Math.min(100, (selectedSquad.abilityCooldownRemaining / selectedSquad.abilityCooldown) * 100))
@@ -1633,33 +1487,33 @@ const BottomCenterDeck = React.memo<BottomCenterProps>(({
               size={50}
             />
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 96 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 106 }}>
               <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
-                <span style={{ fontFamily: 'var(--font-display)', fontSize: 13.5, fontWeight: 800 }}>
+                <span style={{ fontFamily: 'var(--font-display)', fontSize: 15, fontWeight: 800 }}>
                   {selectedSquad.name}
                 </span>
-                <span style={{ fontSize: 10.5, fontWeight: 700, opacity: 0.7 }}>
+                <span style={{ fontSize: 11.5, fontWeight: 700, opacity: 0.78 }}>
                   Lv.{selectedSquad.level}
                 </span>
               </div>
-              <span style={{ fontSize: 11.5, fontWeight: 600, color: '#6B5D58' }}>
+              <span className="hl-night-cmd-sub" style={{ fontSize: 13, fontWeight: 600, color: '#6B5D58' }}>
                 HP {Math.ceil(selectedSquad.hp)} / {selectedSquad.maxHp}
               </span>
               {isArmed ? (
                 <>
-                  <span className="hl-only-pointer" style={{ fontSize: 10.5, fontWeight: 700, color: '#B4601E' }}>
-                    Target: L-Click Tile · Cancel: R-Click
+                  <span className="hl-only-pointer" style={{ fontSize: 11.5, fontWeight: 700, color: '#f0b264' }}>
+                    Target: L-Click · Cancel: R-Click
                   </span>
-                  <span className="hl-only-touch" style={{ fontSize: 10.5, fontWeight: 700, color: '#B4601E' }}>
+                  <span className="hl-only-touch" style={{ fontSize: 11.5, fontWeight: 700, color: '#f0b264' }}>
                     Tap tile to cast
                   </span>
                 </>
               ) : (
                 <>
-                  <span className="hl-only-pointer" style={{ fontSize: 10.5, fontWeight: 700, color: '#578275' }}>
+                  <span className="hl-only-pointer" style={{ fontSize: 11.5, fontWeight: 700, color: '#9cd2c0' }}>
                     Move: L-Click Tile
                   </span>
-                  <span className="hl-only-touch" style={{ fontSize: 10.5, fontWeight: 700, color: '#578275' }}>
+                  <span className="hl-only-touch" style={{ fontSize: 11.5, fontWeight: 700, color: '#9cd2c0' }}>
                     Tap tile to move
                   </span>
                 </>
@@ -1685,7 +1539,13 @@ const BottomCenterDeck = React.memo<BottomCenterProps>(({
                   blurIfPointer(e);
                   onTriggerAbility(selectedSquad.id);
                 }}
-                aria-label={isArmed ? `Cancel ${selectedSquad.abilityName} targeting` : `Arm ${selectedSquad.abilityName}`}
+                aria-label={
+                  isInstant
+                    ? `Activate ${selectedSquad.abilityName}`
+                    : isArmed
+                      ? `Cancel ${selectedSquad.abilityName} targeting`
+                      : `Arm ${selectedSquad.abilityName}`
+                }
                 aria-pressed={isArmed}
                 style={{
                   position: 'relative',
@@ -1694,9 +1554,9 @@ const BottomCenterDeck = React.memo<BottomCenterProps>(({
                   alignItems: 'center',
                   justifyContent: 'space-between',
                   gap: 6,
-                  padding: '6px 10px',
-                  fontSize: 11.5,
-                  borderRadius: 12,
+                  padding: '7px 11px',
+                  fontSize: 12.5,
+                  borderRadius: 'var(--radius-stamp)',
                 }}
               >
                 {onCooldown && (
@@ -1712,7 +1572,7 @@ const BottomCenterDeck = React.memo<BottomCenterProps>(({
                   />
                 )}
                 <span style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
-                  <AbilityIcon species={selectedSquad.species} size={16} />
+                  <AbilityIcon species={selectedSquad.species} size={17} />
                   <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {selectedSquad.abilityName}
                   </span>
@@ -1720,18 +1580,18 @@ const BottomCenterDeck = React.memo<BottomCenterProps>(({
                 <span
                   style={{
                     position: 'relative',
-                    fontSize: 9.5,
+                    fontSize: 10.5,
                     fontWeight: 700,
                     padding: '2px 7px',
-                    borderRadius: 999,
+                    borderRadius: 'var(--radius-stamp)',
                     background: isArmed
                       ? '#B85D19'
                       : isActive
                         ? '#5B803A'
                         : onCooldown
                           ? '#34241B'
-                          : 'rgba(52, 36, 27, 0.14)',
-                    color: isArmed || isActive || onCooldown ? '#FFF8E8' : '#34241B',
+                          : 'rgba(52, 36, 27, 0.16)',
+                    color: isArmed || isActive || onCooldown ? '#FFF8E8' : '#2E1F16',
                     whiteSpace: 'nowrap',
                     flexShrink: 0,
                   }}
@@ -1749,15 +1609,22 @@ const BottomCenterDeck = React.memo<BottomCenterProps>(({
                               <span className="hl-only-touch">TAP TARGET</span>
                             </>
                           )
-                          : (
-                            <>
-                              <span className="hl-only-pointer">ARM (SPACE)</span>
-                              <span className="hl-only-touch">AIM</span>
-                            </>
-                          )}
+                          : isInstant
+                            ? (
+                              <>
+                                <span className="hl-only-pointer">CAST (SPACE)</span>
+                                <span className="hl-only-touch">CAST</span>
+                              </>
+                            )
+                            : (
+                              <>
+                                <span className="hl-only-pointer">ARM (SPACE)</span>
+                                <span className="hl-only-touch">AIM</span>
+                              </>
+                            )}
                 </span>
               </button>
-              <span style={{ fontSize: 11, lineHeight: 1.15, color: '#6B5D58' }}>
+              <span className="hl-night-cmd-sub" style={{ fontSize: 12.5, lineHeight: 1.2, color: '#6B5D58' }}>
                 {selectedSquad.abilityDesc}
               </span>
             </div>
@@ -1809,11 +1676,8 @@ const HoverTooltip = React.memo<HoverTooltipProps>(({
         return (
           <div className="parchment-panel hl-hover-card">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 6 }}>
-              <span style={{ fontFamily: 'var(--font-display)', fontSize: 12, fontWeight: 800 }}>
+              <span style={{ fontFamily: 'var(--font-display)', fontSize: 13.5, fontWeight: 800 }}>
                 {tileName}
-              </span>
-              <span style={{ fontSize: 10, opacity: 0.6, fontWeight: 600 }}>
-                ({hoveredTile.x},{hoveredTile.y})
               </span>
             </div>
 
@@ -1821,13 +1685,13 @@ const HoverTooltip = React.memo<HoverTooltipProps>(({
               <span
                 style={{
                   fontFamily: 'var(--font-display)',
-                  fontSize: 9.5,
+                  fontSize: 10.5,
                   fontWeight: 700,
-                  padding: '1px 6px',
-                  borderRadius: 99,
-                  border: '1px solid #34241B',
+                  padding: '1.5px 7px',
+                  borderRadius: 'var(--radius-stamp)',
+                  border: '1.2px solid #2E1F16',
                   background: statusBg,
-                  color: statusLabel === 'LIT' ? '#34241B' : '#FFF8EA',
+                  color: statusLabel === 'LIT' ? '#2E1F16' : '#FFF8EA',
                 }}
               >
                 {statusLabel}
@@ -1836,12 +1700,12 @@ const HoverTooltip = React.memo<HoverTooltipProps>(({
                 <span
                   style={{
                     fontFamily: 'var(--font-display)',
-                    fontSize: 9.5,
+                    fontSize: 10.5,
                     fontWeight: 700,
-                    padding: '1px 6px',
-                    borderRadius: 99,
-                    border: '1px solid #34241B',
-                    background: '#6CA6B0',
+                    padding: '1.5px 7px',
+                    borderRadius: 'var(--radius-stamp)',
+                    border: '1.2px solid #2E1F16',
+                    background: '#5E98A4',
                     color: '#F4FDFF',
                   }}
                 >
@@ -1852,11 +1716,11 @@ const HoverTooltip = React.memo<HoverTooltipProps>(({
                 <span
                   style={{
                     fontFamily: 'var(--font-display)',
-                    fontSize: 9.5,
+                    fontSize: 10.5,
                     fontWeight: 700,
-                    padding: '1px 6px',
-                    borderRadius: 99,
-                    border: '1px solid #34241B',
+                    padding: '1.5px 7px',
+                    borderRadius: 'var(--radius-stamp)',
+                    border: '1.2px solid #2E1F16',
                     background: '#9B3A42',
                     color: '#FFF5F5',
                   }}
@@ -1871,32 +1735,32 @@ const HoverTooltip = React.memo<HoverTooltipProps>(({
                 style={{
                   marginTop: 1,
                   padding: '4px 7px',
-                  borderRadius: 10,
+                  borderRadius: 'var(--radius-stamp)',
                   background: info.landmarkLit
                     ? 'rgba(240, 190, 89, 0.26)'
                     : 'rgba(52, 36, 27, 0.07)',
                   border: '1px solid rgba(52, 36, 27, 0.22)',
-                  fontSize: 10.5,
+                  fontSize: 11.8,
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontWeight: 700 }}>
-                    <LandmarkIcon landmarkId={hoveredLandmark?.landmarkId} size={12} />
+                    <LandmarkIcon landmarkId={hoveredLandmark?.landmarkId} size={13} />
                     {info.landmarkName}
                   </span>
                   <span
                     style={{
                       fontFamily: 'var(--font-display)',
-                      fontSize: 9,
+                      fontSize: 10.5,
                       fontWeight: 800,
-                      color: info.landmarkLit ? '#4E752B' : '#6A5847',
+                      color: info.landmarkLit ? '#446b24' : '#635147',
                     }}
                   >
                     {info.landmarkLit ? 'ACTIVE' : 'DORMANT'}
                   </span>
                 </div>
                 {hoveredLandmark?.description && (
-                  <div style={{ fontSize: 10.5, opacity: 0.85, marginTop: 1, lineHeight: 1.15 }}>
+                  <div style={{ fontSize: 11.5, opacity: 0.88, marginTop: 2, lineHeight: 1.2 }}>
                     {hoveredLandmark.description}
                   </div>
                 )}
@@ -1905,15 +1769,15 @@ const HoverTooltip = React.memo<HoverTooltipProps>(({
 
             {showHp && (
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 1 }}>
-                <span style={{ fontSize: 10, fontWeight: 700 }}>HP {Math.ceil(info.hp)}/{info.maxHp}</span>
+                <span style={{ fontSize: 11.5, fontWeight: 700 }}>HP {Math.ceil(info.hp)}/{info.maxHp}</span>
                 <div
                   style={{
                     flex: 1,
-                    height: 4,
-                    borderRadius: 99,
+                    height: 5,
+                    borderRadius: 2,
                     background: 'rgba(52, 36, 27, 0.18)',
                     overflow: 'hidden',
-                    border: '1px solid rgba(52, 36, 27, 0.36)',
+                    border: '1px solid rgba(52, 36, 27, 0.42)',
                   }}
                 >
                   <div
@@ -1947,17 +1811,17 @@ const HoverTooltip = React.memo<HoverTooltipProps>(({
               <div
                 style={{
                   marginTop: 2,
-                  padding: '2px 8px',
-                  borderRadius: 999,
+                  padding: '3px 9px',
+                  borderRadius: 'var(--radius-stamp)',
                   fontFamily: 'var(--font-display)',
-                  fontSize: 10,
+                  fontSize: 11.5,
                   fontWeight: 800,
-                  border: '1.5px solid #34241B',
+                  border: '1.5px solid #2E1F16',
                   background: info.canPlaceSelectedCard
                     ? info.willAutoBridge
                       ? '#5C98A4'
                       : '#6B9443'
-                    : '#C24B4A',
+                    : '#B84244',
                   color: '#FFF9ED',
                   textAlign: 'center',
                 }}
@@ -1977,6 +1841,7 @@ const HoverTooltip = React.memo<HoverTooltipProps>(({
 
 export const Hud: React.FC<HudProps> = ({
   snapshot,
+  isDailyRun,
   onSelectCard,
   onReroll,
   onBuyExtraTile,
@@ -1993,6 +1858,8 @@ export const Hud: React.FC<HudProps> = ({
   onResetCamera,
   onSetSeasonTheme,
   onOpenJournal,
+  onRestartRun,
+  onReturnToTitle,
 }) => {
   const isDay = snapshot.phase === 'DAY_PHASE';
   const isNight = snapshot.phase === 'NIGHT_PHASE';
@@ -2079,6 +1946,7 @@ export const Hud: React.FC<HudProps> = ({
       <TopRightCluster
         isDay={isDay}
         isNight={isNight}
+        isDailyRun={isDailyRun}
         day={snapshot.day}
         maxDays={snapshot.maxDays}
         muted={snapshot.muted}
@@ -2109,6 +1977,8 @@ export const Hud: React.FC<HudProps> = ({
         onResetCamera={onResetCamera}
         onSetSeasonTheme={onSetSeasonTheme}
         onOpenJournal={onOpenJournal}
+        onRestartRun={onRestartRun}
+        onReturnToTitle={onReturnToTitle}
         onRingDuskBell={onRingDuskBell}
         onTogglePause={onTogglePause}
         onSetSpeed={onSetSpeed}
