@@ -5208,23 +5208,46 @@ export function buildTileMesh(
       }
       case 'bee_hive': {
         const hive = new THREE.Group();
-        const post = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.16, 0.2, 0.14, 7),
-          new THREE.MeshStandardMaterial({ color: '#7A4F2C', roughness: 0.9 }),
-        );
+        const postMat = getSharedTileMat(shared, {
+          color: '#7A4F2C',
+          map: getWoodTexture(),
+          uvScale: [1.5, 1.0],
+          inkBias: 0.05,
+          normalScale: 0.18,
+          roughness: 0.9,
+        });
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 0.14, 7), postMat);
         post.position.y = 0.07;
         hive.add(post);
-        const skepMat = new THREE.MeshStandardMaterial({ color: '#E0AA42', roughness: 0.78 });
+        const skepMat = getSharedTileMat(shared, {
+          color: '#E0AA42',
+          map: getThatchTexture(),
+          uvScale: [2.2, 1.4],
+          inkBias: 0.05,
+          normalScale: 0.18,
+          roughness: 0.78,
+        });
+        const skepDarkMat = getSharedTileMat(shared, {
+          color: '#CDB06E',
+          map: getThatchTexture(),
+          uvScale: [2.0, 1.2],
+          inkBias: 0.05,
+          normalScale: 0.18,
+          roughness: 0.82,
+        });
         const skepColors = [0.22, 0.18, 0.13];
         skepColors.forEach((r, idx) => {
-          const ring = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.86, r, 0.12, 9), skepMat);
+          const ring = new THREE.Mesh(
+            new THREE.CylinderGeometry(r * 0.86, r, 0.12, 9),
+            idx % 2 === 0 ? skepMat : skepDarkMat,
+          );
           ring.position.y = 0.18 + idx * 0.11;
           ring.castShadow = true;
           hive.add(ring);
         });
         const hole = new THREE.Mesh(
           new THREE.SphereGeometry(0.045, 7, 7),
-          new THREE.MeshBasicMaterial({ color: '#2B1D14' }),
+          getSharedTileMat(shared, { color: '#2B1D14', alwaysLit: true }),
         );
         hole.position.set(0, 0.24, 0.19);
         hive.add(hole);

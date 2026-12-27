@@ -632,6 +632,67 @@ export function App() {
 
   return (
     <div className="app-root">
+      {/* Shared subtle Beatrix Potter stationery SVG filters */}
+      <svg
+        aria-hidden="true"
+        width="0"
+        height="0"
+        style={{ position: 'absolute', width: 0, height: 0, pointerEvents: 'none' }}
+      >
+        <defs>
+          <filter id="hl-deckle" x="-3%" y="-3%" width="106%" height="106%">
+            <feTurbulence
+              type="fractalNoise"
+              baseFrequency="0.032"
+              numOctaves="3"
+              seed="17"
+              result="noise"
+            />
+            <feDisplacementMap
+              in="SourceGraphic"
+              in2="noise"
+              scale="1.85"
+              xChannelSelector="R"
+              yChannelSelector="G"
+            />
+          </filter>
+          <filter id="hl-ink-wobble" x="-4%" y="-4%" width="108%" height="108%">
+            <feTurbulence
+              type="fractalNoise"
+              baseFrequency="0.055"
+              numOctaves="2"
+              seed="9"
+              result="noise"
+            />
+            <feDisplacementMap
+              in="SourceGraphic"
+              in2="noise"
+              scale="1.15"
+              xChannelSelector="R"
+              yChannelSelector="G"
+            />
+          </filter>
+          <filter id="hl-wash-bleed" x="-12%" y="-12%" width="124%" height="124%">
+            <feTurbulence
+              type="fractalNoise"
+              baseFrequency="0.024"
+              numOctaves="3"
+              seed="5"
+              result="noise"
+            />
+            <feDisplacementMap
+              in="SourceGraphic"
+              in2="noise"
+              scale="8"
+              xChannelSelector="R"
+              yChannelSelector="G"
+              result="disp"
+            />
+            <feGaussianBlur in="disp" stdDeviation="2.5" />
+          </filter>
+        </defs>
+      </svg>
+
       <div
         ref={containerRef}
         className="diorama-canvas-container"

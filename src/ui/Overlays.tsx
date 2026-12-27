@@ -32,6 +32,57 @@ export interface OverlaysProps {
   onTogglePact?: (pactId: PactId) => void;
 }
 
+/** Delicate Beatrix Potter hand-inked botanical divider rule */
+const StationeryFlourish: React.FC<{ width?: number; opacity?: number }> = ({
+  width = 164,
+  opacity = 0.42,
+}) => (
+  <svg
+    aria-hidden="true"
+    width={width}
+    height="14"
+    viewBox="0 0 164 14"
+    fill="none"
+    style={{
+      display: 'block',
+      margin: '0 auto',
+      opacity,
+      filter: 'url(#hl-ink-wobble)',
+    }}
+  >
+    <path
+      d="M4 7 C28 6.4, 52 7.4, 72 7"
+      stroke="#4b3425"
+      strokeWidth="1"
+      strokeLinecap="round"
+    />
+    <path
+      d="M92 7 C112 6.6, 136 7.5, 160 7"
+      stroke="#4b3425"
+      strokeWidth="1"
+      strokeLinecap="round"
+    />
+    <path
+      d="M82 2.2 C85.2 4.8, 85.2 9.2, 82 11.8 C78.8 9.2, 78.8 4.8, 82 2.2 Z"
+      stroke="#4b3425"
+      strokeWidth="1"
+      fill="rgba(134, 166, 118, 0.28)"
+    />
+    <path
+      d="M75.5 7 C77.5 4.8, 79 5.5, 80.2 7"
+      stroke="#4b3425"
+      strokeWidth="0.9"
+      strokeLinecap="round"
+    />
+    <path
+      d="M88.5 7 C86.5 4.8, 85 5.5, 83.8 7"
+      stroke="#4b3425"
+      strokeWidth="0.9"
+      strokeLinecap="round"
+    />
+  </svg>
+);
+
 function useModalFocusTrap(active: boolean, containerRef: React.RefObject<HTMLDivElement | null>): void {
   useEffect(() => {
     if (!active) return;
@@ -140,17 +191,19 @@ export const Overlays: React.FC<OverlaysProps> = ({
             </div>
 
             <div className="hl-charter-grid" role="group" aria-label="Starting Charter">
-              {ALL_CHARTER_IDS.map((id) => {
+              {ALL_CHARTER_IDS.map((id, idx) => {
                 const spec = CHARTER_SPECS[id];
                 const boon = spec.startingBoon ? BOON_SPECS[spec.startingBoon] : undefined;
                 const selected = snapshot.charterId === id;
                 const frameClass = CHARTER_CARD_COPY[id].frameClass;
                 const bestPact = bestStats?.charterBestPacts?.[id];
+                const tilt = [-1.1, 0.45, -0.4, 1.05][idx % 4];
                 return (
                   <button
                     key={id}
                     type="button"
                     aria-pressed={selected}
+                    style={selected ? undefined : { transform: `rotate(${tilt}deg)` }}
                     className={`hl-charter-card${selected ? ' is-selected' : ''}`}
                     onClick={() => onSelectCharter?.(id)}
                     onDoubleClick={() => {
@@ -262,8 +315,8 @@ export const Overlays: React.FC<OverlaysProps> = ({
                 className="storybook-btn storybook-btn--bell hl-play-btn hl-overlay-btn hl-title-play-btn"
               >
                 {snapshot.activePacts.length > 0
-                  ? `EMBARK · +${snapshot.activePacts.length}`
-                  : 'EMBARK'}
+                  ? `Embark · +${snapshot.activePacts.length}`
+                  : 'Embark'}
               </button>
             </div>
           </div>
@@ -301,7 +354,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
               aria-label="Play The Unfaded Wood"
               className="storybook-btn storybook-btn--bell hl-play-btn hl-overlay-btn hl-title-play-btn"
             >
-              PLAY
+              Play
             </button>
             <button
               type="button"
@@ -338,10 +391,12 @@ export const Overlays: React.FC<OverlaysProps> = ({
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
+          overflowY: 'auto',
+          overscrollBehavior: 'contain',
+          WebkitOverflowScrolling: 'touch',
           padding:
-            'max(14px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left))',
-          background: 'radial-gradient(circle at center, rgba(255, 236, 198, 0.24) 0%, rgba(52, 36, 27, 0.26) 100%)',
-          backdropFilter: 'blur(2px)',
+            'max(18px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left))',
+          background: 'radial-gradient(ellipse at center, rgba(248, 238, 218, 0.36) 0%, rgba(58, 40, 26, 0.28) 100%)',
         }}
       >
           <div
@@ -350,32 +405,34 @@ export const Overlays: React.FC<OverlaysProps> = ({
               width: mustPickBoon ? 'min(660px, 95vw)' : 'min(450px, 94vw)',
               display: 'flex',
               flexDirection: 'column',
-              gap: 13,
+              gap: 10,
             }}
           >
           <div
             style={{
               display: 'flex',
+              flexDirection: 'column',
               alignItems: 'center',
-              justifyContent: 'center',
-              gap: 9,
-              borderBottom: '1.5px dashed rgba(52, 36, 27, 0.22)',
-              paddingBottom: 10,
+              gap: 6,
+              paddingBottom: 2,
             }}
           >
-            <HearthIcon size={24} />
-            <h2
-              style={{
-                fontFamily: 'var(--font-display)',
-                fontSize: 22,
-                fontWeight: 700,
-                letterSpacing: '0.03em',
-                color: '#34241B',
-                margin: 0,
-              }}
-            >
-              Dawn of Day {nextDay}
-            </h2>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 9 }}>
+              <HearthIcon size={24} />
+              <h2
+                style={{
+                  fontFamily: 'var(--font-display)',
+                  fontSize: 22,
+                  fontWeight: 700,
+                  letterSpacing: '0.03em',
+                  color: '#34241B',
+                  margin: 0,
+                }}
+              >
+                Dawn of Day {nextDay}
+              </h2>
+            </div>
+            <StationeryFlourish width={180} opacity={0.4} />
           </div>
 
           {report ? (
@@ -474,11 +531,11 @@ export const Overlays: React.FC<OverlaysProps> = ({
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
-                  padding: '10px 14px',
-                  background: 'linear-gradient(180deg, #fff5d8 0%, #f3d696 100%)',
-                  border: '1.6px solid rgba(46, 31, 22, 0.72)',
-                  borderRadius: 'var(--radius-slip)',
-                  boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.85)',
+                  padding: '9px 12px',
+                  background: 'linear-gradient(90deg, rgba(242, 206, 126, 0.28) 0%, rgba(235, 186, 94, 0.18) 100%)',
+                  borderTop: '1px solid rgba(154, 102, 34, 0.36)',
+                  borderBottom: '1px solid rgba(154, 102, 34, 0.36)',
+                  borderRadius: 2,
                 }}
               >
                 <span style={{ fontFamily: 'var(--font-display)', fontSize: 15, fontWeight: 800, letterSpacing: '0.02em' }}>
@@ -519,20 +576,22 @@ export const Overlays: React.FC<OverlaysProps> = ({
                 Choose a Hearthlight Boon
               </div>
               <div className="hl-boon-grid">
-                {pendingBoons.map((boonId) => {
+                {pendingBoons.map((boonId, idx) => {
                   const spec = BOON_SPECS[boonId];
+                  const tilt = idx === 0 ? -1.1 : idx === 1 ? 0.35 : 1.05;
                   return (
                     <button
                       key={boonId}
                       type="button"
                       className="hl-boon-card"
+                      style={{ transform: `rotate(${tilt}deg)` }}
                       onClick={() => onPickBoon?.(boonId)}
                       aria-label={`Choose ${spec.name}: ${spec.description}`}
                     >
                       <div
                         className="hl-card-frame hl-boon-frame"
                         style={{
-                          backgroundImage: `var(--paper-grain-svg), linear-gradient(175deg, color-mix(in srgb, ${spec.accent} 34%, #fdf8ee) 0%, color-mix(in srgb, ${spec.accent} 52%, #e8d8bc) 100%)`,
+                          backgroundImage: `linear-gradient(180deg, color-mix(in srgb, ${spec.accent} 24%, transparent) 0%, color-mix(in srgb, ${spec.accent} 8%, transparent) 58%, transparent 80%)`,
                         }}
                       >
                         <div className="hl-card-art-window hl-boon-art-window">
@@ -558,24 +617,18 @@ export const Overlays: React.FC<OverlaysProps> = ({
             </div>
           )}
 
-          <button
-            type="button"
-            autoFocus={!mustPickBoon}
-            disabled={mustPickBoon}
-            data-primary-action="true"
-            onClick={onContinueFromDawn}
-            className="storybook-btn storybook-btn--amber hl-overlay-btn"
-            style={{
-              marginTop: 4,
-              padding: '12px 20px',
-              fontSize: 16,
-              letterSpacing: '0.03em',
-              width: '100%',
-              borderRadius: 'var(--radius-slip)',
-            }}
-          >
-            {mustPickBoon ? 'Choose a boon above' : `Begin Day ${nextDay}`}
-          </button>
+          <div style={{ display: 'flex', justifyContent: 'center', marginTop: 6 }}>
+            <button
+              type="button"
+              autoFocus={!mustPickBoon}
+              disabled={mustPickBoon}
+              data-primary-action="true"
+              onClick={onContinueFromDawn}
+              className="storybook-btn storybook-btn--amber hl-overlay-btn hl-modal-cta"
+            >
+              {mustPickBoon ? 'Choose a boon above' : `Begin Day ${nextDay}`}
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -615,24 +668,23 @@ export const Overlays: React.FC<OverlaysProps> = ({
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
+          overflowY: 'auto',
+          overscrollBehavior: 'contain',
+          WebkitOverflowScrolling: 'touch',
           padding:
-            'max(14px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left))',
-          background: 'radial-gradient(circle at center, rgba(255, 226, 156, 0.3) 0%, rgba(52, 36, 27, 0.34) 100%)',
-          backdropFilter: 'blur(2px)',
+            'max(18px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left))',
+          background: 'radial-gradient(ellipse at center, rgba(250, 232, 184, 0.38) 0%, rgba(58, 40, 26, 0.34) 100%)',
         }}
       >
         <div
           className="parchment-panel hl-journal-card"
           style={{
             width: 'min(470px, 94vw)',
-            padding: 8,
-            backgroundImage: 'var(--paper-grain-svg), linear-gradient(170deg, #fcf7ea 0%, #f4e2bc 58%, #e9cb92 100%)',
+            padding: 6,
           }}
         >
           <div
             style={{
-              border: '1.4px dashed rgba(114, 76, 32, 0.44)',
-              borderRadius: 'var(--radius-slip)',
               padding: '22px 24px 20px',
               display: 'flex',
               flexDirection: 'column',
@@ -650,15 +702,14 @@ export const Overlays: React.FC<OverlaysProps> = ({
             <span
               style={{
                 fontFamily: 'var(--font-display)',
-                fontSize: 11.5,
+                fontSize: 10.5,
                 fontWeight: 700,
-                letterSpacing: '0.08em',
+                letterSpacing: '0.12em',
                 textTransform: 'uppercase',
-                padding: '3px 12px',
-                borderRadius: 'var(--radius-stamp)',
-                background: 'rgba(132, 179, 164, 0.28)',
-                border: '1.3px solid rgba(73, 114, 101, 0.65)',
-                color: '#26473e',
+                padding: '2px 8px',
+                borderTop: '1px solid rgba(73, 114, 101, 0.45)',
+                borderBottom: '1px solid rgba(73, 114, 101, 0.45)',
+                color: '#34584c',
               }}
             >
               {victoryMeta.badge}
@@ -680,6 +731,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
             <p style={{ fontFamily: 'var(--font-hand)', fontSize: 19, color: '#578275', lineHeight: 1.2, margin: 0 }}>
               {victoryMeta.subtitle}
             </p>
+            <StationeryFlourish width={168} opacity={0.44} />
 
             <div style={{ width: '100%', textAlign: 'left', marginTop: 2 }}>
               <div className="hl-ledger-row">
@@ -733,9 +785,9 @@ export const Overlays: React.FC<OverlaysProps> = ({
                   justifyContent: 'space-around',
                   gap: 8,
                   padding: '6px 10px',
-                  borderRadius: 12,
                   background: 'rgba(132, 179, 164, 0.14)',
-                  border: '1px solid rgba(52, 36, 27, 0.24)',
+                  border: '1px solid rgba(58, 38, 26, 0.2)',
+                  borderRadius: 'var(--radius-slip)',
                   fontSize: 12,
                   color: '#34241B',
                 }}
@@ -746,22 +798,15 @@ export const Overlays: React.FC<OverlaysProps> = ({
               </div>
             )}
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 7, width: '100%', marginTop: 6 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 9, width: '100%', marginTop: 8 }}>
               <button
                 type="button"
                 autoFocus
                 data-primary-action="true"
                 onClick={onRestart}
-                className="storybook-btn storybook-btn--bell hl-overlay-btn"
-                style={{
-                  width: '100%',
-                  padding: '12px 20px',
-                  fontSize: 16,
-                  letterSpacing: '0.06em',
-                  borderRadius: 'var(--radius-slip)',
-                }}
+                className="storybook-btn storybook-btn--bell hl-overlay-btn hl-modal-cta"
               >
-                PLAY AGAIN
+                Play Again
               </button>
               {onContinueEndless && (
                 <button
@@ -769,14 +814,12 @@ export const Overlays: React.FC<OverlaysProps> = ({
                   onClick={onContinueEndless}
                   className="storybook-btn hl-journal-btn hl-overlay-btn"
                   style={{
-                    width: '100%',
-                    padding: '10px 20px',
-                    fontSize: 14,
-                    letterSpacing: '0.04em',
-                    borderRadius: 'var(--radius-slip)',
+                    padding: '9px 24px',
+                    fontSize: 13.5,
+                    letterSpacing: '0.03em',
                   }}
                 >
-                  CONTINUE ENDLESS
+                  Continue Endless
                 </button>
               )}
             </div>
@@ -800,25 +843,23 @@ export const Overlays: React.FC<OverlaysProps> = ({
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
+        overflowY: 'auto',
+        overscrollBehavior: 'contain',
+        WebkitOverflowScrolling: 'touch',
         padding:
-          'max(14px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left))',
-        background: 'radial-gradient(circle at center, rgba(38, 38, 61, 0.34) 0%, rgba(20, 20, 36, 0.54) 100%)',
-        backdropFilter: 'blur(2px)',
+          'max(18px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left))',
+        background: 'radial-gradient(ellipse at center, rgba(42, 36, 56, 0.42) 0%, rgba(22, 18, 32, 0.58) 100%)',
       }}
     >
       <div
         className="parchment-panel hl-journal-card"
         style={{
           width: 'min(450px, 94vw)',
-          padding: 8,
-          borderColor: '#26263D',
-          backgroundImage: 'var(--paper-grain-svg), linear-gradient(175deg, #f3ede2 0%, #e4d9c8 100%)',
+          padding: 6,
         }}
       >
         <div
           style={{
-            border: '1.4px dashed rgba(38, 38, 61, 0.36)',
-            borderRadius: 'var(--radius-slip)',
             padding: '22px 24px 20px',
             display: 'flex',
             flexDirection: 'column',
@@ -843,6 +884,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
           >
             The Hearth Flickered Out
           </h2>
+          <StationeryFlourish width={156} opacity={0.34} />
 
           <div style={{ width: '100%', textAlign: 'left' }}>
             <div className="hl-ledger-row">
@@ -874,8 +916,8 @@ export const Overlays: React.FC<OverlaysProps> = ({
               fontStyle: 'italic',
               lineHeight: 1.35,
               color: '#463C4E',
-              background: 'rgba(38, 38, 61, 0.08)',
-              borderRadius: 12,
+              background: 'rgba(38, 38, 61, 0.06)',
+              borderRadius: 'var(--radius-slip)',
               padding: '7px 12px',
               margin: 0,
             }}
@@ -888,17 +930,10 @@ export const Overlays: React.FC<OverlaysProps> = ({
             autoFocus
             data-primary-action="true"
             onClick={onRestart}
-            className="storybook-btn storybook-btn--bell hl-overlay-btn"
-            style={{
-              marginTop: 4,
-              width: '100%',
-              padding: '12px 20px',
-              fontSize: 16,
-              letterSpacing: '0.06em',
-              borderRadius: 'var(--radius-slip)',
-            }}
+            className="storybook-btn storybook-btn--bell hl-overlay-btn hl-modal-cta"
+            style={{ marginTop: 6 }}
           >
-            TRY AGAIN
+            Try Again
           </button>
         </div>
       </div>
