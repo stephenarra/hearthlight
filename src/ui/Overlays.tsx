@@ -78,129 +78,37 @@ export const Overlays: React.FC<OverlaysProps> = ({
     return null;
   }
 
-  /* ==================== FRAMELESS TITLE OVERLAY ==================== */
+  /* ==================== FRAMELESS STORYBOOK TITLE ==================== */
   if (snapshot.phase === 'TITLE') {
     return (
       <div
         role="dialog"
         aria-label="Hearthlight Title Screen"
-        style={{
-          position: 'fixed',
-          inset: 0,
-          pointerEvents: 'none',
-          zIndex: 30,
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          padding:
-            'max(24px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) max(22px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left))',
-        }}
+        className="hl-title-overlay"
       >
-        <div
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            gap: 10,
-            animation: 'slowFloat 4.6s ease-in-out infinite',
-          }}
-        >
-          <div className="hl-title-banner">
-            <HearthIcon size={30} />
-            <h1
-              style={{
-                fontFamily: 'var(--font-display)',
-                fontSize: 'clamp(28px, 5vw, 46px)',
-                fontWeight: 700,
-                letterSpacing: '0.06em',
-                color: '#34241B',
-                textShadow: '0 1px 0 rgba(255, 250, 238, 0.92)',
-                lineHeight: 1,
-                margin: 0,
-              }}
-            >
-              HEARTHLIGHT
-            </h1>
-            <HearthIcon size={30} />
+        <div className="hl-title-crest">
+          <div className="hl-title-ornament" aria-hidden="true">
+            <span className="hl-title-rule" />
+            <HearthIcon size={34} />
+            <span className="hl-title-rule is-right" />
           </div>
-
-          <p
-            style={{
-              maxWidth: 460,
-              textAlign: 'center',
-              fontFamily: 'var(--font-hand)',
-              fontSize: 'clamp(19px, 2.4vw, 24px)',
-              fontWeight: 600,
-              color: '#34241B',
-              background: 'rgba(248, 242, 231, 0.78)',
-              border: '1.4px solid rgba(52, 36, 27, 0.42)',
-              borderRadius: 999,
-              padding: '4px 20px',
-              boxShadow: '0 4px 14px rgba(52, 36, 27, 0.1)',
-              backdropFilter: 'blur(3px)',
-            }}
-          >
+          <h1 className="hl-title-wordmark">HEARTHLIGHT</h1>
+          <p className="hl-title-tagline">
             Push back the sepia wilds, light the lanterns, guard the Hearth.
           </p>
         </div>
 
-        <div
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            gap: 10,
-          }}
-        >
+        <div className="hl-title-actions">
           <button
             type="button"
             autoFocus
             data-primary-action="true"
             onClick={onStartGame}
             aria-label="Play Hearthlight"
-            className="storybook-btn storybook-btn--bell hl-play-btn hl-overlay-btn"
-            style={{
-              pointerEvents: 'auto',
-              padding: '13px 54px',
-              fontSize: 20,
-              letterSpacing: '0.1em',
-              borderRadius: 999,
-            }}
+            className="storybook-btn storybook-btn--bell hl-play-btn hl-overlay-btn hl-title-play-btn"
           >
             PLAY
           </button>
-
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 7,
-              flexWrap: 'wrap',
-              justifyContent: 'center',
-            }}
-          >
-            {['Place Tiles', 'Light Landmarks', '0.2x Slow-Mo Tactics'].map((label) => (
-              <span
-                key={label}
-                style={{
-                  fontFamily: 'var(--font-display)',
-                  fontSize: 11,
-                  fontWeight: 600,
-                  letterSpacing: '0.02em',
-                  color: '#34241B',
-                  background: 'rgba(248, 242, 231, 0.84)',
-                  border: '1.4px solid rgba(52, 36, 27, 0.46)',
-                  borderRadius: 999,
-                  padding: '4px 12px',
-                  boxShadow: '0 2px 6px rgba(52, 36, 27, 0.1)',
-                  backdropFilter: 'blur(2px)',
-                }}
-              >
-                {label}
-              </span>
-            ))}
-          </div>
         </div>
       </div>
     );

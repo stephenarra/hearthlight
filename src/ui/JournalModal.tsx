@@ -172,7 +172,7 @@ export const JournalModal: React.FC<JournalModalProps> = ({
             onClick={onClose}
             aria-label="Close Field Guide"
             autoFocus
-            style={{ width: 34, height: 34, fontSize: 15, borderRadius: '50%' }}
+            style={{ width: 34, height: 34, fontSize: 15 }}
           >
             ✕
           </button>
