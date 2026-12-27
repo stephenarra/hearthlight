@@ -43,28 +43,28 @@ const SYNERGY_ENTRIES = [
     name: 'Irrigated Patch',
     tag: '+1 Berry / Dawn',
     rule: 'Place a Berry Patch adjacent to a Creek tile.',
-    accent: '#4F9DA6',
+    accent: '#578275',
   },
   {
     id: 'choke_bramble',
     name: 'Choke Bramble',
     tag: '50% Slow',
     rule: 'Place a Bramble Hedge adjacent to a Bridge or Cobble Path.',
-    accent: '#5B803A',
+    accent: '#7E9A54',
   },
   {
     id: 'high_watch_belfry',
     name: 'High Watch',
     tag: '+0.5 Range',
     rule: 'Place a Squirrel Belfry on elevated ground.',
-    accent: '#C97B32',
+    accent: '#D47D44',
   },
   {
     id: 'lantern_chain',
     name: 'Landmark Link',
     tag: 'Instant Activation',
     rule: 'Place a Lantern Post within tether range of a dormant Landmark.',
-    accent: '#E8A838',
+    accent: '#D99B3C',
   },
 ];
 
@@ -144,7 +144,20 @@ export const JournalModal: React.FC<JournalModalProps> = ({
         {/* Book Header */}
         <div className="hl-fg-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <JournalIcon size={24} />
+            <span
+              className="hl-journal-btn"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                width: 38,
+                height: 38,
+                flexShrink: 0,
+              }}
+              aria-hidden="true"
+            >
+              <JournalIcon size={22} />
+            </span>
             <div>
               <h2 className="hl-fg-title">Field Guide &amp; Almanac</h2>
               <span className="hl-fg-sub">
@@ -159,7 +172,7 @@ export const JournalModal: React.FC<JournalModalProps> = ({
             onClick={onClose}
             aria-label="Close Field Guide"
             autoFocus
-            style={{ width: 32, height: 32, fontSize: 16 }}
+            style={{ width: 34, height: 34, fontSize: 15, borderRadius: '50%' }}
           >
             ✕
           </button>

@@ -135,6 +135,217 @@ const MAX_SMOKE = 18;
 const MAX_EMBERS = 18;
 const MAX_SPARKS = 64;
 const ACORN_TRAIL_BEADS = 6;
+const INK_SPLATTER_PALETTE = ['#261E30', '#261E30', '#4D3661', '#4D3661', '#F8F2E7'];
+
+function createWatercolorBloomTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+  ctx.clearRect(0, 0, size, size);
+
+  // Build organic wobbly wet-edge contour using layered low-frequency harmonics
+  const pts = 72;
+  const wobble = (a: number, amp: number, seed: number) =>
+    1 +
+    amp * (0.55 * Math.sin(a * 3 + seed) + 0.3 * Math.cos(a * 5 - seed * 1.4) + 0.15 * Math.sin(a * 9 + seed * 2.1));
+
+  // Feathered soft inner wash
+  const washGrad = ctx.createRadialGradient(cx, cy, size * 0.12, cx, cy, size * 0.48);
+  washGrad.addColorStop(0.0, 'rgba(255, 255, 255, 0.0)');
+  washGrad.addColorStop(0.55, 'rgba(255, 255, 255, 0.10)');
+  washGrad.addColorStop(0.76, 'rgba(255, 255, 255, 0.38)');
+  washGrad.addColorStop(0.86, 'rgba(255, 255, 255, 0.72)');
+  washGrad.addColorStop(0.93, 'rgba(255, 255, 255, 0.24)');
+  washGrad.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
+
+  ctx.save();
+  ctx.beginPath();
+  for (let i = 0; i <= pts; i++) {
+    const a = (i / pts) * Math.PI * 2;
+    const r = size * 0.46 * wobble(a, 0.055, 0.7);
+    const x = cx + Math.cos(a) * r;
+    const y = cy + Math.sin(a) * r;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+  ctx.fillStyle = washGrad;
+  ctx.fill();
+
+  // Subtle darker capillary pigment rim
+  ctx.beginPath();
+  for (let i = 0; i <= pts; i++) {
+    const a = (i / pts) * Math.PI * 2;
+    const r = size * 0.415 * wobble(a, 0.048, 1.3);
+    const x = cx + Math.cos(a) * r;
+    const y = cy + Math.sin(a) * r;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+  ctx.stroke();
+
+  // Delicate secondary feather rim
+  ctx.beginPath();
+  for (let i = 0; i <= pts; i++) {
+    const a = (i / pts) * Math.PI * 2;
+    const r = size * 0.37 * wobble(a, 0.06, 2.9);
+    const x = cx + Math.cos(a) * r;
+    const y = cy + Math.sin(a) * r;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+  ctx.stroke();
+  ctx.restore();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  return tex;
+}
+
+function createPlacementBrushTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+  ctx.clearRect(0, 0, size, size);
+
+  const pts = 64;
+  const wobble = (a: number, amp: number, seed: number) =>
+    1 +
+    amp * (0.5 * Math.sin(a * 4 + seed) + 0.3 * Math.cos(a * 7 - seed * 1.2) + 0.2 * Math.sin(a * 11 + seed * 0.6));
+
+  // Feathered watercolor dab interior
+  const grad = ctx.createRadialGradient(cx, cy, size * 0.06, cx, cy, size * 0.45);
+  grad.addColorStop(0.0, 'rgba(255, 255, 255, 0.42)');
+  grad.addColorStop(0.62, 'rgba(255, 255, 255, 0.34)');
+  grad.addColorStop(0.82, 'rgba(255, 255, 255, 0.58)');
+  grad.addColorStop(0.94, 'rgba(255, 255, 255, 0.14)');
+  grad.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
+
+  ctx.beginPath();
+  for (let i = 0; i <= pts; i++) {
+    const a = (i / pts) * Math.PI * 2;
+    const r = size * 0.44 * wobble(a, 0.045, 0.5);
+    const x = cx + Math.cos(a) * r;
+    const y = cy + Math.sin(a) * r;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  // Subtle darker capillary pigment rim (tinted white so vertex/material color drives tint)
+  ctx.beginPath();
+  for (let i = 0; i <= pts; i++) {
+    const a = (i / pts) * Math.PI * 2;
+    const r = size * 0.405 * wobble(a, 0.04, 1.8);
+    const x = cx + Math.cos(a) * r;
+    const y = cy + Math.sin(a) * r;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+  ctx.lineWidth = 4.5;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.82)';
+  ctx.stroke();
+
+  // Fine dashed compass circle inside the wash
+  ctx.save();
+  ctx.setLineDash([10, 8]);
+  ctx.beginPath();
+  ctx.arc(cx, cy, size * 0.34, 0, Math.PI * 2);
+  ctx.lineWidth = 2.6;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+  ctx.stroke();
+  ctx.restore();
+
+  // Delicate compass tick marks at N/E/S/W
+  ctx.lineWidth = 2.6;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)';
+  for (let k = 0; k < 4; k++) {
+    const a = (k * Math.PI) / 2;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * size * 0.30, cy + Math.sin(a) * size * 0.30);
+    ctx.lineTo(cx + Math.cos(a) * size * 0.38, cy + Math.sin(a) * size * 0.38);
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  return tex;
+}
+
+function createSoftWashDiscTexture(): THREE.CanvasTexture {
+  const size = 192;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+  const grad = ctx.createRadialGradient(cx, cy, size * 0.05, cx, cy, size * 0.49);
+  grad.addColorStop(0.0, 'rgba(255, 255, 255, 0.35)');
+  grad.addColorStop(0.72, 'rgba(255, 255, 255, 0.24)');
+  grad.addColorStop(0.92, 'rgba(255, 255, 255, 0.55)');
+  grad.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.minFilter = THREE.LinearFilter;
+  return tex;
+}
+
+function createSmokeDabTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+  // Soft layered cotton watercolor puffs
+  const blobs = [
+    { x: 0, y: 0, r: 0.44, a: 0.68 },
+    { x: -0.14, y: 0.08, r: 0.32, a: 0.42 },
+    { x: 0.16, y: -0.06, r: 0.3, a: 0.38 },
+  ];
+  for (const b of blobs) {
+    const bx = cx + b.x * size;
+    const by = cy + b.y * size;
+    const br = b.r * size;
+    const g = ctx.createRadialGradient(bx, by, br * 0.1, bx, by, br);
+    g.addColorStop(0.0, `rgba(255, 255, 255, ${b.a})`);
+    g.addColorStop(0.62, `rgba(255, 255, 255, ${b.a * 0.55})`);
+    g.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(bx, by, br, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.minFilter = THREE.LinearFilter;
+  return tex;
+}
 
 export class EffectsManager {
   public readonly group = new THREE.Group();
@@ -153,7 +364,7 @@ export class EffectsManager {
   private projectilePool: ProjectilePoolEntry[] = [];
   private rings: RingEffect[] = [];
   private floatingTexts: FloatingTextItem[] = [];
-  private smokePuffs: Array<{ mesh: THREE.Mesh; age: number; life: number; driftX: number; driftZ: number }> = [];
+  private smokePuffs: Array<{ sprite: THREE.Sprite; age: number; life: number; driftX: number; driftZ: number }> = [];
   private smokeSpawnAccum = 0;
   private embers: EmberItem[] = [];
   private emberSpawnAccum = 0;
@@ -173,8 +384,8 @@ export class EffectsManager {
 
   // Shared tiny geometries for burst particles / projectiles
   private sparkGeo = new THREE.OctahedronGeometry(0.055, 0);
-  private smokeGeo = new THREE.SphereGeometry(0.085, 7, 6);
-  private emberGeo = new THREE.OctahedronGeometry(0.024, 0);
+  private bloomRingGeo = new THREE.PlaneGeometry(2.0, 2.0);
+  private emberGeo = new THREE.OctahedronGeometry(0.025, 0);
   private fireflyGeo = new THREE.SphereGeometry(0.032, 6, 5);
   private pollenGeo = new THREE.SphereGeometry(0.028, 5, 4);
   private berryOrbGeo = new THREE.SphereGeometry(0.075, 8, 7);
@@ -183,17 +394,23 @@ export class EffectsManager {
   private acornCapGeo = new THREE.CylinderGeometry(0.072, 0.052, 0.04, 7);
   private trailBeadGeo = new THREE.SphereGeometry(0.026, 5, 4);
 
+  // Cached watercolor brush textures
+  private bloomTex = createWatercolorBloomTexture();
+  private placementBrushTex = createPlacementBrushTexture();
+  private washDiscTex = createSoftWashDiscTexture();
+  private smokeDabTex = createSmokeDabTexture();
+
   private acornBodyMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#8F5A2B') });
   private acornCapMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#4B3019') });
   private trailBeadMats: THREE.MeshBasicMaterial[] = [];
   private emberMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color('#FFC663'),
+    color: new THREE.Color('#FFC65A'),
     transparent: true,
-    opacity: 0.9,
+    opacity: 0.92,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
-  private ropeMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(PALETTE.inkBrown) });
+  private ropeMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#34241B') });
   private fireflyMat = new THREE.MeshBasicMaterial({
     color: new THREE.Color('#FFD985'),
     transparent: true,
@@ -243,25 +460,29 @@ export class EffectsManager {
       this.textLayer
     );
 
-    // Build reusable placement ghost
-    const gGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(0.94, 0.06, 0.94));
+    this.bloomRingGeo.rotateX(-Math.PI * 0.5);
+
+    // Build reusable watercolor brush-dab placement ghost
+    const gGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(0.92, 0.03, 0.92));
     this.ghostOutline = new THREE.LineSegments(
       gGeo,
-      new THREE.LineBasicMaterial({ color: new THREE.Color(PALETTE.validGreen), transparent: true, opacity: 0.95 })
+      new THREE.LineBasicMaterial({ color: new THREE.Color('#6DA35D'), transparent: true, opacity: 0.32 })
     );
+    this.ghostOutline.visible = false;
     this.ghostOutline.raycast = () => {};
-    this.ghostFill = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.92, 0.92),
-      new THREE.MeshBasicMaterial({
-        color: new THREE.Color(PALETTE.validGreen),
-        transparent: true,
-        opacity: 0.24,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      })
-    );
+    const ghostFillMat = new THREE.MeshBasicMaterial({
+      map: this.placementBrushTex,
+      color: new THREE.Color('#6DA35D'),
+      transparent: true,
+      opacity: 0.72,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    ghostFillMat.userData.sharedTexture = true;
+    this.ghostFill = new THREE.Mesh(new THREE.PlaneGeometry(1.18, 1.18), ghostFillMat);
     this.ghostFill.rotation.x = -Math.PI * 0.5;
-    this.ghostFill.position.y = 0.005;
+    this.ghostFill.position.y = 0.01;
+    this.ghostFill.userData.sharedTexture = true;
     this.ghostFill.raycast = () => {};
     this.ghostGroup.add(this.ghostOutline, this.ghostFill);
     this.ghostGroup.visible = false;
@@ -269,19 +490,20 @@ export class EffectsManager {
     this.radiusRingGroup.visible = false;
     this.previewTetherGroup.visible = false;
 
-    // Soft cream/gold move ring when hovering with a squad selected
-    this.moveHoverRing = new THREE.Mesh(
-      new THREE.RingGeometry(0.32, 0.42, 24),
-      new THREE.MeshBasicMaterial({
-        color: new THREE.Color('#FFF1C9'),
-        transparent: true,
-        opacity: 0.72,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      })
-    );
+    // Soft painted watercolor move ring when hovering with a squad selected
+    const moveRingMat = new THREE.MeshBasicMaterial({
+      map: this.bloomTex,
+      color: new THREE.Color('#FFE8B0'),
+      transparent: true,
+      opacity: 0.78,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    moveRingMat.userData.sharedTexture = true;
+    this.moveHoverRing = new THREE.Mesh(new THREE.PlaneGeometry(0.96, 0.96), moveRingMat);
     this.moveHoverRing.rotation.x = -Math.PI * 0.5;
     this.moveHoverRing.visible = false;
+    this.moveHoverRing.userData.sharedTexture = true;
     this.moveHoverRing.raycast = () => {};
 
     this.previewLayer.add(
@@ -412,10 +634,10 @@ export class EffectsManager {
         const glowColor = edge.isLit
           ? nightFactor > 0.3
             ? '#FFB85C'
-            : '#FFF1C9'
+            : '#FFE39C'
           : '#7B746B';
         vis.bulbMat.color.set(glowColor);
-        vis.bulbMat.opacity = edge.isLit ? 0.96 : 0.45;
+        vis.bulbMat.opacity = edge.isLit ? 0.95 : 0.45;
 
         const haloStrength = edge.isLit ? 0.14 + nightFactor * 0.44 : 0.0;
         for (let i = 0; i < vis.bulbs.length; i++) {
@@ -469,7 +691,7 @@ export class EffectsManager {
     group.add(ropeMesh);
 
     const bulbMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color('#FFF1C9'),
+      color: new THREE.Color('#FFE39C'),
       transparent: true,
       opacity: 0.95,
     });
@@ -801,7 +1023,7 @@ export class EffectsManager {
     pos: GridPos | null,
     cardTileId: CardTileKind | null,
     valid: boolean,
-    _willAutoBridge: boolean,
+    willAutoBridge: boolean,
     grid: TileNode[][],
     time: number,
     tetherRange = TETHER_RANGE,
@@ -818,7 +1040,7 @@ export class EffectsManager {
 
     const w = gridToWorld(pos.x, pos.y);
     const y = this.getTileTopY(grid, pos.x, pos.y) + 0.04;
-    const colorHex = valid ? PALETTE.validGreen : PALETTE.invalidRed;
+    const colorHex = valid ? (willAutoBridge ? '#6AA4B0' : '#6DA35D') : '#C24B4A';
 
     this.ghostGroup.visible = true;
     this.ghostGroup.position.set(w.x, y, w.z);
@@ -826,31 +1048,36 @@ export class EffectsManager {
     const fillMat = this.ghostFill.material as THREE.MeshBasicMaterial;
     outlineMat.color.set(colorHex);
     fillMat.color.set(colorHex);
-    fillMat.opacity = (valid ? 0.34 : 0.36) + Math.sin(time * 6.0) * 0.08;
+    fillMat.opacity = (valid ? 0.68 : 0.72) + Math.sin(time * 5.0) * 0.1;
+    this.ghostFill.rotation.z = Math.sin(time * 0.9) * 0.05;
 
     const lmKey = previewLinks?.wouldLightLandmarks?.join(',') ?? '';
-    const key = `${pos.x},${pos.y}|${cardTileId}|${valid ? 1 : 0}|${tetherRange.toFixed(2)}|${lmKey}`;
+    const key = `${pos.x},${pos.y}|${cardTileId}|${valid ? 1 : 0}|${willAutoBridge ? 1 : 0}|${tetherRange.toFixed(2)}|${lmKey}`;
     if (key !== this.lastPreviewKey) {
       this.lastPreviewKey = key;
       this.previewPulseMats = [];
       this.clearGroup(this.radiusRingGroup);
       this.clearGroup(this.previewTetherGroup);
 
-      // Radius ring for Lantern Post or Squirrel Belfry — bolder golden dashed ring + warm amber fill
+      // Radius ring for Lantern Post or Squirrel Belfry — soft watercolor wash + dashed compass ring
       if (cardTileId === 'lantern_post' || cardTileId === 'squirrel_belfry') {
         const radius = cardTileId === 'lantern_post' ? LANTERN_LIGHT_RADIUS : BELFRY_RANGE;
+        const fillDiscMat = new THREE.MeshBasicMaterial({
+          map: this.washDiscTex,
+          color: new THREE.Color(valid ? '#FFB85C' : '#C24B4A'),
+          transparent: true,
+          opacity: valid ? 0.28 : 0.22,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        });
+        fillDiscMat.userData.sharedTexture = true;
         const fillDisc = new THREE.Mesh(
-          new THREE.CircleGeometry(radius, 48),
-          new THREE.MeshBasicMaterial({
-            color: new THREE.Color(valid ? '#F2C14E' : PALETTE.invalidRed),
-            transparent: true,
-            opacity: valid ? 0.12 : 0.1,
-            side: THREE.DoubleSide,
-            depthWrite: false,
-          })
+          new THREE.PlaneGeometry(radius * 2.04, radius * 2.04),
+          fillDiscMat
         );
         fillDisc.rotation.x = -Math.PI * 0.5;
         fillDisc.position.y = -0.02;
+        fillDisc.userData.sharedTexture = true;
         fillDisc.raycast = () => {};
         this.radiusRingGroup.add(fillDisc);
 
@@ -1225,24 +1452,27 @@ export class EffectsManager {
     lights: LightSource[],
     cottageSmokeAnchors?: THREE.Vector3[]
   ): void {
-    // 1. Hearth chimney smoke puffs
+    // 1. Hearth chimney smoke puffs (soft cotton watercolor dabs)
     if (hearthSmokeAnchor) {
       this.smokeSpawnAccum += realDt;
       if (this.smokeSpawnAccum >= 0.42 && this.smokePuffs.length < MAX_SMOKE) {
         this.smokeSpawnAccum = 0;
-        const mat = new THREE.MeshBasicMaterial({
-          color: new THREE.Color(nightFactor > 0.5 ? '#B8B0C2' : '#EFE7D8'),
+        const mat = new THREE.SpriteMaterial({
+          map: this.smokeDabTex,
+          color: new THREE.Color(nightFactor > 0.5 ? '#C4BCD0' : '#F8F2E7'),
           transparent: true,
-          opacity: 0.42,
+          opacity: 0.48,
           depthWrite: false,
         });
-        const puff = new THREE.Mesh(this.smokeGeo, mat);
+        mat.userData.sharedTexture = true;
+        const puff = new THREE.Sprite(mat);
         puff.position.copy(hearthSmokeAnchor);
-        puff.userData.sharedGeometry = true;
+        puff.scale.setScalar(0.24);
+        puff.userData.sharedTexture = true;
         puff.raycast = () => {};
         this.ambientLayer.add(puff);
         this.smokePuffs.push({
-          mesh: puff,
+          sprite: puff,
           age: 0,
           life: 2.6 + Math.random() * 0.7,
           driftX: 0.14 + Math.random() * 0.12,
@@ -1257,20 +1487,22 @@ export class EffectsManager {
       if (this.cottageSmokeAccum >= 0.95 && this.smokePuffs.length < MAX_SMOKE) {
         this.cottageSmokeAccum = 0;
         const anchor = cottageSmokeAnchors[Math.floor(Math.random() * cottageSmokeAnchors.length)];
-        const mat = new THREE.MeshBasicMaterial({
-          color: new THREE.Color(nightFactor > 0.5 ? '#ABA4B8' : '#F4ECE0'),
+        const mat = new THREE.SpriteMaterial({
+          map: this.smokeDabTex,
+          color: new THREE.Color(nightFactor > 0.5 ? '#B6AEC4' : '#F5EDE0'),
           transparent: true,
-          opacity: 0.28,
+          opacity: 0.34,
           depthWrite: false,
         });
-        const puff = new THREE.Mesh(this.smokeGeo, mat);
+        mat.userData.sharedTexture = true;
+        const puff = new THREE.Sprite(mat);
         puff.position.copy(anchor);
-        puff.scale.setScalar(0.55);
-        puff.userData.sharedGeometry = true;
+        puff.scale.setScalar(0.18);
+        puff.userData.sharedTexture = true;
         puff.raycast = () => {};
         this.ambientLayer.add(puff);
         this.smokePuffs.push({
-          mesh: puff,
+          sprite: puff,
           age: 0,
           life: 2.2 + Math.random() * 0.6,
           driftX: 0.11 + Math.random() * 0.08,
@@ -1283,17 +1515,17 @@ export class EffectsManager {
       const s = this.smokePuffs[i];
       s.age += realDt;
       if (s.age >= s.life) {
-        this.ambientLayer.remove(s.mesh);
-        (s.mesh.material as THREE.Material).dispose();
+        this.ambientLayer.remove(s.sprite);
+        (s.sprite.material as THREE.Material).dispose();
         this.smokePuffs.splice(i, 1);
         continue;
       }
       const p = s.age / s.life;
-      s.mesh.position.y += realDt * 0.46;
-      s.mesh.position.x += realDt * s.driftX;
-      s.mesh.position.z += realDt * s.driftZ;
-      s.mesh.scale.setScalar(0.65 + p * 1.65);
-      (s.mesh.material as THREE.MeshBasicMaterial).opacity = 0.42 * (1 - p);
+      s.sprite.position.y += realDt * 0.46;
+      s.sprite.position.x += realDt * s.driftX;
+      s.sprite.position.z += realDt * s.driftZ;
+      s.sprite.scale.setScalar(0.22 + p * 0.46);
+      (s.sprite.material as THREE.SpriteMaterial).opacity = 0.46 * (1 - p);
     }
 
     // 1b. Gentle rising golden Hearth embers (more vivid at night)
@@ -1454,13 +1686,12 @@ export class EffectsManager {
       p.mesh.scale.setScalar(p.startScale + (p.endScale - p.startScale) * t);
     }
 
-    // 4. Expanding ring effects
+    // 4. Expanding wet-edge watercolor bloom ring effects (shared geo + texture)
     for (let i = this.rings.length - 1; i >= 0; i--) {
       const r = this.rings[i];
       r.age += realDt;
       if (r.age >= r.life) {
         this.particleLayer.remove(r.mesh);
-        r.mesh.geometry.dispose();
         (r.mesh.material as THREE.Material).dispose();
         this.rings.splice(i, 1);
         continue;
@@ -1468,7 +1699,7 @@ export class EffectsManager {
       const t = r.age / r.life;
       const ease = 1 - Math.pow(1 - t, 3);
       r.mesh.scale.setScalar(r.startScale + (r.endScale - r.startScale) * ease);
-      (r.mesh.material as THREE.MeshBasicMaterial).opacity = 0.85 * (1 - t);
+      (r.mesh.material as THREE.MeshBasicMaterial).opacity = 0.88 * Math.pow(1 - t, 1.15);
     }
 
     // 5. Floating canvas-sprite text
@@ -1494,20 +1725,23 @@ export class EffectsManager {
 
   public spawnBloomRing(gridPos: GridPos, radius: number, color = PALETTE.amberGlow): void {
     const w = gridToWorld(gridPos.x, gridPos.y);
-    const geo = new THREE.RingGeometry(0.75, 1.0, 32);
-    geo.rotateX(-Math.PI * 0.5);
     const mat = new THREE.MeshBasicMaterial({
+      map: this.bloomTex,
       color: new THREE.Color(color),
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.88,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.set(w.x, 0.22, w.z);
+    mat.userData.sharedTexture = true;
+    const mesh = new THREE.Mesh(this.bloomRingGeo, mat);
+    mesh.position.set(w.x, 0.22 + (this.rings.length % 5) * 0.004, w.z);
+    mesh.rotation.y = Math.random() * Math.PI * 2;
+    mesh.userData.sharedGeometry = true;
+    mesh.userData.sharedTexture = true;
     mesh.raycast = () => {};
     this.particleLayer.add(mesh);
-    this.rings.push({ mesh, age: 0, life: 0.65, startScale: 0.25, endScale: Math.max(1.0, radius) });
+    this.rings.push({ mesh, age: 0, life: 0.72, startScale: 0.25, endScale: Math.max(1.0, radius) });
   }
 
   public spawnSplashRing(gridPos: GridPos): void {
@@ -1644,13 +1878,19 @@ export class EffectsManager {
     return mat;
   }
 
-  public spawnHitSparks(pos: { x: number; y: number; z: number }, color = '#FFE6A8', count = 7): void {
-    const mat = this.getSparkMaterial(color);
+  public spawnHitSparks(
+    pos: { x: number; y: number; z: number },
+    color = '#FFE6A8',
+    count = 7,
+    palette?: string[]
+  ): void {
     for (let i = 0; i < count; i++) {
       if (this.particles.length >= MAX_SPARKS) {
         const oldest = this.particles.shift();
         if (oldest) this.particleLayer.remove(oldest.mesh);
       }
+      const pick = palette && palette.length > 0 ? palette[i % palette.length] : color;
+      const mat = this.getSparkMaterial(pick);
       const mesh = new THREE.Mesh(this.sparkGeo, mat);
       mesh.position.set(pos.x, pos.y, pos.z);
       mesh.userData.sharedGeometry = true;
@@ -1671,20 +1911,38 @@ export class EffectsManager {
     }
   }
 
+  public spawnInkSplatter(pos: { x: number; y: number; z: number }, count = 9): void {
+    this.spawnHitSparks(pos, '#261E30', count, INK_SPLATTER_PALETTE);
+  }
+
   public spawnFloatingText(pos: { x: number; y: number; z: number }, text: string, color = '#FFF1C9'): void {
     const canvas = document.createElement('canvas');
-    canvas.width = 256;
-    canvas.height = 64;
+    canvas.width = 288;
+    canvas.height = 76;
     const ctx = canvas.getContext('2d')!;
-    ctx.clearRect(0, 0, 256, 64);
-    ctx.font = 'bold 34px Georgia, serif';
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.font = '700 42px "Caveat", "Crimson Pro", Georgia, serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.lineWidth = 7;
-    ctx.strokeStyle = '#2B1E16';
-    ctx.strokeText(text, 128, 32);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    // Soft bright cream paper halo so handwritten text sings against both twilight & wash
+    ctx.save();
+    ctx.shadowColor = '#FFF6E3';
+    ctx.shadowBlur = 10;
+    ctx.lineWidth = 9;
+    ctx.strokeStyle = 'rgba(255, 246, 227, 0.82)';
+    ctx.strokeText(text, canvas.width * 0.5, canvas.height * 0.52);
+    ctx.restore();
+
+    // Warm walnut-sepia ink stroke
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = '#34241B';
+    ctx.strokeText(text, canvas.width * 0.5, canvas.height * 0.52);
+
     ctx.fillStyle = color;
-    ctx.fillText(text, 128, 32);
+    ctx.fillText(text, canvas.width * 0.5, canvas.height * 0.52);
 
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.NoColorSpace;
@@ -1697,7 +1955,7 @@ export class EffectsManager {
     });
     const sprite = new THREE.Sprite(mat);
     sprite.position.set(pos.x, pos.y, pos.z);
-    sprite.scale.set(1.65, 0.42, 1);
+    sprite.scale.set(1.88, 0.5, 1);
     sprite.renderOrder = 40;
     sprite.raycast = () => {};
     this.textLayer.add(sprite);
@@ -1706,7 +1964,7 @@ export class EffectsManager {
       sprite,
       texture,
       age: 0,
-      life: 1.1,
+      life: 1.15,
       velY: 0.85,
     });
   }
@@ -1765,7 +2023,7 @@ export class EffectsManager {
     this.trailBeadMats = [];
 
     this.sparkGeo.dispose();
-    this.smokeGeo.dispose();
+    this.bloomRingGeo.dispose();
     this.emberGeo.dispose();
     this.fireflyGeo.dispose();
     this.pollenGeo.dispose();
@@ -1774,6 +2032,10 @@ export class EffectsManager {
     this.acornBodyGeo.dispose();
     this.acornCapGeo.dispose();
     this.trailBeadGeo.dispose();
+    this.bloomTex.dispose();
+    this.placementBrushTex.dispose();
+    this.washDiscTex.dispose();
+    this.smokeDabTex.dispose();
     this.acornBodyMat.dispose();
     this.acornCapMat.dispose();
     this.emberMat.dispose();

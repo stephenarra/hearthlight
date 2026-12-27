@@ -34,10 +34,32 @@ interface HpBarRefs {
 // Internal helpers
 // ---------------------------------------------------------------------------
 
+/** Gentle deterministic organic wobble so critters feel hand-sculpted, never CAD-rigid. */
+function wobbleGeo<T extends THREE.BufferGeometry>(
+  geo: T,
+  amp = 0.008,
+  freq = 14.0,
+  seed = 1.0
+): T {
+  const pos = geo.attributes.position as THREE.BufferAttribute | undefined;
+  if (!pos) return geo;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const n1 = Math.sin(x * freq + y * freq * 0.77 + seed * 1.9);
+    const n2 = Math.cos(y * freq * 1.13 + z * freq * 0.89 - seed * 2.3);
+    const n3 = Math.sin(z * freq * 0.94 - x * freq * 1.08 + seed * 3.1);
+    pos.setXYZ(i, x + n1 * amp, y + n2 * amp * 0.7, z + n3 * amp);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
 function makeMesh(
   geo: THREE.BufferGeometry,
   mat: THREE.ShaderMaterial,
-  outlineThickness = 0.014,
+  outlineThickness = 0.018,
   outlineColor: string = PALETTE.inkBrown
 ): THREE.Mesh {
   const m = new THREE.Mesh(geo, mat);
@@ -66,7 +88,7 @@ function makeHpBar(yOffset: number, isSquad: boolean): HpBarRefs {
   });
   const sprite = new THREE.Sprite(mat);
   sprite.position.y = yOffset;
-  sprite.scale.set(isSquad ? 0.72 : 0.62, isSquad ? 0.14 : 0.12, 1);
+  sprite.scale.set(isSquad ? 0.74 : 0.64, isSquad ? 0.145 : 0.125, 1);
   sprite.renderOrder = 25;
   sprite.visible = false;
   sprite.raycast = () => {};
@@ -93,14 +115,14 @@ function updateHpBar(refs: HpBarRefs, hp: number, maxHp: number, visible: boolea
   const h = canvas.height;
   ctx.clearRect(0, 0, w, h);
 
-  // Hand-inked pill background
-  const r = h * 0.45;
-  ctx.fillStyle = '#2B1E16';
+  // Soft walnut-sepia hand-inked pill frame
+  const r = h * 0.46;
+  ctx.fillStyle = '#34241B';
   ctx.beginPath();
   ctx.roundRect(1, 1, w - 2, h - 2, r);
   ctx.fill();
 
-  ctx.fillStyle = '#4A382B';
+  ctx.fillStyle = '#533E30';
   ctx.beginPath();
   ctx.roundRect(3, 3, w - 6, h - 6, r * 0.78);
   ctx.fill();
@@ -109,17 +131,17 @@ function updateHpBar(refs: HpBarRefs, hp: number, maxHp: number, visible: boolea
   if (innerW > 0.5) {
     let fill = '#6DA35D';
     if (refs.lastIsSquad) {
-      fill = ratio > 0.55 ? '#6DA35D' : ratio > 0.28 ? '#E8A83E' : '#C94D3E';
+      fill = ratio > 0.55 ? '#72A85C' : ratio > 0.28 ? '#E8A84B' : '#C95443';
     } else {
-      fill = ratio > 0.45 ? '#D4525E' : '#FF7759';
+      fill = ratio > 0.45 ? '#D4565E' : '#F47A59';
     }
     ctx.fillStyle = fill;
     ctx.beginPath();
     ctx.roundRect(3, 3, Math.max(4, innerW), h - 6, r * 0.72);
     ctx.fill();
 
-    // Subtle top sheen
-    ctx.fillStyle = 'rgba(255, 244, 214, 0.32)';
+    // Gentle paper-cream watercolor sheen on top edge
+    ctx.fillStyle = 'rgba(255, 246, 224, 0.36)';
     ctx.beginPath();
     ctx.roundRect(4, 4, Math.max(2, innerW - 2), (h - 8) * 0.42, r * 0.5);
     ctx.fill();
@@ -142,35 +164,35 @@ function makeHitBox(radius: number, height: number, userData: Record<string, unk
 }
 
 function buildSelectionRing(radius: number): THREE.Mesh {
-  const geo = new THREE.TorusGeometry(radius, 0.036, 8, 28);
+  const geo = new THREE.TorusGeometry(radius, 0.032, 8, 32);
   geo.rotateX(Math.PI * 0.5);
   const mat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(PALETTE.goldHighlight),
+    color: new THREE.Color('#E8A84B'),
     transparent: true,
-    opacity: 0.92,
+    opacity: 0.9,
     depthWrite: false,
   });
   const ring = new THREE.Mesh(geo, mat);
-  ring.position.y = 0.045;
+  ring.position.y = 0.042;
   ring.visible = false;
   ring.renderOrder = 8;
   ring.raycast = () => {};
   return ring;
 }
 
-function buildGroundShadowDisc(radius: number, opacity = 0.48): THREE.Mesh {
-  const geo = new THREE.PlaneGeometry(radius * 2.25, radius * 2.25);
+function buildGroundShadowDisc(radius: number, opacity = 0.3): THREE.Mesh {
+  const geo = new THREE.PlaneGeometry(radius * 2.35, radius * 2.35);
   geo.rotateX(-Math.PI * 0.5);
   const mat = new THREE.MeshBasicMaterial({
     map: getSoftShadowTexture(),
-    color: new THREE.Color('#241A13'),
+    color: new THREE.Color('#423024'),
     transparent: true,
     opacity,
     depthWrite: false,
   });
   mat.userData.sharedTexture = true;
   const disc = new THREE.Mesh(geo, mat);
-  disc.position.y = 0.018;
+  disc.position.y = 0.016;
   disc.renderOrder = 3;
   disc.userData.sharedTexture = true;
   disc.raycast = () => {};
@@ -178,7 +200,7 @@ function buildGroundShadowDisc(radius: number, opacity = 0.48): THREE.Mesh {
 }
 
 // ---------------------------------------------------------------------------
-// Individual woodland critter builders
+// Individual woodland critter builders (storybook proportions + bold ink)
 // ---------------------------------------------------------------------------
 
 function buildBadgerCritter(
@@ -188,88 +210,116 @@ function buildBadgerCritter(
 ): THREE.Group {
   const g = new THREE.Group();
 
-  const furDark = createHearthlightMaterial(shared, { color: '#3E3936', inkBias: 0.16 });
-  const furWhite = createHearthlightMaterial(shared, { color: '#EFE7D6', inkBias: 0.08 });
-  const cloakMat = createHearthlightMaterial(shared, { color: '#4B6780', inkBias: 0.14 });
-  const woodMat = createHearthlightMaterial(shared, { color: '#9E6E46' });
-  const goldMat = createHearthlightMaterial(shared, { color: '#E2B44F' });
-  const steelMat = createHearthlightMaterial(shared, { color: '#C8CFD4' });
-  const eyeMat = createHearthlightMaterial(shared, { color: '#211812', alwaysLit: true });
+  const furDark = createHearthlightMaterial(shared, { color: '#3F3834', inkBias: 0.16 });
+  const furWhite = createHearthlightMaterial(shared, { color: '#F2E9D8', inkBias: 0.08 });
+  const cloakMat = createHearthlightMaterial(shared, { color: '#4A6B84', inkBias: 0.14 });
+  const woodMat = createHearthlightMaterial(shared, { color: '#A67248' });
+  const goldMat = createHearthlightMaterial(shared, { color: '#E8B654' });
+  const steelMat = createHearthlightMaterial(shared, { color: '#CDD3D6' });
+  const eyeMat = createHearthlightMaterial(shared, { color: '#241812', alwaysLit: true });
+  const glintMat = createHearthlightMaterial(shared, { color: '#FFF6E6', alwaysLit: true });
   flashMats.push(furDark, furWhite, cloakMat, woodMat, goldMat, steelMat);
 
-  // Chunky body & slate-blue cloak
-  const body = makeMesh(new THREE.SphereGeometry(0.115, 10, 8), furDark, 0.013);
-  body.scale.set(1.0, 1.06, 0.92);
-  body.position.y = 0.12;
+  // Cozy stout body + gently draped wobbled slate-blue cloak
+  const body = makeMesh(wobbleGeo(new THREE.SphereGeometry(0.118, 12, 9), 0.005, 16, 1.1), furDark, 0.02);
+  body.scale.set(1.02, 1.05, 0.94);
+  body.position.y = 0.122;
   g.add(body);
 
-  const cloak = makeMesh(new THREE.ConeGeometry(0.135, 0.19, 9), cloakMat, 0.012);
-  cloak.position.set(0, 0.145, -0.025);
-  cloak.rotation.x = 0.16;
+  const cloakPts = [
+    new THREE.Vector2(0.0, 0.235),
+    new THREE.Vector2(0.072, 0.228),
+    new THREE.Vector2(0.112, 0.155),
+    new THREE.Vector2(0.146, 0.058),
+    new THREE.Vector2(0.0, 0.068),
+  ];
+  const cloak = makeMesh(wobbleGeo(new THREE.LatheGeometry(cloakPts, 12), 0.007, 14, 2.3), cloakMat, 0.019);
+  cloak.position.set(0, 0.0, -0.022);
+  cloak.rotation.x = 0.14;
   g.add(cloak);
 
-  // Head with iconic white-and-black badger stripes
-  const head = makeMesh(new THREE.SphereGeometry(0.095, 10, 8), furWhite, 0.013);
-  head.position.set(0, 0.255, 0.03);
+  // Slightly larger expressive storybook head with iconic badger stripes
+  const head = makeMesh(wobbleGeo(new THREE.SphereGeometry(0.106, 12, 9), 0.004, 15, 3.1), furWhite, 0.02);
+  head.scale.set(1.03, 0.96, 1.02);
+  head.position.set(0, 0.268, 0.032);
   g.add(head);
 
-  // Dark eye stripes left & right
   for (const s of [-1, 1]) {
-    const stripe = new THREE.Mesh(new THREE.SphereGeometry(0.032, 7, 5), furDark);
-    stripe.scale.set(0.85, 1.05, 1.7);
-    stripe.position.set(s * 0.048, 0.275, 0.068);
+    const stripe = new THREE.Mesh(new THREE.SphereGeometry(0.036, 7, 5), furDark);
+    stripe.scale.set(0.84, 1.08, 1.65);
+    stripe.position.set(s * 0.052, 0.292, 0.076);
     g.add(stripe);
 
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.014, 6, 5), eyeMat);
-    eye.position.set(s * 0.042, 0.268, 0.112);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.017, 6, 5), eyeMat);
+    eye.position.set(s * 0.046, 0.28, 0.124);
     g.add(eye);
+    const glint = new THREE.Mesh(new THREE.SphereGeometry(0.006, 5, 4), glintMat);
+    glint.position.set(s * 0.049, 0.287, 0.136);
+    g.add(glint);
 
-    const ear = makeMesh(new THREE.SphereGeometry(0.028, 7, 5), furDark, 0.008);
-    ear.position.set(s * 0.068, 0.335, 0.012);
+    const ear = makeMesh(wobbleGeo(new THREE.SphereGeometry(0.034, 8, 6), 0.003, 20, 4 + s), furDark, 0.017);
+    ear.position.set(s * 0.078, 0.354, 0.01);
     g.add(ear);
   }
 
-  // Snout + nose
-  const snout = makeMesh(new THREE.ConeGeometry(0.044, 0.075, 7), furWhite, 0.009);
+  // Softly rounded snout + button nose
+  const snout = makeMesh(wobbleGeo(new THREE.ConeGeometry(0.048, 0.078, 8), 0.003, 18, 5.2), furWhite, 0.017);
   snout.rotation.x = Math.PI * 0.52;
-  snout.position.set(0, 0.242, 0.12);
+  snout.position.set(0, 0.252, 0.132);
   g.add(snout);
 
-  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.017, 6, 5), eyeMat);
-  nose.position.set(0, 0.242, 0.158);
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.019, 6, 5), eyeMat);
+  nose.position.set(0, 0.253, 0.17);
   g.add(nose);
 
   // Stubby paws
   for (const s of [-1, 1]) {
-    const paw = makeMesh(new THREE.SphereGeometry(0.034, 6, 5), furDark, 0.007);
-    paw.position.set(s * 0.055, 0.035, 0.025);
+    const paw = makeMesh(new THREE.SphereGeometry(0.036, 7, 5), furDark, 0.015);
+    paw.scale.set(1.0, 0.78, 1.25);
+    paw.position.set(s * 0.058, 0.034, 0.03);
     g.add(paw);
   }
 
-  // Oak round shield with golden rim (left hand)
+  // Warm rounded oak buckler shield with golden brass rim
   const shieldGroup = new THREE.Group();
-  shieldGroup.position.set(-0.125, 0.165, 0.075);
+  shieldGroup.position.set(-0.136, 0.168, 0.078);
   shieldGroup.rotation.y = 0.28;
-  const shield = makeMesh(new THREE.CylinderGeometry(0.095, 0.095, 0.022, 12), woodMat, 0.01);
+  const shieldPts = [
+    new THREE.Vector2(0.0, -0.014),
+    new THREE.Vector2(0.098, -0.012),
+    new THREE.Vector2(0.106, 0.0),
+    new THREE.Vector2(0.096, 0.016),
+    new THREE.Vector2(0.0, 0.026),
+  ];
+  const shield = makeMesh(
+    wobbleGeo(new THREE.LatheGeometry(shieldPts, 14), 0.003, 20, 6.1),
+    woodMat,
+    0.018
+  );
   shield.rotation.x = Math.PI * 0.5;
   shieldGroup.add(shield);
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.092, 0.012, 6, 14), goldMat);
-  rim.position.z = 0.01;
+  const rim = makeMesh(new THREE.TorusGeometry(0.098, 0.014, 7, 16), goldMat, 0.01);
+  rim.position.z = 0.008;
   shieldGroup.add(rim);
-  const boss = new THREE.Mesh(new THREE.SphereGeometry(0.025, 7, 5), goldMat);
-  boss.scale.set(1, 1, 0.6);
-  boss.position.z = 0.016;
+  const boss = new THREE.Mesh(new THREE.SphereGeometry(0.028, 7, 5), goldMat);
+  boss.scale.set(1, 1, 0.62);
+  boss.position.z = 0.022;
   shieldGroup.add(boss);
   g.add(shieldGroup);
 
-  // Stubby sword (right hand)
+  // Leaf-bladed little woodland sword
   const swordGroup = new THREE.Group();
-  swordGroup.position.set(0.115, 0.155, 0.065);
+  swordGroup.position.set(0.125, 0.16, 0.068);
   swordGroup.rotation.set(0.55, 0, -0.22);
-  const blade = makeMesh(new THREE.BoxGeometry(0.024, 0.145, 0.012), steelMat, 0.007);
-  blade.position.y = 0.085;
+  const blade = makeMesh(
+    wobbleGeo(new THREE.ConeGeometry(0.022, 0.175, 4), 0.002, 22, 7.2),
+    steelMat,
+    0.014
+  );
+  blade.scale.set(1.0, 1.0, 0.35);
+  blade.position.y = 0.095;
   swordGroup.add(blade);
-  const guard = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.016, 0.02), goldMat);
+  const guard = new THREE.Mesh(new THREE.BoxGeometry(0.074, 0.018, 0.022), goldMat);
   guard.position.y = 0.015;
   swordGroup.add(guard);
   g.add(swordGroup);
@@ -286,73 +336,90 @@ function buildHareCritter(
 ): { group: THREE.Group; bulb?: THREE.Mesh; halo?: THREE.Sprite } {
   const g = new THREE.Group();
 
-  const furMat = createHearthlightMaterial(shared, { color: '#DCC6A8', inkBias: 0.1 });
-  const earInner = createHearthlightMaterial(shared, { color: '#D8A29C', inkBias: 0.06 });
-  const tunicMat = createHearthlightMaterial(shared, { color: '#5E8A4E', inkBias: 0.12 });
-  const woodMat = createHearthlightMaterial(shared, { color: '#8A5D3B' });
-  const brassMat = createHearthlightMaterial(shared, { color: '#CFA049' });
+  const furMat = createHearthlightMaterial(shared, { color: '#E0C9AA', inkBias: 0.1 });
+  const earInner = createHearthlightMaterial(shared, { color: '#DCA49C', inkBias: 0.06 });
+  const tunicMat = createHearthlightMaterial(shared, { color: '#5F8E4E', inkBias: 0.12 });
+  const woodMat = createHearthlightMaterial(shared, { color: '#8C5F3B' });
+  const brassMat = createHearthlightMaterial(shared, { color: '#D4A44C' });
   const eyeMat = createHearthlightMaterial(shared, { color: '#241811', alwaysLit: true });
+  const glintMat = createHearthlightMaterial(shared, { color: '#FFF6E6', alwaysLit: true });
   flashMats.push(furMat, earInner, tunicMat, woodMat, brassMat);
 
-  // Slender upright hare body & moss-green tunic
-  const tunic = makeMesh(new THREE.ConeGeometry(0.095, 0.21, 9), tunicMat, 0.011);
-  tunic.position.y = 0.135;
+  // Softly flared bell-shaped moss-green storybook tunic
+  const tunicPts = [
+    new THREE.Vector2(0.0, 0.24),
+    new THREE.Vector2(0.056, 0.228),
+    new THREE.Vector2(0.082, 0.145),
+    new THREE.Vector2(0.112, 0.042),
+    new THREE.Vector2(0.0, 0.052),
+  ];
+  const tunic = makeMesh(wobbleGeo(new THREE.LatheGeometry(tunicPts, 12), 0.006, 15, 2.1), tunicMat, 0.018);
   g.add(tunic);
 
-  // Fluffy cotton tail
-  const tail = makeMesh(new THREE.SphereGeometry(0.036, 7, 5), furMat, 0.008);
-  tail.position.set(0, 0.09, -0.085);
+  // Soft collar scarf fold
+  const collar = makeMesh(wobbleGeo(new THREE.TorusGeometry(0.062, 0.016, 6, 12), 0.003, 18, 2.9), furMat, 0.012);
+  collar.rotation.x = Math.PI * 0.5;
+  collar.position.y = 0.225;
+  g.add(collar);
+
+  // Fluffy cotton puff tail
+  const tail = makeMesh(wobbleGeo(new THREE.SphereGeometry(0.044, 8, 6), 0.005, 19, 3.4), furMat, 0.017);
+  tail.position.set(0, 0.088, -0.092);
   g.add(tail);
 
-  // Head
-  const head = makeMesh(new THREE.SphereGeometry(0.075, 9, 7), furMat, 0.011);
-  head.position.set(0, 0.275, 0.018);
+  // Slightly larger expressive hare head
+  const head = makeMesh(wobbleGeo(new THREE.SphereGeometry(0.086, 11, 8), 0.004, 16, 4.1), furMat, 0.019);
+  head.scale.set(0.98, 1.02, 1.04);
+  head.position.set(0, 0.286, 0.02);
   g.add(head);
 
-  // Long perky hare ears
+  // Long expressive perky hare ears
   for (const s of [-1, 1]) {
-    const ear = makeMesh(new THREE.CapsuleGeometry(0.02, 0.125, 4, 7), furMat, 0.009);
-    ear.position.set(s * 0.036, 0.405, -0.006);
-    ear.rotation.z = -s * 0.16;
-    ear.rotation.x = -0.1;
+    const ear = makeMesh(wobbleGeo(new THREE.CapsuleGeometry(0.025, 0.145, 5, 8), 0.004, 16, 5 + s), furMat, 0.017);
+    ear.position.set(s * 0.04, 0.435, -0.006);
+    ear.rotation.z = -s * (s === 1 ? 0.14 : 0.24);
+    ear.rotation.x = -0.08;
     g.add(ear);
 
-    const inner = new THREE.Mesh(new THREE.CapsuleGeometry(0.01, 0.085, 3, 5), earInner);
-    inner.position.set(s * 0.036, 0.402, 0.009);
-    inner.rotation.z = -s * 0.16;
-    inner.rotation.x = -0.1;
+    const inner = new THREE.Mesh(new THREE.CapsuleGeometry(0.012, 0.096, 3, 5), earInner);
+    inner.position.set(s * 0.04, 0.43, 0.012);
+    inner.rotation.z = -s * (s === 1 ? 0.14 : 0.24);
+    inner.rotation.x = -0.08;
     g.add(inner);
 
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.012, 6, 5), eyeMat);
-    eye.position.set(s * 0.032, 0.282, 0.08);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.014, 6, 5), eyeMat);
+    eye.position.set(s * 0.036, 0.295, 0.092);
     g.add(eye);
+    const glint = new THREE.Mesh(new THREE.SphereGeometry(0.005, 5, 4), glintMat);
+    glint.position.set(s * 0.039, 0.301, 0.102);
+    g.add(glint);
   }
 
-  // Little pink nose
-  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.012, 6, 5), earInner);
-  nose.position.set(0, 0.268, 0.094);
+  // Little rose nose
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.015, 6, 5), earInner);
+  nose.position.set(0, 0.278, 0.108);
   g.add(nose);
 
-  // Boots/feet
+  // Long storybook hare feet
   for (const s of [-1, 1]) {
-    const foot = makeMesh(new THREE.SphereGeometry(0.03, 6, 5), furMat, 0.007);
-    foot.scale.set(0.85, 0.6, 1.45);
-    foot.position.set(s * 0.04, 0.024, 0.03);
+    const foot = makeMesh(new THREE.SphereGeometry(0.032, 7, 5), furMat, 0.015);
+    foot.scale.set(0.84, 0.58, 1.5);
+    foot.position.set(s * 0.042, 0.024, 0.034);
     g.add(foot);
   }
 
   let bulb: THREE.Mesh | undefined;
   let halo: THREE.Sprite | undefined;
   if (carryLantern) {
-    // Brass-framed glowing amber lantern on a curved stick!
-    const stick = makeMesh(new THREE.CylinderGeometry(0.012, 0.015, 0.42, 6), woodMat, 0.006);
-    stick.position.set(0.11, 0.26, 0.075);
-    stick.rotation.z = -0.12;
+    // Gently bowed crook staff with brass-framed amber lantern
+    const stickCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.10, 0.05, 0.05),
+      new THREE.Vector3(0.12, 0.26, 0.075),
+      new THREE.Vector3(0.135, 0.44, 0.088),
+      new THREE.Vector3(0.195, 0.47, 0.094),
+    ]);
+    const stick = makeMesh(new THREE.TubeGeometry(stickCurve, 10, 0.014, 6, false), woodMat, 0.012);
     g.add(stick);
-
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.016, 0.016), brassMat);
-    arm.position.set(0.14, 0.46, 0.09);
-    g.add(arm);
 
     const bulbMat = createHearthlightMaterial(shared, {
       color: PALETTE.creamLight,
@@ -360,29 +427,29 @@ function buildHareCritter(
       emissiveStrength: 1.05,
       alwaysLit: true,
     });
-    bulb = makeMesh(new THREE.OctahedronGeometry(0.052, 1), bulbMat, 0.008);
-    bulb.position.set(0.18, 0.395, 0.09);
+    bulb = makeMesh(new THREE.OctahedronGeometry(0.058, 1), bulbMat, 0.014);
+    bulb.position.set(0.195, 0.398, 0.094);
     g.add(bulb);
 
     const haloMat = new THREE.SpriteMaterial({
       map: getGlowHaloTexture(),
       color: new THREE.Color('#FFB14F'),
       transparent: true,
-      opacity: 0.21,
+      opacity: 0.22,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
     haloMat.userData.sharedTexture = true;
     halo = new THREE.Sprite(haloMat);
-    halo.position.set(0.18, 0.395, 0.09);
-    halo.scale.set(0.72, 0.72, 1);
+    halo.position.set(0.195, 0.398, 0.094);
+    halo.scale.set(0.76, 0.76, 1);
     halo.renderOrder = 14;
     halo.userData.sharedTexture = true;
     halo.raycast = () => {};
     g.add(halo);
 
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.038, 6), brassMat);
-    cap.position.set(0.18, 0.438, 0.09);
+    const cap = makeMesh(new THREE.ConeGeometry(0.068, 0.042, 7), brassMat, 0.012);
+    cap.position.set(0.195, 0.444, 0.094);
     g.add(cap);
   }
 
@@ -398,75 +465,82 @@ function buildOtterCritter(
   const g = new THREE.Group();
 
   const furMat = createHearthlightMaterial(shared, { color: '#8A5638', inkBias: 0.14 });
-  const bellyMat = createHearthlightMaterial(shared, { color: '#E8D2B2', inkBias: 0.08 });
-  const scarfMat = createHearthlightMaterial(shared, { color: '#398A92', inkBias: 0.12 });
+  const bellyMat = createHearthlightMaterial(shared, { color: '#EDE0C8', inkBias: 0.08 });
+  const scarfMat = createHearthlightMaterial(shared, { color: '#398E96', inkBias: 0.12 });
   const woodMat = createHearthlightMaterial(shared, { color: '#9E6E46' });
   const steelMat = createHearthlightMaterial(shared, { color: '#D0D6DA' });
   const eyeMat = createHearthlightMaterial(shared, { color: '#211812', alwaysLit: true });
+  const glintMat = createHearthlightMaterial(shared, { color: '#FFF6E6', alwaysLit: true });
   flashMats.push(furMat, bellyMat, scarfMat, woodMat, steelMat);
 
-  // Sleek torso + cream belly patch
-  const body = makeMesh(new THREE.CapsuleGeometry(0.072, 0.13, 5, 8), furMat, 0.011);
-  body.position.y = 0.145;
+  // Soft sleek otter torso + cream belly
+  const body = makeMesh(wobbleGeo(new THREE.CapsuleGeometry(0.076, 0.132, 6, 9), 0.004, 15, 3.3), furMat, 0.019);
+  body.position.y = 0.148;
   g.add(body);
 
-  const belly = new THREE.Mesh(new THREE.SphereGeometry(0.056, 7, 6), bellyMat);
-  belly.scale.set(0.88, 1.35, 0.55);
-  belly.position.set(0, 0.14, 0.052);
+  const belly = new THREE.Mesh(new THREE.SphereGeometry(0.06, 7, 6), bellyMat);
+  belly.scale.set(0.88, 1.32, 0.56);
+  belly.position.set(0, 0.144, 0.054);
   g.add(belly);
 
-  // Teal flowing scarf
-  const scarf = makeMesh(new THREE.TorusGeometry(0.07, 0.022, 6, 12), scarfMat, 0.008);
+  // Flowing teal neckerchief scarf
+  const scarf = makeMesh(wobbleGeo(new THREE.TorusGeometry(0.076, 0.024, 6, 14), 0.004, 18, 4.4), scarfMat, 0.015);
   scarf.rotation.x = Math.PI * 0.5;
-  scarf.position.y = 0.22;
+  scarf.position.y = 0.228;
   g.add(scarf);
 
-  const tailScarf = makeMesh(new THREE.BoxGeometry(0.036, 0.11, 0.014), scarfMat, 0.006);
-  tailScarf.position.set(0.038, 0.185, -0.08);
-  tailScarf.rotation.z = 0.35;
-  tailScarf.rotation.x = 0.35;
+  const tailCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0.032, 0.22, -0.065),
+    new THREE.Vector3(0.06, 0.18, -0.105),
+    new THREE.Vector3(0.085, 0.125, -0.125),
+  ]);
+  const tailScarf = makeMesh(new THREE.TubeGeometry(tailCurve, 6, 0.018, 5, false), scarfMat, 0.012);
   g.add(tailScarf);
 
-  // Head
-  const head = makeMesh(new THREE.SphereGeometry(0.072, 9, 7), furMat, 0.011);
-  head.scale.set(1.08, 0.92, 1.0);
-  head.position.set(0, 0.268, 0.015);
+  // Slightly larger cheerful round otter head
+  const head = makeMesh(wobbleGeo(new THREE.SphereGeometry(0.084, 11, 8), 0.004, 16, 5.1), furMat, 0.019);
+  head.scale.set(1.1, 0.92, 1.02);
+  head.position.set(0, 0.28, 0.016);
   g.add(head);
 
-  const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.038, 7, 5), bellyMat);
-  muzzle.scale.set(1.2, 0.72, 0.85);
-  muzzle.position.set(0, 0.252, 0.072);
+  const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.045, 7, 5), bellyMat);
+  muzzle.scale.set(1.22, 0.72, 0.88);
+  muzzle.position.set(0, 0.262, 0.082);
   g.add(muzzle);
 
-  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.014, 6, 5), eyeMat);
-  nose.position.set(0, 0.26, 0.104);
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.016, 6, 5), eyeMat);
+  nose.position.set(0, 0.272, 0.118);
   g.add(nose);
 
   for (const s of [-1, 1]) {
-    const ear = makeMesh(new THREE.SphereGeometry(0.021, 6, 5), furMat, 0.006);
-    ear.position.set(s * 0.064, 0.308, 0.0);
+    const ear = makeMesh(new THREE.SphereGeometry(0.025, 6, 5), furMat, 0.015);
+    ear.position.set(s * 0.076, 0.324, 0.0);
     g.add(ear);
 
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.012, 6, 5), eyeMat);
-    eye.position.set(s * 0.032, 0.278, 0.074);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.014, 6, 5), eyeMat);
+    eye.position.set(s * 0.036, 0.292, 0.084);
     g.add(eye);
+    const glint = new THREE.Mesh(new THREE.SphereGeometry(0.005, 5, 4), glintMat);
+    glint.position.set(s * 0.039, 0.298, 0.094);
+    g.add(glint);
   }
 
-  // Sleek otter tail
-  const otterTail = makeMesh(new THREE.ConeGeometry(0.036, 0.18, 7), furMat, 0.009);
-  otterTail.rotation.x = -Math.PI * 0.58;
-  otterTail.position.set(0, 0.085, -0.13);
+  // Expressive sleek tapered tail
+  const otterTail = makeMesh(wobbleGeo(new THREE.ConeGeometry(0.042, 0.21, 8), 0.005, 16, 6.2), furMat, 0.017);
+  otterTail.rotation.x = -Math.PI * 0.56;
+  otterTail.position.set(0, 0.088, -0.145);
   g.add(otterTail);
 
-  // Tiny wooden spear
+  // Leaf-tipped river spear
   const spearGroup = new THREE.Group();
-  spearGroup.position.set(0.11, 0.16, 0.04);
-  spearGroup.rotation.x = 0.82;
-  const shaft = makeMesh(new THREE.CylinderGeometry(0.01, 0.01, 0.36, 6), woodMat, 0.005);
+  spearGroup.position.set(0.116, 0.165, 0.042);
+  spearGroup.rotation.x = 0.8;
+  const shaft = makeMesh(new THREE.CylinderGeometry(0.012, 0.012, 0.38, 6), woodMat, 0.011);
   shaft.position.y = 0.06;
   spearGroup.add(shaft);
-  const tip = makeMesh(new THREE.ConeGeometry(0.025, 0.075, 5), steelMat, 0.006);
-  tip.position.y = 0.26;
+  const tip = makeMesh(new THREE.ConeGeometry(0.028, 0.084, 5), steelMat, 0.013);
+  tip.scale.set(1.0, 1.0, 0.45);
+  tip.position.y = 0.27;
   spearGroup.add(tip);
   g.add(spearGroup);
 
@@ -481,65 +555,70 @@ function buildSquirrelCritter(
 ): THREE.Group {
   const g = new THREE.Group();
 
-  const furMat = createHearthlightMaterial(shared, { color: '#C66634', inkBias: 0.12 });
-  const bellyMat = createHearthlightMaterial(shared, { color: '#F0DFC2', inkBias: 0.07 });
+  const furMat = createHearthlightMaterial(shared, { color: '#C96A36', inkBias: 0.12 });
+  const bellyMat = createHearthlightMaterial(shared, { color: '#F2E3C8', inkBias: 0.07 });
+  const tunicMat = createHearthlightMaterial(shared, { color: '#708E4B', inkBias: 0.12 });
   const woodMat = createHearthlightMaterial(shared, { color: '#8C5B35' });
   const goldMat = createHearthlightMaterial(shared, { color: '#E8B849' });
   const eyeMat = createHearthlightMaterial(shared, { color: '#211812', alwaysLit: true });
-  flashMats.push(furMat, bellyMat, woodMat, goldMat);
+  const glintMat = createHearthlightMaterial(shared, { color: '#FFF6E6', alwaysLit: true });
+  flashMats.push(furMat, bellyMat, tunicMat, woodMat, goldMat);
 
-  // Body + cream chest
-  const body = makeMesh(new THREE.SphereGeometry(0.085, 9, 7), furMat, 0.011);
-  body.scale.set(0.95, 1.15, 0.9);
-  body.position.y = 0.12;
+  // Body + cozy forest-green vest + cream chest
+  const body = makeMesh(wobbleGeo(new THREE.SphereGeometry(0.09, 11, 8), 0.005, 16, 1.5), tunicMat, 0.018);
+  body.scale.set(0.98, 1.14, 0.92);
+  body.position.y = 0.122;
   g.add(body);
 
-  const belly = new THREE.Mesh(new THREE.SphereGeometry(0.055, 7, 5), bellyMat);
-  belly.position.set(0, 0.115, 0.052);
+  const belly = new THREE.Mesh(new THREE.SphereGeometry(0.056, 7, 5), bellyMat);
+  belly.position.set(0, 0.118, 0.056);
   g.add(belly);
 
-  // Big curled fluffy tail!
-  const tailBase = makeMesh(new THREE.SphereGeometry(0.072, 8, 6), furMat, 0.01);
-  tailBase.scale.set(0.75, 1.25, 0.9);
-  tailBase.position.set(0, 0.16, -0.10);
+  // Big sweeping Beatrix-Potter fluffy curled tail!
+  const tailBase = makeMesh(wobbleGeo(new THREE.SphereGeometry(0.082, 9, 7), 0.008, 14, 2.2), furMat, 0.019);
+  tailBase.scale.set(0.76, 1.28, 0.92);
+  tailBase.position.set(0, 0.17, -0.106);
   tailBase.rotation.x = -0.35;
   g.add(tailBase);
-  const tailTip = makeMesh(new THREE.SphereGeometry(0.068, 8, 6), furMat, 0.01);
-  tailTip.scale.set(0.8, 1.15, 0.88);
-  tailTip.position.set(0, 0.275, -0.13);
-  tailTip.rotation.x = 0.35;
+  const tailTip = makeMesh(wobbleGeo(new THREE.SphereGeometry(0.08, 9, 7), 0.009, 15, 3.1), furMat, 0.019);
+  tailTip.scale.set(0.82, 1.2, 0.92);
+  tailTip.position.set(0, 0.305, -0.142);
+  tailTip.rotation.x = 0.42;
   g.add(tailTip);
 
-  // Head + tufted ears
-  const head = makeMesh(new THREE.SphereGeometry(0.07, 9, 7), furMat, 0.011);
-  head.position.set(0, 0.245, 0.02);
+  // Slightly larger expressive head + perky tufted ears
+  const head = makeMesh(wobbleGeo(new THREE.SphereGeometry(0.082, 11, 8), 0.004, 16, 4.0), furMat, 0.019);
+  head.position.set(0, 0.258, 0.022);
   g.add(head);
 
   for (const s of [-1, 1]) {
-    const ear = makeMesh(new THREE.ConeGeometry(0.026, 0.068, 5), furMat, 0.007);
-    ear.position.set(s * 0.044, 0.315, 0.008);
-    ear.rotation.z = -s * 0.22;
+    const ear = makeMesh(wobbleGeo(new THREE.ConeGeometry(0.03, 0.082, 6), 0.003, 18, 5 + s), furMat, 0.016);
+    ear.position.set(s * 0.052, 0.342, 0.008);
+    ear.rotation.z = -s * 0.24;
     g.add(ear);
 
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.012, 6, 5), eyeMat);
-    eye.position.set(s * 0.032, 0.252, 0.08);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.014, 6, 5), eyeMat);
+    eye.position.set(s * 0.036, 0.266, 0.09);
     g.add(eye);
+    const glint = new THREE.Mesh(new THREE.SphereGeometry(0.005, 5, 4), glintMat);
+    glint.position.set(s * 0.039, 0.272, 0.1);
+    g.add(glint);
   }
 
-  // Curved wooden bow + golden acorn arrow
-  const bow = makeMesh(new THREE.TorusGeometry(0.11, 0.013, 6, 12, Math.PI * 1.15), woodMat, 0.006);
-  bow.position.set(0.095, 0.16, 0.09);
+  // Curved wooden longbow + golden acorn arrow
+  const bow = makeMesh(new THREE.TorusGeometry(0.118, 0.015, 6, 14, Math.PI * 1.18), woodMat, 0.012);
+  bow.position.set(0.102, 0.165, 0.092);
   bow.rotation.y = Math.PI * 0.5;
   bow.rotation.z = -Math.PI * 0.55;
   g.add(bow);
 
-  const arrowShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.18, 5), goldMat);
+  const arrowShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.19, 5), goldMat);
   arrowShaft.rotation.x = Math.PI * 0.5;
-  arrowShaft.position.set(0.095, 0.16, 0.13);
+  arrowShaft.position.set(0.102, 0.165, 0.135);
   g.add(arrowShaft);
 
-  const acornTip = new THREE.Mesh(new THREE.SphereGeometry(0.02, 6, 5), goldMat);
-  acornTip.position.set(0.095, 0.16, 0.22);
+  const acornTip = makeMesh(new THREE.SphereGeometry(0.023, 6, 5), goldMat, 0.011);
+  acornTip.position.set(0.102, 0.165, 0.228);
   g.add(acornTip);
 
   g.scale.setScalar(scale);
@@ -559,9 +638,9 @@ export function buildSquadVisual(shared: HearthlightUniforms, squad: SquadState)
 
   // Tight cozy triangle formation around squad center
   const formation: Array<[number, number, number]> = [
-    [0, 0.17, 1.04],
-    [-0.19, -0.13, 0.92],
-    [0.19, -0.13, 0.92],
+    [0, 0.17, 1.05],
+    [-0.195, -0.13, 0.93],
+    [0.195, -0.13, 0.93],
   ];
 
   let lanternLightBulb: THREE.Mesh | undefined;
@@ -598,7 +677,7 @@ export function buildSquadVisual(shared: HearthlightUniforms, squad: SquadState)
     shieldDome.visible = false;
     const domeGeo = new THREE.SphereGeometry(0.46, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.56);
     const domeMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(PALETTE.goldHighlight),
+      color: new THREE.Color('#E8A84B'),
       transparent: true,
       opacity: 0.24,
       side: THREE.DoubleSide,
@@ -613,7 +692,7 @@ export function buildSquadVisual(shared: HearthlightUniforms, squad: SquadState)
       color: new THREE.Color('#FFF1C9'),
       wireframe: true,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.4,
       depthWrite: false,
     });
     const wire = new THREE.Mesh(new THREE.IcosahedronGeometry(0.465, 1), wireMat);
@@ -625,7 +704,7 @@ export function buildSquadVisual(shared: HearthlightUniforms, squad: SquadState)
     const baseRing = new THREE.Mesh(
       new THREE.TorusGeometry(0.45, 0.025, 6, 24),
       new THREE.MeshBasicMaterial({
-        color: new THREE.Color('#FFB85C'),
+        color: new THREE.Color('#E8A84B'),
         transparent: true,
         opacity: 0.85,
         depthWrite: false,
@@ -644,9 +723,9 @@ export function buildSquadVisual(shared: HearthlightUniforms, squad: SquadState)
     const ripple = new THREE.Mesh(
       new THREE.RingGeometry(0.28, 0.42, 22),
       new THREE.MeshBasicMaterial({
-        color: new THREE.Color('#E3F6F4'),
+        color: new THREE.Color('#F2EFE6'),
         transparent: true,
-        opacity: 0.55,
+        opacity: 0.58,
         side: THREE.DoubleSide,
         depthWrite: false,
       })
@@ -659,15 +738,15 @@ export function buildSquadVisual(shared: HearthlightUniforms, squad: SquadState)
     group.userData.swimRipple = ripple;
   }
 
-  // Soft ground contact shadow
-  group.add(buildGroundShadowDisc(0.38, 0.28));
+  // Airy warm watercolor contact shadow
+  group.add(buildGroundShadowDisc(0.39, 0.28));
 
-  // Selection ring
-  const selectionRing = buildSelectionRing(0.45);
+  // Warm golden-amber selection ring
+  const selectionRing = buildSelectionRing(0.46);
   group.add(selectionRing);
 
   // World-space HP bar
-  const hpBar = makeHpBar(0.68, true);
+  const hpBar = makeHpBar(0.7, true);
   group.add(hpBar.sprite);
   group.userData.hpBar = hpBar;
   group.userData.species = squad.species;
@@ -692,7 +771,7 @@ export function buildSquadVisual(shared: HearthlightUniforms, squad: SquadState)
 }
 
 // ---------------------------------------------------------------------------
-// Public Enemy Builder (high-contrast charcoal/violet + glowing eyes)
+// Public Enemy Builder (crisp charcoal/violet silhouettes + walnut-plum ink)
 // ---------------------------------------------------------------------------
 
 export function buildEnemyVisual(shared: HearthlightUniforms, enemy: EnemyState): CritterVisual {
@@ -703,6 +782,7 @@ export function buildEnemyVisual(shared: HearthlightUniforms, enemy: EnemyState)
   const eyeMats: THREE.ShaderMaterial[] = [];
   const critterNodes: THREE.Group[] = [];
 
+  const enemyInk = '#20151C';
   const bodyMat = createHearthlightMaterial(shared, {
     color: PALETTE.enemyCharcoal,
     isEnemy: true,
@@ -714,7 +794,7 @@ export function buildEnemyVisual(shared: HearthlightUniforms, enemy: EnemyState)
     inkBias: 0.22,
   });
   const woodMat = createHearthlightMaterial(shared, {
-    color: '#46332D',
+    color: '#4E3932',
     isEnemy: true,
   });
   const eyeColor =
@@ -736,90 +816,95 @@ export function buildEnemyVisual(shared: HearthlightUniforms, enemy: EnemyState)
 
   if (enemy.kind === 'weasel') {
     const unit = new THREE.Group();
-    const torso = makeMesh(new THREE.CapsuleGeometry(0.088, 0.17, 5, 8), bodyMat, 0.014, '#16101E');
-    torso.position.y = 0.17;
-    torso.rotation.x = 0.28;
+    const torso = makeMesh(wobbleGeo(new THREE.CapsuleGeometry(0.092, 0.175, 5, 8), 0.005, 16, 1.4), bodyMat, 0.019, enemyInk);
+    torso.position.y = 0.175;
+    torso.rotation.x = 0.26;
     unit.add(torso);
 
-    // Tattered violet cloak
-    const cloak = makeMesh(new THREE.ConeGeometry(0.145, 0.24, 7), cloakMat, 0.013, '#16101E');
-    cloak.position.set(0, 0.16, -0.04);
-    cloak.rotation.x = 0.32;
+    // Tattered wobbled violet cloak
+    const cloakPts = [
+      new THREE.Vector2(0.0, 0.28),
+      new THREE.Vector2(0.068, 0.268),
+      new THREE.Vector2(0.118, 0.16),
+      new THREE.Vector2(0.158, 0.048),
+      new THREE.Vector2(0.0, 0.06),
+    ];
+    const cloak = makeMesh(wobbleGeo(new THREE.LatheGeometry(cloakPts, 9), 0.01, 14, 2.7), cloakMat, 0.019, enemyInk);
+    cloak.position.set(0, 0.01, -0.042);
+    cloak.rotation.x = 0.28;
     unit.add(cloak);
 
     // Sleek hunched head & pointed snout
-    const head = makeMesh(new THREE.SphereGeometry(0.082, 8, 7), bodyMat, 0.013, '#16101E');
-    head.position.set(0, 0.28, 0.075);
+    const head = makeMesh(wobbleGeo(new THREE.SphereGeometry(0.088, 10, 8), 0.004, 16, 3.3), bodyMat, 0.019, enemyInk);
+    head.position.set(0, 0.292, 0.078);
     unit.add(head);
 
-    const snout = makeMesh(new THREE.ConeGeometry(0.045, 0.11, 6), bodyMat, 0.01, '#16101E');
+    const snout = makeMesh(wobbleGeo(new THREE.ConeGeometry(0.048, 0.118, 7), 0.004, 18, 4.1), bodyMat, 0.016, enemyInk);
     snout.rotation.x = Math.PI * 0.52;
-    snout.position.set(0, 0.265, 0.16);
+    snout.position.set(0, 0.275, 0.168);
     unit.add(snout);
 
     for (const s of [-1, 1]) {
-      const ear = makeMesh(new THREE.ConeGeometry(0.025, 0.055, 5), cloakMat, 0.008, '#16101E');
-      ear.position.set(s * 0.052, 0.35, 0.05);
-      ear.rotation.z = -s * 0.2;
+      const ear = makeMesh(new THREE.ConeGeometry(0.028, 0.064, 5), cloakMat, 0.015, enemyInk);
+      ear.position.set(s * 0.056, 0.365, 0.05);
+      ear.rotation.z = -s * 0.22;
       unit.add(ear);
 
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.02, 6, 5), eyeMat);
-      eye.position.set(s * 0.038, 0.292, 0.135);
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.022, 6, 5), eyeMat);
+      eye.position.set(s * 0.042, 0.304, 0.144);
       unit.add(eye);
     }
 
-    // Tiny twig spear
-    const spear = makeMesh(new THREE.CylinderGeometry(0.01, 0.012, 0.38, 5), woodMat, 0.006, '#16101E');
+    // Crooked twig spear
+    const spear = makeMesh(wobbleGeo(new THREE.CylinderGeometry(0.01, 0.013, 0.4, 6), 0.004, 14, 5.1), woodMat, 0.011, enemyInk);
     spear.rotation.x = 1.05;
-    spear.position.set(0.11, 0.18, 0.12);
+    spear.position.set(0.118, 0.185, 0.125);
     unit.add(spear);
 
     group.add(unit);
     critterNodes.push(unit);
-    group.add(buildGroundShadowDisc(0.24, 0.35));
+    group.add(buildGroundShadowDisc(0.25, 0.3));
   } else if (enemy.kind === 'stoat') {
-    // Larger broad-shouldered bruiser with dark spiked club!
     const unit = new THREE.Group();
-    const torso = makeMesh(new THREE.SphereGeometry(0.19, 10, 8), bodyMat, 0.018, '#140F1C');
+    const torso = makeMesh(wobbleGeo(new THREE.SphereGeometry(0.195, 11, 9), 0.01, 11, 1.8), bodyMat, 0.021, enemyInk);
     torso.scale.set(1.12, 1.18, 0.96);
-    torso.position.y = 0.24;
+    torso.position.y = 0.245;
     unit.add(torso);
 
-    const scarf = makeMesh(new THREE.TorusGeometry(0.145, 0.042, 7, 12), cloakMat, 0.014, '#140F1C');
+    const scarf = makeMesh(wobbleGeo(new THREE.TorusGeometry(0.15, 0.046, 7, 13), 0.007, 14, 2.5), cloakMat, 0.018, enemyInk);
     scarf.rotation.x = Math.PI * 0.5;
-    scarf.position.y = 0.35;
+    scarf.position.y = 0.36;
     unit.add(scarf);
 
-    // Broad head & heavy furrowed brow
-    const head = makeMesh(new THREE.SphereGeometry(0.125, 9, 8), bodyMat, 0.016, '#140F1C');
-    head.position.set(0, 0.44, 0.045);
+    const head = makeMesh(wobbleGeo(new THREE.SphereGeometry(0.132, 10, 8), 0.007, 13, 3.6), bodyMat, 0.02, enemyInk);
+    head.position.set(0, 0.455, 0.048);
     unit.add(head);
 
-    const brow = makeMesh(new THREE.BoxGeometry(0.18, 0.04, 0.06), cloakMat, 0.01, '#140F1C');
-    brow.position.set(0, 0.475, 0.13);
+    const brow = makeMesh(new THREE.BoxGeometry(0.19, 0.042, 0.062), cloakMat, 0.014, enemyInk);
+    brow.position.set(0, 0.492, 0.138);
     unit.add(brow);
 
     for (const s of [-1, 1]) {
-      const ear = makeMesh(new THREE.SphereGeometry(0.036, 6, 5), bodyMat, 0.009, '#140F1C');
-      ear.position.set(s * 0.095, 0.535, 0.01);
+      const ear = makeMesh(new THREE.SphereGeometry(0.04, 7, 5), bodyMat, 0.015, enemyInk);
+      ear.position.set(s * 0.102, 0.558, 0.01);
       unit.add(ear);
 
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.025, 6, 5), eyeMat);
-      eye.position.set(s * 0.052, 0.445, 0.15);
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.026, 6, 5), eyeMat);
+      eye.position.set(s * 0.056, 0.46, 0.158);
       unit.add(eye);
     }
 
-    // Spiked club
+    // Knobbly spiked club
     const club = new THREE.Group();
-    club.position.set(0.22, 0.25, 0.09);
+    club.position.set(0.228, 0.255, 0.092);
     club.rotation.set(0.55, 0, -0.25);
-    const handle = makeMesh(new THREE.CylinderGeometry(0.022, 0.042, 0.38, 7), woodMat, 0.01, '#140F1C');
-    handle.position.y = 0.14;
+    const handle = makeMesh(wobbleGeo(new THREE.CylinderGeometry(0.024, 0.046, 0.4, 7), 0.006, 15, 4.7), woodMat, 0.014, enemyInk);
+    handle.position.y = 0.145;
     club.add(handle);
     for (let k = 0; k < 4; k++) {
       const a = (k / 4) * Math.PI * 2;
-      const spike = new THREE.Mesh(new THREE.ConeGeometry(0.016, 0.05, 5), cloakMat);
-      spike.position.set(Math.cos(a) * 0.048, 0.24, Math.sin(a) * 0.048);
+      const spike = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.056, 5), cloakMat);
+      spike.position.set(Math.cos(a) * 0.052, 0.245, Math.sin(a) * 0.052);
       spike.rotation.z = -Math.cos(a) * 1.4;
       spike.rotation.x = Math.sin(a) * 1.4;
       club.add(spike);
@@ -828,57 +913,61 @@ export function buildEnemyVisual(shared: HearthlightUniforms, enemy: EnemyState)
 
     group.add(unit);
     critterNodes.push(unit);
-    group.add(buildGroundShadowDisc(0.36, 0.4));
+    group.add(buildGroundShadowDisc(0.37, 0.32));
   } else if (enemy.kind === 'stoat_boss') {
-    // THE LANTERN THIEF (~1.65x hulking hunched Stoat Sapper with tattered cloak & iron cage staff)
     const unit = new THREE.Group();
-    const torso = makeMesh(new THREE.SphereGeometry(0.22, 12, 9), bodyMat, 0.022, '#120C1A');
+    const torso = makeMesh(wobbleGeo(new THREE.SphereGeometry(0.225, 12, 9), 0.012, 10, 2.1), bodyMat, 0.023, enemyInk);
     torso.scale.set(1.18, 1.24, 1.0);
-    torso.position.set(0, 0.28, -0.02);
+    torso.position.set(0, 0.285, -0.02);
     unit.add(torso);
 
-    // Tattered charcoal-violet mantle & ragged collar
-    const cloak = makeMesh(new THREE.ConeGeometry(0.32, 0.48, 8), cloakMat, 0.02, '#120C1A');
-    cloak.position.set(0, 0.28, -0.08);
-    cloak.rotation.x = 0.24;
+    const cloakPts = [
+      new THREE.Vector2(0.0, 0.52),
+      new THREE.Vector2(0.14, 0.48),
+      new THREE.Vector2(0.25, 0.26),
+      new THREE.Vector2(0.34, 0.05),
+      new THREE.Vector2(0.0, 0.08),
+    ];
+    const cloak = makeMesh(wobbleGeo(new THREE.LatheGeometry(cloakPts, 10), 0.018, 12, 3.2), cloakMat, 0.022, enemyInk);
+    cloak.position.set(0, 0.02, -0.085);
+    cloak.rotation.x = 0.22;
     unit.add(cloak);
-    const scarf = makeMesh(new THREE.TorusGeometry(0.18, 0.052, 7, 12), cloakMat, 0.016, '#120C1A');
+
+    const scarf = makeMesh(wobbleGeo(new THREE.TorusGeometry(0.185, 0.054, 7, 13), 0.008, 14, 4.1), cloakMat, 0.018, enemyInk);
     scarf.rotation.x = Math.PI * 0.5;
-    scarf.position.y = 0.46;
+    scarf.position.y = 0.465;
     unit.add(scarf);
 
-    // Hunched scarred head & fierce red-amber eyes
-    const head = makeMesh(new THREE.SphereGeometry(0.145, 10, 8), bodyMat, 0.018, '#120C1A');
-    head.position.set(0, 0.54, 0.08);
+    const head = makeMesh(wobbleGeo(new THREE.SphereGeometry(0.15, 10, 8), 0.008, 12, 5.2), bodyMat, 0.021, enemyInk);
+    head.position.set(0, 0.55, 0.082);
     unit.add(head);
-    const hood = makeMesh(new THREE.ConeGeometry(0.185, 0.24, 7), cloakMat, 0.015, '#120C1A');
-    hood.position.set(0, 0.61, 0.03);
+    const hood = makeMesh(wobbleGeo(new THREE.ConeGeometry(0.195, 0.25, 8), 0.012, 13, 6.0), cloakMat, 0.019, enemyInk);
+    hood.position.set(0, 0.625, 0.03);
     hood.rotation.x = -0.35;
     unit.add(hood);
     for (const s of [-1, 1]) {
-      const ear = makeMesh(new THREE.SphereGeometry(0.04, 6, 5), bodyMat, 0.01, '#120C1A');
-      ear.position.set(s * 0.115, 0.64, 0.03);
+      const ear = makeMesh(new THREE.SphereGeometry(0.044, 6, 5), bodyMat, 0.015, enemyInk);
+      ear.position.set(s * 0.122, 0.652, 0.03);
       unit.add(ear);
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.032, 7, 5), eyeMat);
-      eye.position.set(s * 0.06, 0.545, 0.195);
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.034, 7, 5), eyeMat);
+      eye.position.set(s * 0.062, 0.556, 0.205);
       unit.add(eye);
     }
 
-    // Iron hook staff carrying a stolen glowing amber lantern cage!
+    // Iron hook staff carrying a stolen glowing amber lantern cage
     const ironMat = createHearthlightMaterial(shared, { color: '#2F2C38', isEnemy: true });
     flashMats.push(ironMat);
     const staff = new THREE.Group();
     staff.position.set(0.28, 0.30, 0.12);
     staff.rotation.set(0.32, 0, -0.18);
-    const pole = makeMesh(new THREE.CylinderGeometry(0.02, 0.028, 0.92, 6), ironMat, 0.01, '#120C1A');
+    const pole = makeMesh(wobbleGeo(new THREE.CylinderGeometry(0.02, 0.028, 0.92, 6), 0.004, 12, 7.1), ironMat, 0.014, enemyInk);
     pole.position.y = 0.22;
     staff.add(pole);
-    const hook = makeMesh(new THREE.TorusGeometry(0.11, 0.02, 6, 12, Math.PI * 1.15), ironMat, 0.008, '#120C1A');
+    const hook = makeMesh(new THREE.TorusGeometry(0.11, 0.02, 6, 12, Math.PI * 1.15), ironMat, 0.012, enemyInk);
     hook.position.set(0.08, 0.68, 0);
     hook.rotation.z = -0.3;
     staff.add(hook);
 
-    // Dangling captured ember cage
     const stolenGlowMat = createHearthlightMaterial(shared, {
       color: '#FFD07B',
       emissive: '#FF8C2E',
@@ -916,11 +1005,10 @@ export function buildEnemyVisual(shared: HearthlightUniforms, enemy: EnemyState)
     unit.scale.setScalar(1.32);
     group.add(unit);
     critterNodes.push(unit);
-    group.add(buildGroundShadowDisc(0.58, 0.48));
+    group.add(buildGroundShadowDisc(0.58, 0.34));
   } else if (enemy.kind === 'briarback_boss') {
-    // THE PALE STAG (~1.95x towering skeletal-antlered woodland stag woven with dark bramble vines)
     const unit = new THREE.Group();
-    const boneMat = createHearthlightMaterial(shared, { color: '#D9D1C0', inkBias: 0.22 });
+    const boneMat = createHearthlightMaterial(shared, { color: '#DCD4C2', inkBias: 0.22 });
     const briarMat = createHearthlightMaterial(shared, { color: '#2F2138', isEnemy: true, inkBias: 0.26 });
     const runeMat = createHearthlightMaterial(shared, {
       color: '#FF9E44',
@@ -931,57 +1019,57 @@ export function buildEnemyVisual(shared: HearthlightUniforms, enemy: EnemyState)
     flashMats.push(boneMat, briarMat);
     eyeMats.push(runeMat);
 
-    // Tall gaunt stag body
-    const body = makeMesh(new THREE.CapsuleGeometry(0.18, 0.42, 6, 10), bodyMat, 0.022, '#120C1A');
+    const body = makeMesh(wobbleGeo(new THREE.CapsuleGeometry(0.185, 0.43, 6, 10), 0.01, 10, 1.3), bodyMat, 0.024, enemyInk);
     body.rotation.x = Math.PI * 0.5;
     body.position.set(0, 0.62, -0.02);
     unit.add(body);
 
-    // Glowing ember chest rune
-    const rune = new THREE.Mesh(new THREE.OctahedronGeometry(0.085, 0), runeMat);
+    const rune = new THREE.Mesh(new THREE.OctahedronGeometry(0.088, 0), runeMat);
     rune.scale.set(0.75, 1.35, 0.45);
     rune.position.set(0, 0.66, 0.34);
     unit.add(rune);
 
-    // Four spindly hooved legs
     const legCoords: Array<[number, number]> = [
       [-0.14, 0.20],
       [0.14, 0.20],
       [-0.15, -0.22],
       [0.15, -0.22],
     ];
-    for (const [lx, lz] of legCoords) {
-      const leg = makeMesh(new THREE.CylinderGeometry(0.036, 0.024, 0.58, 6), bodyMat, 0.014, '#120C1A');
+    for (let li = 0; li < legCoords.length; li++) {
+      const [lx, lz] = legCoords[li];
+      const leg = makeMesh(wobbleGeo(new THREE.CylinderGeometry(0.036, 0.024, 0.58, 6), 0.005, 13, 2 + li), bodyMat, 0.016, enemyInk);
       leg.position.set(lx, 0.29, lz);
       unit.add(leg);
     }
 
-    // Arching briar vines wrapped across its back
     for (let v = 0; v < 3; v++) {
-      const vine = makeMesh(new THREE.TorusGeometry(0.24 + v * 0.02, 0.022, 5, 14, Math.PI * 1.1), briarMat, 0.01, '#120C1A');
+      const vine = makeMesh(
+        wobbleGeo(new THREE.TorusGeometry(0.245 + v * 0.02, 0.024, 5, 14, Math.PI * 1.1), 0.008, 12, 4 + v),
+        briarMat,
+        0.014,
+        enemyInk
+      );
       vine.position.set(0, 0.65, -0.14 + v * 0.16);
       vine.rotation.z = (v - 1) * 0.25;
       unit.add(vine);
     }
 
-    // Graceful tall neck & pale skull head
-    const neck = makeMesh(new THREE.CylinderGeometry(0.085, 0.135, 0.52, 8), bodyMat, 0.018, '#120C1A');
+    const neck = makeMesh(wobbleGeo(new THREE.CylinderGeometry(0.086, 0.138, 0.52, 8), 0.007, 11, 5.2), bodyMat, 0.02, enemyInk);
     neck.position.set(0, 0.92, 0.26);
     neck.rotation.x = 0.28;
     unit.add(neck);
 
-    const skull = makeMesh(new THREE.ConeGeometry(0.115, 0.30, 7), boneMat, 0.016, '#120C1A');
+    const skull = makeMesh(wobbleGeo(new THREE.ConeGeometry(0.118, 0.31, 7), 0.006, 13, 6.1), boneMat, 0.019, enemyInk);
     skull.rotation.x = Math.PI * 0.55;
     skull.position.set(0, 1.14, 0.42);
     unit.add(skull);
 
     for (const s of [-1, 1]) {
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.032, 6, 5), eyeMat);
-      eye.position.set(s * 0.068, 1.16, 0.42);
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.034, 6, 5), eyeMat);
+      eye.position.set(s * 0.07, 1.16, 0.42);
       unit.add(eye);
 
-      // Towering branching skeletal antlers
-      const mainBeam = makeMesh(new THREE.CylinderGeometry(0.018, 0.032, 0.62, 6), boneMat, 0.012, '#120C1A');
+      const mainBeam = makeMesh(wobbleGeo(new THREE.CylinderGeometry(0.019, 0.034, 0.64, 6), 0.006, 12, 7 + s), boneMat, 0.015, enemyInk);
       mainBeam.position.set(s * 0.18, 1.44, 0.30);
       mainBeam.rotation.z = -s * 0.52;
       mainBeam.rotation.x = -0.22;
@@ -992,7 +1080,7 @@ export function buildEnemyVisual(shared: HearthlightUniforms, enemy: EnemyState)
         [1.56, 0.36, -0.45],
         [1.64, 0.22, 0.12],
       ] as Array<[number, number, number]>) {
-        const tine = makeMesh(new THREE.ConeGeometry(0.022, 0.26, 5), boneMat, 0.009, '#120C1A');
+        const tine = makeMesh(new THREE.ConeGeometry(0.024, 0.27, 5), boneMat, 0.012, enemyInk);
         tine.position.set(s * tx, ty, 0.28);
         tine.rotation.z = s * rz;
         unit.add(tine);
@@ -1002,73 +1090,72 @@ export function buildEnemyVisual(shared: HearthlightUniforms, enemy: EnemyState)
     unit.scale.setScalar(1.22);
     group.add(unit);
     critterNodes.push(unit);
-    group.add(buildGroundShadowDisc(0.72, 0.52));
+    group.add(buildGroundShadowDisc(0.72, 0.36));
   } else {
-    // 'crow' — sweeping raven with articulated left/right wings!
-    const beakMat = createHearthlightMaterial(shared, { color: '#E0B24C', alwaysLit: true });
+    // 'crow' — sweeping raven with articulated left/right feathered wings
+    const beakMat = createHearthlightMaterial(shared, { color: '#E2B44E', alwaysLit: true });
     flashMats.push(beakMat);
 
     const bodyGroup = new THREE.Group();
     bodyGroup.position.y = 1.05;
 
-    const torso = makeMesh(new THREE.SphereGeometry(0.11, 9, 7), bodyMat, 0.014, '#140F1C');
-    torso.scale.set(0.85, 0.78, 1.38);
+    const torso = makeMesh(wobbleGeo(new THREE.SphereGeometry(0.114, 10, 8), 0.005, 16, 1.9), bodyMat, 0.019, enemyInk);
+    torso.scale.set(0.86, 0.8, 1.38);
     bodyGroup.add(torso);
 
-    const head = makeMesh(new THREE.SphereGeometry(0.075, 8, 6), bodyMat, 0.012, '#140F1C');
-    head.position.set(0, 0.05, 0.13);
+    const head = makeMesh(wobbleGeo(new THREE.SphereGeometry(0.08, 9, 7), 0.004, 16, 2.8), bodyMat, 0.018, enemyInk);
+    head.position.set(0, 0.052, 0.132);
     bodyGroup.add(head);
 
-    const beak = makeMesh(new THREE.ConeGeometry(0.028, 0.095, 5), beakMat, 0.008, '#140F1C');
+    const beak = makeMesh(new THREE.ConeGeometry(0.03, 0.1, 5), beakMat, 0.014, enemyInk);
     beak.rotation.x = Math.PI * 0.55;
-    beak.position.set(0, 0.04, 0.205);
+    beak.position.set(0, 0.042, 0.212);
     bodyGroup.add(beak);
 
     for (const s of [-1, 1]) {
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.016, 6, 5), eyeMat);
-      eye.position.set(s * 0.036, 0.068, 0.18);
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.018, 6, 5), eyeMat);
+      eye.position.set(s * 0.038, 0.072, 0.184);
       bodyGroup.add(eye);
     }
 
-    const tailFan = makeMesh(new THREE.BoxGeometry(0.14, 0.018, 0.16), cloakMat, 0.009, '#140F1C');
-    tailFan.position.set(0, -0.01, -0.17);
+    const tailFan = makeMesh(new THREE.BoxGeometry(0.15, 0.018, 0.17), cloakMat, 0.014, enemyInk);
+    tailFan.position.set(0, -0.01, -0.175);
     tailFan.rotation.x = 0.22;
     bodyGroup.add(tailFan);
 
-    // Tapered feathered left & right wing silhouettes (primary feather tips)
     const makeWingGeometry = (sign: 1 | -1): THREE.ExtrudeGeometry => {
       const shape = new THREE.Shape();
-      shape.moveTo(0, 0.055);
-      shape.quadraticCurveTo(sign * 0.14, 0.088, sign * 0.30, 0.032);
-      shape.lineTo(sign * 0.34, 0.008);
-      shape.lineTo(sign * 0.27, -0.022);
-      shape.lineTo(sign * 0.29, -0.052);
-      shape.lineTo(sign * 0.21, -0.068);
-      shape.lineTo(sign * 0.17, -0.095);
-      shape.quadraticCurveTo(sign * 0.08, -0.075, 0, -0.055);
+      shape.moveTo(0, 0.058);
+      shape.quadraticCurveTo(sign * 0.14, 0.094, sign * 0.31, 0.034);
+      shape.lineTo(sign * 0.35, 0.008);
+      shape.lineTo(sign * 0.28, -0.022);
+      shape.lineTo(sign * 0.3, -0.054);
+      shape.lineTo(sign * 0.21, -0.072);
+      shape.lineTo(sign * 0.17, -0.098);
+      shape.quadraticCurveTo(sign * 0.08, -0.078, 0, -0.056);
       shape.closePath();
 
       const geo = new THREE.ExtrudeGeometry(shape, {
-        depth: 0.014,
+        depth: 0.016,
         bevelEnabled: true,
         bevelThickness: 0.003,
         bevelSize: 0.002,
         bevelSegments: 1,
       });
       geo.rotateX(Math.PI * 0.5);
-      geo.translate(0, 0.007, 0);
+      geo.translate(0, 0.008, 0);
       return geo;
     };
 
     const leftWing = new THREE.Group();
     leftWing.position.set(0.05, 0.03, 0.02);
-    const lMesh = makeMesh(makeWingGeometry(1), cloakMat, 0.011, '#140F1C');
+    const lMesh = makeMesh(makeWingGeometry(1), cloakMat, 0.016, enemyInk);
     leftWing.add(lMesh);
     bodyGroup.add(leftWing);
 
     const rightWing = new THREE.Group();
     rightWing.position.set(-0.05, 0.03, 0.02);
-    const rMesh = makeMesh(makeWingGeometry(-1), cloakMat, 0.011, '#140F1C');
+    const rMesh = makeMesh(makeWingGeometry(-1), cloakMat, 0.016, enemyInk);
     rightWing.add(rMesh);
     bodyGroup.add(rightWing);
 
@@ -1076,8 +1163,7 @@ export function buildEnemyVisual(shared: HearthlightUniforms, enemy: EnemyState)
     group.userData.crowBody = bodyGroup;
     critterNodes.push(leftWing, rightWing);
 
-    // Subtle ground shadow directly underneath hovering crow
-    group.add(buildGroundShadowDisc(0.26, 0.3));
+    group.add(buildGroundShadowDisc(0.26, 0.24));
   }
 
   const hpBarY =
@@ -1089,7 +1175,7 @@ export function buildEnemyVisual(shared: HearthlightUniforms, enemy: EnemyState)
           ? 0.78
           : enemy.kind === 'crow'
             ? 1.38
-            : 0.56;
+            : 0.58;
   const hpBar = makeHpBar(hpBarY, false);
   group.add(hpBar.sprite);
   group.userData.hpBar = hpBar;
@@ -1145,7 +1231,6 @@ export function updateSquadVisual(
 ): void {
   const { group, flashMats, selectionRing, shieldDome, lanternHalo, critterNodes } = vis;
 
-  // Detect movement smoothly from position delta (frame-rate independent dt-normalized smoothing)
   const lastX = (group.userData.lastPosX as number) ?? squad.pos.x;
   const lastY = (group.userData.lastPosY as number) ?? squad.pos.y;
   const movedDist = Math.hypot(squad.pos.x - lastX, squad.pos.y - lastY);
@@ -1158,7 +1243,6 @@ export function updateSquadVisual(
   const moveSmooth = prevSmooth + (targetMoving - prevSmooth) * smoothAlpha;
   group.userData.isMovingSmooth = moveSmooth;
 
-  // Hare personal lantern additive glow halo
   if (lanternHalo) {
     lanternHalo.visible = !squad.isKnockedOut;
     if (lanternHalo.visible) {
@@ -1170,21 +1254,18 @@ export function updateSquadVisual(
     }
   }
 
-  // Face direction
   group.rotation.y = squad.facingAngle;
 
-  // Selection ring pulse
   if (selectionRing) {
     selectionRing.visible = isSelected && !squad.isKnockedOut;
     if (selectionRing.visible) {
       const pulse = 1.0 + Math.sin(time * 5.2) * 0.065;
       selectionRing.scale.set(pulse, 1, pulse);
       const rMat = selectionRing.material as THREE.MeshBasicMaterial;
-      rMat.opacity = 0.72 + Math.sin(time * 5.2) * 0.22;
+      rMat.opacity = 0.74 + Math.sin(time * 5.2) * 0.2;
     }
   }
 
-  // Badger Oak Shieldwall dome (smooth pop-in)
   if (shieldDome) {
     const active = squad.shieldwallActive && !squad.isKnockedOut;
     const prevScale = (shieldDome.userData.popScale as number) ?? 0;
@@ -1200,7 +1281,6 @@ export function updateSquadVisual(
     }
   }
 
-  // Otter creek swimming pose
   const isSwimming = squad.species === 'otter' && terrain === 'creek' && !squad.isKnockedOut;
   const swimRipple = group.userData.swimRipple as THREE.Mesh | undefined;
   if (swimRipple) {
@@ -1211,16 +1291,13 @@ export function updateSquadVisual(
     }
   }
 
-  // Hit flash intensity
   const flash = Math.min(1, Math.max(0, squad.hitFlashTimer * 6.5));
   for (const m of flashMats) {
     m.uniforms.uFlash.value = flash;
   }
 
-  // Attack lunge + squash-and-stretch
   const atk = squad.attackAnimTimer > 0 ? Math.sin(Math.min(1, squad.attackAnimTimer * 5.5) * Math.PI) : 0;
 
-  // Animate each critter in the squad cluster
   for (let i = 0; i < critterNodes.length; i++) {
     const node = critterNodes[i];
     const baseX = (node.userData.baseX as number) ?? 0;
@@ -1250,7 +1327,6 @@ export function updateSquadVisual(
     }
   }
 
-  // Diegetic mini HP bar (visible when damaged or selected during combat)
   const hpBar = group.userData.hpBar as HpBarRefs | undefined;
   if (hpBar) {
     const showHp = !squad.isKnockedOut && squad.hp < squad.maxHp - 0.5;
@@ -1264,7 +1340,6 @@ export function updateEnemyVisual(vis: CritterVisual, enemy: EnemyState, time: n
 
   group.rotation.y = enemy.facingAngle;
 
-  // Hit flash + chill slow tint
   const flash = Math.min(1, Math.max(0, enemy.hitFlashTimer * 6.5));
   const isSlowed = enemy.slowTimer > 0;
   const isStunned = Boolean(enemy.stunTimer && enemy.stunTimer > 0);
@@ -1277,7 +1352,6 @@ export function updateEnemyVisual(vis: CritterVisual, enemy: EnemyState, time: n
   }
   group.userData.slowTinted = isSlowed;
 
-  // Dim & pulse enemy eyes while stunned
   if (eyeMats) {
     const eyeGlow = isStunned ? 0.55 + Math.sin(time * 12.0 + phase) * 0.35 : 1.55;
     for (const em of eyeMats) {
@@ -1319,7 +1393,6 @@ export function updateEnemyVisual(vis: CritterVisual, enemy: EnemyState, time: n
       unit.rotation.set(atk * 0.18 + dizzyX * 0.6, 0, sway + dizzyZ * 0.6);
     }
   } else {
-    // Weasel brisk hop & waddle
     const unit = critterNodes[0];
     if (unit) {
       const rate = isStunned ? 0 : isSlowed ? 6.0 : 10.5;
@@ -1330,7 +1403,6 @@ export function updateEnemyVisual(vis: CritterVisual, enemy: EnemyState, time: n
     }
   }
 
-  // Enemy HP bar when damaged
   const hpBar = group.userData.hpBar as HpBarRefs | undefined;
   if (hpBar) {
     updateHpBar(hpBar, enemy.hp, enemy.maxHp, enemy.hp < enemy.maxHp - 0.5);
