@@ -971,12 +971,66 @@ export const BoonIcon: React.FC<BoonIconProps> = ({ boonId, size = 20, className
         </svg>
       );
     case 'hearth_embers':
-    default:
       return (
         <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
           <circle cx="12" cy="12" r="7.5" fill="none" stroke="#D96B27" strokeWidth="1.8" strokeDasharray="3 2.5" />
           <circle cx="12" cy="12" r="4.2" fill="#FF9838" stroke="#34241B" strokeWidth="1.6" />
           <circle cx="12" cy="12" r="1.8" fill="#FFF3B8" />
+        </svg>
+      );
+    case 'briar_blood':
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
+          <path d="M12 3.4 C15.2 7.2 17.8 10.6 17.8 14.2 C17.8 17.6 15.2 20.2 12 20.2 C8.8 20.2 6.2 17.6 6.2 14.2 C6.2 10.6 8.8 7.2 12 3.4 Z" fill="#8D3B43" stroke="#34241B" strokeWidth="1.7" strokeLinejoin="round" />
+          <path d="M9.6 13.8 C10.6 11.4 12.6 9.8 14.4 9" stroke="#F4B6BC" strokeWidth="1.4" strokeLinecap="round" opacity="0.85" />
+          <path d="M5.5 11.5 L8.2 12.4 L6.4 14.6" fill="#C24B4A" stroke="#34241B" strokeWidth="1.3" strokeLinejoin="round" />
+          <path d="M18.5 11.5 L15.8 12.4 L17.6 14.6" fill="#C24B4A" stroke="#34241B" strokeWidth="1.3" strokeLinejoin="round" />
+        </svg>
+      );
+    case 'crows_tithe':
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
+          <path d="M3.5 11.5 C6.5 6 11 5.5 14.5 9.2 L12.5 13.5 C9.2 12.2 6.2 12.2 3.5 11.5 Z" fill="#4F5D75" stroke="#34241B" strokeWidth="1.6" strokeLinejoin="round" />
+          <path d="M7.2 11.2 Q9.8 8.8 12.4 10" stroke="#93A3BE" strokeWidth="1.2" strokeLinecap="round" />
+          <circle cx="15.2" cy="15.6" r="4.8" fill="#F0BE59" stroke="#34241B" strokeWidth="1.6" />
+          <circle cx="15.2" cy="15.6" r="2.2" fill="#FFF3B8" stroke="#A87424" strokeWidth="1" />
+        </svg>
+      );
+    case 'gilded_feast':
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
+          <path d="M4.2 14.5 H19.8 C19 17.6 16 19.6 12 19.6 C8 19.6 5 17.6 4.2 14.5 Z" fill="#E8B94E" stroke="#34241B" strokeWidth="1.7" strokeLinejoin="round" />
+          <circle cx="9.2" cy="12" r="2.8" fill="#C24B4A" stroke="#34241B" strokeWidth="1.4" />
+          <circle cx="14.8" cy="12" r="2.8" fill="#C94F4E" stroke="#34241B" strokeWidth="1.4" />
+          <circle cx="12" cy="9.2" r="2.9" fill="#D4574F" stroke="#34241B" strokeWidth="1.4" />
+          <path d="M12 6.2 L12 3.6 M10.6 4.8 L13.4 4.8" stroke="#D9A438" strokeWidth="1.5" strokeLinecap="round" />
+        </svg>
+      );
+    case 'long_ember':
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
+          <path d="M8.5 5.2 H15.5 L14.4 7.4 H9.6 Z" fill="#5E4332" stroke="#34241B" strokeWidth="1.5" strokeLinejoin="round" />
+          <rect x="7.8" y="7.4" width="8.4" height="11.2" rx="3" fill="#FFB85C" stroke="#34241B" strokeWidth="1.7" />
+          <path d="M12 9.4 C13.4 11.4 14 12.8 14 14.4 C14 15.8 13.1 16.8 12 16.8 C10.9 16.8 10 15.8 10 14.4 C10 12.8 10.6 11.4 12 9.4 Z" fill="#FFF3B8" stroke="#C66B3D" strokeWidth="1" />
+          <path d="M7.6 18.6 H16.4 L15.4 20.6 H8.6 Z" fill="#5E4332" stroke="#34241B" strokeWidth="1.5" strokeLinejoin="round" />
+        </svg>
+      );
+    case 'wayfarers_bell':
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
+          <path d="M4.2 9.2 Q2.4 12 4.2 14.8 M19.8 9.2 Q21.6 12 19.8 14.8" stroke="#578275" strokeWidth="1.8" strokeLinecap="round" />
+          <path d="M12 5.4 C8.8 5.4 7.2 8 6.9 12.2 L5.6 15.8 H18.4 L17.1 12.2 C16.8 8 15.2 5.4 12 5.4 Z" fill="#EFC25C" stroke="#34241B" strokeWidth="1.7" strokeLinejoin="round" />
+          <circle cx="12" cy="17.8" r="1.9" fill="#578275" stroke="#34241B" strokeWidth="1.4" />
+          <circle cx="12" cy="4.2" r="1.2" fill="#578275" stroke="#34241B" strokeWidth="1.1" />
+        </svg>
+      );
+    case 'starlit_spire':
+    default:
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
+          <path d="M8.2 20.4 L10.2 10.6 H13.8 L15.8 20.4 Z" fill="#6376B5" stroke="#34241B" strokeWidth="1.6" strokeLinejoin="round" />
+          <path d="M12 3.2 L13.1 6.4 L16.3 7.5 L13.1 8.6 L12 11.8 L10.9 8.6 L7.7 7.5 L10.9 6.4 Z" fill="#FFF3B8" stroke="#34241B" strokeWidth="1.3" strokeLinejoin="round" />
+          <line x1="6.8" y1="20.4" x2="17.2" y2="20.4" stroke="#34241B" strokeWidth="1.8" strokeLinecap="round" />
         </svg>
       );
   }

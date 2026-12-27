@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { BOON_SPECS } from '../game/constants';
-import type { BoonId, HudSnapshot } from '../game/types';
-import { BerryIcon, BoonIcon, HearthIcon, LandmarkIcon, TetherIcon } from './icons';
+import { ALL_CHARTER_IDS, BOON_SPECS, CHARTER_SPECS, MAP_ARCHETYPE_LABELS } from '../game/constants';
+import type { BoonId, CharterId, HudSnapshot } from '../game/types';
+import { BerryIcon, BoonIcon, HearthIcon, LandmarkIcon, SquadPortrait, TetherIcon } from './icons';
 
 export interface BestStats {
   bestDay: number;
@@ -14,10 +14,12 @@ export interface OverlaysProps {
   snapshot: HudSnapshot;
   bestStats?: BestStats;
   onStartGame: () => void;
+  onStartDaily?: () => void;
   onContinueFromDawn: () => void;
   onRestart: () => void;
   onPickBoon?: (boonId: BoonId) => void;
   onContinueEndless?: () => void;
+  onSelectCharter?: (charterId: CharterId) => void;
 }
 
 function useModalFocusTrap(active: boolean, containerRef: React.RefObject<HTMLDivElement | null>): void {
@@ -56,10 +58,12 @@ export const Overlays: React.FC<OverlaysProps> = ({
   snapshot,
   bestStats,
   onStartGame,
+  onStartDaily,
   onContinueFromDawn,
   onRestart,
   onPickBoon,
   onContinueEndless,
+  onSelectCharter,
 }) => {
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const isModal =
@@ -98,17 +102,56 @@ export const Overlays: React.FC<OverlaysProps> = ({
           </p>
         </div>
 
-        <div className="hl-title-actions">
-          <button
-            type="button"
-            autoFocus
-            data-primary-action="true"
-            onClick={onStartGame}
-            aria-label="Play Hearthlight"
-            className="storybook-btn storybook-btn--bell hl-play-btn hl-overlay-btn hl-title-play-btn"
-          >
-            PLAY
-          </button>
+        <div className="hl-title-bottom">
+          <div className="hl-charter-grid" role="group" aria-label="Starting Charter">
+            {ALL_CHARTER_IDS.map((id) => {
+              const spec = CHARTER_SPECS[id];
+              const selected = snapshot.charterId === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={selected}
+                  className={`hl-charter-card${selected ? ' is-selected' : ''}`}
+                  style={{ borderTopColor: spec.accent }}
+                  onClick={() => onSelectCharter?.(id)}
+                >
+                  <div className="hl-charter-header">
+                    <span className="hl-charter-name">{spec.name}</span>
+                    <span className="hl-charter-tagline" style={{ color: spec.accent }}>
+                      {spec.tagline}
+                    </span>
+                  </div>
+                  <div className="hl-charter-squads" aria-hidden="true">
+                    <SquadPortrait species={spec.starterSquads[0]} size={22} />
+                    <SquadPortrait species={spec.starterSquads[1]} size={22} />
+                  </div>
+                  <span className="hl-charter-desc">{spec.description}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="hl-title-actions">
+            <button
+              type="button"
+              autoFocus
+              data-primary-action="true"
+              onClick={onStartGame}
+              aria-label="Play Hearthlight"
+              className="storybook-btn storybook-btn--bell hl-play-btn hl-overlay-btn hl-title-play-btn"
+            >
+              PLAY
+            </button>
+            <button
+              type="button"
+              onClick={onStartDaily}
+              title="Play today's shared daily seed"
+              className="storybook-btn hl-daily-btn"
+            >
+              Daily Seed
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -386,12 +429,31 @@ export const Overlays: React.FC<OverlaysProps> = ({
 
   /* ==================== VICTORY OVERLAY ==================== */
   if (snapshot.phase === 'VICTORY') {
+    const victoryMeta =
+      snapshot.victoryPath === 'illumination'
+        ? {
+            badge: 'Grand Illumination',
+            title: 'The Wilds Shine Bright',
+            subtitle: 'All three landmarks blazed together across three unbroken nights.',
+          }
+        : snapshot.victoryPath === 'harvest'
+          ? {
+              badge: 'Bountiful Harvest',
+              title: 'The Great Feast',
+              subtitle: 'The Hearth overflows with golden berries for winters to come.',
+            }
+          : {
+              badge: 'Hearthkeeper',
+              title: 'The Hearth Endures',
+              subtitle: 'Morning sun crowns the woodland. Every lantern glows bright across the meadow.',
+            };
+
     return (
       <div
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        aria-label="Victory — The Hearth Endures"
+        aria-label={`Victory — ${victoryMeta.title}`}
         style={{
           position: 'fixed',
           inset: 0,
@@ -432,6 +494,23 @@ export const Overlays: React.FC<OverlaysProps> = ({
               <LandmarkIcon size={24} />
             </div>
 
+            <span
+              style={{
+                fontFamily: 'var(--font-display)',
+                fontSize: 10.5,
+                fontWeight: 700,
+                letterSpacing: '0.09em',
+                textTransform: 'uppercase',
+                padding: '3px 11px',
+                borderRadius: 999,
+                background: 'rgba(132, 179, 164, 0.28)',
+                border: '1.2px solid rgba(87, 130, 117, 0.62)',
+                color: '#2e5147',
+              }}
+            >
+              {victoryMeta.badge}
+            </span>
+
             <h2
               style={{
                 fontFamily: 'var(--font-display)',
@@ -442,11 +521,11 @@ export const Overlays: React.FC<OverlaysProps> = ({
                 color: '#34241B',
               }}
             >
-              The Hearth Endures
+              {victoryMeta.title}
             </h2>
 
             <p style={{ fontFamily: 'var(--font-hand)', fontSize: 19, color: '#578275', lineHeight: 1.2, margin: 0 }}>
-              Morning sun crowns the woodland. Every lantern glows bright across the meadow.
+              {victoryMeta.subtitle}
             </p>
 
             <div style={{ width: '100%', textAlign: 'left', marginTop: 2 }}>
@@ -457,6 +536,17 @@ export const Overlays: React.FC<OverlaysProps> = ({
               <div className="hl-ledger-row">
                 <span>Landmarks Lit</span>
                 <strong>{litLandmarksCount} / {snapshot.landmarks.length}</strong>
+              </div>
+              <div className="hl-ledger-row">
+                <span>Illumination Streak</span>
+                <strong>{snapshot.illuminationStreak} / {snapshot.illuminationGoal} nights</strong>
+              </div>
+              <div className="hl-ledger-row">
+                <span>Harvest Offered</span>
+                <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  {snapshot.harvestOffered} / {snapshot.harvestGoal}
+                  <BerryIcon size={15} />
+                </strong>
               </div>
               <div className="hl-ledger-row">
                 <span>Tethers Glowing</span>
@@ -474,6 +564,13 @@ export const Overlays: React.FC<OverlaysProps> = ({
                 </strong>
               </div>
             </div>
+
+            {snapshot.mapArchetype && (
+              <div className="hl-run-meta">
+                {MAP_ARCHETYPE_LABELS[snapshot.mapArchetype]}
+                {snapshot.seed !== undefined ? ` · Seed #${snapshot.seed}` : ''}
+              </div>
+            )}
 
             {bestStats && (
               <div
@@ -611,6 +708,13 @@ export const Overlays: React.FC<OverlaysProps> = ({
               </div>
             )}
           </div>
+
+          {snapshot.mapArchetype && (
+            <div className="hl-run-meta">
+              {MAP_ARCHETYPE_LABELS[snapshot.mapArchetype]}
+              {snapshot.seed !== undefined ? ` · Seed #${snapshot.seed}` : ''}
+            </div>
+          )}
 
           <p
             style={{

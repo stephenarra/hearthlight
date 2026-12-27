@@ -6,6 +6,19 @@ export type GamePhase =
   | 'VICTORY'
   | 'GAME_OVER';
 
+export type VictoryPath = 'hearthkeeper' | 'illumination' | 'harvest';
+
+export type CharterId = 'hearthwardens' | 'riverfolk' | 'foragers' | 'lampliters';
+
+export type WaveArchetype =
+  | 'runner_pack'
+  | 'lantern_raiders'
+  | 'creek_flank'
+  | 'fog_bank'
+  | 'murmuration'
+  | 'siege'
+  | 'boss_night';
+
 export type TerrainKind = 'wilderness' | 'village' | 'creek';
 
 export type TileKind =
@@ -43,11 +56,19 @@ export type BoonId =
   | 'briar_apiaries'
   | 'river_current'
   | 'twin_bellringers'
-  | 'hearth_embers';
+  | 'hearth_embers'
+  | 'briar_blood'
+  | 'crows_tithe'
+  | 'gilded_feast'
+  | 'long_ember'
+  | 'wayfarers_bell'
+  | 'starlit_spire';
 
 export type NightWeather = 'clear' | 'fog' | 'murmuration' | 'boss_night';
 
 export type SeasonTheme = 'autumn' | 'frost' | 'spring';
+
+export type MapArchetype = 'winding_creek' | 'forked_delta' | 'highland_ridge' | 'twin_ponds';
 
 export type SynergyKind =
   | 'irrigated_berry'
@@ -65,6 +86,19 @@ export interface BoonSpec {
   name: string;
   tagline: string;
   description: string;
+  accent: string;
+}
+
+export interface CharterSpec {
+  id: CharterId;
+  name: string;
+  tagline: string;
+  description: string;
+  starterSquads: [SquadSpecies, SquadSpecies];
+  startingBerries: number;
+  startingBoon?: BoonId;
+  harvestGoalDelta?: number;
+  deckBias?: Partial<Record<CardTileKind, number>>;
   accent: string;
 }
 
@@ -130,6 +164,8 @@ export interface SquadState {
   species: SquadSpecies;
   name: string;
   currentTile: GridPos;
+  anchorTile: GridPos; // assigned defensive post for smart patrol leash
+  isIntercepting?: boolean;
   targetTile: GridPos | null;
   pos: { x: number; y: number }; // continuous grid-space coords (e.g. 5.0, 5.0)
   path: GridPos[];
@@ -219,6 +255,8 @@ export interface WavePlan {
   weather: NightWeather;
   nightTitle?: string;
   bossKind?: 'stoat_boss' | 'briarback_boss';
+  archetype?: WaveArchetype;
+  forecastTag?: string;
 }
 
 export interface DawnReport {
@@ -273,7 +311,8 @@ export type SimEvent =
   | { type: 'BOSS_SPAWNED'; kind: 'stoat_boss' | 'briarback_boss'; pos: GridPos }
   | { type: 'HEARTH_PULSE'; radius: number }
   | { type: 'APIARY_STING'; from: GridPos; to: { x: number; y: number } }
-  | { type: 'GAME_VICTORY' }
+  | { type: 'FEAST_OFFERED'; amount: number; total: number; goal: number }
+  | { type: 'GAME_VICTORY'; path?: VictoryPath }
   | { type: 'GAME_OVER' };
 
 export interface LightSource {
@@ -297,6 +336,15 @@ export interface HudSnapshot {
   hand: TileCard[];
   selectedCardUid: string | null;
   selectedSquadId: string | null;
+  armedAbilitySquadId: string | null;
+  charterId: CharterId;
+  victoryPath: VictoryPath | null;
+  illuminationStreak: number;
+  illuminationGoal: number;
+  harvestOffered: number;
+  harvestGoal: number;
+  feastOfferingStep: number;
+  allLandmarksLit: boolean;
   squads: SquadState[];
   enemiesRemaining: number;
   enemiesTotal: number;
@@ -328,6 +376,8 @@ export interface HudSnapshot {
   activeBoons: BoonId[];
   pendingBoonChoices: BoonId[];
   seasonTheme: SeasonTheme;
+  mapArchetype?: MapArchetype;
+  seed?: number;
   endlessMode: boolean;
   discoveredIds: string[];
   rerollCost: number;

@@ -11,7 +11,7 @@ import {
   tileKey,
 } from './constants';
 import { recomputeNetwork } from './network';
-import type { GridPos, LandmarkKind, LandmarkNode, TileNode } from './types';
+import type { GridPos, LandmarkKind, LandmarkNode, MapArchetype, TileNode } from './types';
 
 /**
  * Grid coordinate convention:
@@ -22,12 +22,15 @@ import type { GridPos, LandmarkKind, LandmarkNode, TileNode } from './types';
 
 interface CreekTemplate {
   name: string;
-  /** Orthogonally connected water tiles from one outer edge to another. */
+  archetype: MapArchetype;
+  /** Orthogonally connected water tiles (river ribbon, delta, or compact ponds). */
   creek: GridPos[];
-  /** Two creek tiles crossed by starter Timber Bridges next to the village. */
-  bridges: [GridPos, GridPos];
-  /** Dry village tiles forming cobble stubs from Hearth (5,5) to each bridge. */
+  /** Creek tiles crossed by starter Timber Bridges next to the village (2 or 3). */
+  bridges: GridPos[];
+  /** Dry village tiles forming cobble stubs from Hearth (5,5) toward each bridge/approach. */
   cobbleStubs: GridPos[];
+  /** Optional elevated ridge tiles set to elevation 0.28 (for highland_ridge). */
+  highGround?: GridPos[];
   /** Dry tile in the 3x3 starter village for the initial lit Lantern Post. */
   starterLantern: GridPos;
   /** Dry tile in the 3x3 starter village for the initial Berry Patch. */
@@ -39,17 +42,21 @@ interface CreekTemplate {
 }
 
 /**
- * Hand-verified orthogonally connected creek ribbons around HEARTH_POS (5,5).
+ * Hand-verified map templates around HEARTH_POS (5,5) across 4 distinct archetypes:
+ * - winding_creek (4 templates): continuous edge-to-edge creek ribbon with 2 bridges
+ * - forked_delta (1 template): Y-shaped branching delta wrapping 3 sides with 3 bridges
+ * - highland_ridge (1 template): gentle shorter creek (2 bridges) + elevated ridge ring
+ * - twin_ponds (1 template): two separate compact 6-tile ponds with wide open center
+ *
  * Each template:
- * - starts and ends on outer board edges
  * - never touches (5,5)
- * - preserves at least 8 dry tiles in the 3x3 village (x in 4..6, y in 4..6)
- * - leaves all four edge midpoints (5,0), (9,5), (5,9), (0,5) connected to (5,5)
- *   via dry land or the two starter Timber Bridges
+ * - preserves dry village tiles for starter lantern, berry patch, and cottages
+ * - leaves all non-creek outer edge midpoints connected to (5,5) via dry land or bridges
  */
 const CREEK_TEMPLATES: CreekTemplate[] = [
   {
     name: 'sw_to_east',
+    archetype: 'winding_creek',
     creek: [
       { x: 0, y: 7 }, { x: 1, y: 7 }, { x: 2, y: 7 }, { x: 3, y: 7 },
       { x: 4, y: 7 }, { x: 5, y: 7 }, { x: 6, y: 7 }, { x: 7, y: 7 },
@@ -65,6 +72,7 @@ const CREEK_TEMPLATES: CreekTemplate[] = [
   },
   {
     name: 'nw_to_south',
+    archetype: 'winding_creek',
     creek: [
       { x: 0, y: 3 }, { x: 1, y: 3 }, { x: 2, y: 3 }, { x: 3, y: 3 },
       { x: 3, y: 4 }, { x: 3, y: 5 }, { x: 3, y: 6 }, { x: 4, y: 6 },
@@ -80,6 +88,7 @@ const CREEK_TEMPLATES: CreekTemplate[] = [
   },
   {
     name: 'north_to_sw',
+    archetype: 'winding_creek',
     creek: [
       { x: 6, y: 0 }, { x: 6, y: 1 }, { x: 6, y: 2 }, { x: 7, y: 2 },
       { x: 7, y: 3 }, { x: 7, y: 4 }, { x: 7, y: 5 }, { x: 7, y: 6 },
@@ -96,6 +105,7 @@ const CREEK_TEMPLATES: CreekTemplate[] = [
   },
   {
     name: 'south_to_ne',
+    archetype: 'winding_creek',
     creek: [
       { x: 2, y: 9 }, { x: 2, y: 8 }, { x: 2, y: 7 }, { x: 3, y: 7 },
       { x: 3, y: 6 }, { x: 3, y: 5 }, { x: 3, y: 4 }, { x: 4, y: 4 },
@@ -108,6 +118,66 @@ const CREEK_TEMPLATES: CreekTemplate[] = [
     starterBerry: { x: 4, y: 6 },
     starterCottage: { x: 6, y: 4 },
     extraCottage: { x: 7, y: 6 },
+  },
+  {
+    name: 'forked_delta',
+    archetype: 'forked_delta',
+    // Y-shaped branching delta wrapping West, South, and East of (5,5) with a stem exiting (6,9).
+    // All 3 bridges have dry land on opposite cardinal sides and keep every edge connected.
+    creek: [
+      { x: 0, y: 3 }, { x: 1, y: 3 }, { x: 2, y: 3 }, { x: 3, y: 3 },
+      { x: 3, y: 4 }, { x: 3, y: 5 }, { x: 3, y: 6 }, { x: 3, y: 7 },
+      { x: 4, y: 7 }, { x: 5, y: 7 }, { x: 6, y: 7 }, { x: 7, y: 7 },
+      { x: 7, y: 6 }, { x: 7, y: 5 }, { x: 7, y: 4 }, { x: 7, y: 3 },
+      { x: 8, y: 3 }, { x: 9, y: 3 },
+      // South delta stem branching from (6,7)
+      { x: 6, y: 8 }, { x: 6, y: 9 },
+    ],
+    bridges: [{ x: 3, y: 5 }, { x: 5, y: 7 }, { x: 7, y: 5 }],
+    cobbleStubs: [{ x: 4, y: 5 }, { x: 5, y: 6 }, { x: 6, y: 5 }],
+    starterLantern: { x: 4, y: 4 },
+    starterBerry: { x: 6, y: 4 },
+    starterCottage: { x: 4, y: 6 },
+    extraCottage: { x: 6, y: 6 },
+  },
+  {
+    name: 'highland_ridge',
+    archetype: 'highland_ridge',
+    // Gentle shorter creek along the southern edge + elevated ridge crescent ~2 tiles from Hearth.
+    creek: [
+      { x: 0, y: 8 }, { x: 1, y: 8 }, { x: 2, y: 8 }, { x: 2, y: 7 },
+      { x: 3, y: 7 }, { x: 4, y: 7 }, { x: 5, y: 7 }, { x: 6, y: 7 },
+      { x: 7, y: 7 }, { x: 7, y: 8 }, { x: 8, y: 8 }, { x: 9, y: 8 },
+    ],
+    bridges: [{ x: 4, y: 7 }, { x: 6, y: 7 }],
+    cobbleStubs: [{ x: 4, y: 6 }, { x: 6, y: 6 }],
+    highGround: [
+      { x: 3, y: 3 }, { x: 4, y: 3 }, { x: 5, y: 3 }, { x: 6, y: 3 },
+      { x: 7, y: 3 }, { x: 3, y: 4 }, { x: 3, y: 5 }, { x: 7, y: 5 },
+    ],
+    starterLantern: { x: 4, y: 4 },
+    starterBerry: { x: 6, y: 4 },
+    starterCottage: { x: 5, y: 4 },
+    extraCottage: { x: 7, y: 4 },
+  },
+  {
+    name: 'twin_ponds',
+    archetype: 'twin_ponds',
+    // Two separate compact 6-tile ponds (NW and SE) with wide open central approaches.
+    creek: [
+      // NW pond (3x2)
+      { x: 1, y: 2 }, { x: 2, y: 2 }, { x: 3, y: 2 },
+      { x: 1, y: 3 }, { x: 2, y: 3 }, { x: 3, y: 3 },
+      // SE pond (3x2)
+      { x: 6, y: 7 }, { x: 7, y: 7 }, { x: 8, y: 7 },
+      { x: 6, y: 8 }, { x: 7, y: 8 }, { x: 8, y: 8 },
+    ],
+    bridges: [{ x: 3, y: 3 }, { x: 6, y: 7 }],
+    cobbleStubs: [{ x: 5, y: 6 }, { x: 5, y: 4 }],
+    starterLantern: { x: 4, y: 4 },
+    starterBerry: { x: 6, y: 4 },
+    starterCottage: { x: 4, y: 6 },
+    extraCottage: { x: 6, y: 6 },
   },
 ];
 
@@ -216,30 +286,37 @@ function chooseLandmarkPositions(
       }
     }
 
-    const watermillCandidates = shuffle(
+    const hasWatermill = landmarkOrder.includes('abandoned_watermill');
+    const orderedIds: LandmarkKind[] = hasWatermill
+      ? ['abandoned_watermill', ...landmarkOrder.filter((id) => id !== 'abandoned_watermill')]
+      : landmarkOrder.slice();
+
+    const creekAdjacent = shuffle(
       candidates.filter((p) => isOrthogonallyAdjacentToCreek(p, creekSet)),
     );
     const otherCandidates = shuffle(candidates);
+    const primaryCandidates =
+      hasWatermill && creekAdjacent.length > 0 ? creekAdjacent : otherCandidates;
 
-    const [lm0, lm1, lm2] = landmarkOrder;
+    const [lm0, lm1, lm2] = orderedIds;
 
     // First pass: prefer all 3 landmarks in distinct quadrants.
     for (const distinctAll of [true, false]) {
-      for (const wm of watermillCandidates) {
-        const wmQuad = quadrantOf(wm);
+      for (const p0 of primaryCandidates) {
+        const q0 = quadrantOf(p0);
         for (const p1 of otherCandidates) {
-          if (gridDist(wm, p1) < minPairDist) continue;
+          if (gridDist(p0, p1) < minPairDist) continue;
           const q1 = quadrantOf(p1);
-          if (distinctAll && q1 === wmQuad) continue;
+          if (distinctAll && q1 === q0) continue;
 
           for (const p2 of otherCandidates) {
-            if (gridDist(wm, p2) < minPairDist) continue;
+            if (gridDist(p0, p2) < minPairDist) continue;
             if (gridDist(p1, p2) < minPairDist) continue;
             const q2 = quadrantOf(p2);
-            if (q2 === wmQuad || q2 === q1) continue;
+            if (q2 === q0 || q2 === q1) continue;
 
             return {
-              [lm0]: wm,
+              [lm0]: p0,
               [lm1]: p1,
               [lm2]: p2,
             };
@@ -311,6 +388,7 @@ export function generateMap(seed?: number): {
   landmarks: LandmarkNode[];
   creekTiles: GridPos[];
   seed: number;
+  mapArchetype: MapArchetype;
 } {
   const resolvedSeed =
     seed !== undefined ? seed >>> 0 : Math.floor(Math.random() * 0x7fffffff) >>> 0;
@@ -349,6 +427,17 @@ export function generateMap(seed?: number): {
       tile.terrain = 'village';
       tile.placed = true;
       tile.elevation = 0.1 + rng() * 0.04;
+    }
+  }
+
+  // Apply elevated ridge tiles (e.g. highland_ridge archetype) on dry non-Hearth land.
+  if (template.highGround) {
+    for (const pos of template.highGround) {
+      if (!isInBounds(pos.x, pos.y)) continue;
+      if (pos.x === HEARTH_POS.x && pos.y === HEARTH_POS.y) continue;
+      const tile = grid[pos.y][pos.x];
+      if (tile.terrain === 'creek') continue;
+      tile.elevation = 0.28;
     }
   }
 
@@ -403,26 +492,26 @@ export function generateMap(seed?: number): {
   }
 
   // Place 3 Dormant Landmarks in the outer sepia ring:
-  // Always include abandoned_watermill (creekside) + 2 from the 4 optional landmarks.
   // Keep seed 1 as the classic trio for consistent default previews.
-  const optionalPool: LandmarkKind[] = [
+  // For all other seeds, shuffle all 5 landmarks and pick 3.
+  const allLandmarks: LandmarkKind[] = [
+    'abandoned_watermill',
     'ancient_hollow_oak',
     'wild_blackberry_thicket',
     'sunken_bell_shrine',
     'old_apiary',
   ];
-  let chosenOptional: LandmarkKind[];
+  let landmarkOrder: LandmarkKind[];
   if (resolvedSeed === 1) {
-    chosenOptional = ['ancient_hollow_oak', 'wild_blackberry_thicket'];
+    landmarkOrder = ['abandoned_watermill', 'ancient_hollow_oak', 'wild_blackberry_thicket'];
   } else {
-    const shuffled = optionalPool.slice();
+    const shuffled = allLandmarks.slice();
     for (let i = shuffled.length - 1; i > 0; i--) {
       const j = Math.floor(rng() * (i + 1));
       [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
     }
-    chosenOptional = shuffled.slice(0, 2);
+    landmarkOrder = shuffled.slice(0, 3);
   }
-  const landmarkOrder: LandmarkKind[] = ['abandoned_watermill', chosenOptional[0], chosenOptional[1]];
   const lmPositions = chooseLandmarkPositions(
     grid,
     creekSet,
@@ -490,5 +579,6 @@ export function generateMap(seed?: number): {
     landmarks,
     creekTiles,
     seed: resolvedSeed,
+    mapArchetype: template.archetype,
   };
 }

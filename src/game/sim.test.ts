@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   APIARY_DAMAGE_BONUS,
   BRAMBLE_SLOW_FACTOR,
+  CHARTER_SPECS,
   EXTRA_TILE_COST,
   GRID_SIZE,
   HARE_PERSONAL_LIGHT,
@@ -12,13 +13,14 @@ import {
   SHRINE_STUN_DURATION,
   SLOW_MO_SCALE,
   STAINED_GLASS_TETHER_RANGE,
-  STARTING_BERRIES,
   TETHER_RANGE,
   WATERMILL_RAID_PENALTY,
+  getDailySeed,
   getUpgradeCostForLevel,
   gridDist,
   isInBounds,
 } from './constants';
+import { generateMap } from './mapGen';
 import { recomputeNetwork } from './network';
 import { canPlaceTile, findPath, getBrambleSlowAt, getTileSynergies, isAdjacentToBramble } from './pathfinding';
 import { GameSim } from './sim';
@@ -164,7 +166,7 @@ describe('Hearthlight v2.0 GameSim', () => {
   it('M1: placing Lantern Posts extends tethers & blooms watercolor onto a dormant landmark', () => {
     const sim = makeTestSim(101);
     expect(sim.phase).toBe('DAY_PHASE');
-    expect(sim.berries).toBe(STARTING_BERRIES);
+    expect(sim.berries).toBe(CHARTER_SPECS.hearthwardens.startingBerries);
 
     const initialTethers = sim.tethers.filter((t) => t.isLit).length;
     expect(initialTethers).toBeGreaterThanOrEqual(1);
@@ -279,7 +281,7 @@ describe('Hearthlight v2.0 GameSim', () => {
   // -------------------------------------------------------------------------
   // Milestone 3: Slow-Mo, Badger Shieldwall, Otter Creek Speed, Belfry Light Gate
   // -------------------------------------------------------------------------
-  it('M3: Night squad selection triggers 0.2x slow-mo and move order resumes 1.0x', () => {
+  it('M3: Night squad selection triggers 0.2x slow-mo and stays selected after move until deselected', () => {
     const sim = makeTestSim(301);
     sim.ringDuskBell();
     const badger = sim.squads.find((s) => s.species === 'badger')!;
@@ -288,6 +290,10 @@ describe('Hearthlight v2.0 GameSim', () => {
     expect(sim.timeScale).toBe(SLOW_MO_SCALE);
 
     sim.issueSquadMove(badger.id, { x: HEARTH_POS.x, y: HEARTH_POS.y });
+    expect(sim.selectedSquadId).toBe(badger.id);
+    expect(sim.timeScale).toBe(SLOW_MO_SCALE);
+
+    sim.handleEscape();
     expect(sim.selectedSquadId).toBeNull();
     expect(sim.timeScale).toBe(1);
   });
@@ -462,7 +468,7 @@ describe('Hearthlight v2.0 GameSim', () => {
   });
 
   it('M4: Crow Swooper ignores creek and tramples Berry Patch; Dawn calculates full payout & heals', () => {
-    const sim = makeTestSim(402);
+    const sim = makeTestSim(1);
     // Light Abandoned Watermill & Wild Blackberry Thicket.
     const mill = sim.landmarks.find((l) => l.landmarkId === 'abandoned_watermill')!;
     const thicket = sim.landmarks.find((l) => l.landmarkId === 'wild_blackberry_thicket')!;
@@ -684,11 +690,11 @@ describe('Hearthlight v2.0 GameSim', () => {
     expect(sim.repairAll()).toBe(false);
     expect(sim.berries).toBe(startBerries);
 
-    // Damage hearth -> now repairable.
+    // Damage hearth -> now repairable (Hearthwardens start with Long Ember: 1-berry repair).
     sim.hearthHp = 8;
     expect(sim.getSnapshot().needsRepair).toBe(true);
     expect(sim.repairAll()).toBe(true);
-    expect(sim.berries).toBe(startBerries - 3);
+    expect(sim.berries).toBe(startBerries - sim.getSnapshot().repairCost);
     expect(sim.hearthHp).toBe(10);
   });
 
@@ -808,8 +814,11 @@ describe('Hearthlight v2.0 GameSim', () => {
     sim.selectSquad(otter.id);
     expect(sim.timeScale).toBe(SLOW_MO_SCALE);
     expect(sim.triggerSquadAbility(otter.id, dryPos!)).toBe(true);
-    // Exits auto slow-mo & clears selectedSquadId after casting.
-    expect(sim.selectedSquadId).toBeNull();
+    // Keeps squad selected in slow-mo after casting (clears armed state); deselecting resumes 1.0x.
+    expect(sim.selectedSquadId).toBe(otter.id);
+    expect(sim.armedAbilitySquadId).toBeNull();
+    expect(sim.timeScale).toBe(SLOW_MO_SCALE);
+    sim.selectSquad(null);
     expect(sim.timeScale).toBe(1);
 
     const hpAfterAmbush = victim.hp;
@@ -889,9 +898,9 @@ describe('Hearthlight v2.0 GameSim', () => {
     expect(chainTags.some((t) => t.id === 'lantern_chain')).toBe(true);
   });
 
-  it('Day 3 Dawn offers 3 Boon choices; Stained Glass expands tether range & Braided Wick saves lantern at 1 HP', () => {
+  it('Day 1, 4, 7 Dawns offer 3 Boon choices; Stained Glass expands tether range & Braided Wick saves lantern at 1 HP', () => {
     const sim = makeTestSim(1);
-    sim.day = 3;
+    sim.day = 1;
     sim.ringDuskBell();
     clearNightEnemiesAndQueue(sim);
     advance(sim, 0.1);
@@ -906,6 +915,30 @@ describe('Hearthlight v2.0 GameSim', () => {
     expect(sim.activeBoons).toContain(chosen);
     expect(sim.pendingBoonChoices.length).toBe(0);
     expect(sim.continueFromDawn()).toBe(true);
+
+    // Confirm Day 4 and Day 7 offer boons too (and Day 2 does not).
+    sim.day = 2;
+    sim.ringDuskBell();
+    clearNightEnemiesAndQueue(sim);
+    advance(sim, 0.1);
+    expect(sim.pendingBoonChoices.length).toBe(0);
+    sim.continueFromDawn();
+
+    sim.day = 4;
+    sim.ringDuskBell();
+    clearNightEnemiesAndQueue(sim);
+    advance(sim, 0.1);
+    expect(sim.pendingBoonChoices.length).toBe(3);
+    sim.pickBoon(sim.pendingBoonChoices[0]);
+    sim.continueFromDawn();
+
+    sim.day = 7;
+    sim.ringDuskBell();
+    clearNightEnemiesAndQueue(sim);
+    advance(sim, 0.1);
+    expect(sim.pendingBoonChoices.length).toBe(3);
+    sim.pickBoon(sim.pendingBoonChoices[0]);
+    sim.continueFromDawn();
 
     // Test Stained Glass tether range directly.
     sim.activeBoons.push('stained_glass');
@@ -1008,27 +1041,45 @@ describe('Hearthlight v2.0 GameSim', () => {
     expect(target.hp).toBe(200 - expectedDmg);
   });
 
-  it('schedules Fog on Day 4, stoat_boss on Day 6, murmuration on Day 8, and briarback_boss on Day 10', () => {
+  it('Wave Director schedules varied archetypes, forecastTags, mid-boss (Day 5/6), and Pale Stag (Day 10)', () => {
     const sim = makeTestSim(1);
+    const seenMidBossDays = new Set<number>();
+    const seenDay4Weathers = new Set<string>();
+    const seenDay1Archetypes = new Set<string>();
 
-    const day4 = buildWavePlan(4, sim.grid, sim.landmarks, sim.seed);
-    expect(day4.weather).toBe('fog');
-    expect(day4.nightTitle).toBe('Foggy Dusk');
+    for (let s = 1; s <= 24; s++) {
+      const m = new GameSim(s);
+      m.startGame(s);
+      const d1 = buildWavePlan(1, m.grid, m.landmarks, m.seed);
+      expect(d1.archetype).toBeDefined();
+      expect(d1.forecastTag).toBeTruthy();
+      seenDay1Archetypes.add(d1.archetype!);
 
-    const day6 = buildWavePlan(6, sim.grid, sim.landmarks, sim.seed);
-    expect(day6.weather).toBe('boss_night');
-    expect(day6.bossKind).toBe('stoat_boss');
-    expect(expandWaveSpawnQueue(day6).some((s) => s.kind === 'stoat_boss')).toBe(true);
+      const d4 = buildWavePlan(4, m.grid, m.landmarks, m.seed);
+      seenDay4Weathers.add(d4.weather);
 
-    const day8 = buildWavePlan(8, sim.grid, sim.landmarks, sim.seed);
-    expect(day8.weather).toBe('murmuration');
-    const crows8 = day8.groups.reduce((sum, g) => sum + (g.enemyCounts.crow ?? 0), 0);
-    expect(crows8).toBe(10);
+      const d5 = buildWavePlan(5, m.grid, m.landmarks, m.seed);
+      const d6 = buildWavePlan(6, m.grid, m.landmarks, m.seed);
+      const hasMid5 = d5.bossKind === 'stoat_boss';
+      const hasMid6 = d6.bossKind === 'stoat_boss';
+      expect(hasMid5 !== hasMid6).toBe(true);
+      seenMidBossDays.add(hasMid5 ? 5 : 6);
 
+      const d10 = buildWavePlan(10, m.grid, m.landmarks, m.seed);
+      expect(d10.archetype).toBe('boss_night');
+      expect(['boss_night', 'fog']).toContain(d10.weather);
+      expect(d10.bossKind).toBe('briarback_boss');
+      expect(expandWaveSpawnQueue(d10).some((q) => q.kind === 'briarback_boss')).toBe(true);
+    }
+
+    expect(seenMidBossDays.size).toBe(2);
+    expect(seenDay4Weathers.size).toBeGreaterThanOrEqual(2);
+    expect(seenDay1Archetypes.size).toBeGreaterThanOrEqual(2);
+
+    // Also verify seed 1 Day 10 has Pale Stag and forecast tag
     const day10 = buildWavePlan(10, sim.grid, sim.landmarks, sim.seed);
-    expect(day10.weather).toBe('boss_night');
+    expect(day10.forecastTag).toBeTruthy();
     expect(day10.bossKind).toBe('briarback_boss');
-    expect(expandWaveSpawnQueue(day10).some((s) => s.kind === 'briarback_boss')).toBe(true);
   });
 
   it('continueEndless transitions cleanly from Day 10 VICTORY into Day 11 DAY_PHASE', () => {
@@ -1041,8 +1092,294 @@ describe('Hearthlight v2.0 GameSim', () => {
 
     expect(sim.continueEndless()).toBe(true);
     expect(sim.endlessMode).toBe(true);
+    expect(sim.victoryPath).toBeNull();
     expect(sim.day).toBe(11);
     expect(sim.phase).toBe('DAY_PHASE');
     expect(sim.wavePlan.day).toBe(11);
+  });
+
+  // -------------------------------------------------------------------------
+  // 2-Step Ability Targeting, Patrol Leash, Bramble DPS & 3 Victory Paths
+  // -------------------------------------------------------------------------
+  it('supports 2-step ability arming, cancel via R-Click/Esc, and instant Badger self-cast', () => {
+    const sim = makeTestSim(701);
+    sim.ringDuskBell();
+    clearNightEnemiesAndQueue(sim);
+
+    const hare = sim.squads.find((s) => s.species === 'hare')!;
+    const badger = sim.squads.find((s) => s.species === 'badger')!;
+
+    // Arm Hare -> enters targeting state without firing yet
+    expect(sim.armAbility(hare.id)).toBe(true);
+    expect(sim.selectedSquadId).toBe(hare.id);
+    expect(sim.armedAbilitySquadId).toBe(hare.id);
+    expect(hare.abilityCooldownRemaining).toBe(0);
+
+    // Right-click cancels targeting first without deselecting squad
+    expect(sim.handleTileRightClick({ x: 3, y: 3 })).toBe(true);
+    expect(sim.armedAbilitySquadId).toBeNull();
+    expect(sim.selectedSquadId).toBe(hare.id);
+
+    // Second right-click deselects cleanly (no accidental blind cast)
+    expect(sim.handleTileRightClick({ x: 3, y: 3 })).toBe(true);
+    expect(sim.selectedSquadId).toBeNull();
+    expect(hare.abilityCooldownRemaining).toBe(0);
+
+    // Arm & left-click casts at chosen target tile and stays selected
+    expect(sim.armAbility(hare.id)).toBe(true);
+    const dest: GridPos = { x: 4, y: 5 };
+    expect(sim.handleTileLeftClick(dest)).toBe(true);
+    expect(sim.armedAbilitySquadId).toBeNull();
+    expect(sim.selectedSquadId).toBe(hare.id);
+    expect(hare.abilityCooldownRemaining).toBeGreaterThan(0);
+
+    // Badger Shieldwall self-casts immediately on armAbility
+    expect(sim.armAbility(badger.id)).toBe(true);
+    expect(badger.shieldwallActive).toBe(true);
+    expect(sim.armedAbilitySquadId).toBeNull();
+    expect(sim.selectedSquadId).toBe(badger.id);
+  });
+
+  it('patrol leash intercepts threats within anchorTile radius and returns afterward', () => {
+    const sim = makeTestSim(702);
+    sim.ringDuskBell();
+    clearNightEnemiesAndQueue(sim);
+
+    const badger = sim.squads.find((s) => s.species === 'badger')!;
+    const anchor: GridPos = { x: 4, y: 5 };
+    badger.pos = { ...anchor };
+    badger.currentTile = { ...anchor };
+    badger.anchorTile = { ...anchor };
+    badger.path = [];
+    badger.isIntercepting = false;
+
+    // Place stationary enemy 1.5 tiles from anchor (inside PATROL_LEASH_RADIUS=2.0)
+    injectEnemy(sim, {
+      kind: 'weasel',
+      pos: { x: 3, y: 5 },
+      hp: 300,
+      maxHp: 300,
+      moveSpeed: 0,
+      damage: 0,
+    });
+
+    advance(sim, 0.8);
+    expect(badger.anchorTile).toEqual(anchor);
+    expect(badger.pos.x).toBeLessThan(anchor.x - 0.1);
+
+    // Once threat is cleared, squad returns to anchorTile
+    clearNightEnemiesAndQueue(sim);
+    injectEnemy(sim, {
+      kind: 'weasel',
+      pos: { x: 0, y: 0 },
+      hp: 300,
+      maxHp: 300,
+      moveSpeed: 0,
+    });
+    advance(sim, 1.8);
+    expect(gridDist(badger.pos, anchor)).toBeLessThan(0.6);
+  });
+
+  it('Bramble Hedge deals thorn chip damage to ground enemies passing through', () => {
+    const sim = makeTestSim(703);
+    const brambleTile: GridPos = { x: 4, y: 5 };
+    placeStructureDirect(sim, brambleTile, 'bramble_hedge', 60);
+
+    sim.ringDuskBell();
+    clearNightEnemiesAndQueue(sim);
+    // Keep squads away so only Bramble deals damage
+    for (const sq of sim.squads) {
+      sq.pos = { x: 0, y: 0 };
+      sq.currentTile = { x: 0, y: 0 };
+      sq.anchorTile = { x: 0, y: 0 };
+    }
+
+    const e = injectEnemy(sim, {
+      kind: 'stoat',
+      pos: { x: brambleTile.x, y: brambleTile.y },
+      hp: 100,
+      maxHp: 100,
+      moveSpeed: 0,
+      damage: 0,
+    });
+
+    advance(sim, 1.2);
+    expect(e.hp).toBeLessThan(100);
+  });
+
+  it('achieves Grand Illumination victory after 3 consecutive dawns with all landmarks lit', () => {
+    const sim = makeTestSim(704);
+    for (const lm of sim.landmarks) {
+      const near: GridPos = {
+        x: Math.max(0, Math.min(9, lm.gridPos.x + (lm.gridPos.x > 5 ? -1 : 1))),
+        y: lm.gridPos.y,
+      };
+      for (const pos of findPathableChainToward(HEARTH_POS, lm.gridPos, sim)) {
+        placeStructureDirect(sim, pos, 'lantern_post');
+      }
+      if (!sim.grid[near.y][near.x].landmarkId && sim.grid[near.y][near.x].tileId !== 'hearth') {
+        placeStructureDirect(sim, near, 'lantern_post');
+      }
+    }
+    const net = recomputeNetwork(sim.grid, sim.landmarks, sim.tethers, sim.simTime);
+    sim.tethers = net.tethers;
+    expect(sim.landmarks.every((l) => l.isLit)).toBe(true);
+
+    // Hold Night 1 -> Dawn streak 1 (pick Day 1 boon so continueFromDawn advances)
+    sim.ringDuskBell();
+    clearNightEnemiesAndQueue(sim);
+    advance(sim, 0.1);
+    expect(sim.phase).toBe('DAWN_PHASE');
+    expect(sim.illuminationStreak).toBe(1);
+    if (sim.pendingBoonChoices.length > 0) sim.pickBoon(sim.pendingBoonChoices[0]);
+    sim.continueFromDawn();
+
+    // Hold Night 2 -> Dawn streak 2
+    sim.ringDuskBell();
+    clearNightEnemiesAndQueue(sim);
+    advance(sim, 0.1);
+    expect(sim.phase).toBe('DAWN_PHASE');
+    expect(sim.illuminationStreak).toBe(2);
+    if (sim.pendingBoonChoices.length > 0) sim.pickBoon(sim.pendingBoonChoices[0]);
+    sim.continueFromDawn();
+
+    // Hold Night 3 -> Grand Illumination Victory!
+    sim.ringDuskBell();
+    clearNightEnemiesAndQueue(sim);
+    advance(sim, 0.1);
+    expect(sim.phase).toBe('VICTORY');
+    expect(sim.victoryPath).toBe('illumination');
+    expect(sim.illuminationStreak).toBe(3);
+  });
+
+  it('achieves Bountiful Harvest victory by offering 90 berries into the Feast Hearth', () => {
+    const sim = makeTestSim(705);
+    sim.berries = 90;
+    for (let i = 0; i < 6; i++) {
+      expect(sim.offerFeastBerries()).toBe(true);
+    }
+    expect(sim.harvestOffered).toBe(90);
+    expect(sim.berries).toBe(0);
+    expect(sim.phase).toBe('VICTORY');
+    expect(sim.victoryPath).toBe('harvest');
+    expect(sim.offerFeastBerries()).toBe(false);
+  });
+
+  it('applies Starting Charters (squads, berries, starting boon, harvest goal, and full recruit pool)', () => {
+    const sim = new GameSim(801);
+    sim.setCharter('riverfolk');
+    expect(sim.squads.map((s) => s.species)).toEqual(['otter', 'squirrel']);
+    expect(sim.activeBoons).toContain('river_current');
+    sim.startGame();
+    expect(sim.berries).toBe(11);
+    expect(sim.getSnapshot().availableRecruits).toEqual(['badger', 'hare']);
+    expect(sim.recruitSquad('badger')).toBe(true);
+    expect(sim.squads.some((s) => s.species === 'badger')).toBe(true);
+
+    const foragers = new GameSim(802);
+    foragers.setCharter('foragers');
+    foragers.startGame();
+    expect(foragers.berries).toBe(16);
+    expect(foragers.getSnapshot().harvestGoal).toBe(75);
+
+    const lampliters = new GameSim(803);
+    lampliters.setCharter('lampliters');
+    lampliters.startGame();
+    expect(lampliters.activeBoons).toContain('stained_glass');
+    expect(lampliters.getTetherRange()).toBe(STAINED_GLASS_TETHER_RANGE);
+  });
+
+  it('applies new Dawn Boon effects (crows_tithe, gilded_feast, long_ember, briar_blood, wayfarers_bell, starlit_spire)', () => {
+    const sim = makeTestSim(810);
+    sim.activeBoons.push('crows_tithe', 'gilded_feast', 'long_ember', 'briar_blood', 'wayfarers_bell', 'starlit_spire');
+
+    expect(sim.getSnapshot().harvestGoal).toBe(75);
+    expect(sim.getSnapshot().rerollCost).toBe(3);
+    expect(sim.getSnapshot().repairCost).toBe(1);
+
+    // Wayfarer's Bell reduces ability cooldown by 25%
+    const badger = sim.squads.find((s) => s.species === 'badger')!;
+    sim.ringDuskBell();
+    expect(sim.triggerSquadAbility(badger.id)).toBe(true);
+    expect(badger.abilityCooldownRemaining).toBeCloseTo(badger.abilityCooldown * 0.75, 2);
+
+    // Crow's Tithe grants +1 berry immediately on crow kill
+    const berriesBefore = sim.berries;
+    const crow = injectEnemy(sim, { kind: 'crow', pos: { x: 5.5, y: 4.5 }, hp: 1, maxHp: 42, moveSpeed: 0 });
+    sim.squads.find((s) => s.species === 'hare')!.pos = { x: 5.5, y: 4.5 };
+    // Trigger damage via acorn/bramble-independent direct squad hit
+    const hare = sim.squads.find((s) => s.species === 'hare')!;
+    hare.attackCooldown = 0;
+    advance(sim, 0.1);
+    if (crow.hp > 0) advance(sim, 0.5);
+    expect(sim.berries).toBeGreaterThanOrEqual(berriesBefore + 1);
+  });
+
+  it('generates all 4 map archetypes with rotating landmarks (including runs without watermill)', () => {
+    const seenArchetypes = new Set<string>();
+    const seenWithoutMill = { count: 0 };
+    const seenLandmarks = new Set<string>();
+
+    for (let s = 1; s <= 120; s++) {
+      const m = generateMap(s);
+      seenArchetypes.add(m.mapArchetype);
+      expect(m.grid[HEARTH_POS.y][HEARTH_POS.x].tileId).toBe('hearth');
+      expect(m.grid[HEARTH_POS.y][HEARTH_POS.x].terrain).not.toBe('creek');
+      expect(m.landmarks.length).toBe(3);
+      for (const lm of m.landmarks) {
+        seenLandmarks.add(lm.landmarkId);
+        expect(lm.isLit).toBe(false);
+      }
+      if (!m.landmarks.some((l) => l.landmarkId === 'abandoned_watermill')) {
+        seenWithoutMill.count += 1;
+      }
+    }
+
+    expect(seenArchetypes).toEqual(
+      new Set(['winding_creek', 'forked_delta', 'highland_ridge', 'twin_ponds']),
+    );
+    expect(seenLandmarks.size).toBe(5);
+    expect(seenWithoutMill.count).toBeGreaterThan(0);
+  });
+
+  it('applies seasonal gameplay twists for spring and frost plus deterministic daily seeds', () => {
+    // Daily seed stability
+    const d1 = getDailySeed(new Date('2026-12-27T01:00:00Z'));
+    const d2 = getDailySeed(new Date('2026-12-27T23:59:59Z'));
+    const d3 = getDailySeed(new Date('2026-12-28T00:00:00Z'));
+    expect(d1).toBe(d2);
+    expect(d1).not.toBe(d3);
+
+    // Spring: +15% weasels and +1 estimated berry income per lit berry patch
+    const sim = makeTestSim(1);
+    const autumnWeasels = sim.wavePlan.groups.reduce((acc, g) => acc + (g.enemyCounts.weasel ?? 0), 0);
+    const autumnEst = sim.getSnapshot().estimatedBerryIncome;
+    sim.setSeasonTheme('spring');
+    const springWeasels = sim.wavePlan.groups.reduce((acc, g) => acc + (g.enemyCounts.weasel ?? 0), 0);
+    const springEst = sim.getSnapshot().estimatedBerryIncome;
+    expect(springWeasels).toBeGreaterThan(autumnWeasels);
+    expect(springEst).toBeGreaterThan(autumnEst);
+
+    // Frost: Stoats spawn with +10% HP and ground enemies slow on bridge/creek
+    sim.setSeasonTheme('frost');
+    sim.ringDuskBell();
+    const stoat = injectEnemy(sim, { kind: 'stoat', pos: { x: 5, y: 7 }, hp: 100, maxHp: 100 });
+    expect(stoat.kind).toBe('stoat');
+    const bridgePos = { x: 5, y: 7 };
+    expect(sim.grid[bridgePos.y][bridgePos.x].tileId).toBe('bridge');
+    const xBefore = stoat.pos.x;
+    const yBefore = stoat.pos.y;
+    advance(sim, 0.25);
+    const movedFrost = Math.hypot(stoat.pos.x - xBefore, stoat.pos.y - yBefore);
+
+    const simAut = makeTestSim(1);
+    simAut.setSeasonTheme('autumn');
+    simAut.ringDuskBell();
+    const stoatAut = injectEnemy(simAut, { kind: 'stoat', pos: { x: 5, y: 7 }, hp: 100, maxHp: 100 });
+    const axBefore = stoatAut.pos.x;
+    const ayBefore = stoatAut.pos.y;
+    advance(simAut, 0.25);
+    const movedAutumn = Math.hypot(stoatAut.pos.x - axBefore, stoatAut.pos.y - ayBefore);
+    expect(movedFrost).toBeLessThan(movedAutumn);
   });
 });

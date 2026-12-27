@@ -30,6 +30,7 @@ export interface HudProps {
   onSelectCard: (uid: string | null) => void;
   onReroll: () => void;
   onBuyExtraTile: () => void;
+  onOfferFeast?: () => void;
   onRingDuskBell: () => void;
   onSelectSquad: (squadId: string | null) => void;
   onTriggerAbility: (squadId: string) => void;
@@ -94,6 +95,13 @@ interface TopLeftProps {
   landmarkSummary: string;
   snuffedLanternCount: number;
   activeBoons: BoonId[];
+  day: number;
+  maxDays: number;
+  illuminationStreak: number;
+  illuminationGoal: number;
+  harvestOffered: number;
+  harvestGoal: number;
+  allLandmarksLit: boolean;
 }
 
 const TopLeftCluster = React.memo<TopLeftProps>(({
@@ -107,6 +115,13 @@ const TopLeftCluster = React.memo<TopLeftProps>(({
   landmarkSummary,
   snuffedLanternCount,
   activeBoons,
+  day,
+  maxDays,
+  illuminationStreak,
+  illuminationGoal,
+  harvestOffered,
+  harvestGoal,
+  allLandmarksLit,
 }) => {
   const hearthPct = Math.max(0, Math.min(100, (hearthHp / Math.max(1, hearthMaxHp)) * 100));
 
@@ -238,6 +253,34 @@ const TopLeftCluster = React.memo<TopLeftProps>(({
         )}
       </div>
 
+      <div
+        className="hl-win-seals hl-interactive hl-hide-mobile"
+        role="group"
+        aria-label="Victory path progress"
+      >
+        <span
+          className="hl-win-seal"
+          title={`Hearthkeeper Victory: Survive until Day ${maxDays} (${day}/${maxDays}).`}
+        >
+          <HearthIcon size={13} />
+          <span>{day}/{maxDays}</span>
+        </span>
+        <span
+          className={`hl-win-seal${allLandmarksLit ? ' is-active is-lit' : ''}`}
+          title={`Grand Illumination Victory: Keep all 3 landmarks lit for ${illuminationGoal} unbroken nights (${illuminationStreak}/${illuminationGoal}).`}
+        >
+          <LandmarkIcon size={13} />
+          <span>{illuminationStreak}/{illuminationGoal}</span>
+        </span>
+        <span
+          className={`hl-win-seal${harvestOffered >= harvestGoal ? ' is-active is-lit' : ''}`}
+          title={`Bountiful Harvest Victory: Offer ${harvestGoal} berries at the Hearth during the day (${harvestOffered}/${harvestGoal}).`}
+        >
+          <BerryIcon size={13} />
+          <span>{harvestOffered}/{harvestGoal}</span>
+        </span>
+      </div>
+
       {activeBoons.length > 0 && (
         <div className="hl-boon-strip hl-interactive hl-hide-mobile" aria-label="Active Hearthlight Boons">
           {activeBoons.map((boonId) => {
@@ -348,6 +391,11 @@ interface TopRightProps {
   tethersLitCount: number;
   litLandmarksCount: number;
   totalLandmarks: number;
+  illuminationStreak: number;
+  illuminationGoal: number;
+  harvestOffered: number;
+  harvestGoal: number;
+  allLandmarksLit: boolean;
   activeBoons: BoonId[];
   isPaused: boolean;
   slowActive: boolean;
@@ -358,6 +406,7 @@ interface TopRightProps {
   incomingCounts: Record<EnemyKind, number>;
   waveFlavorText: string;
   nightTitle?: string;
+  forecastTag?: string;
   weather: HudSnapshot['wavePlan']['weather'];
   bossKind?: HudSnapshot['wavePlan']['bossKind'];
   onToggleMute: () => void;
@@ -380,6 +429,11 @@ const TopRightCluster = React.memo<TopRightProps>(({
   tethersLitCount,
   litLandmarksCount,
   totalLandmarks,
+  illuminationStreak,
+  illuminationGoal,
+  harvestOffered,
+  harvestGoal,
+  allLandmarksLit,
   activeBoons,
   isPaused,
   slowActive,
@@ -390,6 +444,7 @@ const TopRightCluster = React.memo<TopRightProps>(({
   incomingCounts,
   waveFlavorText,
   nightTitle,
+  forecastTag,
   weather,
   bossKind,
   onToggleMute,
@@ -465,7 +520,64 @@ const TopRightCluster = React.memo<TopRightProps>(({
                 </span>
               </div>
 
-              {activeBoons.length > 0 && (
+              <div
+                className="hl-win-seals hl-show-mobile"
+                role="group"
+                aria-label="Victory path progress"
+                style={{ width: '100%', justifyContent: 'space-between' }}
+              >
+                <span
+                  className="hl-win-seal"
+                  title={`Hearthkeeper Victory: Survive until Day ${maxDays} (${day}/${maxDays}).`}
+                >
+                  <HearthIcon size={12} />
+                  <span>{day}/{maxDays}</span>
+                </span>
+                <span
+                  className={`hl-win-seal${allLandmarksLit ? ' is-active is-lit' : ''}`}
+                  title={`Grand Illumination Victory: Keep all 3 landmarks lit for ${illuminationGoal} unbroken nights (${illuminationStreak}/${illuminationGoal}).`}
+                >
+                  <LandmarkIcon size={12} />
+                  <span>{illuminationStreak}/{illuminationGoal}</span>
+                </span>
+                <span
+                  className={`hl-win-seal${harvestOffered >= harvestGoal ? ' is-active is-lit' : ''}`}
+                  title={`Bountiful Harvest Victory: Offer ${harvestGoal} berries at the Hearth during the day (${harvestOffered}/${harvestGoal}).`}
+                >
+                  <BerryIcon size={12} />
+                  <span>{harvestOffered}/{harvestGoal}</span>
+                </span>
+              </div>
+
+              <div
+        className="hl-win-seals hl-interactive hl-hide-mobile"
+        role="group"
+        aria-label="Victory path progress"
+      >
+        <span
+          className="hl-win-seal"
+          title={`Hearthkeeper Victory: Survive until Day ${maxDays} (${day}/${maxDays}).`}
+        >
+          <HearthIcon size={13} />
+          <span>{day}/{maxDays}</span>
+        </span>
+        <span
+          className={`hl-win-seal${allLandmarksLit ? ' is-active is-lit' : ''}`}
+          title={`Grand Illumination Victory: Keep all 3 landmarks lit for ${illuminationGoal} unbroken nights (${illuminationStreak}/${illuminationGoal}).`}
+        >
+          <LandmarkIcon size={13} />
+          <span>{illuminationStreak}/{illuminationGoal}</span>
+        </span>
+        <span
+          className={`hl-win-seal${harvestOffered >= harvestGoal ? ' is-active is-lit' : ''}`}
+          title={`Bountiful Harvest Victory: Offer ${harvestGoal} berries at the Hearth during the day (${harvestOffered}/${harvestGoal}).`}
+        >
+          <BerryIcon size={13} />
+          <span>{harvestOffered}/{harvestGoal}</span>
+        </span>
+      </div>
+
+      {activeBoons.length > 0 && (
                 <div className="hl-mobile-menu-boons hl-show-mobile" aria-label="Active Hearthlight Boons">
                   {activeBoons.map((boonId) => {
                     const spec = BOON_SPECS[boonId];
@@ -486,6 +598,7 @@ const TopRightCluster = React.memo<TopRightProps>(({
               <button
                 type="button"
                 className="storybook-btn hl-mobile-menu-btn"
+                title={`${SEASON_THEMES[seasonTheme].name}: ${SEASON_THEMES[seasonTheme].twist} (Click to switch)`}
                 onClick={(e) => {
                   blurIfPointer(e);
                   const nextIdx = (SEASON_ORDER.indexOf(seasonTheme) + 1) % SEASON_ORDER.length;
@@ -676,34 +789,66 @@ const TopRightCluster = React.memo<TopRightProps>(({
             )}
           </div>
 
-          {nightTitle && (
-            <div
-              className={`hl-night-ribbon hl-interactive ${
-                bossKind ? 'is-boss' : weather === 'fog' ? 'is-fog' : weather === 'murmuration' ? 'is-murmuration' : ''
-              }`}
-              title={waveFlavorText}
-            >
-              {bossKind && <BossCrownIcon size={13} />}
-              <span>{nightTitle}</span>
-            </div>
-          )}
+          {(nightTitle || forecastTag) && (() => {
+            const label = nightTitle ?? forecastTag;
+            const tooltip =
+              forecastTag && nightTitle && nightTitle !== forecastTag
+                ? `${forecastTag} — ${waveFlavorText}`
+                : waveFlavorText;
+            const hasSpecialWeather =
+              Boolean(bossKind) || weather === 'fog' || weather === 'murmuration';
+            if (hasSpecialWeather) {
+              return (
+                <div
+                  className={`hl-night-ribbon hl-interactive ${
+                    bossKind ? 'is-boss' : weather === 'fog' ? 'is-fog' : 'is-murmuration'
+                  }`}
+                  title={tooltip}
+                >
+                  {bossKind && <BossCrownIcon size={13} />}
+                  <span>{label}</span>
+                </div>
+              );
+            }
+            return (
+              <div className="hl-forecast-tag hl-interactive" title={tooltip}>
+                <span>{label}</span>
+              </div>
+            );
+          })()}
         </div>
       )}
 
       {/* Row 2 (Night): Raiders Remaining + Speed Pill */}
       {isNight && (
         <>
-          {nightTitle && (
-            <div
-              className={`hl-night-ribbon hl-interactive ${
-                bossKind ? 'is-boss' : weather === 'fog' ? 'is-fog' : weather === 'murmuration' ? 'is-murmuration' : ''
-              }`}
-              title={waveFlavorText}
-            >
-              {bossKind && <BossCrownIcon size={13} />}
-              <span>{nightTitle}</span>
-            </div>
-          )}
+          {(nightTitle || forecastTag) && (() => {
+            const label = nightTitle ?? forecastTag;
+            const tooltip =
+              forecastTag && nightTitle && nightTitle !== forecastTag
+                ? `${forecastTag} — ${waveFlavorText}`
+                : waveFlavorText;
+            const hasSpecialWeather =
+              Boolean(bossKind) || weather === 'fog' || weather === 'murmuration';
+            if (hasSpecialWeather) {
+              return (
+                <div
+                  className={`hl-night-ribbon hl-interactive ${
+                    bossKind ? 'is-boss' : weather === 'fog' ? 'is-fog' : 'is-murmuration'
+                  }`}
+                  title={tooltip}
+                >
+                  {bossKind && <BossCrownIcon size={13} />}
+                  <span>{label}</span>
+                </div>
+              );
+            }
+            return (
+              <div className="hl-forecast-tag hl-interactive" title={tooltip}>
+                <span>{label}</span>
+              </div>
+            );
+          })()}
           <div
             className="parchment-panel hl-interactive"
             style={{
@@ -1020,6 +1165,7 @@ interface BottomCenterProps {
   onSelectCard: (uid: string | null) => void;
   onReroll: () => void;
   onBuyExtraTile: () => void;
+  onOfferFeast?: () => void;
   onUpgradeSquad: (id: string) => void;
   onRepairAll: () => void;
   onTriggerAbility: (id: string) => void;
@@ -1032,6 +1178,7 @@ const BottomCenterDeck = React.memo<BottomCenterProps>(({
   onSelectCard,
   onReroll,
   onBuyExtraTile,
+  onOfferFeast,
   onUpgradeSquad,
   onRepairAll,
   onTriggerAbility,
@@ -1039,6 +1186,13 @@ const BottomCenterDeck = React.memo<BottomCenterProps>(({
 }) => {
   const isDay = snapshot.phase === 'DAY_PHASE';
   const isNight = snapshot.phase === 'NIGHT_PHASE';
+
+  const feastStep = Math.min(
+    snapshot.feastOfferingStep,
+    Math.max(0, snapshot.harvestGoal - snapshot.harvestOffered),
+  );
+  const feastComplete = snapshot.harvestOffered >= snapshot.harvestGoal;
+  const feastDisabled = feastComplete || feastStep <= 0 || snapshot.berries < feastStep;
 
   const repairLabel =
     snapshot.snuffedLanternCount > 0 && snapshot.hearthHp < snapshot.hearthMaxHp
@@ -1162,6 +1316,27 @@ const BottomCenterDeck = React.memo<BottomCenterProps>(({
               <span>+Tile</span>
               <BerryIcon size={12} />
               <span>{snapshot.extraTileCost}</span>
+            </button>
+
+            <button
+              type="button"
+              className="storybook-btn hl-feast-btn hl-interactive"
+              disabled={feastDisabled}
+              onClick={(e) => {
+                blurIfPointer(e);
+                onOfferFeast?.();
+              }}
+              aria-label={`Offer ${feastStep} berries toward Bountiful Harvest victory (${snapshot.harvestOffered} of ${snapshot.harvestGoal})`}
+              title={`Offer ${feastStep} berries toward Bountiful Harvest victory (${snapshot.harvestOffered}/${snapshot.harvestGoal}).`}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+              }}
+            >
+              <span>Feast</span>
+              <BerryIcon size={12} />
+              <span>{feastStep}</span>
             </button>
 
             {snapshot.needsRepair && (
@@ -1364,6 +1539,34 @@ const BottomCenterDeck = React.memo<BottomCenterProps>(({
                   </span>
                 </button>
 
+                <button
+                  type="button"
+                  className="storybook-btn hl-feast-btn hl-interactive"
+                  disabled={feastDisabled}
+                  onClick={(e) => {
+                    blurIfPointer(e);
+                    onOfferFeast?.();
+                  }}
+                  aria-label={`Offer ${feastStep} berries toward Bountiful Harvest victory (${snapshot.harvestOffered} of ${snapshot.harvestGoal})`}
+                  title={`Offer ${feastStep} berries toward Bountiful Harvest victory (${snapshot.harvestOffered}/${snapshot.harvestGoal}).`}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 6,
+                    padding: '5px 9px',
+                    fontSize: 10.5,
+                    minWidth: 88,
+                    borderRadius: 999,
+                  }}
+                >
+                  <span>Feast</span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                    <BerryIcon size={12} />
+                    {feastStep}
+                  </span>
+                </button>
+
                 {snapshot.needsRepair && (
                   <button
                     type="button"
@@ -1414,6 +1617,7 @@ const BottomCenterDeck = React.memo<BottomCenterProps>(({
       {isNight && selectedSquad && (() => {
         const onCooldown = selectedSquad.abilityCooldownRemaining > 0;
         const isActive = selectedSquad.abilityActiveRemaining > 0;
+        const isArmed = snapshot.armedAbilitySquadId === selectedSquad.id;
         const cdPct =
           selectedSquad.abilityCooldown > 0
             ? Math.max(0, Math.min(100, (selectedSquad.abilityCooldownRemaining / selectedSquad.abilityCooldown) * 100))
@@ -1441,12 +1645,25 @@ const BottomCenterDeck = React.memo<BottomCenterProps>(({
               <span style={{ fontSize: 11.5, fontWeight: 600, color: '#6B5D58' }}>
                 HP {Math.ceil(selectedSquad.hp)} / {selectedSquad.maxHp}
               </span>
-              <span className="hl-only-pointer" style={{ fontSize: 10.5, fontWeight: 700, color: '#578275' }}>
-                Move: L-Click Tile
-              </span>
-              <span className="hl-only-touch" style={{ fontSize: 10.5, fontWeight: 700, color: '#578275' }}>
-                Tap tile to move
-              </span>
+              {isArmed ? (
+                <>
+                  <span className="hl-only-pointer" style={{ fontSize: 10.5, fontWeight: 700, color: '#B4601E' }}>
+                    Target: L-Click Tile · Cancel: R-Click
+                  </span>
+                  <span className="hl-only-touch" style={{ fontSize: 10.5, fontWeight: 700, color: '#B4601E' }}>
+                    Tap tile to cast
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span className="hl-only-pointer" style={{ fontSize: 10.5, fontWeight: 700, color: '#578275' }}>
+                    Move: L-Click Tile
+                  </span>
+                  <span className="hl-only-touch" style={{ fontSize: 10.5, fontWeight: 700, color: '#578275' }}>
+                    Tap tile to move
+                  </span>
+                </>
+              )}
             </div>
 
             <div
@@ -1462,13 +1679,14 @@ const BottomCenterDeck = React.memo<BottomCenterProps>(({
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: 1, minWidth: 0 }}>
               <button
                 type="button"
-                className="storybook-btn storybook-btn--amber hl-ability-btn"
+                className={`storybook-btn storybook-btn--amber hl-ability-btn${isArmed ? ' is-armed' : ''}`}
                 disabled={!canTrigger}
                 onClick={(e) => {
                   blurIfPointer(e);
                   onTriggerAbility(selectedSquad.id);
                 }}
-                aria-label={`Activate ${selectedSquad.abilityName}`}
+                aria-label={isArmed ? `Cancel ${selectedSquad.abilityName} targeting` : `Arm ${selectedSquad.abilityName}`}
+                aria-pressed={isArmed}
                 style={{
                   position: 'relative',
                   overflow: 'hidden',
@@ -1506,12 +1724,14 @@ const BottomCenterDeck = React.memo<BottomCenterProps>(({
                     fontWeight: 700,
                     padding: '2px 7px',
                     borderRadius: 999,
-                    background: isActive
-                      ? '#5B803A'
-                      : onCooldown
-                        ? '#34241B'
-                        : 'rgba(52, 36, 27, 0.14)',
-                    color: isActive || onCooldown ? '#FFF8E8' : '#34241B',
+                    background: isArmed
+                      ? '#B85D19'
+                      : isActive
+                        ? '#5B803A'
+                        : onCooldown
+                          ? '#34241B'
+                          : 'rgba(52, 36, 27, 0.14)',
+                    color: isArmed || isActive || onCooldown ? '#FFF8E8' : '#34241B',
                     whiteSpace: 'nowrap',
                     flexShrink: 0,
                   }}
@@ -1522,12 +1742,19 @@ const BottomCenterDeck = React.memo<BottomCenterProps>(({
                       ? `ACTIVE ${Math.ceil(selectedSquad.abilityActiveRemaining)}s`
                       : onCooldown
                         ? `${selectedSquad.abilityCooldownRemaining.toFixed(1)}s`
-                        : (
-                          <>
-                            <span className="hl-only-pointer">SPACE / R-CLICK</span>
-                            <span className="hl-only-touch">CAST</span>
-                          </>
-                        )}
+                        : isArmed
+                          ? (
+                            <>
+                              <span className="hl-only-pointer">CLICK TILE · ESC</span>
+                              <span className="hl-only-touch">TAP TARGET</span>
+                            </>
+                          )
+                          : (
+                            <>
+                              <span className="hl-only-pointer">ARM (SPACE)</span>
+                              <span className="hl-only-touch">AIM</span>
+                            </>
+                          )}
                 </span>
               </button>
               <span style={{ fontSize: 11, lineHeight: 1.15, color: '#6B5D58' }}>
@@ -1753,6 +1980,7 @@ export const Hud: React.FC<HudProps> = ({
   onSelectCard,
   onReroll,
   onBuyExtraTile,
+  onOfferFeast,
   onRingDuskBell,
   onSelectSquad,
   onTriggerAbility,
@@ -1833,6 +2061,13 @@ export const Hud: React.FC<HudProps> = ({
         landmarkSummary={landmarkSummary}
         snuffedLanternCount={snapshot.snuffedLanternCount}
         activeBoons={snapshot.activeBoons ?? []}
+        day={snapshot.day}
+        maxDays={snapshot.maxDays}
+        illuminationStreak={snapshot.illuminationStreak}
+        illuminationGoal={snapshot.illuminationGoal}
+        harvestOffered={snapshot.harvestOffered}
+        harvestGoal={snapshot.harvestGoal}
+        allLandmarksLit={snapshot.allLandmarksLit}
       />
 
       <TopCenterBanner
@@ -1852,6 +2087,11 @@ export const Hud: React.FC<HudProps> = ({
         tethersLitCount={snapshot.tethersLitCount}
         litLandmarksCount={litLandmarksCount}
         totalLandmarks={snapshot.landmarks.length}
+        illuminationStreak={snapshot.illuminationStreak}
+        illuminationGoal={snapshot.illuminationGoal}
+        harvestOffered={snapshot.harvestOffered}
+        harvestGoal={snapshot.harvestGoal}
+        allLandmarksLit={snapshot.allLandmarksLit}
         activeBoons={snapshot.activeBoons ?? []}
         isPaused={snapshot.isPaused}
         slowActive={slowActive}
@@ -1862,6 +2102,7 @@ export const Hud: React.FC<HudProps> = ({
         incomingCounts={incomingCounts}
         waveFlavorText={snapshot.wavePlan.flavorText}
         nightTitle={snapshot.wavePlan.nightTitle}
+        forecastTag={snapshot.wavePlan.forecastTag}
         weather={snapshot.wavePlan.weather}
         bossKind={snapshot.wavePlan.bossKind}
         onToggleMute={onToggleMute}
@@ -1891,6 +2132,7 @@ export const Hud: React.FC<HudProps> = ({
           onSelectCard={onSelectCard}
           onReroll={onReroll}
           onBuyExtraTile={onBuyExtraTile}
+          onOfferFeast={onOfferFeast}
           onUpgradeSquad={onUpgradeSquad}
           onRepairAll={onRepairAll}
           onTriggerAbility={onTriggerAbility}

@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import {
+  ACORN_VOLLEY_RANGE,
   BELFRY_RANGE,
   GRID_SIZE,
   HEARTH_POS,
   LANTERN_LIGHT_RADIUS,
   PALETTE,
+  PATROL_LEASH_RADIUS,
   TETHER_RANGE,
   gridDist,
   gridToWorld,
@@ -443,10 +445,12 @@ export class EffectsManager {
   private radiusRingGroup = new THREE.Group();
   private previewTetherGroup = new THREE.Group();
   private abilityArcGroup = new THREE.Group();
+  private postRingGroup = new THREE.Group();
   private moveHoverRing: THREE.Mesh;
 
   private lastPreviewKey = '';
   private lastAbilityKey = '';
+  private lastPostRingKey = '';
 
   constructor() {
     this.group.name = 'effects_manager';
@@ -511,6 +515,7 @@ export class EffectsManager {
       this.radiusRingGroup,
       this.previewTetherGroup,
       this.abilityArcGroup,
+      this.postRingGroup,
       this.moveHoverRing
     );
 
@@ -1183,14 +1188,99 @@ export class EffectsManager {
     this.previewTetherGroup.visible = this.previewTetherGroup.children.length > 0;
   }
 
+  private clampPointToRange(
+    from: { x: number; y: number },
+    to: { x: number; y: number },
+    maxRange: number
+  ): { x: number; y: number } {
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist <= maxRange || dist < 0.001) {
+      return { x: to.x, y: to.y };
+    }
+    const scale = maxRange / dist;
+    return { x: from.x + dx * scale, y: from.y + dy * scale };
+  }
+
+  private findNearestSnuffedLantern(
+    from: { x: number; y: number },
+    grid: TileNode[][]
+  ): GridPos | null {
+    let best: GridPos | null = null;
+    let bestDist = Infinity;
+    for (let y = 0; y < grid.length; y++) {
+      const row = grid[y];
+      for (let x = 0; x < row.length; x++) {
+        const tile = row[x];
+        if (tile.tileId === 'lantern_post' && tile.isSnuffed) {
+          const d = Math.hypot(x - from.x, y - from.y);
+          if (d < bestDist) {
+            bestDist = d;
+            best = { x, y };
+          }
+        }
+      }
+    }
+    return best;
+  }
+
+  private addGroundRangeRing(
+    parent: THREE.Group,
+    cx: number,
+    cy: number,
+    cz: number,
+    radius: number,
+    colorHex: string,
+    opacity: number
+  ): void {
+    const pts: THREE.Vector3[] = [];
+    const segs = 56;
+    for (let i = 0; i <= segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      pts.push(new THREE.Vector3(cx + Math.cos(a) * radius, cy, cz + Math.sin(a) * radius));
+    }
+    const lineGeo = new THREE.BufferGeometry().setFromPoints(pts);
+    const lineMat = new THREE.LineDashedMaterial({
+      color: new THREE.Color(colorHex),
+      dashSize: 0.24,
+      gapSize: 0.14,
+      transparent: true,
+      opacity,
+      depthWrite: false,
+    });
+    const dashedRing = new THREE.Line(lineGeo, lineMat);
+    dashedRing.computeLineDistances();
+    dashedRing.userData.isRangeRing = true;
+    dashedRing.raycast = () => {};
+    parent.add(dashedRing);
+
+    const halo = new THREE.Mesh(
+      new THREE.RingGeometry(Math.max(0.05, radius - 0.055), radius + 0.055, 56),
+      new THREE.MeshBasicMaterial({
+        color: new THREE.Color(colorHex),
+        transparent: true,
+        opacity: opacity * 0.28,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    halo.rotation.x = -Math.PI * 0.5;
+    halo.position.set(cx, cy - 0.005, cz);
+    halo.userData.isRangeRing = true;
+    halo.raycast = () => {};
+    parent.add(halo);
+  }
+
   public updateAbilityArc(
     phase: string,
     squad: SquadState | null,
     hoveredTile: GridPos | null,
     grid: TileNode[][],
-    time: number
+    time: number,
+    isArmed = true
   ): void {
-    if (phase !== 'NIGHT_PHASE' || !squad || squad.isKnockedOut) {
+    if (phase !== 'NIGHT_PHASE' || !squad || squad.isKnockedOut || !isArmed) {
       if (this.abilityArcGroup.visible) {
         this.abilityArcGroup.visible = false;
         this.clearGroup(this.abilityArcGroup);
@@ -1199,10 +1289,16 @@ export class EffectsManager {
       return;
     }
 
-    const hoverKey = hoveredTile && isInBounds(hoveredTile.x, hoveredTile.y) ? `${hoveredTile.x},${hoveredTile.y}` : 'none';
+    const hoverKey =
+      hoveredTile && isInBounds(hoveredTile.x, hoveredTile.y)
+        ? `${hoveredTile.x},${hoveredTile.y}`
+        : 'none';
     const sqX = Math.round(squad.pos.x * 2) / 2;
     const sqY = Math.round(squad.pos.y * 2) / 2;
-    const key = `${squad.id}|${squad.species}|${sqX},${sqY}|${hoverKey}`;
+    const nearestSnuffed =
+      squad.species === 'hare' ? this.findNearestSnuffedLantern(squad.pos, grid) : null;
+    const snuffedKey = nearestSnuffed ? `${nearestSnuffed.x},${nearestSnuffed.y}` : 'none';
+    const key = `${squad.id}|${squad.species}|${sqX},${sqY}|${hoverKey}|${snuffedKey}`;
 
     if (key !== this.lastAbilityKey) {
       this.lastAbilityKey = key;
@@ -1210,109 +1306,263 @@ export class EffectsManager {
 
       const sqW = gridToWorld(squad.pos.x, squad.pos.y);
       const sqYTop = this.getTileTopY(grid, Math.round(squad.pos.x), Math.round(squad.pos.y));
+      const hasHover = Boolean(hoveredTile && isInBounds(hoveredTile.x, hoveredTile.y));
 
       if (squad.species === 'badger') {
-        // Golden shield aura ring centered on squad
+        // Golden shield aura ring centered on squad + subtle outer brace ring
+        this.addGroundRangeRing(this.abilityArcGroup, sqW.x, sqYTop + 0.08, sqW.z, 1.25, '#F2C14E', 0.65);
+
         const ring = new THREE.Mesh(
-          new THREE.RingGeometry(0.55, 0.72, 32),
+          new THREE.RingGeometry(0.55, 0.74, 32),
           new THREE.MeshBasicMaterial({
             color: new THREE.Color('#F2C14E'),
             transparent: true,
-            opacity: 0.78,
+            opacity: 0.85,
             side: THREE.DoubleSide,
             depthWrite: false,
           })
         );
         ring.rotation.x = -Math.PI * 0.5;
-        ring.position.set(sqW.x, sqYTop + 0.08, sqW.z);
+        ring.position.set(sqW.x, sqYTop + 0.085, sqW.z);
+        ring.userData.isReticlePulse = true;
         ring.raycast = () => {};
         this.abilityArcGroup.add(ring);
-      } else if (hoveredTile && isInBounds(hoveredTile.x, hoveredTile.y)) {
-        const tgtW = gridToWorld(hoveredTile.x, hoveredTile.y);
-        const tgtYTop = this.getTileTopY(grid, hoveredTile.x, hoveredTile.y);
+      } else if (squad.species === 'squirrel') {
+        // Clear glowing range ring around squirrel
+        this.addGroundRangeRing(
+          this.abilityArcGroup,
+          sqW.x,
+          sqYTop + 0.075,
+          sqW.z,
+          ACORN_VOLLEY_RANGE,
+          '#F2C14E',
+          0.78
+        );
 
-        if (squad.species === 'squirrel') {
-          // Dotted amber parabolic arc from squad to hovered tile + target ring
+        if (hasHover && hoveredTile) {
+          const clamped = this.clampPointToRange(squad.pos, hoveredTile, ACORN_VOLLEY_RANGE);
+          const tgtW = gridToWorld(clamped.x, clamped.y);
+          const tgtYTop = this.getTileTopY(
+            grid,
+            Math.max(0, Math.min(GRID_SIZE - 1, Math.round(clamped.x))),
+            Math.max(0, Math.min(GRID_SIZE - 1, Math.round(clamped.y)))
+          );
+
+          // Dotted amber parabolic arc from squad to clamped landing spot
           const from = new THREE.Vector3(sqW.x, sqYTop + 0.48, sqW.z);
           const to = new THREE.Vector3(tgtW.x, tgtYTop + 0.14, tgtW.z);
           const mid = from.clone().lerp(to, 0.5);
           mid.y += Math.max(0.95, from.distanceTo(to) * 0.36);
           const curve = new THREE.QuadraticBezierCurve3(from, mid, to);
           const line = new THREE.Line(
-            new THREE.BufferGeometry().setFromPoints(curve.getPoints(26)),
+            new THREE.BufferGeometry().setFromPoints(curve.getPoints(28)),
             new THREE.LineDashedMaterial({
               color: new THREE.Color('#F2C14E'),
               dashSize: 0.16,
-              gapSize: 0.12,
+              gapSize: 0.11,
               transparent: true,
-              opacity: 0.92,
+              opacity: 0.95,
+              depthWrite: false,
             })
           );
           line.computeLineDistances();
           line.raycast = () => {};
           this.abilityArcGroup.add(line);
 
+          // Bold AoE landing reticle (outer ring + inner ring + soft wash fill)
+          const wash = new THREE.Mesh(
+            new THREE.CircleGeometry(0.86, 32),
+            new THREE.MeshBasicMaterial({
+              color: new THREE.Color('#FFB85C'),
+              transparent: true,
+              opacity: 0.22,
+              side: THREE.DoubleSide,
+              depthWrite: false,
+            })
+          );
+          wash.rotation.x = -Math.PI * 0.5;
+          wash.position.set(tgtW.x, tgtYTop + 0.078, tgtW.z);
+          wash.raycast = () => {};
+          this.abilityArcGroup.add(wash);
+
           const ring = new THREE.Mesh(
-            new THREE.RingGeometry(0.68, 0.84, 32),
+            new THREE.RingGeometry(0.76, 0.94, 36),
             new THREE.MeshBasicMaterial({
               color: new THREE.Color('#F2C14E'),
               transparent: true,
-              opacity: 0.8,
+              opacity: 0.9,
               side: THREE.DoubleSide,
               depthWrite: false,
             })
           );
           ring.rotation.x = -Math.PI * 0.5;
-          ring.position.set(tgtW.x, tgtYTop + 0.08, tgtW.z);
+          ring.position.set(tgtW.x, tgtYTop + 0.085, tgtW.z);
+          ring.userData.isReticlePulse = true;
           ring.raycast = () => {};
           this.abilityArcGroup.add(ring);
-        } else if (squad.species === 'hare') {
-          // Glowing golden sprint path line + burst ring
+
+          const inner = new THREE.Mesh(
+            new THREE.RingGeometry(0.24, 0.34, 24),
+            new THREE.MeshBasicMaterial({
+              color: new THREE.Color('#FFF1C9'),
+              transparent: true,
+              opacity: 0.85,
+              side: THREE.DoubleSide,
+              depthWrite: false,
+            })
+          );
+          inner.rotation.x = -Math.PI * 0.5;
+          inner.position.set(tgtW.x, tgtYTop + 0.09, tgtW.z);
+          inner.raycast = () => {};
+          this.abilityArcGroup.add(inner);
+        }
+      } else if (squad.species === 'hare') {
+        const hareRange = 4.5;
+        this.addGroundRangeRing(this.abilityArcGroup, sqW.x, sqYTop + 0.075, sqW.z, hareRange, '#FFB85C', 0.72);
+
+        // Dashed golden line to nearest snuffed lantern when one exists
+        if (nearestSnuffed) {
+          const lnW = gridToWorld(nearestSnuffed.x, nearestSnuffed.y);
+          const lnY = this.getTileTopY(grid, nearestSnuffed.x, nearestSnuffed.y);
+          const lFrom = new THREE.Vector3(sqW.x, sqYTop + 0.32, sqW.z);
+          const lTo = new THREE.Vector3(lnW.x, lnY + 0.42, lnW.z);
+          const lMid = lFrom.clone().lerp(lTo, 0.5);
+          lMid.y += 0.42;
+          const lCurve = new THREE.QuadraticBezierCurve3(lFrom, lMid, lTo);
+          const snuffedLine = new THREE.Line(
+            new THREE.BufferGeometry().setFromPoints(lCurve.getPoints(24)),
+            new THREE.LineDashedMaterial({
+              color: new THREE.Color('#FFE8B0'),
+              dashSize: 0.18,
+              gapSize: 0.14,
+              transparent: true,
+              opacity: 0.85,
+              depthWrite: false,
+            })
+          );
+          snuffedLine.computeLineDistances();
+          snuffedLine.raycast = () => {};
+          this.abilityArcGroup.add(snuffedLine);
+        }
+
+        if (hasHover && hoveredTile) {
+          const clamped = this.clampPointToRange(squad.pos, hoveredTile, hareRange);
+          const tgtW = gridToWorld(clamped.x, clamped.y);
+          const tgtYTop = this.getTileTopY(
+            grid,
+            Math.max(0, Math.min(GRID_SIZE - 1, Math.round(clamped.x))),
+            Math.max(0, Math.min(GRID_SIZE - 1, Math.round(clamped.y)))
+          );
+
+          // Glowing golden sprint path line + burst ring reticle
           const from = new THREE.Vector3(sqW.x, sqYTop + 0.24, sqW.z);
           const to = new THREE.Vector3(tgtW.x, tgtYTop + 0.2, tgtW.z);
           const mid = from.clone().lerp(to, 0.5);
-          mid.y += 0.18;
+          mid.y += 0.22;
           const curve = new THREE.QuadraticBezierCurve3(from, mid, to);
           const line = new THREE.Mesh(
-            new THREE.TubeGeometry(curve, 16, 0.032, 5, false),
+            new THREE.TubeGeometry(curve, 18, 0.036, 5, false),
             new THREE.MeshBasicMaterial({
               color: new THREE.Color('#FFB85C'),
               transparent: true,
-              opacity: 0.85,
+              opacity: 0.9,
               depthWrite: false,
             })
           );
           line.raycast = () => {};
           this.abilityArcGroup.add(line);
 
+          const wash = new THREE.Mesh(
+            new THREE.CircleGeometry(0.62, 28),
+            new THREE.MeshBasicMaterial({
+              color: new THREE.Color('#FFE8B0'),
+              transparent: true,
+              opacity: 0.2,
+              side: THREE.DoubleSide,
+              depthWrite: false,
+            })
+          );
+          wash.rotation.x = -Math.PI * 0.5;
+          wash.position.set(tgtW.x, tgtYTop + 0.078, tgtW.z);
+          wash.raycast = () => {};
+          this.abilityArcGroup.add(wash);
+
           const ring = new THREE.Mesh(
-            new THREE.RingGeometry(0.46, 0.62, 28),
+            new THREE.RingGeometry(0.48, 0.66, 30),
             new THREE.MeshBasicMaterial({
               color: new THREE.Color('#FFF1C9'),
               transparent: true,
-              opacity: 0.82,
+              opacity: 0.9,
               side: THREE.DoubleSide,
               depthWrite: false,
             })
           );
           ring.rotation.x = -Math.PI * 0.5;
-          ring.position.set(tgtW.x, tgtYTop + 0.08, tgtW.z);
+          ring.position.set(tgtW.x, tgtYTop + 0.085, tgtW.z);
+          ring.userData.isReticlePulse = true;
           ring.raycast = () => {};
           this.abilityArcGroup.add(ring);
-        } else if (squad.species === 'otter') {
-          // Crisp cyan-gold lunge ring
-          const ring = new THREE.Mesh(
-            new THREE.RingGeometry(0.54, 0.72, 30),
+        }
+      } else if (squad.species === 'otter') {
+        const otterRange = 2.0;
+        this.addGroundRangeRing(this.abilityArcGroup, sqW.x, sqYTop + 0.075, sqW.z, otterRange, '#6CA6B0', 0.8);
+
+        if (hasHover && hoveredTile) {
+          const clamped = this.clampPointToRange(squad.pos, hoveredTile, otterRange);
+          const tgtW = gridToWorld(clamped.x, clamped.y);
+          const tgtYTop = this.getTileTopY(
+            grid,
+            Math.max(0, Math.min(GRID_SIZE - 1, Math.round(clamped.x))),
+            Math.max(0, Math.min(GRID_SIZE - 1, Math.round(clamped.y)))
+          );
+
+          const dashLine = new THREE.Line(
+            new THREE.BufferGeometry().setFromPoints([
+              new THREE.Vector3(sqW.x, sqYTop + 0.16, sqW.z),
+              new THREE.Vector3(tgtW.x, tgtYTop + 0.16, tgtW.z),
+            ]),
+            new THREE.LineDashedMaterial({
+              color: new THREE.Color('#6CA6B0'),
+              dashSize: 0.15,
+              gapSize: 0.1,
+              transparent: true,
+              opacity: 0.9,
+              depthWrite: false,
+            })
+          );
+          dashLine.computeLineDistances();
+          dashLine.raycast = () => {};
+          this.abilityArcGroup.add(dashLine);
+
+          const wash = new THREE.Mesh(
+            new THREE.CircleGeometry(0.72, 28),
             new THREE.MeshBasicMaterial({
               color: new THREE.Color('#6CA6B0'),
               transparent: true,
-              opacity: 0.88,
+              opacity: 0.22,
+              side: THREE.DoubleSide,
+              depthWrite: false,
+            })
+          );
+          wash.rotation.x = -Math.PI * 0.5;
+          wash.position.set(tgtW.x, tgtYTop + 0.078, tgtW.z);
+          wash.raycast = () => {};
+          this.abilityArcGroup.add(wash);
+
+          // Crisp cyan-gold lunge ring
+          const ring = new THREE.Mesh(
+            new THREE.RingGeometry(0.56, 0.74, 30),
+            new THREE.MeshBasicMaterial({
+              color: new THREE.Color('#6CA6B0'),
+              transparent: true,
+              opacity: 0.92,
               side: THREE.DoubleSide,
               depthWrite: false,
             })
           );
           ring.rotation.x = -Math.PI * 0.5;
-          ring.position.set(tgtW.x, tgtYTop + 0.09, tgtW.z);
+          ring.position.set(tgtW.x, tgtYTop + 0.088, tgtW.z);
+          ring.userData.isReticlePulse = true;
           ring.raycast = () => {};
           this.abilityArcGroup.add(ring);
 
@@ -1321,7 +1571,7 @@ export class EffectsManager {
             new THREE.MeshBasicMaterial({
               color: new THREE.Color('#F2C14E'),
               transparent: true,
-              opacity: 0.75,
+              opacity: 0.84,
               side: THREE.DoubleSide,
               depthWrite: false,
             })
@@ -1335,24 +1585,161 @@ export class EffectsManager {
     }
 
     this.abilityArcGroup.visible = this.abilityArcGroup.children.length > 0;
-    const pulse = 0.94 + Math.sin(time * 6.0) * 0.06;
+    const pulse = 0.93 + Math.sin(time * 6.5) * 0.07;
     for (const child of this.abilityArcGroup.children) {
-      if (child instanceof THREE.Mesh && child.geometry instanceof THREE.RingGeometry) {
+      if (child.userData.isReticlePulse) {
         child.scale.setScalar(pulse);
+      } else if (child.userData.isRangeRing && child instanceof THREE.Line) {
+        const mat = child.material as THREE.LineDashedMaterial;
+        mat.opacity = 0.62 + Math.sin(time * 4.0) * 0.14;
       }
     }
   }
 
-  public updateMoveHover(pos: GridPos | null, visible: boolean, grid: TileNode[][], time: number): void {
+  public updatePostRing(
+    selectedSquad: SquadState | null,
+    grid: TileNode[][],
+    visible: boolean,
+    time: number,
+    radius = PATROL_LEASH_RADIUS
+  ): void {
+    if (
+      !visible ||
+      !selectedSquad ||
+      selectedSquad.isKnockedOut ||
+      !isInBounds(selectedSquad.anchorTile.x, selectedSquad.anchorTile.y)
+    ) {
+      if (this.postRingGroup.visible) {
+        this.postRingGroup.visible = false;
+        this.clearGroup(this.postRingGroup);
+        this.lastPostRingKey = '';
+      }
+      return;
+    }
+
+    const ax = selectedSquad.anchorTile.x;
+    const ay = selectedSquad.anchorTile.y;
+    const key = `${selectedSquad.id}|${ax},${ay}|${radius.toFixed(2)}`;
+
+    if (key !== this.lastPostRingKey) {
+      this.lastPostRingKey = key;
+      this.clearGroup(this.postRingGroup);
+
+      const w = gridToWorld(ax, ay);
+      const yTop = this.getTileTopY(grid, ax, ay);
+
+      // Subtle cozy dashed guard-zone ring at patrol leash radius
+      const pts: THREE.Vector3[] = [];
+      const segs = 48;
+      for (let i = 0; i <= segs; i++) {
+        const a = (i / segs) * Math.PI * 2;
+        pts.push(new THREE.Vector3(w.x + Math.cos(a) * radius, yTop + 0.06, w.z + Math.sin(a) * radius));
+      }
+      const dashRing = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints(pts),
+        new THREE.LineDashedMaterial({
+          color: new THREE.Color('#84B3A4'),
+          dashSize: 0.22,
+          gapSize: 0.16,
+          transparent: true,
+          opacity: 0.62,
+          depthWrite: false,
+        })
+      );
+      dashRing.computeLineDistances();
+      dashRing.userData.isPostDash = true;
+      dashRing.raycast = () => {};
+      this.postRingGroup.add(dashRing);
+
+      // Soft-glowing perimeter wash ring
+      const halo = new THREE.Mesh(
+        new THREE.RingGeometry(Math.max(0.05, radius - 0.07), radius + 0.07, 48),
+        new THREE.MeshBasicMaterial({
+          color: new THREE.Color('#A8D1C4'),
+          transparent: true,
+          opacity: 0.2,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        })
+      );
+      halo.rotation.x = -Math.PI * 0.5;
+      halo.position.set(w.x, yTop + 0.055, w.z);
+      halo.userData.isPostHalo = true;
+      halo.raycast = () => {};
+      this.postRingGroup.add(halo);
+
+      // Small anchor tile ground ring
+      const anchorRing = new THREE.Mesh(
+        new THREE.RingGeometry(0.18, 0.25, 20),
+        new THREE.MeshBasicMaterial({
+          color: new THREE.Color('#CBE5DC'),
+          transparent: true,
+          opacity: 0.72,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        })
+      );
+      anchorRing.rotation.x = -Math.PI * 0.5;
+      anchorRing.position.set(w.x, yTop + 0.062, w.z);
+      anchorRing.raycast = () => {};
+      this.postRingGroup.add(anchorRing);
+
+      // Tiny floating diamond beacon directly over the anchor tile
+      const beacon = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.095, 0),
+        new THREE.MeshBasicMaterial({
+          color: new THREE.Color('#DDF0E9'),
+          transparent: true,
+          opacity: 0.88,
+          depthWrite: false,
+        })
+      );
+      beacon.scale.set(0.85, 1.3, 0.85);
+      beacon.position.set(w.x, yTop + 0.19, w.z);
+      beacon.userData.isPostBeacon = true;
+      beacon.userData.baseY = yTop + 0.19;
+      beacon.raycast = () => {};
+      this.postRingGroup.add(beacon);
+    }
+
+    this.postRingGroup.visible = this.postRingGroup.children.length > 0;
+    for (const child of this.postRingGroup.children) {
+      if (child.userData.isPostBeacon) {
+        const baseY = (child.userData.baseY as number) ?? child.position.y;
+        child.position.y = baseY + Math.sin(time * 3.0) * 0.04;
+        child.rotation.y = time * 1.1;
+      } else if (child.userData.isPostDash && child instanceof THREE.Line) {
+        (child.material as THREE.LineDashedMaterial).opacity = 0.5 + Math.sin(time * 2.6) * 0.14;
+      } else if (child.userData.isPostHalo && child instanceof THREE.Mesh) {
+        (child.material as THREE.MeshBasicMaterial).opacity = 0.14 + Math.sin(time * 2.6) * 0.06;
+      }
+    }
+  }
+
+  public updateMoveHover(
+    pos: GridPos | null,
+    visible: boolean,
+    grid: TileNode[][],
+    time: number,
+    isArmed = false
+  ): void {
     if (!visible || !pos || !isInBounds(pos.x, pos.y)) {
       this.moveHoverRing.visible = false;
       return;
+    }
+    const mat = this.moveHoverRing.material as THREE.MeshBasicMaterial;
+    if (isArmed) {
+      mat.color.set('#F2B44D');
+      mat.opacity = 0.9;
+    } else {
+      mat.color.set('#84B3A4');
+      mat.opacity = 0.78;
     }
     const w = gridToWorld(pos.x, pos.y);
     const y = this.getTileTopY(grid, pos.x, pos.y) + 0.05;
     this.moveHoverRing.visible = true;
     this.moveHoverRing.position.set(w.x, y, w.z);
-    const pulse = 0.94 + Math.sin(time * 5.0) * 0.06;
+    const pulse = (isArmed ? 0.98 : 0.94) + Math.sin(time * (isArmed ? 7.0 : 5.0)) * 0.06;
     this.moveHoverRing.scale.setScalar(pulse);
   }
 
@@ -1993,6 +2380,9 @@ export class EffectsManager {
     this.clearGroup(this.particleLayer);
     this.clearGroup(this.ambientLayer);
     this.clearGroup(this.textLayer);
+    this.lastPreviewKey = '';
+    this.lastAbilityKey = '';
+    this.lastPostRingKey = '';
     this.projectilePool = [];
     this.particles = [];
     this.rings = [];

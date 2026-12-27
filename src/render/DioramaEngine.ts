@@ -5,6 +5,7 @@ import {
   HEARTH_POS,
   MAX_LIGHTS,
   PALETTE,
+  PATROL_LEASH_RADIUS,
   SEASON_THEMES,
   TETHER_RANGE,
   gridToWorld,
@@ -73,6 +74,7 @@ export interface DioramaSim {
   timeScale: number;
   selectedCardUid: string | null;
   selectedSquadId: string | null;
+  armedAbilitySquadId?: string | null;
   hoveredTile: GridPos | null;
   hand: TileCard[];
   seasonTheme?: SeasonTheme;
@@ -763,6 +765,9 @@ export class DioramaEngine {
       this.elapsedTime
     );
 
+    const selectedSquad = this.sim.squads.find((s) => s.id === this.sim.selectedSquadId) ?? null;
+    const isArmed = Boolean(selectedSquad && this.sim.armedAbilitySquadId === selectedSquad.id);
+
     const selectedCard = this.sim.hand.find((c) => c.uid === this.sim.selectedCardUid) ?? null;
     if (this.sim.phase === 'DAY_PHASE' && selectedCard && this.sim.hoveredTile) {
       const check = canPlaceTile(this.sim.grid, this.sim.hoveredTile, selectedCard.tileId);
@@ -788,17 +793,25 @@ export class DioramaEngine {
         this.sim.hoveredTile,
         Boolean(this.sim.selectedSquadId && this.sim.phase !== 'TITLE'),
         this.sim.grid,
-        this.elapsedTime
+        this.elapsedTime,
+        this.sim.phase === 'NIGHT_PHASE' && isArmed
       );
     }
 
-    const selectedSquad = this.sim.squads.find((s) => s.id === this.sim.selectedSquadId) ?? null;
     this.effects.updateAbilityArc(
       this.sim.phase,
       selectedSquad,
       this.sim.hoveredTile,
       this.sim.grid,
-      this.elapsedTime
+      this.elapsedTime,
+      isArmed
+    );
+    this.effects.updatePostRing(
+      selectedSquad,
+      this.sim.grid,
+      Boolean(selectedSquad && !isArmed && this.sim.phase !== 'TITLE'),
+      this.elapsedTime,
+      PATROL_LEASH_RADIUS
     );
 
     this.effects.updateProjectiles(this.sim.projectiles, this.sim.grid, this.elapsedTime);
@@ -848,6 +861,7 @@ export class DioramaEngine {
         ev.type === 'DAWN_CHIME' ||
         ev.type === 'DUSK_BELL' ||
         ev.type === 'BOON_CHOSEN' ||
+        ev.type === 'FEAST_OFFERED' ||
         ev.type === 'BOSS_SPAWNED'
     );
 
