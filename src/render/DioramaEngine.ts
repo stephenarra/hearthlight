@@ -1,0 +1,770 @@
+import * as THREE from 'three';
+import {
+  GRID_SIZE,
+  HEARTH_POS,
+  MAX_LIGHTS,
+  PALETTE,
+  gridToWorld,
+  isInBounds,
+  worldToGrid,
+} from '../game/constants';
+import { canPlaceTile } from '../game/pathfinding';
+import type {
+  EnemyState,
+  GamePhase,
+  GridPos,
+  HudSnapshot,
+  LandmarkNode,
+  LightSource,
+  Projectile,
+  SimEvent,
+  SquadState,
+  TetherEdge,
+  TileCard,
+  TileNode,
+  WavePlan,
+} from '../game/types';
+import { EffectsManager } from './effects';
+import {
+  buildDioramaBase,
+  buildTileMesh,
+  disposeObject3D,
+  updateTileVisualState,
+  type BuiltTileVisual,
+} from './meshes/tileMeshes';
+import {
+  buildEnemyVisual,
+  buildSquadVisual,
+  updateEnemyVisual,
+  updateSquadVisual,
+  type CritterVisual,
+} from './meshes/unitMeshes';
+import { createSharedUniforms, disposeOutlineMaterials, type HearthlightUniforms } from './shaders/hearthlightShader';
+
+export interface DioramaSim {
+  phase: GamePhase;
+  day: number;
+  seed: number;
+  grid: TileNode[][];
+  landmarks: LandmarkNode[];
+  tethers: TetherEdge[];
+  squads: SquadState[];
+  enemies: EnemyState[];
+  projectiles: Projectile[];
+  wavePlan: WavePlan;
+  simTime: number;
+  nightFactor: number;
+  timeScale: number;
+  selectedCardUid: string | null;
+  selectedSquadId: string | null;
+  hoveredTile: GridPos | null;
+  hand: TileCard[];
+  step(realDt: number): void;
+  drainEvents(): SimEvent[];
+  getLightSources(): LightSource[];
+  getSnapshot(): HudSnapshot;
+  selectSquad(id: string | null): void;
+  handleTileLeftClick(pos: GridPos): boolean;
+  handleTileRightClick(pos: GridPos): boolean;
+  handleEscape(): void;
+  setHoveredTile(pos: GridPos | null): void;
+}
+
+interface TileCacheEntry {
+  key: string;
+  visual: BuiltTileVisual;
+  placedAtTime: number;
+  baseY: number;
+}
+
+const DAY_BG = new THREE.Color(PALETTE.parchment); // #E8D5B7
+const NIGHT_BG = new THREE.Color('#1E2236');
+const DEFAULT_TARGET = new THREE.Vector3(0, 0.12, 0.15);
+const ISO_OFFSET_DIR = new THREE.Vector3(0.34, 0.56, 0.42).normalize();
+
+export class DioramaEngine {
+  private container: HTMLElement;
+  private sim: DioramaSim;
+  private callbacks: {
+    onSnapshot: (snap: HudSnapshot) => void;
+    onAudioEvent: (ev: SimEvent) => void;
+  };
+
+  private renderer: THREE.WebGLRenderer;
+  private scene: THREE.Scene;
+  private camera: THREE.PerspectiveCamera;
+  private sharedUniforms: HearthlightUniforms;
+
+  private dioramaBase: THREE.Group | null = null;
+  private tileGroup = new THREE.Group();
+  private unitGroup = new THREE.Group();
+  private effects: EffectsManager;
+
+  private tileCache = new Map<string, TileCacheEntry>();
+  private squadVisuals = new Map<string, CritterVisual>();
+  private enemyVisuals = new Map<string, CritterVisual>();
+  private currentSeed = -1;
+  private hearthSmokeAnchor: THREE.Vector3 | null = null;
+  private lastHearthHp = 10;
+
+  // Camera controls
+  private camZoom = 1.0;
+  private camPan = new THREE.Vector2(0, 0);
+  private keysDown = new Set<string>();
+  private isPanning = false;
+  private panStart = { x: 0, y: 0 };
+  private panOrigin = new THREE.Vector2(0, 0);
+  private pointerDownPos = { x: 0, y: 0 };
+  private pointerMovedDist = 0;
+
+  // Raycasting
+  private raycaster = new THREE.Raycaster();
+  private pointerNdc = new THREE.Vector2();
+  private groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.1);
+  private tempBg = new THREE.Color();
+  private tempIntersect = new THREE.Vector3();
+
+  // Loop & snapshots
+  private rafId = 0;
+  private lastFrameMs = 0;
+  private elapsedTime = 0;
+  private snapshotAccum = 0;
+  private disposed = false;
+  private resizeObserver: ResizeObserver | null = null;
+
+  constructor(
+    container: HTMLElement,
+    sim: DioramaSim,
+    callbacks: {
+      onSnapshot: (snap: HudSnapshot) => void;
+      onAudioEvent: (ev: SimEvent) => void;
+    }
+  ) {
+    this.container = container;
+    this.sim = sim;
+    this.callbacks = callbacks;
+
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      alpha: false,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.toneMapping = THREE.NoToneMapping;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.domElement.style.display = 'block';
+    this.renderer.domElement.style.width = '100%';
+    this.renderer.domElement.style.height = '100%';
+    this.renderer.domElement.style.cursor = 'pointer';
+    this.container.appendChild(this.renderer.domElement);
+
+    this.scene = new THREE.Scene();
+    this.scene.background = DAY_BG.clone();
+
+    const width = Math.max(1, container.clientWidth);
+    const height = Math.max(1, container.clientHeight);
+    this.camera = new THREE.PerspectiveCamera(26, width / height, 0.5, 140);
+    this.renderer.setSize(width, height, false);
+    this.updateCameraTransform(0);
+
+    this.sharedUniforms = createSharedUniforms();
+    this.effects = new EffectsManager();
+
+    this.tileGroup.name = 'tile_layer';
+    this.unitGroup.name = 'unit_layer';
+    this.scene.add(this.tileGroup, this.unitGroup, this.effects.group);
+
+    this.rebuildWorld();
+    this.bindEvents();
+
+    this.resizeObserver = new ResizeObserver(() => this.handleResize());
+    this.resizeObserver.observe(this.container);
+
+    // Emit initial snapshot immediately
+    this.callbacks.onSnapshot(this.sim.getSnapshot());
+
+    this.lastFrameMs = performance.now();
+    this.rafId = requestAnimationFrame(this.loop);
+  }
+
+  public resetCamera(): void {
+    this.camZoom = 1.0;
+    this.camPan.set(0, 0);
+  }
+
+  public forceSnapshot(): void {
+    this.callbacks.onSnapshot(this.sim.getSnapshot());
+  }
+
+  private getBaseCameraDistance(): number {
+    const aspect = Math.max(0.6, this.camera.aspect);
+    // Widescreen 16:9 uses ~30.5; narrower screens pull back gently so the 10x10 island stays framed
+    const scale = aspect < 1.55 ? 1.55 / aspect : 1.0;
+    return Math.min(44, 30.5 * scale);
+  }
+
+  private updateCameraTransform(time: number): void {
+    const dist = this.getBaseCameraDistance() * this.camZoom;
+    let swayX = 0;
+    let swayZ = 0;
+    if (this.sim.phase === 'TITLE') {
+      swayX = Math.sin(time * 0.24) * 1.4;
+      swayZ = Math.cos(time * 0.19) * 0.7;
+    }
+
+    const targetX = DEFAULT_TARGET.x + this.camPan.x;
+    const targetZ = DEFAULT_TARGET.z + this.camPan.y;
+    this.camera.position.set(
+      targetX + ISO_OFFSET_DIR.x * dist + swayX,
+      DEFAULT_TARGET.y + ISO_OFFSET_DIR.y * dist,
+      targetZ + ISO_OFFSET_DIR.z * dist + swayZ
+    );
+    this.camera.lookAt(targetX, DEFAULT_TARGET.y, targetZ);
+  }
+
+  private handleResize(): void {
+    if (this.disposed) return;
+    const width = Math.max(1, this.container.clientWidth);
+    const height = Math.max(1, this.container.clientHeight);
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(width, height, false);
+  }
+
+  private rebuildWorld(): void {
+    this.currentSeed = this.sim.seed;
+
+    // Clear base
+    if (this.dioramaBase) {
+      this.scene.remove(this.dioramaBase);
+      disposeObject3D(this.dioramaBase);
+      this.dioramaBase = null;
+    }
+
+    // Clear tiles
+    for (const entry of this.tileCache.values()) {
+      this.tileGroup.remove(entry.visual.group);
+      disposeObject3D(entry.visual.group);
+    }
+    this.tileCache.clear();
+
+    // Clear units
+    for (const vis of this.squadVisuals.values()) {
+      this.unitGroup.remove(vis.group);
+      disposeObject3D(vis.group);
+    }
+    this.squadVisuals.clear();
+
+    for (const vis of this.enemyVisuals.values()) {
+      this.unitGroup.remove(vis.group);
+      disposeObject3D(vis.group);
+    }
+    this.enemyVisuals.clear();
+
+    this.hearthSmokeAnchor = null;
+
+    // Rebuild base & tiles
+    this.dioramaBase = buildDioramaBase(this.sharedUniforms, this.sim.grid);
+    this.scene.add(this.dioramaBase);
+    this.syncTiles(0);
+  }
+
+  private getLandmarkAt(x: number, y: number): LandmarkNode | undefined {
+    return this.sim.landmarks.find((l) => l.gridPos.x === x && l.gridPos.y === y);
+  }
+
+  private syncTiles(time: number): void {
+    const grid = this.sim.grid;
+    for (let y = 0; y < GRID_SIZE; y++) {
+      for (let x = 0; x < GRID_SIZE; x++) {
+        const tile = grid[y][x];
+        const lm = this.getLandmarkAt(x, y);
+        const key = `${tile.tileId}|${tile.placed ? 1 : 0}|${tile.landmarkId ?? ''}`;
+        const cacheId = `${x},${y}`;
+        let entry = this.tileCache.get(cacheId);
+
+        if (!entry || entry.key !== key) {
+          if (entry) {
+            this.tileGroup.remove(entry.visual.group);
+            disposeObject3D(entry.visual.group);
+          }
+          const visual = buildTileMesh(this.sharedUniforms, tile, lm);
+          const world = gridToWorld(x, y);
+          visual.group.position.set(world.x, 0, world.z);
+          this.tileGroup.add(visual.group);
+
+          entry = {
+            key,
+            visual,
+            placedAtTime: tile.placedAtTime,
+            baseY: 0,
+          };
+          this.tileCache.set(cacheId, entry);
+
+          if (tile.tileId === 'hearth' && visual.animRefs.smokeAnchor) {
+            const topY = Math.max(0.08, tile.elevation || 0.12);
+            this.hearthSmokeAnchor = new THREE.Vector3(
+              world.x + visual.animRefs.smokeAnchor.x,
+              topY + visual.animRefs.smokeAnchor.y,
+              world.z + visual.animRefs.smokeAnchor.z
+            );
+          }
+        }
+
+        // Elastic drop-in bounce on newly placed tiles
+        const age = this.sim.simTime - tile.placedAtTime;
+        if (tile.placedAtTime > 0 && age >= 0 && age < 0.45) {
+          const t = age / 0.45;
+          const easeOutBack = 1 + 2.1 * Math.pow(t - 1, 3) + 1.1 * Math.pow(t - 1, 2);
+          entry.visual.group.position.y = (1 - Math.min(1, t * 1.4)) * 0.65;
+          entry.visual.group.scale.setScalar(0.55 + 0.45 * Math.max(0.1, easeOutBack));
+        } else {
+          entry.visual.group.position.y = 0;
+          entry.visual.group.scale.setScalar(1);
+        }
+
+        updateTileVisualState(entry.visual, tile, lm, time, this.sim.nightFactor);
+      }
+    }
+  }
+
+  private getElevationAtContinuous(x: number, y: number): number {
+    const gx = Math.max(0, Math.min(GRID_SIZE - 1, Math.round(x)));
+    const gy = Math.max(0, Math.min(GRID_SIZE - 1, Math.round(y)));
+    const tile = this.sim.grid[gy][gx];
+    return tile.terrain === 'creek' ? 0.03 : Math.max(0.08, tile.elevation || 0.12);
+  }
+
+  private syncSquads(time: number): void {
+    const activeIds = new Set<string>();
+    for (const squad of this.sim.squads) {
+      activeIds.add(squad.id);
+      let vis = this.squadVisuals.get(squad.id);
+      if (!vis) {
+        vis = buildSquadVisual(this.sharedUniforms, squad);
+        this.squadVisuals.set(squad.id, vis);
+        this.unitGroup.add(vis.group);
+      }
+      const w = gridToWorld(squad.pos.x, squad.pos.y);
+      const y = this.getElevationAtContinuous(squad.pos.x, squad.pos.y);
+      vis.group.position.set(w.x, y, w.z);
+
+      const gx = Math.max(0, Math.min(GRID_SIZE - 1, Math.round(squad.pos.x)));
+      const gy = Math.max(0, Math.min(GRID_SIZE - 1, Math.round(squad.pos.y)));
+      const terrain = this.sim.grid[gy][gx].terrain;
+      updateSquadVisual(vis, squad, terrain, time, squad.id === this.sim.selectedSquadId);
+    }
+
+    for (const [id, vis] of this.squadVisuals.entries()) {
+      if (!activeIds.has(id)) {
+        this.unitGroup.remove(vis.group);
+        disposeObject3D(vis.group);
+        this.squadVisuals.delete(id);
+      }
+    }
+  }
+
+  private syncEnemies(time: number): void {
+    const activeIds = new Set<string>();
+    for (const enemy of this.sim.enemies) {
+      activeIds.add(enemy.id);
+      let vis = this.enemyVisuals.get(enemy.id);
+      if (!vis) {
+        vis = buildEnemyVisual(this.sharedUniforms, enemy);
+        this.enemyVisuals.set(enemy.id, vis);
+        this.unitGroup.add(vis.group);
+      }
+      const w = gridToWorld(enemy.pos.x, enemy.pos.y);
+      const y = this.getElevationAtContinuous(enemy.pos.x, enemy.pos.y);
+      vis.group.position.set(w.x, y, w.z);
+      updateEnemyVisual(vis, enemy, time);
+    }
+
+    for (const [id, vis] of this.enemyVisuals.entries()) {
+      if (!activeIds.has(id)) {
+        this.unitGroup.remove(vis.group);
+        disposeObject3D(vis.group);
+        this.enemyVisuals.delete(id);
+      }
+    }
+  }
+
+  private handleSimEvents(events: SimEvent[]): void {
+    for (const ev of events) {
+      switch (ev.type) {
+        case 'TILE_PLACED': {
+          const w = gridToWorld(ev.gridPos.x, ev.gridPos.y);
+          this.effects.spawnDustPuff({ x: w.x, y: 0.2, z: w.z });
+          if (ev.tileId === 'lantern_post') {
+            this.effects.spawnBloomRing(ev.gridPos, 2.5, PALETTE.amberGlow);
+          } else if (ev.isAutoBridge) {
+            this.effects.spawnSplashRing(ev.gridPos);
+          }
+          break;
+        }
+        case 'TETHER_SNAPPED':
+          this.effects.spawnSnapSparks(ev.from, ev.to);
+          break;
+        case 'LANTERN_RELIT':
+          this.effects.spawnRelightBurst(ev.gridPos);
+          this.effects.spawnFloatingText(
+            { ...gridToWorld(ev.gridPos.x, ev.gridPos.y), y: 1.05 },
+            'RELIT!',
+            '#FFB85C'
+          );
+          break;
+        case 'LANTERN_SNUFFED': {
+          const w = gridToWorld(ev.gridPos.x, ev.gridPos.y);
+          this.effects.spawnHitSparks({ x: w.x, y: 0.85, z: w.z }, '#4D3562', 12);
+          break;
+        }
+        case 'LANDMARK_LIT':
+          this.effects.spawnBloomRing(ev.gridPos, 3.0, PALETTE.goldHighlight);
+          this.effects.spawnFloatingText(
+            { ...gridToWorld(ev.gridPos.x, ev.gridPos.y), y: 1.25 },
+            ev.name,
+            '#FFF1C9'
+          );
+          break;
+        case 'ABILITY_SHIELDWALL':
+          this.effects.spawnBloomRing(ev.gridPos, 1.4, PALETTE.goldHighlight);
+          break;
+        case 'ABILITY_KINDLE_DASH':
+          if (ev.relit) this.effects.spawnRelightBurst(ev.to);
+          else this.effects.spawnBloomRing(ev.to, 1.8, PALETTE.amberGlow);
+          break;
+        case 'ABILITY_RIVER_AMBUSH':
+          this.effects.spawnSplashRing(ev.to);
+          break;
+        case 'ABILITY_ACORN_VOLLEY':
+          this.effects.spawnBloomRing(ev.to, 1.6, '#E8B849');
+          break;
+        case 'PROJECTILE_HIT': {
+          const w = gridToWorld(ev.pos.x, ev.pos.y);
+          this.effects.spawnHitSparks({ x: w.x, y: 0.4, z: w.z }, ev.isVolley ? '#FFD166' : '#E5C69A', ev.isVolley ? 10 : 6);
+          break;
+        }
+        case 'ENEMY_HIT': {
+          const w = gridToWorld(ev.pos.x, ev.pos.y);
+          this.effects.spawnHitSparks({ x: w.x, y: 0.35, z: w.z }, ev.killed ? '#FF9838' : '#FFF1C9', ev.killed ? 11 : 5);
+          break;
+        }
+        case 'HEARTH_DAMAGED': {
+          const w = gridToWorld(HEARTH_POS.x, HEARTH_POS.y);
+          const dmg = Math.max(1, this.lastHearthHp - ev.hp);
+          this.lastHearthHp = ev.hp;
+          this.effects.spawnHitSparks({ x: w.x, y: 0.55, z: w.z }, '#FF6B5B', 14);
+          this.effects.spawnFloatingText({ x: w.x, y: 1.25, z: w.z }, `-${dmg}`, '#FF6B5B');
+          break;
+        }
+        case 'DAWN_CHIME':
+        case 'DUSK_BELL':
+          this.lastHearthHp = this.sim.getSnapshot().hearthHp;
+          break;
+        case 'FLOATING_TEXT': {
+          const w = gridToWorld(ev.pos.x, ev.pos.y);
+          this.effects.spawnFloatingText({ x: w.x, y: 1.05, z: w.z }, ev.text, ev.color);
+          break;
+        }
+        default:
+          break;
+      }
+
+      this.callbacks.onAudioEvent(ev);
+    }
+  }
+
+  private loop = (nowMs: number): void => {
+    if (this.disposed) return;
+    this.rafId = requestAnimationFrame(this.loop);
+
+    const realDt = Math.min(0.05, Math.max(0.001, (nowMs - this.lastFrameMs) / 1000));
+    this.lastFrameMs = nowMs;
+    this.elapsedTime += realDt;
+
+    // Gentle keyboard pan (WASD / Arrow keys)
+    const panSpeed = 4.2 * this.camZoom * realDt;
+    if (this.keysDown.has('w') || this.keysDown.has('arrowup')) this.camPan.y -= panSpeed;
+    if (this.keysDown.has('s') || this.keysDown.has('arrowdown')) this.camPan.y += panSpeed;
+    if (this.keysDown.has('a') || this.keysDown.has('arrowleft')) this.camPan.x -= panSpeed;
+    if (this.keysDown.has('d') || this.keysDown.has('arrowright')) this.camPan.x += panSpeed;
+    this.camPan.x = Math.max(-2.2, Math.min(2.2, this.camPan.x));
+    this.camPan.y = Math.max(-2.2, Math.min(2.2, this.camPan.y));
+
+    // Check seed change (new game / restart)
+    if (this.sim.seed !== this.currentSeed) {
+      this.rebuildWorld();
+    }
+
+    // Step simulation
+    this.sim.step(realDt);
+    const events = this.sim.drainEvents();
+    if (events.length > 0) {
+      this.handleSimEvents(events);
+    }
+
+    // Update shared shader uniforms ONCE per frame
+    const lights = this.sim.getLightSources();
+    const uLights = this.sharedUniforms.uLights.value;
+    const count = Math.min(MAX_LIGHTS, lights.length);
+    for (let i = 0; i < MAX_LIGHTS; i++) {
+      if (i < count) {
+        const l = lights[i];
+        uLights[i].set(l.x, l.y, l.z, l.radius * l.intensity);
+      } else {
+        uLights[i].set(0, 0, 0, 0);
+      }
+    }
+    this.sharedUniforms.uLightCount.value = count;
+    this.sharedUniforms.uNightFactor.value = this.sim.nightFactor;
+    this.sharedUniforms.uTime.value = this.elapsedTime;
+
+    // Smoothly lerp background clear color between Day parchment & Night twilight
+    this.tempBg.copy(DAY_BG).lerp(NIGHT_BG, this.sim.nightFactor);
+    this.scene.background = this.tempBg;
+
+    // Sync world visuals
+    this.syncTiles(this.elapsedTime);
+    this.syncSquads(this.elapsedTime);
+    this.syncEnemies(this.elapsedTime);
+
+    // Effects layers
+    this.effects.updateTethers(this.sim.tethers, this.sim.grid, this.sim.simTime, this.sim.nightFactor);
+    this.effects.updateWavePreviews(
+      this.sim.wavePlan,
+      this.sim.grid,
+      this.sim.phase === 'DAY_PHASE',
+      this.elapsedTime
+    );
+
+    const selectedCard = this.sim.hand.find((c) => c.uid === this.sim.selectedCardUid) ?? null;
+    if (this.sim.phase === 'DAY_PHASE' && selectedCard && this.sim.hoveredTile) {
+      const check = canPlaceTile(this.sim.grid, this.sim.hoveredTile, selectedCard.tileId);
+      this.effects.updatePlacementPreview(
+        this.sim.hoveredTile,
+        selectedCard.tileId,
+        check.valid,
+        Boolean(check.willAutoBridge),
+        this.sim.grid,
+        this.elapsedTime
+      );
+      this.effects.updateMoveHover(null, false, this.sim.grid, this.elapsedTime);
+    } else {
+      this.effects.updatePlacementPreview(null, null, false, false, this.sim.grid, this.elapsedTime);
+      this.effects.updateMoveHover(
+        this.sim.hoveredTile,
+        Boolean(this.sim.selectedSquadId && this.sim.phase !== 'TITLE'),
+        this.sim.grid,
+        this.elapsedTime
+      );
+    }
+
+    this.effects.updateProjectiles(this.sim.projectiles, this.sim.grid, this.elapsedTime);
+    this.effects.update(
+      realDt,
+      realDt * this.sim.timeScale,
+      this.elapsedTime,
+      this.sim.nightFactor,
+      this.hearthSmokeAnchor,
+      lights
+    );
+
+    this.updateCameraTransform(this.elapsedTime);
+    this.renderer.render(this.scene, this.camera);
+
+    // Throttled snapshot emission (~15 Hz, or immediate when discrete events occurred)
+    this.snapshotAccum += realDt;
+    if (events.length > 0 || this.snapshotAccum >= 0.066) {
+      this.snapshotAccum = 0;
+      this.callbacks.onSnapshot(this.sim.getSnapshot());
+    }
+  };
+
+  // ---------------------------------------------------------------------------
+  // Pointer & keyboard input
+  // ---------------------------------------------------------------------------
+
+  private updatePointerNdc(e: PointerEvent): void {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    this.pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+  }
+
+  private raycastGridTile(e: PointerEvent): GridPos | null {
+    this.updatePointerNdc(e);
+    this.raycaster.setFromCamera(this.pointerNdc, this.camera);
+    if (!this.raycaster.ray.intersectPlane(this.groundPlane, this.tempIntersect)) {
+      return null;
+    }
+    const g = worldToGrid(this.tempIntersect.x, this.tempIntersect.z);
+    return isInBounds(g.x, g.y) ? g : null;
+  }
+
+  private raycastSquadHitBox(e: PointerEvent): string | null {
+    this.updatePointerNdc(e);
+    this.raycaster.setFromCamera(this.pointerNdc, this.camera);
+    const hitBoxes: THREE.Object3D[] = [];
+    for (const vis of this.squadVisuals.values()) {
+      hitBoxes.push(vis.hitBox);
+    }
+    const hits = this.raycaster.intersectObjects(hitBoxes, false);
+    if (hits.length > 0) {
+      return (hits[0].object.userData.squadId as string) ?? null;
+    }
+    return null;
+  }
+
+  private onPointerMove = (e: PointerEvent): void => {
+    if (this.isPanning) {
+      const dx = e.clientX - this.panStart.x;
+      const dy = e.clientY - this.panStart.y;
+      this.pointerMovedDist = Math.max(this.pointerMovedDist, Math.hypot(dx, dy));
+      const panFactor = 0.015 * this.camZoom;
+      this.camPan.x = Math.max(-2.2, Math.min(2.2, this.panOrigin.x - dx * panFactor));
+      this.camPan.y = Math.max(-2.2, Math.min(2.2, this.panOrigin.y - dy * panFactor));
+      return;
+    }
+    this.pointerMovedDist = Math.max(
+      this.pointerMovedDist,
+      Math.hypot(e.clientX - this.pointerDownPos.x, e.clientY - this.pointerDownPos.y)
+    );
+    const tile = this.raycastGridTile(e);
+    this.sim.setHoveredTile(tile);
+  };
+
+  private onPointerDown = (e: PointerEvent): void => {
+    this.pointerDownPos = { x: e.clientX, y: e.clientY };
+    this.pointerMovedDist = 0;
+
+    if (e.button === 1 || (e.button === 0 && e.shiftKey)) {
+      this.isPanning = true;
+      this.panStart = { x: e.clientX, y: e.clientY };
+      this.panOrigin.copy(this.camPan);
+      this.renderer.domElement.setPointerCapture(e.pointerId);
+    }
+  };
+
+  private onPointerUp = (e: PointerEvent): void => {
+    if (this.isPanning) {
+      this.isPanning = false;
+      try {
+        this.renderer.domElement.releasePointerCapture(e.pointerId);
+      } catch {
+        // ignore if already released
+      }
+      if (this.pointerMovedDist > 5) return;
+    }
+
+    if (this.pointerMovedDist > 5) return;
+
+    if (e.button === 2) {
+      const tile = this.raycastGridTile(e);
+      if (tile) {
+        this.sim.handleTileRightClick(tile);
+      } else {
+        this.sim.handleEscape();
+      }
+      this.forceSnapshot();
+      return;
+    }
+
+    if (e.button === 0) {
+      // In DAY_PHASE with a selected card, prioritize tile placement
+      if (this.sim.phase === 'DAY_PHASE' && this.sim.selectedCardUid) {
+        const tile = this.raycastGridTile(e);
+        if (tile) {
+          this.sim.handleTileLeftClick(tile);
+          this.forceSnapshot();
+          return;
+        }
+      }
+
+      // Otherwise raycast squad hitBoxes FIRST for effortless slow-mo selection!
+      const squadId = this.raycastSquadHitBox(e);
+      if (squadId) {
+        this.sim.selectSquad(squadId);
+        this.forceSnapshot();
+        return;
+      }
+
+      const tile = this.raycastGridTile(e);
+      if (tile) {
+        this.sim.handleTileLeftClick(tile);
+      } else {
+        this.sim.handleEscape();
+      }
+      this.forceSnapshot();
+    }
+  };
+
+  private onWheel = (e: WheelEvent): void => {
+    e.preventDefault();
+    const delta = e.deltaY > 0 ? 0.08 : -0.08;
+    this.camZoom = Math.max(0.72, Math.min(1.3, this.camZoom + delta));
+  };
+
+  private onContextMenu = (e: MouseEvent): void => {
+    e.preventDefault();
+  };
+
+  private onKeyDown = (e: KeyboardEvent): void => {
+    const k = e.key.toLowerCase();
+    if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
+      this.keysDown.add(k);
+    }
+  };
+
+  private onKeyUp = (e: KeyboardEvent): void => {
+    this.keysDown.delete(e.key.toLowerCase());
+  };
+
+  private bindEvents(): void {
+    const el = this.renderer.domElement;
+    el.addEventListener('pointermove', this.onPointerMove);
+    el.addEventListener('pointerdown', this.onPointerDown);
+    el.addEventListener('pointerup', this.onPointerUp);
+    el.addEventListener('wheel', this.onWheel, { passive: false });
+    el.addEventListener('contextmenu', this.onContextMenu);
+    window.addEventListener('keydown', this.onKeyDown);
+    window.addEventListener('keyup', this.onKeyUp);
+  }
+
+  public dispose(): void {
+    this.disposed = true;
+    cancelAnimationFrame(this.rafId);
+    this.resizeObserver?.disconnect();
+
+    const el = this.renderer.domElement;
+    el.removeEventListener('pointermove', this.onPointerMove);
+    el.removeEventListener('pointerdown', this.onPointerDown);
+    el.removeEventListener('pointerup', this.onPointerUp);
+    el.removeEventListener('wheel', this.onWheel);
+    el.removeEventListener('contextmenu', this.onContextMenu);
+    window.removeEventListener('keydown', this.onKeyDown);
+    window.removeEventListener('keyup', this.onKeyUp);
+
+    if (this.dioramaBase) {
+      disposeObject3D(this.dioramaBase);
+    }
+    for (const entry of this.tileCache.values()) {
+      disposeObject3D(entry.visual.group);
+    }
+    for (const vis of this.squadVisuals.values()) {
+      disposeObject3D(vis.group);
+    }
+    for (const vis of this.enemyVisuals.values()) {
+      disposeObject3D(vis.group);
+    }
+    this.tileCache.clear();
+    this.squadVisuals.clear();
+    this.enemyVisuals.clear();
+
+    this.effects.dispose();
+    disposeOutlineMaterials();
+    this.renderer.dispose();
+
+    if (el.parentElement === this.container) {
+      this.container.removeChild(el);
+    }
+  }
+}
