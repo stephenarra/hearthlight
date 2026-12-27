@@ -1,82 +1,69 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import type { HudSnapshot } from '../game/types';
 import { BerryIcon, HearthIcon, LandmarkIcon, TetherIcon } from './icons';
 
+export interface BestStats {
+  bestDay: number;
+  wins: number;
+  bestBerries: number;
+  bestHearthHp: number;
+}
+
 export interface OverlaysProps {
   snapshot: HudSnapshot;
+  bestStats?: BestStats;
   onStartGame: () => void;
   onContinueFromDawn: () => void;
   onRestart: () => void;
 }
 
-const OVERLAY_STYLES = `
-.hl-overlay-btn:focus-visible {
-  outline: 3px solid #ffb85c;
-  outline-offset: 3px;
+function useModalFocusTrap(active: boolean, containerRef: React.RefObject<HTMLDivElement | null>): void {
+  useEffect(() => {
+    if (!active) return;
+    const node = containerRef.current;
+    if (!node) return;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab') return;
+      const focusable = Array.from(
+        node.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      );
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (e.shiftKey) {
+        if (document.activeElement === first || !node.contains(document.activeElement)) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (document.activeElement === last || !node.contains(document.activeElement)) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [active, containerRef]);
 }
-.hl-title-banner {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 14px;
-  padding: 12px 40px 11px;
-  background: linear-gradient(180deg, #fcf3de 0%, #ebd6b0 65%, #d6ba8b 100%);
-  border: 3px solid #2b1e16;
-  border-radius: 12px;
-  box-shadow:
-    0 5px 0 #2b1e16,
-    0 14px 32px rgba(43, 30, 22, 0.34),
-    inset 0 2px 0 rgba(255, 255, 255, 0.85),
-    inset 0 0 20px rgba(204, 152, 74, 0.2);
-}
-.hl-title-banner::before,
-.hl-title-banner::after {
-  content: '';
-  position: absolute;
-  top: 14px;
-  width: 24px;
-  height: 78%;
-  background: linear-gradient(180deg, #d7b887 0%, #b99460 100%);
-  border: 2.5px solid #2b1e16;
-  z-index: -1;
-}
-.hl-title-banner::before {
-  left: -18px;
-  border-radius: 4px 0 0 4px;
-  clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 36% 50%);
-}
-.hl-title-banner::after {
-  right: -18px;
-  border-radius: 0 4px 4px 0;
-  clip-path: polygon(0 0, 100% 0, 64% 50%, 100% 100%, 0 100%);
-}
-.hl-play-btn {
-  animation: gentlePulse 2.3s ease-in-out infinite;
-}
-.hl-ledger-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 6px 0;
-  border-bottom: 1px dashed rgba(43, 30, 22, 0.26);
-  font-size: 15px;
-}
-.hl-ledger-row:last-child {
-  border-bottom: none;
-}
-.hl-journal-card {
-  animation: cardLift 0.28s cubic-bezier(0.18, 0.88, 0.28, 1.1);
-}
-`;
 
 export const Overlays: React.FC<OverlaysProps> = ({
   snapshot,
+  bestStats,
   onStartGame,
   onContinueFromDawn,
   onRestart,
 }) => {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const isModal =
+    snapshot.phase === 'DAWN_PHASE' ||
+    snapshot.phase === 'VICTORY' ||
+    snapshot.phase === 'GAME_OVER';
+
+  useModalFocusTrap(isModal, dialogRef);
+
   const litLandmarksCount = useMemo(
     () => snapshot.landmarks.filter((lm) => lm.isLit).length,
     [snapshot.landmarks],
@@ -104,9 +91,6 @@ export const Overlays: React.FC<OverlaysProps> = ({
           padding: '4.5vh 20px 5.5vh',
         }}
       >
-        <style>{OVERLAY_STYLES}</style>
-
-        {/* Top-center arched ribbon & tagline */}
         <div
           style={{
             display: 'flex',
@@ -155,7 +139,6 @@ export const Overlays: React.FC<OverlaysProps> = ({
           </p>
         </div>
 
-        {/* Bottom-center PLAY button & 3-pill horizontal summary */}
         <div
           style={{
             display: 'flex',
@@ -167,6 +150,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
           <button
             type="button"
             autoFocus
+            data-primary-action="true"
             onClick={onStartGame}
             aria-label="Play Hearthlight"
             className="storybook-btn storybook-btn--amber hl-play-btn hl-overlay-btn"
@@ -224,6 +208,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
 
     return (
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label={`Dawn Day ${dayCompleted} Payout Journal`}
@@ -238,8 +223,6 @@ export const Overlays: React.FC<OverlaysProps> = ({
           background: 'radial-gradient(circle at center, rgba(255, 232, 178, 0.28) 0%, rgba(43, 30, 22, 0.24) 100%)',
         }}
       >
-        <style>{OVERLAY_STYLES}</style>
-
         <div
           className="parchment-panel hl-journal-card"
           style={{
@@ -252,7 +235,6 @@ export const Overlays: React.FC<OverlaysProps> = ({
             borderRadius: 12,
           }}
         >
-          {/* Header Ribbon */}
           <div
             style={{
               display: 'flex',
@@ -335,7 +317,6 @@ export const Overlays: React.FC<OverlaysProps> = ({
                 </div>
               )}
 
-              {/* Subtle network footnote */}
               <div
                 style={{
                   display: 'flex',
@@ -359,7 +340,6 @@ export const Overlays: React.FC<OverlaysProps> = ({
                 </span>
               </div>
 
-              {/* Gold Total Earned Highlight */}
               <div
                 style={{
                   marginTop: 4,
@@ -400,6 +380,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
           <button
             type="button"
             autoFocus
+            data-primary-action="true"
             onClick={onContinueFromDawn}
             className="storybook-btn storybook-btn--amber hl-overlay-btn"
             style={{
@@ -421,6 +402,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
   if (snapshot.phase === 'VICTORY') {
     return (
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label="Victory — The Hearth Endures"
@@ -435,8 +417,6 @@ export const Overlays: React.FC<OverlaysProps> = ({
           background: 'radial-gradient(circle at center, rgba(255, 224, 145, 0.34) 0%, rgba(43, 30, 22, 0.36) 100%)',
         }}
       >
-        <style>{OVERLAY_STYLES}</style>
-
         <div
           className="parchment-panel hl-journal-card"
           style={{
@@ -508,9 +488,31 @@ export const Overlays: React.FC<OverlaysProps> = ({
               </div>
             </div>
 
+            {bestStats && (
+              <div
+                style={{
+                  width: '100%',
+                  display: 'flex',
+                  justifyContent: 'space-around',
+                  gap: 8,
+                  padding: '6px 10px',
+                  borderRadius: 8,
+                  background: 'rgba(122, 73, 19, 0.1)',
+                  border: '1px solid rgba(122, 73, 19, 0.25)',
+                  fontSize: 12,
+                  color: '#4B3626',
+                }}
+              >
+                <span><strong>Wins:</strong> {bestStats.wins}</span>
+                <span><strong>Best Hearth:</strong> {bestStats.bestHearthHp}/{snapshot.hearthMaxHp}</span>
+                <span><strong>Best Berries:</strong> {bestStats.bestBerries}</span>
+              </div>
+            )}
+
             <button
               type="button"
               autoFocus
+              data-primary-action="true"
               onClick={onRestart}
               className="storybook-btn storybook-btn--amber hl-overlay-btn"
               style={{
@@ -532,6 +534,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
   /* ==================== GAME OVER OVERLAY ==================== */
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-label="Game Over — The Hearth Flickered Out"
@@ -546,8 +549,6 @@ export const Overlays: React.FC<OverlaysProps> = ({
         background: 'radial-gradient(circle at center, rgba(42, 46, 69, 0.36) 0%, rgba(20, 22, 36, 0.56) 100%)',
       }}
     >
-      <style>{OVERLAY_STYLES}</style>
-
       <div
         className="parchment-panel hl-journal-card"
         style={{
@@ -597,6 +598,12 @@ export const Overlays: React.FC<OverlaysProps> = ({
               <span>Landmarks Lit</span>
               <strong>{litLandmarksCount} / {snapshot.landmarks.length}</strong>
             </div>
+            {bestStats && (
+              <div className="hl-ledger-row">
+                <span>Best Day Reached</span>
+                <strong>Day {bestStats.bestDay}{bestStats.wins > 0 ? ` (${bestStats.wins} win${bestStats.wins === 1 ? '' : 's'})` : ''}</strong>
+              </div>
+            )}
           </div>
 
           <p
@@ -617,6 +624,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
           <button
             type="button"
             autoFocus
+            data-primary-action="true"
             onClick={onRestart}
             className="storybook-btn storybook-btn--bell hl-overlay-btn"
             style={{

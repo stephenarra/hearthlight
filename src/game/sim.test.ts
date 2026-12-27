@@ -1,19 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BRAMBLE_SLOW_FACTOR,
+  EXTRA_TILE_COST,
   GRID_SIZE,
   HARE_PERSONAL_LIGHT,
   HEARTH_POS,
+  LANDMARK_SPECS,
   LANTERN_LIGHT_RADIUS,
   SLOW_MO_SCALE,
   STARTING_BERRIES,
   TETHER_RANGE,
+  WATERMILL_RAID_PENALTY,
+  getUpgradeCostForLevel,
   gridDist,
   isInBounds,
 } from './constants';
 import { recomputeNetwork } from './network';
-import { canPlaceTile } from './pathfinding';
+import { canPlaceTile, findPath, isAdjacentToBramble } from './pathfinding';
 import { GameSim } from './sim';
 import type { EnemyState, GridPos, SimEvent, TileNode } from './types';
+import { buildWavePlan } from './waves';
 
 function makeTestSim(seed = 42): GameSim {
   const sim = new GameSim(seed);
@@ -111,7 +117,7 @@ function placeStructureDirect(
 
 function findPathableChainToward(from: GridPos, target: GridPos, sim: GameSim): GridPos[] {
   const dist = gridDist(from, target);
-  const steps = Math.max(1, Math.ceil(dist / 2.2));
+  const steps = Math.max(1, Math.ceil(dist / 1.8));
   const pts: GridPos[] = [];
   for (let i = 1; i <= steps; i++) {
     const t = i / steps;
@@ -326,10 +332,10 @@ describe('Hearthlight v2.0 GameSim', () => {
     expect(sim.recruitSquad('otter')).toBe(true);
     const otter = sim.squads.find((s) => s.species === 'otter')!;
 
-    // Find an unbridged creek tile.
+    // Find an unbridged creek tile with room to step east (x < 9).
     let creekPos: GridPos | null = null;
     for (let y = 0; y < GRID_SIZE; y++) {
-      for (let x = 0; x < GRID_SIZE; x++) {
+      for (let x = 0; x < GRID_SIZE - 1; x++) {
         const t = sim.grid[y][x];
         if (t.terrain === 'creek' && t.tileId !== 'bridge') {
           creekPos = { x, y };
@@ -339,6 +345,7 @@ describe('Hearthlight v2.0 GameSim', () => {
       if (creekPos) break;
     }
     expect(creekPos).not.toBeNull();
+    expect(creekPos!.x).toBeLessThan(9);
 
     sim.ringDuskBell();
     clearNightEnemiesAndQueue(sim);
@@ -455,14 +462,6 @@ describe('Hearthlight v2.0 GameSim', () => {
     // Light Abandoned Watermill & Wild Blackberry Thicket.
     const mill = sim.landmarks.find((l) => l.landmarkId === 'abandoned_watermill')!;
     const thicket = sim.landmarks.find((l) => l.landmarkId === 'wild_blackberry_thicket')!;
-    for (const p of findPathableChainToward(HEARTH_POS, mill.gridPos, sim)) {
-      placeStructureDirect(sim, p, 'lantern_post');
-    }
-    for (const p of findPathableChainToward(HEARTH_POS, thicket.gridPos, sim)) {
-      placeStructureDirect(sim, p, 'lantern_post');
-    }
-    sim.tethers = recomputeNetwork(sim.grid, sim.landmarks, sim.tethers, sim.simTime).tethers;
-    // Also place one lantern right beside mill & thicket if just outside radius.
     const putBeside = (lmPos: GridPos) => {
       for (const d of [
         { x: 1, y: 0 },
@@ -472,15 +471,35 @@ describe('Hearthlight v2.0 GameSim', () => {
       ]) {
         const nx = lmPos.x + d.x;
         const ny = lmPos.y + d.y;
-        if (isInBounds(nx, ny) && sim.grid[ny][nx].terrain !== 'creek' && !sim.grid[ny][nx].landmarkId) {
+        if (
+          isInBounds(nx, ny) &&
+          sim.grid[ny][nx].terrain !== 'creek' &&
+          !sim.grid[ny][nx].landmarkId &&
+          sim.grid[ny][nx].tileId !== 'berry_patch'
+        ) {
           placeStructureDirect(sim, { x: nx, y: ny }, 'lantern_post');
           break;
         }
       }
     };
+    const chainTo = (target: GridPos) => {
+      for (const p of findPathableChainToward(HEARTH_POS, target, sim)) {
+        const tile = sim.grid[p.y][p.x];
+        if (!tile.landmarkId && tile.tileId !== 'hearth' && tile.tileId !== 'berry_patch') {
+          placeStructureDirect(sim, p, 'lantern_post');
+        } else if (tile.tileId === 'berry_patch') {
+          putBeside(p);
+        }
+      }
+    };
+    chainTo(mill.gridPos);
+    chainTo(thicket.gridPos);
+    sim.tethers = recomputeNetwork(sim.grid, sim.landmarks, sim.tethers, sim.simTime).tethers;
     if (!mill.isLit) putBeside(mill.gridPos);
     if (!thicket.isLit) putBeside(thicket.gridPos);
     sim.tethers = recomputeNetwork(sim.grid, sim.landmarks, sim.tethers, sim.simTime).tethers;
+    expect(mill.isLit).toBe(true);
+    expect(thicket.isLit).toBe(true);
 
     // Damage & KO Badger to verify Dawn recovery + Thicket heal.
     const badger = sim.squads.find((s) => s.species === 'badger')!;
@@ -543,5 +562,265 @@ describe('Hearthlight v2.0 GameSim', () => {
       }
     }
     expect(sim.drainEvents().some((e) => e.type === 'GAME_VICTORY')).toBe(true);
+  });
+
+  // -------------------------------------------------------------------------
+  // v2.0 Simulation Upgrade Tests
+  // -------------------------------------------------------------------------
+  it('Bramble Hedge is passable for ground raiders and slows when standing on or adjacent', () => {
+    const sim = makeTestSim(501);
+    const bramblePos: GridPos = { x: 4, y: 5 };
+    placeStructureDirect(sim, bramblePos, 'bramble_hedge', 60);
+
+    // Surround Hearth completely with bramble_hedge on dry neighbors to confirm passability.
+    for (const d of [
+      { x: 1, y: 0 },
+      { x: -1, y: 0 },
+      { x: 0, y: 1 },
+      { x: 0, y: -1 },
+    ]) {
+      const nx = HEARTH_POS.x + d.x;
+      const ny = HEARTH_POS.y + d.y;
+      if (isInBounds(nx, ny)) {
+        placeStructureDirect(sim, { x: nx, y: ny }, 'bramble_hedge', 60);
+      }
+    }
+
+    const path = findPath(sim.grid, { x: 2, y: 5 }, HEARTH_POS, { mode: 'enemy_ground' });
+    expect(path.length).toBeGreaterThan(0);
+    expect(path[path.length - 1]).toEqual(HEARTH_POS);
+
+    // Standing directly on or adjacent to bramble triggers slow.
+    expect(isAdjacentToBramble(sim.grid, bramblePos.x, bramblePos.y)).toBe(true);
+    expect(isAdjacentToBramble(sim.grid, bramblePos.x - 1, bramblePos.y)).toBe(true);
+    expect(isAdjacentToBramble(sim.grid, 0, 0)).toBe(false);
+
+    // Verify movement speed slows on bramble.
+    sim.ringDuskBell();
+    clearNightEnemiesAndQueue(sim);
+    for (const s of sim.squads) {
+      s.pos = { x: 9, y: 9 };
+      s.currentTile = { x: 9, y: 9 };
+    }
+    const runner = injectEnemy(sim, {
+      kind: 'weasel',
+      pos: { x: bramblePos.x, y: bramblePos.y },
+      moveSpeed: 1.0,
+      path: [{ x: bramblePos.x + 1, y: bramblePos.y }],
+      pathIndex: 0,
+      targetTile: { x: HEARTH_POS.x, y: HEARTH_POS.y },
+    });
+    advance(sim, 0.25);
+    const moved = runner.pos.x - bramblePos.x;
+    expect(moved).toBeCloseTo(1.0 * (1 - BRAMBLE_SLOW_FACTOR) * 0.25, 1);
+  });
+
+  it('Hare 1.5-tile lantern aura powers a dark Squirrel Belfry', () => {
+    const sim = makeTestSim(502);
+    const darkCorner: GridPos = { x: 0, y: 0 };
+    const belfry = placeStructureDirect(sim, darkCorner, 'squirrel_belfry');
+    expect(belfry.isConnectedToHearth).toBe(false);
+
+    sim.ringDuskBell();
+    clearNightEnemiesAndQueue(sim);
+    const hare = sim.squads.find((s) => s.species === 'hare')!;
+    const badger = sim.squads.find((s) => s.species === 'badger')!;
+    badger.pos = { x: 9, y: 9 };
+    badger.currentTile = { x: 9, y: 9 };
+
+    // Keep Hare far away first -> dark belfry stays silent.
+    hare.pos = { x: 8, y: 8 };
+    hare.currentTile = { x: 8, y: 8 };
+    injectEnemy(sim, {
+      kind: 'weasel',
+      pos: { x: 1.8, y: 0.0 },
+      hp: 200,
+      maxHp: 200,
+      moveSpeed: 0,
+    });
+    sim.drainEvents();
+    advance(sim, 1.6);
+    expect(sim.drainEvents().filter((e) => e.type === 'PROJECTILE_FIRED').length).toBe(0);
+
+    // Move Hare within 1.5 tiles -> dark belfry fires!
+    hare.pos = { x: 0, y: 1 };
+    hare.currentTile = { x: 0, y: 1 };
+    advance(sim, 1.6);
+    expect(sim.drainEvents().filter((e) => e.type === 'PROJECTILE_FIRED').length).toBeGreaterThan(0);
+  });
+
+  it('supports direct squad-to-squad switching in DAY_PHASE and NIGHT_PHASE', () => {
+    const sim = makeTestSim(503);
+    const badger = sim.squads.find((s) => s.species === 'badger')!;
+    const hare = sim.squads.find((s) => s.species === 'hare')!;
+
+    // DAY_PHASE switch
+    sim.selectSquad(badger.id);
+    expect(sim.selectedSquadId).toBe(badger.id);
+    sim.handleTileLeftClick(hare.currentTile);
+    expect(sim.selectedSquadId).toBe(hare.id);
+
+    // NIGHT_PHASE switch (does not issue move onto Hare)
+    sim.ringDuskBell();
+    sim.selectSquad(badger.id);
+    expect(sim.selectedSquadId).toBe(badger.id);
+    sim.handleTileLeftClick(hare.currentTile);
+    expect(sim.selectedSquadId).toBe(hare.id);
+    expect(badger.path.length).toBe(0);
+  });
+
+  it('repairAll refuses to charge berries when nothing needs repair', () => {
+    const sim = makeTestSim(504);
+    const startBerries = sim.berries;
+    expect(sim.getSnapshot().needsRepair).toBe(false);
+    expect(sim.repairAll()).toBe(false);
+    expect(sim.berries).toBe(startBerries);
+
+    // Damage hearth -> now repairable.
+    sim.hearthHp = 8;
+    expect(sim.getSnapshot().needsRepair).toBe(true);
+    expect(sim.repairAll()).toBe(true);
+    expect(sim.berries).toBe(startBerries - 3);
+    expect(sim.hearthHp).toBe(10);
+  });
+
+  it('scales extraTileCost and squadUpgradeCosts dynamically', () => {
+    const sim = makeTestSim(505);
+    sim.berries = 50;
+    const snap0 = sim.getSnapshot();
+    expect(snap0.extraTileCost).toBe(EXTRA_TILE_COST);
+
+    expect(sim.buyExtraTile()).toBe(true);
+    expect(sim.getSnapshot().extraTileCost).toBe(EXTRA_TILE_COST + 2);
+
+    const badger = sim.squads.find((s) => s.species === 'badger')!;
+    expect(sim.getSnapshot().squadUpgradeCosts[badger.id]).toBe(getUpgradeCostForLevel(1));
+    expect(sim.upgradeSquad(badger.id)).toBe(true);
+    expect(badger.level).toBe(2);
+    expect(sim.getSnapshot().squadUpgradeCosts[badger.id]).toBe(getUpgradeCostForLevel(2));
+  });
+
+  it('Crow raiding a lit Watermill sets raidedThisNight and reduces Dawn payout', () => {
+    const sim = makeTestSim(506);
+    const mill = sim.landmarks.find((l) => l.landmarkId === 'abandoned_watermill')!;
+    for (const p of findPathableChainToward(HEARTH_POS, mill.gridPos, sim)) {
+      if (!sim.grid[p.y][p.x].landmarkId && sim.grid[p.y][p.x].tileId !== 'hearth') {
+        placeStructureDirect(sim, p, 'lantern_post');
+      }
+    }
+    sim.tethers = recomputeNetwork(sim.grid, sim.landmarks, sim.tethers, sim.simTime).tethers;
+    if (!mill.isLit) {
+      for (const d of [
+        { x: 1, y: 0 },
+        { x: -1, y: 0 },
+        { x: 0, y: 1 },
+        { x: 0, y: -1 },
+      ]) {
+        const nx = mill.gridPos.x + d.x;
+        const ny = mill.gridPos.y + d.y;
+        if (isInBounds(nx, ny) && sim.grid[ny][nx].terrain !== 'creek' && !sim.grid[ny][nx].landmarkId) {
+          placeStructureDirect(sim, { x: nx, y: ny }, 'lantern_post');
+          break;
+        }
+      }
+      sim.tethers = recomputeNetwork(sim.grid, sim.landmarks, sim.tethers, sim.simTime).tethers;
+    }
+    expect(mill.isLit).toBe(true);
+
+    sim.ringDuskBell();
+    clearNightEnemiesAndQueue(sim);
+    injectEnemy(sim, {
+      kind: 'crow',
+      pos: { x: mill.gridPos.x, y: mill.gridPos.y },
+      targetTile: { ...mill.gridPos },
+      isFlying: true,
+    });
+
+    advance(sim, 0.25);
+    expect(mill.raidedThisNight).toBe(true);
+
+    clearNightEnemiesAndQueue(sim);
+    advance(sim, 0.1);
+    expect(sim.phase).toBe('DAWN_PHASE');
+    expect(sim.dawnReport!.watermillYield).toBe(
+      LANDMARK_SPECS.abandoned_watermill.berryYield - WATERMILL_RAID_PENALTY,
+    );
+    expect(mill.raidedThisNight).toBe(false);
+  });
+
+  it('Otter River Ambush splashes enemies knocked onto unbridged creek and keeps them in bounds', () => {
+    const sim = makeTestSim(507);
+    sim.berries = 20;
+    expect(sim.recruitSquad('otter')).toBe(true);
+    const otter = sim.squads.find((s) => s.species === 'otter')!;
+
+    // Find a dry tile adjacent to an unbridged creek tile.
+    let dryPos: GridPos | null = null;
+    let creekPos: GridPos | null = null;
+    for (let y = 1; y < GRID_SIZE - 1 && !dryPos; y++) {
+      for (let x = 1; x < GRID_SIZE - 1 && !dryPos; x++) {
+        const t = sim.grid[y][x];
+        if (t.terrain !== 'creek' && t.tileId !== 'cottage' && t.tileId !== 'hearth') {
+          for (const d of [
+            { x: 1, y: 0 },
+            { x: -1, y: 0 },
+            { x: 0, y: 1 },
+            { x: 0, y: -1 },
+          ]) {
+            const nx = x + d.x;
+            const ny = y + d.y;
+            const nt = sim.grid[ny][nx];
+            if (nt.terrain === 'creek' && nt.tileId !== 'bridge') {
+              dryPos = { x, y };
+              creekPos = { x: nx, y: ny };
+              break;
+            }
+          }
+        }
+      }
+    }
+    expect(dryPos).not.toBeNull();
+    expect(creekPos).not.toBeNull();
+
+    sim.ringDuskBell();
+    clearNightEnemiesAndQueue(sim);
+    otter.pos = { x: dryPos!.x, y: dryPos!.y };
+    otter.currentTile = { x: dryPos!.x, y: dryPos!.y };
+
+    const dirX = creekPos!.x - dryPos!.x;
+    const dirY = creekPos!.y - dryPos!.y;
+    const victim = injectEnemy(sim, {
+      kind: 'weasel',
+      pos: { x: dryPos!.x + dirX * 0.4, y: dryPos!.y + dirY * 0.4 },
+      hp: 200,
+      maxHp: 200,
+      moveSpeed: 0,
+    });
+
+    sim.selectSquad(otter.id);
+    expect(sim.timeScale).toBe(SLOW_MO_SCALE);
+    expect(sim.triggerSquadAbility(otter.id, dryPos!)).toBe(true);
+    // Exits auto slow-mo & clears selectedSquadId after casting.
+    expect(sim.selectedSquadId).toBeNull();
+    expect(sim.timeScale).toBe(1);
+
+    const hpAfterAmbush = victim.hp;
+    advance(sim, 0.3);
+    const events = sim.drainEvents();
+    expect(events.some((e) => e.type === 'FLOATING_TEXT' && e.text === 'SPLASH!')).toBe(true);
+    expect(victim.hp).toBeLessThan(hpAfterAmbush);
+    expect(victim.slowTimer).toBeGreaterThan(0);
+    // Never stranded inside bounds or on cottage.
+    expect(victim.pos.x).toBeGreaterThanOrEqual(0.1);
+    expect(victim.pos.x).toBeLessThanOrEqual(GRID_SIZE - 1.1);
+    expect(victim.pos.y).toBeGreaterThanOrEqual(0.1);
+    expect(victim.pos.y).toBeLessThanOrEqual(GRID_SIZE - 1.1);
+  });
+
+  it('Day 3 wave includes 1 lone Stoat Bruiser', () => {
+    const sim = makeTestSim(508);
+    const plan = buildWavePlan(3, sim.grid, sim.landmarks, sim.seed);
+    const totalStoats = plan.groups.reduce((sum, g) => sum + (g.enemyCounts.stoat ?? 0), 0);
+    expect(totalStoats).toBe(1);
   });
 });

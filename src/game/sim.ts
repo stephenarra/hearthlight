@@ -1,4 +1,5 @@
 import {
+  ACORN_VOLLEY_RANGE,
   ACORN_VOLLEY_SLOW_DURATION,
   ACORN_VOLLEY_SLOW_FACTOR,
   BELFRY_RANGE,
@@ -9,6 +10,7 @@ import {
   GRID_SIZE,
   HEARTH_POS,
   LANDMARK_SPECS,
+  LIT_SQUAD_ATTACK_SPEED_BONUS,
   MAX_DAYS,
   MAX_SQUADS,
   OAK_RANGE,
@@ -20,6 +22,8 @@ import {
   STARTING_BERRIES,
   TILE_SPECS,
   UPGRADE_COST,
+  WATERMILL_RAID_PENALTY,
+  getUpgradeCostForLevel,
   gridDist,
   isInBounds,
   sameTile,
@@ -27,6 +31,7 @@ import {
 import { createRng, generateMap } from './mapGen';
 import {
   computeLightSources,
+  isTileLitByPosition,
   recomputeNetwork,
   type NetworkUpdateResult,
 } from './network';
@@ -108,6 +113,9 @@ const SHIELDWALL_DURATION = 5.0;
 const SHIELDWALL_DMG_MULT = 0.4;
 const BADGER_MELEE_DMG_MULT = 0.8;
 const THICKET_HP_BONUS = 1.15;
+const CREEK_SPLASH_DAMAGE = 12;
+const CREEK_SPLASH_SLOW_DURATION = 1.2;
+const CREEK_SPLASH_SLOW_FACTOR = 0.5;
 
 export class GameSim {
   public phase: GamePhase = 'TITLE';
@@ -142,6 +150,7 @@ export class GameSim {
 
   public berries = STARTING_BERRIES;
   public placementsLeft = PLACEMENTS_PER_DAY;
+  public extraTilesBoughtToday = 0;
   public hand: TileCard[] = [];
 
   public hearthHp = 10;
@@ -192,9 +201,13 @@ export class GameSim {
 
     this.berries = STARTING_BERRIES;
     this.placementsLeft = PLACEMENTS_PER_DAY;
+    this.extraTilesBoughtToday = 0;
     this.hearthMaxHp = TILE_SPECS.hearth.maxHp;
     this.hearthHp = this.hearthMaxHp;
     this.dawnReport = null;
+    for (const lm of this.landmarks) {
+      lm.raidedThisNight = false;
+    }
 
     this.enemies = [];
     this.projectiles = [];
@@ -235,6 +248,7 @@ export class GameSim {
       this.phase = 'DAY_PHASE';
       this.berries = STARTING_BERRIES;
       this.placementsLeft = PLACEMENTS_PER_DAY;
+      this.extraTilesBoughtToday = 0;
       this.hand = OPENING_HAND.map((tileId) => this.makeCard(tileId));
       this.selectedCardUid = null;
       this.selectedSquadId = null;
@@ -573,10 +587,16 @@ export class GameSim {
     return true;
   }
 
+  public getExtraTileCost(): number {
+    return EXTRA_TILE_COST + this.extraTilesBoughtToday * 2;
+  }
+
   public buyExtraTile(): boolean {
     if (this.phase !== 'DAY_PHASE') return false;
-    if (this.berries < EXTRA_TILE_COST) return false;
-    this.berries -= EXTRA_TILE_COST;
+    const cost = this.getExtraTileCost();
+    if (this.berries < cost) return false;
+    this.berries -= cost;
+    this.extraTilesBoughtToday += 1;
     this.hand.push(this.drawWeightedCard());
     this.placementsLeft += 1;
     this.emit({
@@ -588,8 +608,23 @@ export class GameSim {
     return true;
   }
 
+  public hasAnythingToRepair(): boolean {
+    if (this.hearthHp < this.hearthMaxHp) return true;
+    for (let y = 0; y < GRID_SIZE; y++) {
+      for (let x = 0; x < GRID_SIZE; x++) {
+        const tile = this.grid[y][x];
+        if (!tile.placed || tile.tileId === 'empty' || tile.tileId === 'hearth') continue;
+        if (tile.tileId === 'lantern_post' && tile.isSnuffed) return true;
+        if (tile.maxHp > 0 && tile.hp < tile.maxHp) return true;
+        if (tile.tileId === 'berry_patch' && tile.wasDamagedThisNight) return true;
+      }
+    }
+    return false;
+  }
+
   public repairAll(): boolean {
     if (this.phase !== 'DAY_PHASE') return false;
+    if (!this.hasAnythingToRepair()) return false;
     if (this.berries < REPAIR_COST) return false;
     this.berries -= REPAIR_COST;
 
@@ -664,11 +699,12 @@ export class GameSim {
 
   public upgradeSquad(squadId: string): boolean {
     if (this.phase !== 'DAY_PHASE') return false;
-    if (this.berries < UPGRADE_COST) return false;
     const squad = this.squads.find((s) => s.id === squadId);
     if (!squad) return false;
+    const cost = getUpgradeCostForLevel(squad.level);
+    if (this.berries < cost) return false;
 
-    this.berries -= UPGRADE_COST;
+    this.berries -= cost;
     squad.level += 1;
     squad.baseMaxHp = Math.round(squad.baseMaxHp * 1.22);
     squad.damage = Math.round(squad.damage * 1.25);
@@ -701,6 +737,9 @@ export class GameSim {
         this.grid[y][x].wasDamagedThisNight = false;
       }
     }
+    for (const lm of this.landmarks) {
+      lm.raidedThisNight = false;
+    }
 
     this.wavePlan = recomputeWavePreviews(this.wavePlan, this.grid, this.landmarks);
     this.spawnQueue = expandWaveSpawnQueue(this.wavePlan);
@@ -718,6 +757,7 @@ export class GameSim {
     this.phase = 'DAY_PHASE';
     this.dawnReport = null;
     this.placementsLeft = PLACEMENTS_PER_DAY;
+    this.extraTilesBoughtToday = 0;
     this.hand = this.drawHand(4);
     this.selectedCardUid = null;
     this.selectedSquadId = null;
@@ -774,14 +814,18 @@ export class GameSim {
     }
 
     if (this.phase === 'NIGHT_PHASE') {
-      if (this.selectedSquadId) {
-        return this.issueSquadMove(this.selectedSquadId, pos);
-      }
       const clickedSquad = this.squads.find(
         (s) =>
           !s.isKnockedOut &&
           (sameTile(s.currentTile, pos) || Math.hypot(s.pos.x - pos.x, s.pos.y - pos.y) < 0.6),
       );
+      if (clickedSquad && clickedSquad.id !== this.selectedSquadId) {
+        this.selectSquad(clickedSquad.id);
+        return true;
+      }
+      if (this.selectedSquadId) {
+        return this.issueSquadMove(this.selectedSquadId, pos);
+      }
       if (clickedSquad) {
         this.selectSquad(clickedSquad.id);
         return true;
@@ -849,15 +893,66 @@ export class GameSim {
     return false;
   }
 
+  private isValidLandingTile(pos: GridPos, allowCreek: boolean): boolean {
+    if (!isInBounds(pos.x, pos.y)) return false;
+    const tile = this.grid[pos.y][pos.x];
+    if (tile.tileId === 'cottage') return false;
+    if (!allowCreek && tile.terrain === 'creek' && tile.tileId !== 'bridge') return false;
+    return true;
+  }
+
+  private findNearestValidLanding(pos: GridPos, allowCreek: boolean): GridPos {
+    const clamped: GridPos = {
+      x: Math.max(0, Math.min(GRID_SIZE - 1, Math.round(pos.x))),
+      y: Math.max(0, Math.min(GRID_SIZE - 1, Math.round(pos.y))),
+    };
+    if (this.isValidLandingTile(clamped, allowCreek)) return clamped;
+
+    let best: GridPos | null = null;
+    let bestDist = Infinity;
+    for (let y = 0; y < GRID_SIZE; y++) {
+      for (let x = 0; x < GRID_SIZE; x++) {
+        const candidate = { x, y };
+        if (!this.isValidLandingTile(candidate, allowCreek)) continue;
+        const d = gridDist(clamped, candidate);
+        if (d < bestDist - 1e-9) {
+          bestDist = d;
+          best = candidate;
+        }
+      }
+    }
+    return best ?? { x: HEARTH_POS.x, y: HEARTH_POS.y };
+  }
+
+  private hasTowerNear(pos: GridPos, radius: number): boolean {
+    for (let y = 0; y < GRID_SIZE; y++) {
+      for (let x = 0; x < GRID_SIZE; x++) {
+        if (this.grid[y][x].tileId === 'squirrel_belfry' && gridDist(pos, { x, y }) <= radius) {
+          return true;
+        }
+      }
+    }
+    for (const lm of this.landmarks) {
+      if (lm.landmarkId === 'ancient_hollow_oak' && gridDist(pos, lm.gridPos) <= radius) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private finishAbilityCast(): void {
+    this.selectedSquadId = null;
+    this.updateTimeScale();
+  }
+
   public triggerSquadAbility(squadId: string, target?: GridPos): boolean {
     if (this.phase !== 'NIGHT_PHASE') return false;
     const squad = this.squads.find((s) => s.id === squadId);
     if (!squad || squad.isKnockedOut) return false;
     if (squad.abilityCooldownRemaining > 0) return false;
 
-    squad.abilityCooldownRemaining = squad.abilityCooldown;
-
     if (squad.species === 'badger') {
+      squad.abilityCooldownRemaining = squad.abilityCooldown;
       squad.shieldwallActive = true;
       squad.abilityActiveRemaining = SHIELDWALL_DURATION;
       squad.path = [];
@@ -874,29 +969,36 @@ export class GameSim {
         text: 'SHIELDWALL!',
         color: '#FFD97D',
       });
+      this.finishAbilityCast();
       return true;
     }
 
     if (squad.species === 'hare') {
       const from = { x: Math.round(squad.pos.x), y: Math.round(squad.pos.y) };
-      let dest: GridPos | null = null;
+      let snuffedTarget: GridPos | null = null;
       if (
         target &&
         isInBounds(target.x, target.y) &&
         this.grid[target.y][target.x].tileId === 'lantern_post' &&
         this.grid[target.y][target.x].isSnuffed
       ) {
-        dest = { x: target.x, y: target.y };
+        snuffedTarget = { x: target.x, y: target.y };
       } else {
-        dest = findNearestSnuffedLantern(this.grid, from);
-      }
-      if (!dest && target && isInBounds(target.x, target.y)) {
-        dest = { x: target.x, y: target.y };
-      }
-      if (!dest) {
-        dest = from;
+        snuffedTarget = findNearestSnuffedLantern(this.grid, from);
       }
 
+      const rawDest =
+        snuffedTarget ??
+        (target && isInBounds(target.x, target.y) ? { x: target.x, y: target.y } : from);
+      const dest = this.findNearestValidLanding(rawDest, false);
+
+      // Don't waste the 15s cooldown if nothing happens (same tile, no lantern to relight, no tower to buff).
+      const willRelight = snuffedTarget !== null;
+      if (!willRelight && sameTile(dest, from) && !this.hasTowerNear(dest, KINDLE_BUFF_RADIUS)) {
+        return false;
+      }
+
+      squad.abilityCooldownRemaining = squad.abilityCooldown;
       squad.pos = { x: dest.x, y: dest.y };
       squad.currentTile = { x: dest.x, y: dest.y };
       squad.path = [];
@@ -905,16 +1007,17 @@ export class GameSim {
       squad.towerBuffRemaining = KINDLE_BUFF_DURATION;
 
       let relit = false;
-      const destTile = this.grid[dest.y][dest.x];
-      if (destTile.tileId === 'lantern_post' && destTile.isSnuffed) {
-        destTile.isSnuffed = false;
-        destTile.hp = destTile.maxHp;
-        destTile.currentLightRadius = Math.max(destTile.currentLightRadius, 0.05);
+      const lanternPos = snuffedTarget ?? dest;
+      const lanternTile = this.grid[lanternPos.y][lanternPos.x];
+      if (lanternTile.tileId === 'lantern_post' && lanternTile.isSnuffed) {
+        lanternTile.isSnuffed = false;
+        lanternTile.hp = lanternTile.maxHp;
+        lanternTile.currentLightRadius = Math.max(lanternTile.currentLightRadius, 0.05);
         relit = true;
-        this.emit({ type: 'LANTERN_RELIT', gridPos: { ...dest } });
+        this.emit({ type: 'LANTERN_RELIT', gridPos: { ...lanternPos } });
         this.emit({
           type: 'FLOATING_TEXT',
-          pos: { x: dest.x, y: dest.y },
+          pos: { x: lanternPos.x, y: lanternPos.y },
           text: 'RELIT!',
           color: '#FFD97D',
         });
@@ -923,37 +1026,40 @@ export class GameSim {
       }
 
       this.emit({ type: 'ABILITY_KINDLE_DASH', from, to: { ...dest }, relit });
+      this.finishAbilityCast();
       return true;
     }
 
     if (squad.species === 'otter') {
       const from = { x: Math.round(squad.pos.x), y: Math.round(squad.pos.y) };
-      let dest: GridPos;
+      let rawDest: GridPos;
       if (target && isInBounds(target.x, target.y)) {
         const dx = target.x - squad.pos.x;
         const dy = target.y - squad.pos.y;
         const dist = Math.hypot(dx, dy);
         if (dist > 1.5) {
           const scale = 1.5 / dist;
-          dest = {
+          rawDest = {
             x: Math.max(0, Math.min(GRID_SIZE - 1, Math.round(squad.pos.x + dx * scale))),
             y: Math.max(0, Math.min(GRID_SIZE - 1, Math.round(squad.pos.y + dy * scale))),
           };
         } else {
-          dest = { x: target.x, y: target.y };
+          rawDest = { x: target.x, y: target.y };
         }
       } else {
         const nearest = this.findNearestEnemy(squad.pos, 2.5);
         if (nearest) {
-          dest = {
+          rawDest = {
             x: Math.max(0, Math.min(GRID_SIZE - 1, Math.round(nearest.pos.x))),
             y: Math.max(0, Math.min(GRID_SIZE - 1, Math.round(nearest.pos.y))),
           };
         } else {
-          dest = from;
+          rawDest = from;
         }
       }
 
+      const dest = this.findNearestValidLanding(rawDest, true);
+      squad.abilityCooldownRemaining = squad.abilityCooldown;
       squad.pos = { x: dest.x, y: dest.y };
       squad.currentTile = { x: dest.x, y: dest.y };
       squad.path = [];
@@ -984,20 +1090,33 @@ export class GameSim {
         text: 'AMBUSH!',
         color: '#88DCE8',
       });
+      this.finishAbilityCast();
       return true;
     }
 
     if (squad.species === 'squirrel') {
       let dest: GridPos;
       if (target && isInBounds(target.x, target.y)) {
-        dest = { x: target.x, y: target.y };
+        const dx = target.x - squad.pos.x;
+        const dy = target.y - squad.pos.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > ACORN_VOLLEY_RANGE) {
+          const scale = ACORN_VOLLEY_RANGE / dist;
+          dest = {
+            x: Math.max(0, Math.min(GRID_SIZE - 1, Math.round(squad.pos.x + dx * scale))),
+            y: Math.max(0, Math.min(GRID_SIZE - 1, Math.round(squad.pos.y + dy * scale))),
+          };
+        } else {
+          dest = { x: target.x, y: target.y };
+        }
       } else {
-        const nearest = this.findNearestEnemy(squad.pos, 12);
+        const nearest = this.findNearestEnemy(squad.pos, ACORN_VOLLEY_RANGE);
         dest = nearest
           ? { x: Math.round(nearest.pos.x), y: Math.round(nearest.pos.y) }
           : { x: squad.currentTile.x, y: squad.currentTile.y };
       }
 
+      squad.abilityCooldownRemaining = squad.abilityCooldown;
       const dmg = Math.round(14 * (1 + 0.2 * (squad.level - 1)));
       const count = 6;
       for (let i = 0; i < count; i++) {
@@ -1029,6 +1148,7 @@ export class GameSim {
         text: 'ACORN VOLLEY!',
         color: '#F2C14E',
       });
+      this.finishAbilityCast();
       return true;
     }
 
@@ -1265,12 +1385,19 @@ export class GameSim {
         }
       }
 
-      // Auto-attack nearest enemy in range.
+      // Auto-attack nearest enemy in range (lit tiles grant +LIT_SQUAD_ATTACK_SPEED_BONUS attack speed).
       squad.attackCooldown = Math.max(0, squad.attackCooldown - dt);
       if (squad.attackCooldown <= 0) {
         const target = this.findNearestEnemy(squad.pos, squad.range);
         if (target) {
-          squad.attackCooldown = squad.attackInterval;
+          const sx = Math.max(0, Math.min(GRID_SIZE - 1, Math.round(squad.pos.x)));
+          const sy = Math.max(0, Math.min(GRID_SIZE - 1, Math.round(squad.pos.y)));
+          const onLitTile =
+            this.grid[sy][sx].isConnectedToHearth ||
+            isTileLitByPosition(this.grid, { x: sx, y: sy }, this.squads);
+          squad.attackCooldown = onLitTile
+            ? squad.attackInterval / (1 + LIT_SQUAD_ATTACK_SPEED_BONUS)
+            : squad.attackInterval;
           squad.attackAnimTimer = 0.25;
           squad.facingAngle = Math.atan2(target.pos.x - squad.pos.x, target.pos.y - squad.pos.y);
 
@@ -1319,8 +1446,52 @@ export class GameSim {
       // Knockback overrides normal movement briefly.
       if (enemy.knockbackTimer > 0) {
         enemy.knockbackTimer = Math.max(0, enemy.knockbackTimer - dt);
-        enemy.pos.x = Math.max(0, Math.min(GRID_SIZE - 1, enemy.pos.x + enemy.knockbackVel.x * dt));
-        enemy.pos.y = Math.max(0, Math.min(GRID_SIZE - 1, enemy.pos.y + enemy.knockbackVel.y * dt));
+        const nextX = Math.max(0.1, Math.min(GRID_SIZE - 1.1, enemy.pos.x + enemy.knockbackVel.x * dt));
+        const nextY = Math.max(0.1, Math.min(GRID_SIZE - 1.1, enemy.pos.y + enemy.knockbackVel.y * dt));
+        const ngx = Math.max(0, Math.min(GRID_SIZE - 1, Math.round(nextX)));
+        const ngy = Math.max(0, Math.min(GRID_SIZE - 1, Math.round(nextY)));
+        const nextTile = this.grid[ngy][ngx];
+
+        if (!enemy.isFlying && nextTile.tileId === 'cottage') {
+          // Stop knockback at cottage walls.
+          enemy.knockbackTimer = 0;
+        } else if (!enemy.isFlying && nextTile.terrain === 'creek' && nextTile.tileId !== 'bridge') {
+          // Creek splash knockback: bonus damage, brief slow, push safely back to nearest walkable bank.
+          const bank = this.findNearestValidLanding({ x: Math.round(enemy.pos.x), y: Math.round(enemy.pos.y) }, false);
+          enemy.pos.x = Math.max(0.1, Math.min(GRID_SIZE - 1.1, bank.x));
+          enemy.pos.y = Math.max(0.1, Math.min(GRID_SIZE - 1.1, bank.y));
+          enemy.knockbackTimer = 0;
+          enemy.slowFactor = Math.max(enemy.slowFactor, CREEK_SPLASH_SLOW_FACTOR);
+          enemy.slowTimer = Math.max(enemy.slowTimer, CREEK_SPLASH_SLOW_DURATION);
+          this.emit({
+            type: 'FLOATING_TEXT',
+            pos: { x: nextX, y: nextY },
+            text: 'SPLASH!',
+            color: '#7FD4E6',
+          });
+          this.damageEnemy(enemy, CREEK_SPLASH_DAMAGE);
+          if (enemy.hp > 0) {
+            const goal = enemy.targetTile ?? HEARTH_POS;
+            enemy.path = findPath(this.grid, bank, goal, { mode: 'enemy_ground' });
+            enemy.pathIndex = 0;
+          }
+          continue;
+        } else {
+          enemy.pos.x = nextX;
+          enemy.pos.y = nextY;
+        }
+
+        if (enemy.knockbackTimer === 0 && enemy.hp > 0) {
+          const from: GridPos = {
+            x: Math.max(0, Math.min(GRID_SIZE - 1, Math.round(enemy.pos.x))),
+            y: Math.max(0, Math.min(GRID_SIZE - 1, Math.round(enemy.pos.y))),
+          };
+          const goal = enemy.targetTile ?? HEARTH_POS;
+          enemy.path = findPath(this.grid, from, goal, {
+            mode: enemy.isFlying ? 'enemy_flying' : 'enemy_ground',
+          });
+          enemy.pathIndex = 0;
+        }
         continue;
       }
 
@@ -1412,7 +1583,6 @@ export class GameSim {
                   color: '#FF7A66',
                 });
                 this.runNetworkUpdate();
-                this.wavePlan = recomputeWavePreviews(this.wavePlan, this.grid, this.landmarks);
                 this.assignEnemyTargetAndPath(enemy);
               }
             }
@@ -1423,6 +1593,7 @@ export class GameSim {
             const targetTileNode = this.grid[t.y][t.x];
             if (targetTileNode.tileId === 'berry_patch' && !targetTileNode.wasDamagedThisNight) {
               targetTileNode.wasDamagedThisNight = true;
+              targetTileNode.hp = Math.max(10, targetTileNode.hp - 12);
               this.emit({ type: 'BERRY_TRAMPLED', gridPos: { ...t } });
               this.emit({
                 type: 'FLOATING_TEXT',
@@ -1431,12 +1602,16 @@ export class GameSim {
                 color: '#FF9868',
               });
             } else if (targetTileNode.landmarkId === 'abandoned_watermill') {
-              this.emit({
-                type: 'FLOATING_TEXT',
-                pos: { x: t.x, y: t.y },
-                text: 'RAIDED!',
-                color: '#FF9868',
-              });
+              const mill = this.landmarks.find((l) => l.landmarkId === 'abandoned_watermill');
+              if (mill && mill.isLit) {
+                mill.raidedThisNight = true;
+                this.emit({
+                  type: 'FLOATING_TEXT',
+                  pos: { x: t.x, y: t.y },
+                  text: 'MILL RAIDED!',
+                  color: '#FF9868',
+                });
+              }
             }
             enemy.targetTile = { x: HEARTH_POS.x, y: HEARTH_POS.y };
             enemy.path = findPath(
@@ -1470,6 +1645,15 @@ export class GameSim {
       }
       const speed = enemy.moveSpeed * (1 - Math.min(0.85, effectiveSlow));
       const stepDist = speed * dt;
+
+      if (!enemy.isFlying && enemy.path.length === 0 && enemy.targetTile) {
+        const from: GridPos = {
+          x: Math.max(0, Math.min(GRID_SIZE - 1, Math.round(enemy.pos.x))),
+          y: Math.max(0, Math.min(GRID_SIZE - 1, Math.round(enemy.pos.y))),
+        };
+        enemy.path = findPath(this.grid, from, enemy.targetTile, { mode: 'enemy_ground' });
+        enemy.pathIndex = enemy.path.length > 1 && sameTile(enemy.path[0], from) ? 1 : 0;
+      }
 
       const waypoint =
         enemy.pathIndex < enemy.path.length
@@ -1511,7 +1695,7 @@ export class GameSim {
         const tile = this.grid[y][x];
         if (tile.tileId !== 'squirrel_belfry') continue;
         tile.fireCooldown = Math.max(0, tile.fireCooldown - dt);
-        if (!tile.isConnectedToHearth || tile.isSnuffed) continue;
+        if (tile.isSnuffed || !isTileLitByPosition(this.grid, tile.gridPos, this.squads)) continue;
         if (tile.fireCooldown > 0) continue;
 
         const target = this.findNearestEnemy(tile.gridPos, BELFRY_RANGE);
@@ -1546,7 +1730,7 @@ export class GameSim {
     for (const lm of this.landmarks) {
       if (lm.landmarkId !== 'ancient_hollow_oak') continue;
       lm.fireCooldown = Math.max(0, lm.fireCooldown - dt);
-      if (!lm.isLit) continue;
+      if (!lm.isLit && !isTileLitByPosition(this.grid, lm.gridPos, this.squads)) continue;
       if (lm.fireCooldown > 0) continue;
 
       const target = this.findNearestEnemy(lm.gridPos, OAK_RANGE);
@@ -1641,14 +1825,25 @@ export class GameSim {
         if (tile.tileId !== 'berry_patch') continue;
         berryPatchCount += 1;
         berryPatchYield += 2;
-        if (!tile.wasDamagedThisNight && tile.isConnectedToHearth) {
+        if (
+          !tile.wasDamagedThisNight &&
+          (tile.isConnectedToHearth || isTileLitByPosition(this.grid, tile.gridPos, this.squads))
+        ) {
           berryPatchBonus += 1;
         }
       }
     }
 
     const watermill = this.landmarks.find((l) => l.landmarkId === 'abandoned_watermill');
-    const watermillYield = watermill && watermill.isLit ? LANDMARK_SPECS.abandoned_watermill.berryYield : 0;
+    const rawWatermillYield =
+      watermill && watermill.isLit ? LANDMARK_SPECS.abandoned_watermill.berryYield : 0;
+    const watermillYield =
+      watermill && watermill.raidedThisNight
+        ? Math.max(0, rawWatermillYield - WATERMILL_RAID_PENALTY)
+        : rawWatermillYield;
+    if (watermill) {
+      watermill.raidedThisNight = false;
+    }
 
     const thicketLit = this.isThicketLit();
     const recoveredSquads: string[] = [];
@@ -1712,7 +1907,12 @@ export class GameSim {
         const tile = this.grid[y][x];
         if (tile.tileId !== 'berry_patch') continue;
         total += 2;
-        if (tile.isConnectedToHearth && !tile.wasDamagedThisNight) total += 1;
+        if (
+          !tile.wasDamagedThisNight &&
+          (tile.isConnectedToHearth || isTileLitByPosition(this.grid, tile.gridPos, this.squads))
+        ) {
+          total += 1;
+        }
       }
     }
     const watermill = this.landmarks.find((l) => l.landmarkId === 'abandoned_watermill');
@@ -1835,8 +2035,9 @@ export class GameSim {
       hoveredTileInfo,
       dawnReport: this.dawnReport ? { ...this.dawnReport, recoveredSquads: [...this.dawnReport.recoveredSquads] } : null,
       rerollCost: REROLL_COST,
-      extraTileCost: EXTRA_TILE_COST,
+      extraTileCost: this.getExtraTileCost(),
       repairCost: REPAIR_COST,
+      needsRepair: this.hasAnythingToRepair(),
       availableRecruits,
       recruitCosts: {
         badger: SQUAD_SPECS.badger.recruitCost,
@@ -1844,7 +2045,15 @@ export class GameSim {
         otter: SQUAD_SPECS.otter.recruitCost,
         squirrel: SQUAD_SPECS.squirrel.recruitCost,
       },
-      upgradeCost: UPGRADE_COST,
+      upgradeCost: (() => {
+        const sel = this.selectedSquadId
+          ? this.squads.find((s) => s.id === this.selectedSquadId)
+          : undefined;
+        return sel ? getUpgradeCostForLevel(sel.level) : UPGRADE_COST;
+      })(),
+      squadUpgradeCosts: Object.fromEntries(
+        this.squads.map((s) => [s.id, getUpgradeCostForLevel(s.level)]),
+      ),
       objectiveText: this.computeObjectiveText(),
       nightProgress,
       muted: this.muted,

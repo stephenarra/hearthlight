@@ -6,13 +6,16 @@ import {
   addInkOutline,
   createFlatInkEdges,
   createHearthlightMaterial,
+  type HearthlightMaterialOptions,
   type HearthlightUniforms,
 } from '../shaders/hearthlightShader';
 import {
   getBarkTexture,
   getBrickTexture,
   getCobbleTexture,
+  getGlowHaloTexture,
   getGrassTexture,
+  getSoftShadowTexture,
   getSoilCliffTexture,
   getThatchTexture,
   getWaterTexture,
@@ -34,11 +37,84 @@ export interface BuiltTileAnimRefs {
   litOverlay?: THREE.Object3D;
   smokeAnchor?: THREE.Vector3;
   waterMat?: THREE.ShaderMaterial;
+  glowHalos?: THREE.Sprite[];
+  hearthGlowHalo?: THREE.Sprite;
 }
 
 export interface BuiltTileVisual {
   group: THREE.Group;
   animRefs: BuiltTileAnimRefs;
+}
+
+// ---------------------------------------------------------------------------
+// Per-key shared static material cache (avoids hundreds of duplicate shaders)
+// ---------------------------------------------------------------------------
+
+const tileMatCache = new Map<string, THREE.ShaderMaterial>();
+let cachedSharedUniformsRef: HearthlightUniforms | null = null;
+
+function getSharedTileMat(
+  shared: HearthlightUniforms,
+  opts: HearthlightMaterialOptions
+): THREE.ShaderMaterial {
+  if (cachedSharedUniformsRef !== shared) {
+    clearTileMaterialCache();
+    cachedSharedUniformsRef = shared;
+  }
+  const mapKey = opts.map ? opts.map.uuid : 'none';
+  const uvKey = opts.uvScale ? `${opts.uvScale[0]},${opts.uvScale[1]}` : '1,1';
+  const key = [
+    String(opts.color),
+    mapKey,
+    uvKey,
+    String(opts.emissive ?? 0),
+    String(opts.emissiveStrength ?? 0),
+    opts.isEnemy ? 1 : 0,
+    opts.isWater ? 1 : 0,
+    opts.isFoliage ? 1 : 0,
+    String(opts.alpha ?? 1),
+    opts.doubleSided ? 1 : 0,
+    opts.alwaysLit ? 1 : 0,
+    String(opts.unlitTint ?? ''),
+    String(opts.inkBias ?? 0.1),
+  ].join('|');
+
+  const cached = tileMatCache.get(key);
+  if (cached) return cached;
+  const mat = createHearthlightMaterial(shared, opts);
+  mat.userData.sharedMaterial = true;
+  tileMatCache.set(key, mat);
+  return mat;
+}
+
+/** Dispose cached shared tile materials (call on full engine teardown). */
+export function clearTileMaterialCache(): void {
+  for (const mat of tileMatCache.values()) {
+    mat.dispose();
+  }
+  tileMatCache.clear();
+  cachedSharedUniformsRef = null;
+}
+
+/** Create a warm additive radial glow halo sprite (never writes depth). */
+function makeGlowHaloSprite(scale: number, opacity: number, color = '#FFB85C'): THREE.Sprite {
+  const mat = new THREE.SpriteMaterial({
+    map: getGlowHaloTexture(),
+    color: new THREE.Color(color),
+    transparent: true,
+    opacity,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  mat.userData.sharedTexture = true;
+  const sprite = new THREE.Sprite(mat);
+  sprite.scale.set(scale, scale, 1);
+  sprite.renderOrder = 14;
+  sprite.userData.sharedTexture = true;
+  sprite.userData.baseScale = scale;
+  sprite.userData.baseOpacity = opacity;
+  sprite.raycast = () => {};
+  return sprite;
 }
 
 // ---------------------------------------------------------------------------
@@ -108,9 +184,9 @@ function buildTinyFlower(
   rng: () => number
 ): THREE.Group {
   const g = new THREE.Group();
-  const stemMat = createHearthlightMaterial(shared, { color: '#587A35', isFoliage: true });
-  const petalMat = createHearthlightMaterial(shared, { color: petalColor, isFoliage: true });
-  const centerMat = createHearthlightMaterial(shared, { color: '#E8B84B', isFoliage: true });
+  const stemMat = getSharedTileMat(shared, { color: '#587A35', isFoliage: true });
+  const petalMat = getSharedTileMat(shared, { color: petalColor, isFoliage: true });
+  const centerMat = getSharedTileMat(shared, { color: '#E8B84B', isFoliage: true });
 
   const h = 0.06 + rng() * 0.035;
   const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.01, h, 5), stemMat);
@@ -138,7 +214,7 @@ function buildLilyPad(
   withBlossom: boolean
 ): THREE.Group {
   const pad = new THREE.Group();
-  const padMat = createHearthlightMaterial(shared, {
+  const padMat = getSharedTileMat(shared, {
     color: rng() > 0.4 ? '#6B9951' : '#588542',
     doubleSided: true,
     inkBias: 0.08,
@@ -146,11 +222,12 @@ function buildLilyPad(
   const shape = new THREE.CylinderGeometry(0.11 + rng() * 0.035, 0.11 + rng() * 0.035, 0.014, 12, 1, false, 0.25, Math.PI * 1.82);
   const disc = setMatColorMesh(shape, padMat, 0.009);
   disc.rotation.y = rng() * Math.PI * 2;
+  disc.renderOrder = 2;
   pad.add(disc);
 
   if (withBlossom) {
-    const petalMat = createHearthlightMaterial(shared, { color: '#F2C6CE' });
-    const budMat = createHearthlightMaterial(shared, { color: '#F5D376' });
+    const petalMat = getSharedTileMat(shared, { color: '#F2C6CE' });
+    const budMat = getSharedTileMat(shared, { color: '#F5D376' });
     for (let i = 0; i < 5; i++) {
       const a = (i / 5) * Math.PI * 2;
       const petal = new THREE.Mesh(new THREE.SphereGeometry(0.022, 6, 4), petalMat);
@@ -172,12 +249,12 @@ function buildLilyPad(
 
 function buildBarrel(shared: HearthlightUniforms, scale = 1.0): THREE.Group {
   const g = new THREE.Group();
-  const woodMat = createHearthlightMaterial(shared, {
+  const woodMat = getSharedTileMat(shared, {
     color: '#A57348',
     map: getWoodTexture(),
     uvScale: [1.5, 1],
   });
-  const hoopMat = createHearthlightMaterial(shared, { color: '#473D38' });
+  const hoopMat = getSharedTileMat(shared, { color: '#473D38' });
 
   const pts = [
     new THREE.Vector2(0.0, 0.0),
@@ -202,7 +279,7 @@ function buildBarrel(shared: HearthlightUniforms, scale = 1.0): THREE.Group {
 
 function buildGrassClump(shared: HearthlightUniforms, rng: () => number): THREE.Group {
   const g = new THREE.Group();
-  const bladeMat = createHearthlightMaterial(shared, {
+  const bladeMat = getSharedTileMat(shared, {
     color: rng() > 0.5 ? '#6B8B47' : '#7E9E55',
     isFoliage: true,
     doubleSided: true,
@@ -224,7 +301,7 @@ function buildGrassClump(shared: HearthlightUniforms, rng: () => number): THREE.
 }
 
 function buildPebble(shared: HearthlightUniforms, size = 0.05, color = '#9C9082'): THREE.Mesh {
-  const mat = createHearthlightMaterial(shared, { color, inkBias: 0.14 });
+  const mat = getSharedTileMat(shared, { color, inkBias: 0.14 });
   const m = setMatColorMesh(new THREE.IcosahedronGeometry(size, 1), mat, 0.01);
   m.scale.set(1.2, 0.55, 0.95);
   return m;
@@ -449,29 +526,29 @@ export function buildDioramaBase(shared: HearthlightUniforms, _grid: TileNode[][
   outerLoop.raycast = () => {};
   root.add(outerLoop);
 
-  // 2. Wide sepia storybook wilderness border skirt (fills 16:9 viewport seamlessly)
-  const skirtGeo = new THREE.PlaneGeometry(76, 76, 48, 48);
+  // 2. Wide sepia storybook wilderness border skirt (sits cleanly beneath the soil cutaway cliff!)
+  const skirtGeo = new THREE.PlaneGeometry(76, 76, 52, 52);
   skirtGeo.rotateX(-Math.PI * 0.5);
   const sPos = skirtGeo.attributes.position as THREE.BufferAttribute;
   for (let i = 0; i < sPos.count; i++) {
     const x = sPos.getX(i);
     const z = sPos.getZ(i);
-    const distFromEdge = Math.max(Math.abs(x), Math.abs(z)) - 5.4;
-    let y = -0.52;
-    if (distFromEdge > 0.5) {
-      // Gently rise into soft rolling parchment hills along back/sides,
+    const distFromOrigin = Math.hypot(x, z);
+    const distFromEdge = Math.max(Math.abs(x), Math.abs(z)) - 5.5;
+    let y = -1.26;
+    if (distFromOrigin > 5.5 && distFromEdge > 0.0) {
+      // Gently rise into soft rolling parchment hills well outside the island perimeter,
       // keeping the south/southeast foreground (z > 5.5) low for clear camera sightlines.
-      const hillMask = Math.min(1, distFromEdge / 14);
+      const riseFactor = Math.min(1, Math.max(0, (distFromOrigin - 5.5) / 4.2));
+      const hillMask = Math.min(1, distFromEdge / 13.5);
       const southSuppress = z > 4.5 ? Math.max(0.08, 1.0 - (z - 4.5) / 8.0) : 1.0;
       const ridge =
         (Math.sin(x * 0.21) * Math.cos(z * 0.19) * 1.15 +
           Math.sin(x * 0.43 - z * 0.31) * 0.42 +
-          0.55) *
+          0.62) *
         hillMask *
         southSuppress;
-      y = -0.52 + Math.max(0, ridge);
-    } else {
-      y = -0.78;
+      y = -1.26 + riseFactor * 0.74 + Math.max(0, ridge);
     }
     sPos.setY(i, y);
   }
@@ -579,16 +656,21 @@ export function buildDioramaBase(shared: HearthlightUniforms, _grid: TileNode[][
     root.add(peb);
   }
 
-  // Island drop shadow card on parchment beneath floating cliff edge
-  const shadowGeo = new THREE.PlaneGeometry(11.6, 11.6);
+  // Feathered soft island drop shadow on parchment beneath floating cliff edge
+  const shadowGeo = new THREE.PlaneGeometry(13.2, 13.2);
   shadowGeo.rotateX(-Math.PI * 0.5);
-  const shadowMat = createHearthlightMaterial(shared, {
-    color: '#3A2A1E',
-    alpha: 0.24,
-    inkBias: 0.0,
+  const shadowMat = new THREE.MeshBasicMaterial({
+    map: getSoftShadowTexture(),
+    color: new THREE.Color('#2B1E16'),
+    transparent: true,
+    opacity: 0.38,
+    depthWrite: false,
   });
+  shadowMat.userData.sharedTexture = true;
   const shadowDisc = new THREE.Mesh(shadowGeo, shadowMat);
-  shadowDisc.position.y = -1.24;
+  shadowDisc.position.y = -1.23;
+  shadowDisc.renderOrder = 1;
+  shadowDisc.userData.sharedTexture = true;
   shadowDisc.raycast = () => {};
   root.add(shadowDisc);
 
@@ -708,6 +790,16 @@ function buildHearthProp(shared: HearthlightUniforms, animRefs: BuiltTileAnimRef
   sootPot.position.set(0.0, 0.80, -0.15);
   g.add(sootPot);
   animRefs.smokeAnchor = new THREE.Vector3(0.0, 0.88, -0.15);
+
+  // Warm additive glow halos on oven mouth & chimney embers
+  const hearthHalo = makeGlowHaloSprite(1.35, 0.52, '#FFB85C');
+  hearthHalo.position.set(0, 0.24, 0.24);
+  g.add(hearthHalo);
+  const chimneyHalo = makeGlowHaloSprite(0.72, 0.28, '#FF9E3D');
+  chimneyHalo.position.set(0, 0.86, -0.15);
+  g.add(chimneyHalo);
+  animRefs.hearthGlowHalo = hearthHalo;
+  animRefs.glowHalos = [hearthHalo, chimneyHalo];
 
   // Stacked firewood log pile on left side
   const logGeo = new THREE.CylinderGeometry(0.033, 0.034, 0.18, 7);
@@ -970,6 +1062,12 @@ function buildLanternPostProp(
   lFoot.position.set(0.24, 0.53, 0);
   litOverlay.add(lFoot);
 
+  // Soft additive warm glow halo around lit lantern bulb (hidden automatically when snuffed)
+  const postHalo = makeGlowHaloSprite(0.95, 0.42, '#FFB85C');
+  postHalo.position.set(0.24, 0.60, 0);
+  litOverlay.add(postHalo);
+  animRefs.glowHalos = [postHalo];
+
   // Warm faint ground halo ring when lit
   const haloGeo = new THREE.RingGeometry(0.24, 0.34, 20);
   haloGeo.rotateX(-Math.PI * 0.5);
@@ -1162,8 +1260,12 @@ function buildSquirrelBelfryProp(
   const miniBulb = setMatColorMesh(new THREE.OctahedronGeometry(0.036, 1), lanternGlowMat, 0.008);
   miniBulb.position.set(0.22, 0.65, 0.22);
   g.add(miniBulb);
+  const belfryHalo = makeGlowHaloSprite(0.55, 0.28, '#FFB85C');
+  belfryHalo.position.set(0.22, 0.65, 0.22);
+  g.add(belfryHalo);
   animRefs.lanternBulb = miniBulb;
   animRefs.lanternGlowMat = lanternGlowMat;
+  animRefs.glowHalos = [belfryHalo];
 
   return g;
 }
@@ -1410,6 +1512,7 @@ function buildCottageProp(
   g.add(step);
 
   // Two glowing amber round windows (pushed slightly outside plaster wall radius ~0.292)
+  const winHalos: THREE.Sprite[] = [];
   for (const side of [-1, 1]) {
     const winAng = side * 0.92;
     const wFrame = new THREE.Mesh(new THREE.TorusGeometry(0.058, 0.014, 6, 12), woodMat);
@@ -1420,8 +1523,14 @@ function buildCottageProp(
     wGlass.position.set(Math.sin(winAng) * 0.302, 0.26, Math.cos(winAng) * 0.302);
     wGlass.rotation.y = winAng;
     g.add(wGlass);
+
+    const wHalo = makeGlowHaloSprite(0.46, 0.26, '#FFB85C');
+    wHalo.position.set(Math.sin(winAng) * 0.34, 0.26, Math.cos(winAng) * 0.34);
+    g.add(wHalo);
+    winHalos.push(wHalo);
   }
   animRefs.lanternGlowMat = windowGlowMat;
+  animRefs.glowHalos = winHalos;
 
   return g;
 }
@@ -1557,8 +1666,13 @@ function buildWatermillLandmark(
   const bulb = setMatColorMesh(new THREE.OctahedronGeometry(0.048, 1), lanternGlowMat, 0.01);
   bulb.position.set(0.08, 0.46, 0.27);
   g.add(bulb);
+  const wmHalo = makeGlowHaloSprite(0.75, 0.38, '#FFB85C');
+  wmHalo.position.set(0.08, 0.46, 0.27);
+  wmHalo.visible = false;
+  g.add(wmHalo);
   animRefs.lanternBulb = bulb;
   animRefs.lanternGlowMat = lanternGlowMat;
+  animRefs.glowHalos = [wmHalo];
 
   return g;
 }
@@ -1625,8 +1739,13 @@ function buildHollowOakLandmark(
   const doorGlow = new THREE.Mesh(new THREE.SphereGeometry(0.058, 8, 6), lanternGlowMat);
   doorGlow.position.set(0, 0.145, 0.258);
   g.add(doorGlow);
+  const oakHalo = makeGlowHaloSprite(0.82, 0.36, '#FFB85C');
+  oakHalo.position.set(0, 0.145, 0.29);
+  oakHalo.visible = false;
+  g.add(oakHalo);
   animRefs.lanternBulb = doorGlow;
   animRefs.lanternGlowMat = lanternGlowMat;
+  animRefs.glowHalos = [oakHalo];
 
   // Wrap-around circular wooden treehouse balcony deck & rustic railing
   const deck = setMatColorMesh(new THREE.CylinderGeometry(0.40, 0.38, 0.05, 14), woodMat, 0.014, 38);
@@ -1822,8 +1941,8 @@ export function buildTileMesh(
     bed.userData.tilePos = tile.gridPos;
     group.add(bed);
 
-    // Animated translucent watercolor creek surface
-    const waterGeo = new THREE.PlaneGeometry(TILE_SIZE + 0.02, TILE_SIZE + 0.02, 1, 1);
+    // Animated translucent watercolor creek surface (slightly inset to eliminate z-fighting across tiles)
+    const waterGeo = new THREE.PlaneGeometry(TILE_SIZE - 0.002, TILE_SIZE - 0.002, 1, 1);
     waterGeo.rotateX(-Math.PI * 0.5);
     const waterMat = createHearthlightMaterial(shared, {
       color: '#72B0BA',
@@ -1836,6 +1955,7 @@ export function buildTileMesh(
     });
     const waterMesh = new THREE.Mesh(waterGeo, waterMat);
     waterMesh.position.y = topY;
+    waterMesh.renderOrder = 1;
     waterMesh.userData.tilePos = tile.gridPos;
     group.add(waterMesh);
     animRefs.waterMat = waterMat;
@@ -2061,9 +2181,37 @@ export function updateTileVisualState(
       pad.rotation.z = Math.sin(time * 1.4 + phase) * 0.035;
     }
   }
+
+  // Additive warm glow halos scale smoothly with nightFactor & lit state
+  if (animRefs.glowHalos && animRefs.glowHalos.length > 0) {
+    const flicker = 0.93 + Math.sin(time * 7.1 + tile.gridPos.x * 1.7 + tile.gridPos.y * 2.3) * 0.07;
+    let litFactor = 0.0;
+    if (tile.tileId === 'hearth') {
+      litFactor = 1.0;
+    } else if (tile.tileId === 'lantern_post') {
+      litFactor = tile.isSnuffed ? 0.0 : 1.0;
+    } else if (tile.tileId === 'cottage') {
+      litFactor = tile.isConnectedToHearth || tile.currentLightRadius > 0.2 ? 1.0 : 0.0;
+    } else if (tile.tileId === 'squirrel_belfry') {
+      litFactor = tile.isConnectedToHearth ? 0.85 : 0.0;
+    } else if (tile.landmarkId === 'abandoned_watermill' || tile.landmarkId === 'ancient_hollow_oak') {
+      litFactor = isLandmarkLit ? 1.0 : 0.0;
+    }
+    const nightBoost = 0.22 + nightFactor * 0.78;
+    const strength = litFactor * nightBoost * flicker;
+    for (const halo of animRefs.glowHalos) {
+      halo.visible = strength > 0.02;
+      if (!halo.visible) continue;
+      const baseOp = (halo.userData.baseOpacity as number) ?? 0.35;
+      const baseSc = (halo.userData.baseScale as number) ?? 0.8;
+      (halo.material as THREE.SpriteMaterial).opacity = baseOp * strength;
+      const sc = baseSc * (0.78 + nightFactor * 0.32) * (0.96 + flicker * 0.04);
+      halo.scale.set(sc, sc, 1);
+    }
+  }
 }
 
-/** Safely dispose geometries and non-shared materials inside an Object3D subtree. */
+/** Safely dispose geometries, non-shared materials, and unique Sprite/Material maps inside an Object3D subtree. */
 export function disposeObject3D(obj: THREE.Object3D): void {
   obj.traverse((child) => {
     const meshLike = child as THREE.Mesh | THREE.LineSegments;
@@ -2075,6 +2223,10 @@ export function disposeObject3D(obj: THREE.Object3D): void {
     const list = Array.isArray(mat) ? mat : [mat];
     for (const m of list) {
       if (!m.userData?.sharedMaterial && !m.userData?.isOutlineShared) {
+        const mapped = m as THREE.Material & { map?: THREE.Texture | null };
+        if (mapped.map && !m.userData?.sharedTexture && !child.userData?.sharedTexture) {
+          mapped.map.dispose();
+        }
         m.dispose();
       }
     }

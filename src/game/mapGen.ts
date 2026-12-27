@@ -111,12 +111,12 @@ const CREEK_TEMPLATES: CreekTemplate[] = [
   },
 ];
 
-const EDGE_MIDPOINTS: GridPos[] = [
-  { x: 5, y: 0 }, // north
-  { x: 9, y: 5 }, // east
-  { x: 5, y: 9 }, // south
-  { x: 0, y: 5 }, // west
-];
+const CANDIDATE_EDGE_TILES: GridPos[] = [3, 4, 5, 6].flatMap((i) => [
+  { x: i, y: 0 }, // north
+  { x: GRID_SIZE - 1, y: i }, // east
+  { x: i, y: GRID_SIZE - 1 }, // south
+  { x: 0, y: i }, // west
+]);
 
 /**
  * Deterministic seeded PRNG (Mulberry32). Returns values in [0, 1).
@@ -430,14 +430,16 @@ export function generateMap(seed?: number): {
     };
   });
 
-  // Safety pass: verify every edge midpoint has a land/bridge route to Hearth.
-  // If any edge were ever sealed off, bridge the closest creek tile along that axis.
-  for (const midpoint of EDGE_MIDPOINTS) {
-    if (isReachableByLandOrBridge(grid, midpoint, HEARTH_POS)) continue;
-    const dx = Math.sign(HEARTH_POS.x - midpoint.x);
-    const dy = Math.sign(HEARTH_POS.y - midpoint.y);
-    let cx = midpoint.x;
-    let cy = midpoint.y;
+  // Safety pass: verify every candidate edge spawn tile (3..6 on all 4 edges) has a
+  // land/bridge route to Hearth. If any were ever sealed off, bridge the closest creek tile along that axis.
+  for (const spawn of CANDIDATE_EDGE_TILES) {
+    const edgeTile = grid[spawn.y][spawn.x];
+    if (edgeTile.terrain === 'creek' || edgeTile.landmarkId) continue;
+    if (isReachableByLandOrBridge(grid, spawn, HEARTH_POS)) continue;
+    const dx = Math.sign(HEARTH_POS.x - spawn.x);
+    const dy = Math.sign(HEARTH_POS.y - spawn.y);
+    let cx = spawn.x;
+    let cy = spawn.y;
     while (cx !== HEARTH_POS.x || cy !== HEARTH_POS.y) {
       const t = grid[cy][cx];
       if (t.terrain === 'creek' && t.tileId !== 'bridge') {
