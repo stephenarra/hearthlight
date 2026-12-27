@@ -1,0 +1,547 @@
+import { describe, expect, it } from 'vitest';
+import {
+  GRID_SIZE,
+  HARE_PERSONAL_LIGHT,
+  HEARTH_POS,
+  LANTERN_LIGHT_RADIUS,
+  SLOW_MO_SCALE,
+  STARTING_BERRIES,
+  TETHER_RANGE,
+  gridDist,
+  isInBounds,
+} from './constants';
+import { recomputeNetwork } from './network';
+import { canPlaceTile } from './pathfinding';
+import { GameSim } from './sim';
+import type { EnemyState, GridPos, SimEvent, TileNode } from './types';
+
+function makeTestSim(seed = 42): GameSim {
+  const sim = new GameSim(seed);
+  sim.startGame(seed);
+  sim.drainEvents();
+  return sim;
+}
+
+function advance(sim: GameSim, seconds: number, stepSize = 0.05): void {
+  const steps = Math.max(1, Math.ceil(seconds / stepSize));
+  const dt = seconds / steps;
+  for (let i = 0; i < steps; i++) {
+    sim.step(dt);
+  }
+}
+
+function findAdjacentEmptyDry(sim: GameSim): GridPos | null {
+  for (let y = 0; y < GRID_SIZE; y++) {
+    for (let x = 0; x < GRID_SIZE; x++) {
+      const check = canPlaceTile(sim.grid, { x, y }, 'lantern_post');
+      if (check.valid && sim.grid[y][x].tileId === 'empty') {
+        return { x, y };
+      }
+    }
+  }
+  return null;
+}
+
+function findAutoBridgeCreekTile(sim: GameSim): GridPos | null {
+  for (let y = 0; y < GRID_SIZE; y++) {
+    for (let x = 0; x < GRID_SIZE; x++) {
+      const check = canPlaceTile(sim.grid, { x, y }, 'cobble_path');
+      if (check.valid && check.willAutoBridge) {
+        return { x, y };
+      }
+    }
+  }
+  return null;
+}
+
+function injectEnemy(
+  sim: GameSim,
+  overrides: Partial<EnemyState> & { kind: EnemyState['kind']; pos: { x: number; y: number } },
+): EnemyState {
+  const enemy: EnemyState = {
+    id: `test_${Math.random().toString(36).slice(2, 8)}`,
+    path: [],
+    pathIndex: 0,
+    hp: 40,
+    maxHp: 40,
+    damage: 15,
+    moveSpeed: 1.0,
+    attackCooldown: 0,
+    attackInterval: 0.5,
+    targetTile: { x: HEARTH_POS.x, y: HEARTH_POS.y },
+    targetSquadId: null,
+    slowTimer: 0,
+    slowFactor: 0,
+    facingAngle: 0,
+    attackAnimTimer: 0,
+    hitFlashTimer: 0,
+    isFlying: overrides.kind === 'crow',
+    knockbackTimer: 0,
+    knockbackVel: { x: 0, y: 0 },
+    ...overrides,
+  };
+  (sim as unknown as { enemies: EnemyState[] }).enemies.push(enemy);
+  return enemy;
+}
+
+function clearNightEnemiesAndQueue(sim: GameSim): void {
+  const internal = sim as unknown as { enemies: EnemyState[]; spawnQueue: unknown[] };
+  internal.enemies = [];
+  internal.spawnQueue = [];
+}
+
+function placeStructureDirect(
+  sim: GameSim,
+  pos: GridPos,
+  tileId: TileNode['tileId'],
+  hp = 45,
+): TileNode {
+  const tile = sim.grid[pos.y][pos.x];
+  tile.terrain = 'village';
+  tile.tileId = tileId;
+  tile.placed = true;
+  tile.isSnuffed = false;
+  tile.hp = hp;
+  tile.maxHp = hp;
+  tile.baseLightRadius = tileId === 'lantern_post' ? LANTERN_LIGHT_RADIUS : tileId === 'squirrel_belfry' ? 1.0 : 0;
+  tile.currentLightRadius = 0.05;
+  recomputeNetwork(sim.grid, sim.landmarks, sim.tethers, sim.simTime);
+  return tile;
+}
+
+function findPathableChainToward(from: GridPos, target: GridPos, sim: GameSim): GridPos[] {
+  const dist = gridDist(from, target);
+  const steps = Math.max(1, Math.ceil(dist / 2.2));
+  const pts: GridPos[] = [];
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
+    const gx = Math.max(0, Math.min(GRID_SIZE - 1, Math.round(from.x + (target.x - from.x) * t)));
+    const gy = Math.max(0, Math.min(GRID_SIZE - 1, Math.round(from.y + (target.y - from.y) * t)));
+    if (isInBounds(gx, gy) && !sim.grid[gy][gx].landmarkId && sim.grid[gy][gx].tileId !== 'hearth') {
+      pts.push({ x: gx, y: gy });
+    }
+  }
+  return pts;
+}
+
+describe('Hearthlight v2.0 GameSim', () => {
+  // -------------------------------------------------------------------------
+  // Milestone 1: Grid, Hearth, Landmarks, Tether & Light Sources
+  // -------------------------------------------------------------------------
+  it('M1: initializes 10x10 grid with Hearth at (5,5), 3 dormant landmarks, and Hare light aura', () => {
+    const sim = new GameSim(101);
+    expect(sim.phase).toBe('TITLE');
+    expect(sim.grid.length).toBe(10);
+    expect(sim.grid[0].length).toBe(10);
+
+    const hearth = sim.grid[HEARTH_POS.y][HEARTH_POS.x];
+    expect(hearth.tileId).toBe('hearth');
+    expect(hearth.isConnectedToHearth).toBe(true);
+
+    expect(sim.landmarks.length).toBe(3);
+    for (const lm of sim.landmarks) {
+      expect(lm.isLit).toBe(false);
+    }
+
+    const hare = sim.squads.find((s) => s.species === 'hare');
+    expect(hare).toBeDefined();
+    expect(hare!.personalLightRadius).toBe(HARE_PERSONAL_LIGHT);
+
+    const lightSources = sim.getLightSources();
+    expect(lightSources.some((l) => Math.abs(l.radius - HARE_PERSONAL_LIGHT) < 0.01)).toBe(true);
+  });
+
+  it('M1: placing Lantern Posts extends tethers & blooms watercolor onto a dormant landmark', () => {
+    const sim = makeTestSim(101);
+    expect(sim.phase).toBe('DAY_PHASE');
+    expect(sim.berries).toBe(STARTING_BERRIES);
+
+    const initialTethers = sim.tethers.filter((t) => t.isLit).length;
+    expect(initialTethers).toBeGreaterThanOrEqual(1);
+
+    const lm = sim.landmarks[0];
+    expect(lm.isLit).toBe(false);
+
+    // Place a lantern post directly within TETHER_RANGE of Hearth and within light range of landmark.
+    const chain = findPathableChainToward(HEARTH_POS, lm.gridPos, sim);
+    for (const pos of chain) {
+      placeStructureDirect(sim, pos, 'lantern_post');
+    }
+    const net = recomputeNetwork(sim.grid, sim.landmarks, sim.tethers, sim.simTime);
+    sim.tethers = net.tethers;
+
+    // Also test real card placement on an adjacent empty dry tile.
+    const lanternCard = sim.hand.find((c) => c.tileId === 'lantern_post');
+    expect(lanternCard).toBeDefined();
+    const emptyPos = findAdjacentEmptyDry(sim);
+    expect(emptyPos).not.toBeNull();
+    sim.selectCard(lanternCard!.uid);
+    const placed = sim.placeCardAt(emptyPos!);
+    expect(placed).toBe(true);
+
+    const events = sim.drainEvents();
+    expect(events.some((e: SimEvent) => e.type === 'TILE_PLACED')).toBe(true);
+    expect(sim.tethers.filter((t) => t.isLit).length).toBeGreaterThan(initialTethers);
+
+    // Ensure at least one landmark was lit by the chain (pick closest candidate if needed).
+    const nearLmPos: GridPos = {
+      x: Math.max(0, Math.min(9, lm.gridPos.x + (lm.gridPos.x > 5 ? -1 : 1))),
+      y: lm.gridPos.y,
+    };
+    const bridgePos: GridPos = {
+      x: Math.round((HEARTH_POS.x + nearLmPos.x) / 2),
+      y: Math.round((HEARTH_POS.y + nearLmPos.y) / 2),
+    };
+    if (gridDist(HEARTH_POS, bridgePos) <= TETHER_RANGE) {
+      placeStructureDirect(sim, bridgePos, 'lantern_post');
+    }
+    if (gridDist(bridgePos, nearLmPos) <= TETHER_RANGE) {
+      placeStructureDirect(sim, nearLmPos, 'lantern_post');
+    }
+    const net2 = recomputeNetwork(sim.grid, sim.landmarks, sim.tethers, sim.simTime);
+    sim.tethers = net2.tethers;
+    expect(lm.isLit).toBe(true);
+
+    // Step simulation so light radii smoothly bloom upward.
+    const tile = sim.grid[emptyPos!.y][emptyPos!.x];
+    const startRadius = tile.currentLightRadius;
+    advance(sim, 0.5);
+    expect(tile.currentLightRadius).toBeGreaterThan(startRadius);
+  });
+
+  // -------------------------------------------------------------------------
+  // Milestone 2: Day/Night Loop, Auto-Bridge, Weasels, Game Over & Dawn
+  // -------------------------------------------------------------------------
+  it('M2: Day Phase has no timer, auto-bridges creek tiles, and transitions cleanly to Night', () => {
+    const sim = makeTestSim(202);
+    advance(sim, 30);
+    expect(sim.phase).toBe('DAY_PHASE');
+
+    const cobbleCard = sim.hand.find((c) => c.tileId === 'cobble_path');
+    expect(cobbleCard).toBeDefined();
+    const creekSpot = findAutoBridgeCreekTile(sim);
+    expect(creekSpot).not.toBeNull();
+
+    sim.selectCard(cobbleCard!.uid);
+    const ok = sim.placeCardAt(creekSpot!);
+    expect(ok).toBe(true);
+    expect(sim.grid[creekSpot!.y][creekSpot!.x].tileId).toBe('bridge');
+
+    const events = sim.drainEvents();
+    expect(events.some((e) => e.type === 'TILE_PLACED' && e.isAutoBridge)).toBe(true);
+
+    expect(sim.ringDuskBell()).toBe(true);
+    expect(sim.phase).toBe('NIGHT_PHASE');
+    expect(sim.drainEvents().some((e) => e.type === 'DUSK_BELL')).toBe(true);
+
+    // Advance until Weasels spawn.
+    advance(sim, 2.0);
+    expect(sim.enemies.length).toBeGreaterThan(0);
+    expect(sim.enemies.some((e) => e.kind === 'weasel')).toBe(true);
+  });
+
+  it('M2: Weasels damage Hearth and trigger GAME_OVER at 0 HP', () => {
+    const sim = makeTestSim(203);
+    sim.ringDuskBell();
+    clearNightEnemiesAndQueue(sim);
+    sim.hearthHp = 1;
+
+    // Move squads away so Weasel reaches Hearth unblocked.
+    for (const s of sim.squads) {
+      s.pos = { x: 0, y: 0 };
+      s.currentTile = { x: 0, y: 0 };
+    }
+
+    injectEnemy(sim, {
+      kind: 'weasel',
+      pos: { x: HEARTH_POS.x + 0.2, y: HEARTH_POS.y },
+      path: [{ x: HEARTH_POS.x, y: HEARTH_POS.y }],
+      pathIndex: 0,
+      targetTile: { x: HEARTH_POS.x, y: HEARTH_POS.y },
+    });
+
+    advance(sim, 0.5);
+    expect(sim.hearthHp).toBe(0);
+    expect(sim.phase).toBe('GAME_OVER');
+    expect(sim.drainEvents().some((e) => e.type === 'GAME_OVER')).toBe(true);
+  });
+
+  // -------------------------------------------------------------------------
+  // Milestone 3: Slow-Mo, Badger Shieldwall, Otter Creek Speed, Belfry Light Gate
+  // -------------------------------------------------------------------------
+  it('M3: Night squad selection triggers 0.2x slow-mo and move order resumes 1.0x', () => {
+    const sim = makeTestSim(301);
+    sim.ringDuskBell();
+    const badger = sim.squads.find((s) => s.species === 'badger')!;
+
+    sim.selectSquad(badger.id);
+    expect(sim.timeScale).toBe(SLOW_MO_SCALE);
+
+    sim.issueSquadMove(badger.id, { x: HEARTH_POS.x, y: HEARTH_POS.y });
+    expect(sim.selectedSquadId).toBeNull();
+    expect(sim.timeScale).toBe(1);
+  });
+
+  it('M3: Badger Oak Shieldwall blocks Weasels & reduces damage taken', () => {
+    const sim = makeTestSim(302);
+    sim.ringDuskBell();
+    clearNightEnemiesAndQueue(sim);
+
+    const badger = sim.squads.find((s) => s.species === 'badger')!;
+    const hare = sim.squads.find((s) => s.species === 'hare')!;
+    hare.pos = { x: 0, y: 0 };
+    hare.currentTile = { x: 0, y: 0 };
+
+    badger.pos = { x: 4, y: 5 };
+    badger.currentTile = { x: 4, y: 5 };
+    const startHp = badger.hp;
+
+    expect(sim.triggerSquadAbility(badger.id)).toBe(true);
+    expect(badger.shieldwallActive).toBe(true);
+
+    const weasel = injectEnemy(sim, {
+      kind: 'weasel',
+      pos: { x: 3.45, y: 5 },
+      hp: 500,
+      maxHp: 500,
+      damage: 20,
+      attackInterval: 0.4,
+      path: [{ x: HEARTH_POS.x, y: HEARTH_POS.y }],
+      pathIndex: 0,
+      targetTile: { x: HEARTH_POS.x, y: HEARTH_POS.y },
+    });
+
+    advance(sim, 0.9);
+    // Blocked: should not have walked past badger toward Hearth.
+    expect(weasel.pos.x).toBeLessThan(4.0);
+    // Damage taken: 20 * 0.8 * 0.4 = 6.4 -> ~6 per hit (much less than 20!).
+    const dmgTaken = startHp - badger.hp;
+    expect(dmgTaken).toBeGreaterThan(0);
+    expect(dmgTaken).toBeLessThanOrEqual(16);
+  });
+
+  it('M3: Otter swims unbridged creek faster than dry land speed', () => {
+    const sim = makeTestSim(303);
+    sim.berries = 20;
+    expect(sim.recruitSquad('otter')).toBe(true);
+    const otter = sim.squads.find((s) => s.species === 'otter')!;
+
+    // Find an unbridged creek tile.
+    let creekPos: GridPos | null = null;
+    for (let y = 0; y < GRID_SIZE; y++) {
+      for (let x = 0; x < GRID_SIZE; x++) {
+        const t = sim.grid[y][x];
+        if (t.terrain === 'creek' && t.tileId !== 'bridge') {
+          creekPos = { x, y };
+          break;
+        }
+      }
+      if (creekPos) break;
+    }
+    expect(creekPos).not.toBeNull();
+
+    sim.ringDuskBell();
+    clearNightEnemiesAndQueue(sim);
+    // Keep a distant enemy alive so Dawn doesn't end the night immediately.
+    injectEnemy(sim, {
+      kind: 'weasel',
+      pos: { x: 9, y: 0 },
+      hp: 500,
+      maxHp: 500,
+      moveSpeed: 0,
+    });
+
+    otter.pos = { x: creekPos!.x, y: creekPos!.y };
+    otter.currentTile = { x: creekPos!.x, y: creekPos!.y };
+    otter.path = [{ x: creekPos!.x + 1, y: creekPos!.y }];
+    // Make sure next tile is far enough to measure 0.2s burst.
+    const startX = otter.pos.x;
+    advance(sim, 0.2);
+    const creekDist = Math.abs(otter.pos.x - startX);
+    expect(creekDist).toBeGreaterThan(otter.moveSpeed * 0.2 * 1.2);
+  });
+
+  it('M3: Squirrel Belfry fires ONLY when connected to Hearth light', () => {
+    const sim = makeTestSim(304);
+    // Pick a far corner tile outside Hearth and starter lantern light.
+    const darkCorner: GridPos = { x: 0, y: 0 };
+    const belfry = placeStructureDirect(sim, darkCorner, 'squirrel_belfry');
+    expect(belfry.isConnectedToHearth).toBe(false);
+
+    sim.ringDuskBell();
+    clearNightEnemiesAndQueue(sim);
+    for (const s of sim.squads) {
+      s.pos = { x: 9, y: 9 };
+      s.currentTile = { x: 9, y: 9 };
+    }
+
+    injectEnemy(sim, {
+      kind: 'weasel',
+      pos: { x: 1.0, y: 0.0 },
+      hp: 200,
+      maxHp: 200,
+      moveSpeed: 0,
+    });
+    sim.drainEvents();
+
+    // Unlit: must stay silent.
+    advance(sim, 2.0);
+    expect(sim.drainEvents().filter((e) => e.type === 'PROJECTILE_FIRED').length).toBe(0);
+
+    // Connect light via a valid tether chain from Hearth (5,5) -> (4,4) -> (3,3) -> (2,2) -> (1,1).
+    placeStructureDirect(sim, { x: 4, y: 4 }, 'lantern_post');
+    placeStructureDirect(sim, { x: 3, y: 3 }, 'lantern_post');
+    placeStructureDirect(sim, { x: 2, y: 2 }, 'lantern_post');
+    placeStructureDirect(sim, { x: 1, y: 1 }, 'lantern_post');
+    sim.tethers = recomputeNetwork(sim.grid, sim.landmarks, sim.tethers, sim.simTime).tethers;
+    expect(belfry.isConnectedToHearth).toBe(true);
+
+    advance(sim, 1.5);
+    expect(sim.drainEvents().filter((e) => e.type === 'PROJECTILE_FIRED').length).toBeGreaterThan(0);
+  });
+
+  // -------------------------------------------------------------------------
+  // Milestone 4: Stoat Snuff -> Tether Snap -> Hare Kindle Dash Relight,
+  // Crows, Dawn Berry Payout, and Full 10-Day Victory!
+  // -------------------------------------------------------------------------
+  it('M4: Stoat snuffs Lantern Post, snapping tether & darkening landmark; Hare Kindle Dash relights it', () => {
+    const sim = makeTestSim(401);
+    const lm = sim.landmarks[0];
+
+    // Place a single test lantern adjacent to a landmark and chained to Hearth.
+    const chain = findPathableChainToward(HEARTH_POS, lm.gridPos, sim);
+    for (const p of chain) {
+      placeStructureDirect(sim, p, 'lantern_post', 20);
+    }
+    const targetLanternPos = chain[chain.length - 1];
+    sim.tethers = recomputeNetwork(sim.grid, sim.landmarks, sim.tethers, sim.simTime).tethers;
+    expect(sim.grid[targetLanternPos.y][targetLanternPos.x].isConnectedToHearth).toBe(true);
+
+    sim.ringDuskBell();
+    clearNightEnemiesAndQueue(sim);
+    for (const s of sim.squads) {
+      s.pos = { x: 9, y: 9 };
+      s.currentTile = { x: 9, y: 9 };
+    }
+
+    injectEnemy(sim, {
+      kind: 'stoat',
+      pos: { x: targetLanternPos.x, y: targetLanternPos.y },
+      hp: 300,
+      maxHp: 300,
+      damage: 25,
+      attackInterval: 0.3,
+      targetTile: { ...targetLanternPos },
+    });
+
+    advance(sim, 1.0);
+    const lanternTile = sim.grid[targetLanternPos.y][targetLanternPos.x];
+    expect(lanternTile.isSnuffed).toBe(true);
+    const events = sim.drainEvents();
+    expect(events.some((e) => e.type === 'LANTERN_SNUFFED')).toBe(true);
+    expect(events.some((e) => e.type === 'TETHER_SNAPPED')).toBe(true);
+
+    // Hare Kindle Dash relights the snuffed lantern post!
+    const hare = sim.squads.find((s) => s.species === 'hare')!;
+    const relightOk = sim.triggerSquadAbility(hare.id, targetLanternPos);
+    expect(relightOk).toBe(true);
+    expect(lanternTile.isSnuffed).toBe(false);
+    expect(lanternTile.isConnectedToHearth).toBe(true);
+    expect(sim.drainEvents().some((e) => e.type === 'LANTERN_RELIT')).toBe(true);
+  });
+
+  it('M4: Crow Swooper ignores creek and tramples Berry Patch; Dawn calculates full payout & heals', () => {
+    const sim = makeTestSim(402);
+    // Light Abandoned Watermill & Wild Blackberry Thicket.
+    const mill = sim.landmarks.find((l) => l.landmarkId === 'abandoned_watermill')!;
+    const thicket = sim.landmarks.find((l) => l.landmarkId === 'wild_blackberry_thicket')!;
+    for (const p of findPathableChainToward(HEARTH_POS, mill.gridPos, sim)) {
+      placeStructureDirect(sim, p, 'lantern_post');
+    }
+    for (const p of findPathableChainToward(HEARTH_POS, thicket.gridPos, sim)) {
+      placeStructureDirect(sim, p, 'lantern_post');
+    }
+    sim.tethers = recomputeNetwork(sim.grid, sim.landmarks, sim.tethers, sim.simTime).tethers;
+    // Also place one lantern right beside mill & thicket if just outside radius.
+    const putBeside = (lmPos: GridPos) => {
+      for (const d of [
+        { x: 1, y: 0 },
+        { x: -1, y: 0 },
+        { x: 0, y: 1 },
+        { x: 0, y: -1 },
+      ]) {
+        const nx = lmPos.x + d.x;
+        const ny = lmPos.y + d.y;
+        if (isInBounds(nx, ny) && sim.grid[ny][nx].terrain !== 'creek' && !sim.grid[ny][nx].landmarkId) {
+          placeStructureDirect(sim, { x: nx, y: ny }, 'lantern_post');
+          break;
+        }
+      }
+    };
+    if (!mill.isLit) putBeside(mill.gridPos);
+    if (!thicket.isLit) putBeside(thicket.gridPos);
+    sim.tethers = recomputeNetwork(sim.grid, sim.landmarks, sim.tethers, sim.simTime).tethers;
+
+    // Damage & KO Badger to verify Dawn recovery + Thicket heal.
+    const badger = sim.squads.find((s) => s.species === 'badger')!;
+    badger.hp = 0;
+    badger.isKnockedOut = true;
+
+    // Find starter berry patch.
+    let berryPos: GridPos | null = null;
+    for (let y = 0; y < GRID_SIZE; y++) {
+      for (let x = 0; x < GRID_SIZE; x++) {
+        if (sim.grid[y][x].tileId === 'berry_patch') berryPos = { x, y };
+      }
+    }
+    expect(berryPos).not.toBeNull();
+
+    sim.ringDuskBell();
+    clearNightEnemiesAndQueue(sim);
+
+    injectEnemy(sim, {
+      kind: 'crow',
+      pos: { x: berryPos!.x, y: berryPos!.y },
+      targetTile: { ...berryPos! },
+      isFlying: true,
+    });
+
+    advance(sim, 0.25);
+    expect(sim.grid[berryPos!.y][berryPos!.x].wasDamagedThisNight).toBe(true);
+    expect(sim.drainEvents().some((e) => e.type === 'BERRY_TRAMPLED')).toBe(true);
+
+    // Clear crow so Dawn triggers.
+    clearNightEnemiesAndQueue(sim);
+    advance(sim, 0.1);
+
+    expect(sim.phase).toBe('DAWN_PHASE');
+    expect(sim.dawnReport).not.toBeNull();
+    expect(sim.dawnReport!.berryPatchBonus).toBe(0); // was trampled
+    expect(sim.dawnReport!.recoveredSquads).toContain(badger.name);
+    expect(badger.isKnockedOut).toBe(false);
+    expect(badger.hp).toBeGreaterThan(0);
+    expect(sim.dawnReport!.totalBerriesEarned).toBeGreaterThanOrEqual(
+      sim.dawnReport!.baseBerryBonus + sim.dawnReport!.berryPatchYield,
+    );
+  });
+
+  it('M4: surviving Days 1 through 10 reaches VICTORY cleanly', () => {
+    const sim = makeTestSim(403);
+    for (let d = 1; d <= 10; d++) {
+      expect(sim.phase).toBe('DAY_PHASE');
+      expect(sim.day).toBe(d);
+      expect(sim.ringDuskBell()).toBe(true);
+      expect(sim.phase).toBe('NIGHT_PHASE');
+      clearNightEnemiesAndQueue(sim);
+      advance(sim, 0.1);
+
+      if (d < 10) {
+        expect(sim.phase).toBe('DAWN_PHASE');
+        expect(sim.continueFromDawn()).toBe(true);
+      } else {
+        expect(sim.phase).toBe('VICTORY');
+      }
+    }
+    expect(sim.drainEvents().some((e) => e.type === 'GAME_VICTORY')).toBe(true);
+  });
+});
