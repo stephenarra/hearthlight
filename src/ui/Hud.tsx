@@ -132,16 +132,16 @@ const TopLeftCluster = React.memo<TopLeftProps>(({
 
   return (
     <div className="hl-top-left">
-      <div style={{ display: 'flex', gap: 7, alignItems: 'center' }}>
+      <div className="hl-top-left-row">
         <div
           className="parchment-ribbon hl-interactive hl-resource-pill"
           style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 13px' }}
           title={`Central Hearth HP: ${hearthHp} of ${hearthMaxHp}`}
         >
-          <HearthIcon size={22} />
+          <HearthIcon size={20} />
           <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
             <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 4 }}>
-              <span style={{ fontFamily: 'var(--font-display)', fontSize: 16.5, fontWeight: 700, lineHeight: 1 }}>
+              <span className="hl-resource-val" style={{ fontFamily: 'var(--font-display)', fontSize: 16.5, fontWeight: 700, lineHeight: 1 }}>
                 {hearthHp}
                 <span className="hl-hide-mobile" style={{ fontSize: 12, fontWeight: 600, opacity: 0.72 }}>
                   {' '}/ {hearthMaxHp}
@@ -179,8 +179,8 @@ const TopLeftCluster = React.memo<TopLeftProps>(({
           style={{ display: 'flex', alignItems: 'center', gap: 7, padding: '6px 13px' }}
           title={`Berries: ${berries} (Estimated +${estimatedBerryIncome} at Dawn)`}
         >
-          <BerryIcon size={21} />
-          <span style={{ fontFamily: 'var(--font-display)', fontSize: 16.5, fontWeight: 700, lineHeight: 1 }}>
+          <BerryIcon size={19} />
+          <span className="hl-resource-val" style={{ fontFamily: 'var(--font-display)', fontSize: 16.5, fontWeight: 700, lineHeight: 1 }}>
             {berries}
           </span>
           <span className="hl-hide-mobile hl-berry-income">
@@ -451,18 +451,24 @@ const TopRightCluster = React.memo<TopRightProps>(({
   onSetSpeed,
 }) => {
   const [showMobileMenu, setShowMobileMenu] = useState(false);
+  const [showForecastInfo, setShowForecastInfo] = useState(false);
   const mobileMenuRef = useRef<HTMLDivElement | null>(null);
+  const forecastRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!showMobileMenu) return;
+    if (!showMobileMenu && !showForecastInfo) return;
     const onPointerDown = (e: PointerEvent) => {
-      if (mobileMenuRef.current && !mobileMenuRef.current.contains(e.target as Node)) {
+      if (showMobileMenu && mobileMenuRef.current && !mobileMenuRef.current.contains(e.target as Node)) {
         setShowMobileMenu(false);
+      }
+      if (showForecastInfo && forecastRef.current && !forecastRef.current.contains(e.target as Node)) {
+        setShowForecastInfo(false);
       }
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setShowMobileMenu(false);
+        setShowForecastInfo(false);
       }
     };
     window.addEventListener('pointerdown', onPointerDown);
@@ -471,7 +477,7 @@ const TopRightCluster = React.memo<TopRightProps>(({
       window.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('keydown', onKey);
     };
-  }, [showMobileMenu]);
+  }, [showMobileMenu, showForecastInfo]);
 
   const speed1Active = !isPaused && !slowActive && speedPreference === 1;
   const speed2Active = !isPaused && !slowActive && speedPreference === 2;
@@ -510,7 +516,7 @@ const TopRightCluster = React.memo<TopRightProps>(({
   return (
     <div className="hl-top-right">
       {/* Row 1: Consolidated Folio Menu + Audio + Day Tab + Journal Book */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+      <div className="hl-top-right-row">
         <div ref={mobileMenuRef} style={{ position: 'relative' }}>
           <button
             type="button"
@@ -714,8 +720,8 @@ const TopRightCluster = React.memo<TopRightProps>(({
               Daily
             </span>
           )}
-          <span className="hl-show-mobile" style={{ fontFamily: 'var(--font-display)', fontSize: 15.5, fontWeight: 700 }}>
-            {day}
+          <span className="hl-show-mobile" style={{ fontFamily: 'var(--font-display)', fontSize: 14.5, fontWeight: 700 }}>
+            D{day}
           </span>
           <span className="hl-hide-mobile" style={{ fontSize: 12, fontWeight: 600, opacity: isNight ? 0.78 : 0.65 }}>
             /{maxDays}
@@ -739,10 +745,10 @@ const TopRightCluster = React.memo<TopRightProps>(({
 
       {/* Row 2 (Day): Desktop Dusk Bell + Compact Wave Scout */}
       {isDay && (
-        <div className="hl-desktop-bell-wrap" style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 }}>
+        <div className="hl-day-right-wrap">
           <button
             type="button"
-            className="storybook-btn storybook-btn--bell hl-dusk-bell-btn hl-interactive"
+            className="storybook-btn storybook-btn--bell hl-dusk-bell-btn hl-desktop-bell-wrap hl-interactive"
             onClick={(e) => {
               blurIfPointer(e);
               onRingDuskBell();
@@ -773,177 +779,185 @@ const TopRightCluster = React.memo<TopRightProps>(({
             </span>
           </button>
 
-          <div
-            className="parchment-panel hl-interactive"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-              padding: '4px 11px',
-              fontSize: 13,
-              fontWeight: 700,
-              borderRadius: 'var(--radius-stamp)',
-            }}
-            title={waveFlavorText}
-          >
-            <span style={{ fontFamily: 'var(--font-hand)', fontSize: 16.5, color: 'var(--ink-soft)' }}>
-              Dusk:
-            </span>
-            {incomingCounts.weasel > 0 && (
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }} title="Weasel Runners">
-                <WeaselIcon size={15} />
-                <span>{incomingCounts.weasel}</span>
+          <div ref={forecastRef} style={{ position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 5 }}>
+            <button
+              type="button"
+              className="parchment-panel hl-interactive hl-dusk-scout-btn"
+              onClick={(e) => {
+                blurIfPointer(e);
+                setShowForecastInfo((v) => !v);
+              }}
+              aria-expanded={showForecastInfo}
+              aria-label={`Incoming Dusk wave forecast. ${waveFlavorText}`}
+              title={waveFlavorText}
+            >
+              <span className="hl-hide-mobile" style={{ fontFamily: 'var(--font-hand)', fontSize: 16.5, color: 'var(--ink-soft)' }}>
+                Dusk:
               </span>
-            )}
-            {incomingCounts.stoat > 0 && (
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }} title="Stoat Bruisers">
-                <StoatIcon size={15} />
-                <span>{incomingCounts.stoat}</span>
-              </span>
-            )}
-            {incomingCounts.crow > 0 && (
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }} title="Crow Swoopers">
-                <CrowIcon size={15} />
-                <span>{incomingCounts.crow}</span>
-              </span>
-            )}
-            {incomingCounts.stoat_boss > 0 && (
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, color: '#9c2d30' }} title="The Lantern Thief (Boss)">
-                <StoatIcon size={15} />
-                <BossCrownIcon size={12} />
-                <span>{incomingCounts.stoat_boss}</span>
-              </span>
-            )}
-            {incomingCounts.briarback_boss > 0 && (
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, color: '#9c2d30' }} title="The Pale Stag (Boss)">
-                <StagIcon size={16} />
-                <BossCrownIcon size={12} />
-                <span>{incomingCounts.briarback_boss}</span>
-              </span>
-            )}
-          </div>
+              {(nightTitle || forecastTag) && (
+                <span className="hl-show-mobile hl-scout-title">
+                  {nightTitle ?? forecastTag}
+                </span>
+              )}
+              {incomingCounts.weasel > 0 && (
+                <span className="hl-scout-chip" title="Weasel Runners">
+                  <WeaselIcon size={14} />
+                  <span>{incomingCounts.weasel}</span>
+                </span>
+              )}
+              {incomingCounts.stoat > 0 && (
+                <span className="hl-scout-chip" title="Stoat Bruisers">
+                  <StoatIcon size={14} />
+                  <span>{incomingCounts.stoat}</span>
+                </span>
+              )}
+              {incomingCounts.crow > 0 && (
+                <span className="hl-scout-chip" title="Crow Swoopers">
+                  <CrowIcon size={14} />
+                  <span>{incomingCounts.crow}</span>
+                </span>
+              )}
+              {incomingCounts.stoat_boss > 0 && (
+                <span className="hl-scout-chip" style={{ color: '#9c2d30' }} title="The Lantern Thief (Boss)">
+                  <StoatIcon size={14} />
+                  <BossCrownIcon size={11} />
+                  <span>{incomingCounts.stoat_boss}</span>
+                </span>
+              )}
+              {incomingCounts.briarback_boss > 0 && (
+                <span className="hl-scout-chip" style={{ color: '#9c2d30' }} title="The Pale Stag (Boss)">
+                  <StagIcon size={15} />
+                  <BossCrownIcon size={11} />
+                  <span>{incomingCounts.briarback_boss}</span>
+                </span>
+              )}
+            </button>
 
-          {renderNightRibbon()}
+            {showForecastInfo && (
+              <div className="parchment-panel hl-forecast-popover hl-interactive" role="dialog" aria-label="Dusk Wave Details">
+                {(nightTitle || forecastTag) && (
+                  <div style={{ fontFamily: 'var(--font-display)', fontSize: 12.5, fontWeight: 800, color: bossKind ? '#9c2d30' : 'var(--ink-brown)' }}>
+                    {nightTitle ?? forecastTag}
+                  </div>
+                )}
+                <div style={{ fontSize: 12.5, lineHeight: 1.3, color: 'var(--ink-body)' }}>
+                  {waveFlavorText}
+                </div>
+              </div>
+            )}
+
+            <div className="hl-night-ribbon-wrap hl-hide-mobile">
+              {renderNightRibbon()}
+            </div>
+          </div>
         </div>
       )}
 
       {/* Row 2 (Night): Raiders Remaining + Speed Pill */}
       {isNight && (
-        <>
-          {renderNightRibbon()}
-          <div
-            className="parchment-panel hl-interactive"
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 4,
-              padding: '7px 12px',
-              minWidth: 186,
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-              <span style={{ fontFamily: 'var(--font-display)', fontSize: 11, fontWeight: 700, letterSpacing: '0.03em' }}>
-                RAIDERS
-              </span>
-              <span style={{ fontFamily: 'var(--font-display)', fontSize: 13.5, fontWeight: 800 }}>
-                {enemiesRemaining} / {enemiesTotal}
-              </span>
-            </div>
-            <div
-              style={{
-                width: '100%',
-                height: 6,
-                borderRadius: 2,
-                background: 'rgba(22, 18, 32, 0.42)',
-                border: '1px solid rgba(235, 198, 138, 0.4)',
-                overflow: 'hidden',
-              }}
-            >
+        <div className="hl-night-top-stack">
+          <div className="hl-night-ribbon-wrap">
+            {renderNightRibbon()}
+          </div>
+          <div className="hl-night-controls-row">
+            <div className="parchment-panel hl-interactive hl-raiders-card">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                <span style={{ fontFamily: 'var(--font-display)', fontSize: 10.5, fontWeight: 700, letterSpacing: '0.03em' }}>
+                  RAIDERS
+                </span>
+                <span style={{ fontFamily: 'var(--font-display)', fontSize: 13, fontWeight: 800 }}>
+                  {enemiesRemaining}/{enemiesTotal}
+                </span>
+              </div>
               <div
                 style={{
-                  width: `${raiderPct}%`,
-                  height: '100%',
-                  background: 'linear-gradient(90deg, #6d4785 0%, #c94b4d 100%)',
-                  transition: 'width 0.2s ease',
+                  width: '100%',
+                  height: 5.5,
+                  borderRadius: 2,
+                  background: 'rgba(22, 18, 32, 0.42)',
+                  border: '1px solid rgba(235, 198, 138, 0.4)',
+                  overflow: 'hidden',
                 }}
-              />
+              >
+                <div
+                  style={{
+                    width: `${raiderPct}%`,
+                    height: '100%',
+                    background: 'linear-gradient(90deg, #6d4785 0%, #c94b4d 100%)',
+                    transition: 'width 0.2s ease',
+                  }}
+                />
+              </div>
+            </div>
+
+            <div
+              className="parchment-panel hl-interactive hl-speed-pill"
+              role="group"
+              aria-label="Simulation speed controls"
+            >
+              <button
+                type="button"
+                className={`hl-speed-btn${isPaused ? ' is-active' : ''}`}
+                onClick={(e) => {
+                  blurIfPointer(e);
+                  onTogglePause();
+                }}
+                aria-label={isPaused ? 'Resume game' : 'Pause game'}
+                aria-pressed={isPaused}
+                title="Pause / Resume (P)"
+                style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '4px 7px' }}
+              >
+                {isPaused ? <PlayIcon size={11} /> : <PauseIcon size={11} />}
+              </button>
+              <button
+                type="button"
+                className={`hl-speed-btn${slowActive ? ' is-active' : ''}`}
+                onClick={(e) => {
+                  blurIfPointer(e);
+                  onSetSpeed('slow');
+                }}
+                aria-label="Tactical slow-motion 0.2x speed"
+                aria-pressed={slowActive}
+                title={
+                  slowActive
+                    ? autoSlowMoActive
+                      ? 'Click to deselect squad & leave 0.2x auto slow-mo'
+                      : 'Click to exit 0.2x slow-mo'
+                    : 'Enter 0.2x Tactical Slow-Mo (Space)'
+                }
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}
+              >
+                <span>0.2x</span>
+              </button>
+              <button
+                type="button"
+                className={`hl-speed-btn${speed1Active ? ' is-active' : ''}`}
+                onClick={(e) => {
+                  blurIfPointer(e);
+                  onSetSpeed(1);
+                }}
+                aria-label="Normal 1.0x speed"
+                aria-pressed={speed1Active}
+                title="1.0x speed (resumes time & deselects squad)"
+              >
+                1x
+              </button>
+              <button
+                type="button"
+                className={`hl-speed-btn${speed2Active ? ' is-active' : ''}`}
+                onClick={(e) => {
+                  blurIfPointer(e);
+                  onSetSpeed(2);
+                }}
+                aria-label="Fast 2.0x speed"
+                aria-pressed={speed2Active}
+                title="2.0x speed (resumes time & deselects squad)"
+              >
+                2x
+              </button>
             </div>
           </div>
-
-          <div
-            className="parchment-panel hl-interactive"
-            role="group"
-            aria-label="Simulation speed controls"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 3,
-              padding: '4px 5px',
-              borderRadius: 'var(--radius-slip)',
-            }}
-          >
-            <button
-              type="button"
-              className={`hl-speed-btn${isPaused ? ' is-active' : ''}`}
-              onClick={(e) => {
-                blurIfPointer(e);
-                onTogglePause();
-              }}
-              aria-label={isPaused ? 'Resume game' : 'Pause game'}
-              aria-pressed={isPaused}
-              title="Pause / Resume (P)"
-              style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '4px 7px' }}
-            >
-              {isPaused ? <PlayIcon size={11} /> : <PauseIcon size={11} />}
-            </button>
-            <button
-              type="button"
-              className={`hl-speed-btn${slowActive ? ' is-active' : ''}`}
-              onClick={(e) => {
-                blurIfPointer(e);
-                onSetSpeed('slow');
-              }}
-              aria-label="Tactical slow-motion 0.2x speed"
-              aria-pressed={slowActive}
-              title={
-                slowActive
-                  ? autoSlowMoActive
-                    ? 'Click to deselect squad & leave 0.2x auto slow-mo'
-                    : 'Click to exit 0.2x slow-mo'
-                  : 'Enter 0.2x Tactical Slow-Mo (Space)'
-              }
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}
-            >
-              <span>0.2x</span>
-            </button>
-            <button
-              type="button"
-              className={`hl-speed-btn${speed1Active ? ' is-active' : ''}`}
-              onClick={(e) => {
-                blurIfPointer(e);
-                onSetSpeed(1);
-              }}
-              aria-label="Normal 1.0x speed"
-              aria-pressed={speed1Active}
-              title="1.0x speed (resumes time & deselects squad)"
-            >
-              1.0x
-            </button>
-            <button
-              type="button"
-              className={`hl-speed-btn${speed2Active ? ' is-active' : ''}`}
-              onClick={(e) => {
-                blurIfPointer(e);
-                onSetSpeed(2);
-              }}
-              aria-label="Fast 2.0x speed"
-              aria-pressed={speed2Active}
-              title="2.0x speed (resumes time & deselects squad)"
-            >
-              2.0x
-            </button>
-          </div>
-        </>
+        </div>
       )}
     </div>
   );
@@ -956,6 +970,8 @@ interface SquadStripProps {
   selectedSquadId: string | null;
   availableRecruits: SquadSpecies[];
   recruitCosts: Record<SquadSpecies, number>;
+  placementsLeft: number;
+  maxPlacementsPerDay: number;
   onSelectSquad: (id: string | null) => void;
   onRecruitSquad: (species: SquadSpecies) => void;
 }
@@ -967,39 +983,108 @@ const SquadStrip = React.memo<SquadStripProps>(({
   selectedSquadId,
   availableRecruits,
   recruitCosts,
+  placementsLeft,
+  maxPlacementsPerDay,
   onSelectSquad,
   onRecruitSquad,
-}) => (
-  <div className="hl-dock-left">
-    <div className="hl-squad-dock-row">
-      {isDay && availableRecruits.length > 0 && (
-        <div className="hl-recruit-strip">
-          {availableRecruits.map((species) => {
-            const cost = recruitCosts[species] ?? SQUAD_SPECS[species].recruitCost;
-            const canAfford = berries >= cost;
-            return (
-              <button
-                key={species}
-                type="button"
-                className="storybook-btn hl-interactive hl-recruit-btn"
-                disabled={!canAfford}
-                onClick={(e) => {
-                  blurIfPointer(e);
-                  onRecruitSquad(species);
-                }}
-                aria-label={`Recruit ${SQUAD_SPECS[species].name} for ${cost} berries`}
-                title={`${SQUAD_SPECS[species].name} (${SQUAD_SPECS[species].role}): ${SQUAD_SPECS[species].trait}`}
-              >
-                <span>+ {SQUAD_SPECS[species].name}</span>
-                <BerryIcon size={13} />
-                <span>{cost}</span>
-              </button>
-            );
-          })}
-        </div>
-      )}
+}) => {
+  const [recruitOpen, setRecruitOpen] = useState(false);
+  const recruitMenuRef = useRef<HTMLDivElement | null>(null);
 
-      <div className="hl-squad-tray hl-interactive">
+  useEffect(() => {
+    if (!recruitOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (recruitMenuRef.current && !recruitMenuRef.current.contains(e.target as Node)) {
+        setRecruitOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setRecruitOpen(false);
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [recruitOpen]);
+
+  useEffect(() => {
+    if (!isDay || availableRecruits.length === 0) {
+      setRecruitOpen(false);
+    }
+  }, [isDay, availableRecruits.length]);
+
+  const anyAffordableRecruit = availableRecruits.some(
+    (sp) => berries >= (recruitCosts[sp] ?? SQUAD_SPECS[sp].recruitCost),
+  );
+
+  return (
+    <div className="hl-dock-left">
+      <div className="hl-squad-dock-row">
+        {isDay && availableRecruits.length > 0 && (
+          <div className="hl-recruit-strip hl-hide-mobile">
+            {availableRecruits.map((species) => {
+              const cost = recruitCosts[species] ?? SQUAD_SPECS[species].recruitCost;
+              const canAfford = berries >= cost;
+              return (
+                <button
+                  key={species}
+                  type="button"
+                  className="storybook-btn hl-interactive hl-recruit-btn"
+                  disabled={!canAfford}
+                  onClick={(e) => {
+                    blurIfPointer(e);
+                    onRecruitSquad(species);
+                  }}
+                  aria-label={`Recruit ${SQUAD_SPECS[species].name} for ${cost} berries`}
+                  title={`${SQUAD_SPECS[species].name} (${SQUAD_SPECS[species].role}): ${SQUAD_SPECS[species].trait}`}
+                >
+                  <span>+ {SQUAD_SPECS[species].name}</span>
+                  <BerryIcon size={13} />
+                  <span>{cost}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        <div className="hl-squad-tray-wrap" ref={recruitMenuRef}>
+          {isDay && recruitOpen && availableRecruits.length > 0 && (
+            <div className="parchment-panel hl-recruit-popover hl-interactive" role="dialog" aria-label="Recruit a squad">
+              {availableRecruits.map((species) => {
+                const cost = recruitCosts[species] ?? SQUAD_SPECS[species].recruitCost;
+                const canAfford = berries >= cost;
+                const spec = SQUAD_SPECS[species];
+                return (
+                  <button
+                    key={species}
+                    type="button"
+                    className="storybook-btn hl-recruit-popover-item"
+                    disabled={!canAfford}
+                    onClick={(e) => {
+                      blurIfPointer(e);
+                      onRecruitSquad(species);
+                      setRecruitOpen(false);
+                    }}
+                    aria-label={`Recruit ${spec.name} for ${cost} berries`}
+                  >
+                    <SquadPortrait species={species} size={34} />
+                    <div className="hl-recruit-popover-meta">
+                      <strong>{spec.name}</strong>
+                      <span>{spec.role}</span>
+                    </div>
+                    <span className="hl-recruit-popover-cost">
+                      <BerryIcon size={12} />
+                      {cost}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          <div className="hl-squad-tray hl-interactive">
       {squads.map((squad, idx) => {
         const isSelected = squad.id === selectedSquadId;
         const hpPct = Math.max(0, Math.min(100, (squad.hp / Math.max(1, squad.maxHp)) * 100));
@@ -1063,6 +1148,47 @@ const SquadStrip = React.memo<SquadStripProps>(({
               size={44}
             />
 
+            {/* Mobile-only circular HP ring & ability status dot */}
+            <svg
+              className="hl-squad-mobile-ring"
+              viewBox="0 0 52 52"
+              aria-hidden="true"
+            >
+              <circle
+                cx="26"
+                cy="26"
+                r="23.5"
+                fill="none"
+                stroke="rgba(52, 36, 27, 0.22)"
+                strokeWidth="3.2"
+              />
+              {!squad.isKnockedOut && (
+                <circle
+                  cx="26"
+                  cy="26"
+                  r="23.5"
+                  fill="none"
+                  stroke={
+                    hpPct > 55
+                      ? '#6e8f48'
+                      : hpPct > 28
+                        ? '#e3a13b'
+                        : '#b84244'
+                  }
+                  strokeWidth="3.2"
+                  strokeLinecap="round"
+                  strokeDasharray={`${2 * Math.PI * 23.5}`}
+                  strokeDashoffset={`${2 * Math.PI * 23.5 * (1 - hpPct / 100)}`}
+                  transform="rotate(-90 26 26)"
+                />
+              )}
+            </svg>
+            <span
+              className="hl-squad-mobile-dot"
+              style={{ background: status.bg }}
+              aria-hidden="true"
+            />
+
             <span className="hl-squad-name">
               {squad.name}
             </span>
@@ -1106,15 +1232,55 @@ const SquadStrip = React.memo<SquadStripProps>(({
           </button>
         );
       })}
+            {isDay && availableRecruits.length > 0 && (
+              <button
+                type="button"
+                className={`storybook-btn hl-show-mobile hl-recruit-fab${anyAffordableRecruit ? ' is-affordable' : ''}`}
+                onClick={(e) => {
+                  blurIfPointer(e);
+                  setRecruitOpen((v) => !v);
+                }}
+                aria-expanded={recruitOpen}
+                aria-label="Recruit new squad"
+                title="Recruit new squad"
+              >
+                +
+              </button>
+            )}
+          </div>
+        </div>
+
+        {isDay && (
+          <div
+            className="hl-placement-pips hl-show-mobile hl-interactive hl-mobile-pips"
+            role="status"
+            aria-label={`Cards left to play today: ${placementsLeft} of ${Math.max(maxPlacementsPerDay, placementsLeft)}`}
+          >
+            <span className="hl-placement-label">
+              {placementsLeft > 0 ? `${placementsLeft} left` : 'Done'}
+            </span>
+            <span className="hl-pips-row" aria-hidden="true">
+              {Array.from({
+                length: Math.max(maxPlacementsPerDay, placementsLeft),
+              }).map((_, i) => (
+                <span
+                  key={i}
+                  className={`hl-pip${i < placementsLeft ? ' is-lit' : ''}`}
+                />
+              ))}
+            </span>
+          </div>
+        )}
       </div>
     </div>
-  </div>
-));
+  );
+});
 
 interface BottomCenterProps {
   snapshot: HudSnapshot;
   selectedSquad: SquadState | null;
   onSelectCard: (uid: string | null) => void;
+  onSelectSquad: (id: string | null) => void;
   onReroll: () => void;
   onBuyExtraTile: () => void;
   onOfferFeast?: () => void;
@@ -1128,6 +1294,7 @@ const BottomCenterDeck = React.memo<BottomCenterProps>(({
   snapshot,
   selectedSquad,
   onSelectCard,
+  onSelectSquad,
   onReroll,
   onBuyExtraTile,
   onOfferFeast,
@@ -1168,13 +1335,50 @@ const BottomCenterDeck = React.memo<BottomCenterProps>(({
     ? (snapshot.squadUpgradeCosts?.[selectedSquad.id] ?? snapshot.upgradeCost)
     : snapshot.upgradeCost;
 
+  const selectedCard = useMemo(
+    () => snapshot.hand.find((c) => c.uid === snapshot.selectedCardUid) ?? null,
+    [snapshot.hand, snapshot.selectedCardUid],
+  );
+
   return (
     <div className="hl-dock-center">
       {isDay && (
         <>
+          {selectedCard && (
+            <div className="parchment-panel hl-selected-card-strip hl-interactive" role="region" aria-label="Selected card details">
+              <div className="hl-selected-card-info">
+                <div className="hl-selected-card-head">
+                  <span className="hl-selected-card-name">{selectedCard.name}</span>
+                  <span className={`hl-tile-type hl-tile-type--${TILE_CARD_COPY[selectedCard.tileId].typeClass}`}>
+                    {TILE_CARD_COPY[selectedCard.tileId].typeLabel}
+                  </span>
+                  {selectedCard.cost > 0 ? (
+                    <span className="hl-selected-card-cost">
+                      <BerryIcon size={11} /> {selectedCard.cost}
+                    </span>
+                  ) : (
+                    <span className="hl-selected-card-cost is-free">Free</span>
+                  )}
+                </div>
+                <TileCardEffects tileId={selectedCard.tileId} className="hl-selected-card-effects" />
+              </div>
+              <button
+                type="button"
+                className="storybook-btn hl-selected-card-cancel"
+                onClick={(e) => {
+                  blurIfPointer(e);
+                  onSelectCard(null);
+                }}
+                aria-label="Cancel card selection"
+              >
+                ✕
+              </button>
+            </div>
+          )}
+
           <div className="hl-center-top-chips" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
             <div
-              className="hl-placement-pips hl-interactive"
+              className="hl-placement-pips hl-interactive hl-hide-mobile"
               role="status"
               aria-label={`Cards left to play today: ${snapshot.placementsLeft} of ${Math.max(snapshot.maxPlacementsPerDay, snapshot.placementsLeft)}`}
               title={`${snapshot.placementsLeft} of ${Math.max(snapshot.maxPlacementsPerDay, snapshot.placementsLeft)} card plays left today`}
@@ -1235,6 +1439,7 @@ const BottomCenterDeck = React.memo<BottomCenterProps>(({
             )}
           </div>
 
+          {!selectedCard && (
           <div className="hl-show-mobile hl-day-actions" style={{ display: 'none' }}>
             <button
               type="button"
@@ -1320,6 +1525,7 @@ const BottomCenterDeck = React.memo<BottomCenterProps>(({
               </button>
             )}
           </div>
+          )}
 
           <div className="hl-card-tray">
             <div className="hl-hand-row">
@@ -1486,44 +1692,61 @@ const BottomCenterDeck = React.memo<BottomCenterProps>(({
 
         return (
           <div className="parchment-panel hl-interactive hl-night-command">
-            <SquadPortrait
-              species={selectedSquad.species}
-              knockedOut={selectedSquad.isKnockedOut}
-              active={true}
-              size={50}
-            />
+            <div className="hl-night-cmd-head">
+              <SquadPortrait
+                species={selectedSquad.species}
+                knockedOut={selectedSquad.isKnockedOut}
+                active={true}
+                size={46}
+              />
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 106 }}>
-              <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
-                <span style={{ fontFamily: 'var(--font-display)', fontSize: 15, fontWeight: 800 }}>
-                  {selectedSquad.name}
+              <div className="hl-night-cmd-info">
+                <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, flexWrap: 'wrap' }}>
+                  <span style={{ fontFamily: 'var(--font-display)', fontSize: 15, fontWeight: 800 }}>
+                    {selectedSquad.name}
+                  </span>
+                  <span style={{ fontSize: 11.5, fontWeight: 700, opacity: 0.78 }}>
+                    Lv.{selectedSquad.level}
+                  </span>
+                  <span className="hl-night-cmd-sub hl-show-mobile" style={{ fontSize: 11.5, fontWeight: 600, color: '#6B5D58', marginLeft: 'auto' }}>
+                    HP {Math.ceil(selectedSquad.hp)}/{selectedSquad.maxHp}
+                  </span>
+                </div>
+                <span className="hl-night-cmd-sub hl-hide-mobile" style={{ fontSize: 12.5, fontWeight: 600, color: '#6B5D58' }}>
+                  HP {Math.ceil(selectedSquad.hp)} / {selectedSquad.maxHp}
                 </span>
-                <span style={{ fontSize: 11.5, fontWeight: 700, opacity: 0.78 }}>
-                  Lv.{selectedSquad.level}
-                </span>
+                {isArmed ? (
+                  <>
+                    <span className="hl-only-pointer" style={{ fontSize: 11.5, fontWeight: 700, color: '#f0b264' }}>
+                      Target: L-Click · Cancel: R-Click
+                    </span>
+                    <span className="hl-only-touch" style={{ fontSize: 11.5, fontWeight: 700, color: '#f0b264' }}>
+                      Tap tile to cast
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <span className="hl-only-pointer" style={{ fontSize: 11.5, fontWeight: 700, color: '#9cd2c0' }}>
+                      Move: L-Click Tile
+                    </span>
+                    <span className="hl-only-touch" style={{ fontSize: 11.5, fontWeight: 700, color: '#9cd2c0' }}>
+                      Tap tile to move
+                    </span>
+                  </>
+                )}
               </div>
-              <span className="hl-night-cmd-sub" style={{ fontSize: 13, fontWeight: 600, color: '#6B5D58' }}>
-                HP {Math.ceil(selectedSquad.hp)} / {selectedSquad.maxHp}
-              </span>
-              {isArmed ? (
-                <>
-                  <span className="hl-only-pointer" style={{ fontSize: 11.5, fontWeight: 700, color: '#f0b264' }}>
-                    Target: L-Click · Cancel: R-Click
-                  </span>
-                  <span className="hl-only-touch" style={{ fontSize: 11.5, fontWeight: 700, color: '#f0b264' }}>
-                    Tap tile to cast
-                  </span>
-                </>
-              ) : (
-                <>
-                  <span className="hl-only-pointer" style={{ fontSize: 11.5, fontWeight: 700, color: '#9cd2c0' }}>
-                    Move: L-Click Tile
-                  </span>
-                  <span className="hl-only-touch" style={{ fontSize: 11.5, fontWeight: 700, color: '#9cd2c0' }}>
-                    Tap tile to move
-                  </span>
-                </>
-              )}
+
+              <button
+                type="button"
+                className="storybook-btn hl-show-mobile hl-selected-card-cancel"
+                onClick={(e) => {
+                  blurIfPointer(e);
+                  onSelectSquad(null);
+                }}
+                aria-label="Close squad command and exit slow-mo"
+              >
+                ✕
+              </button>
             </div>
 
             <div
@@ -1536,7 +1759,7 @@ const BottomCenterDeck = React.memo<BottomCenterProps>(({
               }}
             />
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: 1, minWidth: 0 }}>
+            <div className="hl-night-cmd-ability">
               <button
                 type="button"
                 className={`storybook-btn storybook-btn--amber hl-ability-btn${isArmed ? ' is-armed' : ''}`}
@@ -1640,7 +1863,8 @@ const BottomCenterDeck = React.memo<BottomCenterProps>(({
 
       {isNight && !selectedSquad && (
         <div className="hl-night-whisper">
-          Select a squad (1–4) for 0.2x Slow-Mo
+          <span className="hl-only-pointer">Select a squad (1–4) for 0.2x Slow-Mo</span>
+          <span className="hl-only-touch">Tap a squad for 0.2x Slow-Mo</span>
         </div>
       )}
     </div>
@@ -1998,6 +2222,8 @@ export const Hud: React.FC<HudProps> = ({
           selectedSquadId={snapshot.selectedSquadId}
           availableRecruits={snapshot.availableRecruits}
           recruitCosts={snapshot.recruitCosts}
+          placementsLeft={snapshot.placementsLeft}
+          maxPlacementsPerDay={snapshot.maxPlacementsPerDay}
           onSelectSquad={onSelectSquad}
           onRecruitSquad={onRecruitSquad}
         />
@@ -2006,6 +2232,7 @@ export const Hud: React.FC<HudProps> = ({
           snapshot={snapshot}
           selectedSquad={selectedSquad}
           onSelectCard={onSelectCard}
+          onSelectSquad={onSelectSquad}
           onReroll={onReroll}
           onBuyExtraTile={onBuyExtraTile}
           onOfferFeast={onOfferFeast}

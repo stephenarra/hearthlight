@@ -210,7 +210,7 @@ export const JournalModal: React.FC<JournalModalProps> = ({
             onClick={onClose}
             aria-label="Close Field Guide"
             autoFocus
-            style={{ width: 38, height: 38, fontSize: 16 }}
+            style={{ fontSize: 16 }}
           >
             ✕
           </button>
@@ -229,7 +229,13 @@ export const JournalModal: React.FC<JournalModalProps> = ({
                 className={`hl-fg-tab${active ? ' is-active' : ''}`}
                 onClick={() => setTab(t.id)}
               >
-                {t.label}
+                {t.id === 'boons' ? (
+                  <>
+                    Boons<span className="hl-hide-mobile"> &amp; Synergies</span>
+                  </>
+                ) : (
+                  t.label
+                )}
               </button>
             );
           })}

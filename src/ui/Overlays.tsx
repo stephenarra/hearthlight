@@ -345,10 +345,9 @@ export const Overlays: React.FC<OverlaysProps> = ({
         }}
       >
           <div
-            className="parchment-panel hl-journal-card"
+            className="parchment-panel hl-journal-card hl-dawn-card"
             style={{
               width: mustPickBoon ? 'min(660px, 95vw)' : 'min(450px, 94vw)',
-              padding: '22px 24px 22px',
               display: 'flex',
               flexDirection: 'column',
               gap: 13,

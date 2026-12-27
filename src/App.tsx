@@ -623,6 +623,13 @@ export function App() {
   const isNight = snapshot?.phase === 'NIGHT_PHASE';
   const isSlowMo = Boolean(snapshot?.isSlowMo);
 
+  useEffect(() => {
+    const meta = document.getElementById('theme-color-meta');
+    if (meta) {
+      meta.setAttribute('content', isNight ? '#262135' : '#F3ECE0');
+    }
+  }, [isNight]);
+
   return (
     <div className="app-root">
       <div

@@ -1001,10 +1001,19 @@ export interface BoonIconProps extends SmallIconProps {
   boonId: BoonId;
 }
 
-const BOON_WATERCOLOR_ART: Partial<Record<BoonId, string>> = {
+const BOON_WATERCOLOR_ART: Record<BoonId, string> = {
+  braided_wick: '/art/boons/braided_wick.jpg',
   stained_glass: '/art/boons/stained_glass.jpg',
+  briar_apiaries: '/art/boons/briar_apiaries.jpg',
+  river_current: '/art/boons/river_current.jpg',
+  twin_bellringers: '/art/boons/twin_bellringers.jpg',
+  hearth_embers: '/art/boons/hearth_embers.jpg',
+  briar_blood: '/art/boons/briar_blood.jpg',
   crows_tithe: '/art/boons/crows_tithe.jpg',
   gilded_feast: '/art/boons/gilded_feast.jpg',
+  long_ember: '/art/boons/long_ember.jpg',
+  wayfarers_bell: '/art/boons/wayfarers_bell.jpg',
+  starlit_spire: '/art/boons/starlit_spire.jpg',
 };
 
 export interface BoonCardArtProps {
