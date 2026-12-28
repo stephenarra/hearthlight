@@ -8,6 +8,7 @@ import {
   PATROL_LEASH_RADIUS,
   SEASON_THEMES,
   TETHER_RANGE,
+  TILE_SIZE,
   gridToWorld,
   isInBounds,
   worldToGrid,
@@ -36,6 +37,7 @@ import { createHearthlightEnvMaps, type HearthlightEnvMaps } from './envMap';
 import { LIGHTMAP_WORLD_HALF, LightMapField } from './lightmap';
 import { PostProcessPipeline } from './PostProcessPipeline';
 import { ShadowMapPass } from './ShadowMapPass';
+import { HEARTH_PROP_OFFSET, bridgeDeckHeight, getSquadStandingPoint, getStructureGathering, structureClearance } from './villageLayout';
 import {
   buildDioramaBase,
   buildTileMesh,
@@ -51,6 +53,7 @@ import {
   updateEnemyVisual,
   updateSquadVisual,
   type CritterVisual,
+  type SquadVisual,
 } from './meshes/unitMeshes';
 import {
   applySeasonThemeToUniforms,
@@ -100,6 +103,7 @@ interface TileCacheEntry {
   visual: BuiltTileVisual;
   placedAtTime: number;
   baseY: number;
+  smokeAnchor?: THREE.Vector3;
 }
 
 const DAY_BG = new THREE.Color('#F3ECE0');
@@ -144,7 +148,7 @@ export class DioramaEngine {
   private effects: EffectsManager;
 
   private tileCache = new Map<string, TileCacheEntry>();
-  private squadVisuals = new Map<string, CritterVisual>();
+  private squadVisuals = new Map<string, SquadVisual>();
   private enemyVisuals = new Map<string, CritterVisual>();
   private currentSeed = -1;
   private hearthSmokeAnchor: THREE.Vector3 | null = null;
@@ -179,6 +183,10 @@ export class DioramaEngine {
 
   // Raycasting
   private raycaster = new THREE.Raycaster();
+  private squadSightRay = new THREE.Raycaster();
+  private squadSightTarget = new THREE.Vector3();
+  private squadSightHits: THREE.Intersection[] = [];
+  private nextSquadSightCheck = 0;
   private pointerNdc = new THREE.Vector2();
   private groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.1);
   private tempBg = new THREE.Color();
@@ -373,6 +381,7 @@ export class DioramaEngine {
 
   private rebuildWorld(): void {
     this.currentSeed = this.sim.seed;
+    this.nextSquadSightCheck = 0;
 
     // Clear base
     if (this.dioramaBase) {
@@ -430,6 +439,10 @@ export class DioramaEngine {
           if (entry) {
             this.tileGroup.remove(entry.visual.group);
             disposeObject3D(entry.visual.group);
+            const smokeAnchor = entry.smokeAnchor;
+            if (smokeAnchor) {
+              this.cottageSmokeAnchors = this.cottageSmokeAnchors.filter((anchor) => anchor !== smokeAnchor);
+            }
           }
           const visual = buildTileMesh(this.sharedUniforms, tile, lm, grid);
           const world = gridToWorld(x, y);
@@ -447,20 +460,13 @@ export class DioramaEngine {
           if (tile.tileId === 'hearth' && visual.animRefs.smokeAnchor) {
             const topY = Math.max(0.08, tile.elevation || 0.12);
             this.hearthSmokeAnchor = new THREE.Vector3(
-              world.x + visual.animRefs.smokeAnchor.x,
+              world.x + HEARTH_PROP_OFFSET.x + visual.animRefs.smokeAnchor.x,
               topY + visual.animRefs.smokeAnchor.y,
-              world.z + visual.animRefs.smokeAnchor.z
+              world.z + HEARTH_PROP_OFFSET.z + visual.animRefs.smokeAnchor.z
             );
-          } else if (tile.tileId === 'cottage') {
-            const topY = Math.max(0.08, tile.elevation || 0.12);
-            const anchorLocal = visual.animRefs.smokeAnchor;
-            this.cottageSmokeAnchors.push(
-              new THREE.Vector3(
-                world.x + (anchorLocal ? anchorLocal.x : 0.14),
-                topY + (anchorLocal ? anchorLocal.y : 0.72),
-                world.z + (anchorLocal ? anchorLocal.z : -0.1)
-              )
-            );
+          } else if (visual.animRefs.cottageSmokeAnchor) {
+            entry.smokeAnchor = new THREE.Vector3();
+            this.cottageSmokeAnchors.push(entry.smokeAnchor);
           }
         }
 
@@ -477,6 +483,10 @@ export class DioramaEngine {
         }
 
         updateTileVisualState(entry.visual, tile, lm, time, this.sim.nightFactor);
+        const { cottageProp, cottageSmokeAnchor } = entry.visual.animRefs;
+        if (entry.smokeAnchor && cottageProp && cottageSmokeAnchor) {
+          cottageProp.localToWorld(entry.smokeAnchor.copy(cottageSmokeAnchor));
+        }
       }
     }
   }
@@ -492,30 +502,91 @@ export class DioramaEngine {
 
   private syncSquads(time: number, dt: number): void {
     const activeIds = new Set<string>();
+    const reserved: Array<{ x: number; z: number }> = [];
+    const restingCritters: Array<{ x: number; z: number }> = [];
+    const bridgeOccupants = new Map<TileNode, number>();
+    const grid = this.sim.grid;
     for (const squad of this.sim.squads) {
       activeIds.add(squad.id);
       let vis = this.squadVisuals.get(squad.id);
+      const isNew = !vis;
       if (!vis) {
         vis = buildSquadVisual(this.sharedUniforms, squad);
         this.squadVisuals.set(squad.id, vis);
         this.unitGroup.add(vis.group);
       }
-      const w = gridToWorld(squad.pos.x, squad.pos.y);
-      const y = this.getElevationAtContinuous(squad.pos.x, squad.pos.y);
-      vis.group.position.set(w.x, y, w.z);
 
+      const w = gridToWorld(squad.pos.x, squad.pos.y);
       const gx = Math.max(0, Math.min(GRID_SIZE - 1, Math.round(squad.pos.x)));
       const gy = Math.max(0, Math.min(GRID_SIZE - 1, Math.round(squad.pos.y)));
-      const terrain = this.sim.grid[gy][gx].terrain;
+      const tile = grid[gy][gx];
+      const hasStructure = structureClearance(tile) > 0 && tile.terrain !== 'creek';
+      const gathering = hasStructure && squad.path.length === 0
+        ? getStructureGathering(grid, tile, restingCritters)
+        : undefined;
+      let standing = gathering?.center ?? getSquadStandingPoint(grid, squad.pos, reserved);
+      let bridge: { rotation: number; along: number } | undefined;
+      if (tile.tileId === 'bridge') {
+        const center = gridToWorld(gx, gy);
+        const rotation = getBridgeRotationY(gx, gy, grid);
+        const dx = Math.cos(rotation);
+        const dz = -Math.sin(rotation);
+        const count = bridgeOccupants.get(tile) ?? 0;
+        bridgeOccupants.set(tile, count + 1);
+        const along = THREE.MathUtils.clamp((w.x - center.x) * dx + (w.z - center.z) * dz, -0.49, 0.49);
+        const across = count === 0 ? 0 : (count % 2 === 1 ? 0.17 : -0.17);
+        const shift = count > 2 ? (count % 2 === 1 ? 0.23 : -0.23) : 0;
+        bridge = { rotation, along: THREE.MathUtils.clamp(along + shift, -0.49, 0.49) };
+        standing = {
+          x: center.x + dx * bridge.along - dz * across,
+          z: center.z + dz * bridge.along + dx * across,
+        };
+      }
+
+      reserved.push(standing);
+      if (gathering) restingCritters.push(...gathering.members);
+      else restingCritters.push(standing);
+      const visualX = squad.pos.x + (standing.x - w.x) / TILE_SIZE;
+      const visualY = squad.pos.y + (standing.z - w.z) / TILE_SIZE;
+      const y = bridge ? 0.03 + bridgeDeckHeight(bridge.along) : this.getElevationAtContinuous(visualX, visualY);
+      const amount = isNew ? 1 : 1 - Math.exp(-18 * Math.min(dt, 0.1));
+      vis.standingOffset.x = THREE.MathUtils.lerp(vis.standingOffset.x, standing.x - w.x, amount);
+      vis.standingOffset.y = THREE.MathUtils.lerp(vis.standingOffset.y, standing.z - w.z, amount);
+      vis.group.position.set(
+        w.x + vis.standingOffset.x,
+        isNew ? y : THREE.MathUtils.lerp(vis.group.position.y, y, amount),
+        w.z + vis.standingOffset.y
+      );
+
+      const isSelected = squad.id === this.sim.selectedSquadId;
+      const renderedTile = worldToGrid(vis.group.position.x, vis.group.position.z);
+      const currentTile = squad.currentTile;
+      const showTileMarker = isSelected && !squad.isKnockedOut &&
+        (hasStructure || renderedTile.x !== currentTile.x || renderedTile.y !== currentTile.y);
+
       updateSquadVisual(
         vis,
         squad,
-        terrain,
+        tile.tileId === 'bridge' ? 'village' : tile.terrain,
         time,
-        squad.id === this.sim.selectedSquadId,
+        isSelected,
         dt,
-        this.sim.nightFactor
+        this.sim.nightFactor,
+        bridge,
+        gathering,
+        this.sim.phase === 'DAY_PHASE',
+        tile.terrain !== 'creek' && !hasStructure,
+        showTileMarker,
       );
+
+      vis.tileMarker.visible = showTileMarker;
+      if (showTileMarker) {
+        const tileCenter = gridToWorld(currentTile.x, currentTile.y);
+        const ground = this.getElevationAtContinuous(currentTile.x, currentTile.y);
+        vis.tileMarker.position.set(tileCenter.x, ground + 0.05, tileCenter.z);
+        vis.group.worldToLocal(vis.tileMarker.position);
+        vis.tileMarker.rotation.y = -vis.group.rotation.y;
+      }
     }
 
     for (const [id, vis] of this.squadVisuals.entries()) {
@@ -527,7 +598,70 @@ export class DioramaEngine {
     }
   }
 
-  private syncEnemies(time: number): void {
+  /** Reserve the rally mark for squads whose critters are hidden by scenery. */
+  private updateSquadRallyMarks(time: number, dt: number): void {
+    const sample = time >= this.nextSquadSightCheck;
+    if (sample) this.nextSquadSightCheck = time + 0.1;
+
+    for (const squad of this.sim.squads) {
+      const visual = this.squadVisuals.get(squad.id);
+      if (!visual) continue;
+      const mark = visual.rallyMark;
+      if (squad.isKnockedOut) {
+        mark.visible = false;
+        mark.material.opacity = 0;
+        continue;
+      }
+
+      if (sample) {
+        mark.userData.behindScenery = this.isSquadBehindScenery(visual);
+      }
+      const opacity = mark.userData.behindScenery ? 0.9 : 0;
+      mark.material.opacity = THREE.MathUtils.damp(mark.material.opacity, opacity, 17, dt);
+      mark.visible = mark.material.opacity > 0.035;
+    }
+  }
+
+  private isSquadBehindScenery(visual: SquadVisual): boolean {
+    const { x, y } = worldToGrid(visual.group.position.x, visual.group.position.z);
+    const blockers: THREE.Mesh[] = [];
+    for (let gy = Math.max(0, y - 3); gy <= Math.min(GRID_SIZE - 1, y + 3); gy++) {
+      for (let gx = Math.max(0, x - 3); gx <= Math.min(GRID_SIZE - 1, x + 3); gx++) {
+        const tile = this.sim.grid[gy][gx];
+        if (structureClearance(tile) === 0) continue;
+        const prop = this.tileCache.get(`${gx},${gy}`)?.visual.animRefs.hitGroup;
+        if (!prop) continue;
+        prop.updateWorldMatrix(true, true);
+        prop.traverseVisible((object) => {
+          if (!(object instanceof THREE.Mesh) || object.name === 'ink_outline') return;
+          const material = object.material;
+          if (!Array.isArray(material) && material.visible && !material.transparent) {
+            blockers.push(object);
+          }
+        });
+      }
+    }
+    if (blockers.length === 0) return false;
+
+    const raycaster = this.squadSightRay;
+    const direction = this.squadSightTarget;
+    const hits = this.squadSightHits;
+    let hidden = 0;
+    for (const critter of visual.critterNodes) {
+      // Aim between the shoulders and head so a fence obscuring only their
+      // feet doesn't put a marker over an otherwise readable squad.
+      critter.localToWorld(direction.set(0, 0.32, 0));
+      direction.sub(this.camera.position);
+      raycaster.far = direction.length() - 0.02;
+      raycaster.set(this.camera.position, direction.normalize());
+      hits.length = 0;
+      raycaster.intersectObjects(blockers, false, hits);
+      if (hits.length > 0) hidden++;
+    }
+    return hidden > visual.critterNodes.length / 2;
+  }
+
+  private syncEnemies(time: number, dt: number): void {
     const activeIds = new Set<string>();
     for (const enemy of this.sim.enemies) {
       activeIds.add(enemy.id);
@@ -540,7 +674,7 @@ export class DioramaEngine {
       const w = gridToWorld(enemy.pos.x, enemy.pos.y);
       const y = this.getElevationAtContinuous(enemy.pos.x, enemy.pos.y);
       vis.group.position.set(w.x, y, w.z);
-      updateEnemyVisual(vis, enemy, time);
+      updateEnemyVisual(vis, enemy, time, dt);
     }
 
     for (const [id, vis] of this.enemyVisuals.entries()) {
@@ -765,7 +899,7 @@ export class DioramaEngine {
     // Sync world visuals
     this.syncTiles(this.elapsedTime);
     this.syncSquads(this.elapsedTime, realDt);
-    this.syncEnemies(this.elapsedTime);
+    this.syncEnemies(this.elapsedTime, realDt);
 
     const selectedCard = this.sim.hand.find((c) => c.uid === this.sim.selectedCardUid) ?? null;
 
@@ -916,6 +1050,7 @@ export class DioramaEngine {
     );
 
     this.updateCameraTransform(this.elapsedTime);
+    this.updateSquadRallyMarks(this.elapsedTime, realDt);
     if (!this.contextLost) {
       // Smoothly shift key directional light angle from golden-hour sun to moonlit sky
       this.tempKeyLightDir
@@ -1026,7 +1161,8 @@ export class DioramaEngine {
         let bestDist = 0.65;
         for (const sq of this.sim.squads) {
           if (sq.isKnockedOut) continue;
-          const sw = gridToWorld(sq.pos.x, sq.pos.y);
+          const sw = this.squadVisuals.get(sq.id)?.group.position;
+          if (!sw) continue;
           const d = Math.hypot(this.tempIntersect.x - sw.x, this.tempIntersect.z - sw.z);
           if (d <= bestDist) {
             bestDist = d;

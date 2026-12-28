@@ -3,27 +3,31 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import './index.css';
 
-const demoParam =
-  typeof window !== 'undefined'
-    ? new URLSearchParams(window.location.search).get('demo')
-    : null;
+const params =
+  typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+const demoParam = params?.get('demo') ?? null;
+const assetParam = params?.get('asset') ?? null;
+const lineupParam = params?.get('lineup') ?? null;
 
-const CottagePreview = lazy(() =>
-  import('./demo/CottagePreview').then((m) => ({ default: m.CottagePreview }))
-);
-const BadgerPreview = lazy(() =>
-  import('./demo/BadgerPreview').then((m) => ({ default: m.BadgerPreview }))
+const isStudio =
+  demoParam === 'studio' ||
+  demoParam === 'preview' ||
+  demoParam === 'cottage' ||
+  demoParam === 'badger';
+
+const initialStudioAsset =
+  assetParam ??
+  (demoParam === 'cottage' ? 'cottage' : demoParam === 'badger' ? 'badger' : null);
+
+const AssetStudio = lazy(() =>
+  import('./demo/AssetStudio').then((m) => ({ default: m.AssetStudio }))
 );
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    {demoParam === 'cottage' ? (
+    {isStudio ? (
       <Suspense fallback={null}>
-        <CottagePreview />
-      </Suspense>
-    ) : demoParam === 'badger' ? (
-      <Suspense fallback={null}>
-        <BadgerPreview />
+        <AssetStudio initialAsset={initialStudioAsset} initialLineup={lineupParam} />
       </Suspense>
     ) : (
       <App />

@@ -9,7 +9,9 @@ import {
   gridToWorld,
   isInBounds,
 } from '../../game/constants';
-import type { LandmarkNode, TileNode } from '../../game/types';
+import type { GridPos, LandmarkNode, TileNode } from '../../game/types';
+import { BRIDGE_HALF_LENGTH, HEARTH_PROP_OFFSET, bridgeDeckHeight, getCottagePlacement, getVillageFootpaths } from '../villageLayout';
+import { traceWaterLayout, type CreekPath } from '../waterLayout';
 import { attachGlbAsset, getCachedSockets } from './glbLoader';
 import {
   addInkOutline,
@@ -46,6 +48,7 @@ export interface BuiltTileAnimRefs {
   litOverlay?: THREE.Object3D;
   smokeAnchor?: THREE.Vector3;
   cottageSmokeAnchor?: THREE.Vector3;
+  cottageProp?: THREE.Group;
   waterMat?: THREE.ShaderMaterial;
   glowHalos?: THREE.Sprite[];
   hearthGlowHalo?: THREE.Sprite;
@@ -71,7 +74,7 @@ let cachedFernClusterTex: THREE.CanvasTexture | null = null;
 let cachedOchreWashTex: THREE.CanvasTexture | null = null;
 const creekEdgeMaskCache = new Map<string, THREE.CanvasTexture>();
 let lastBuildGrid: TileNode[][] | null = null;
-let lastCreekRibbonSamples: CreekSplineSample[] = [];
+const creekSamplesByGrid = new WeakMap<TileNode[][], Map<TileNode, CreekSplineSample[]>>();
 
 interface CreekSplineSample {
   x: number;
@@ -1862,66 +1865,17 @@ function creekWidthWobble(arcLen: number, seed: number): number {
   );
 }
 
-/**
- * Trace the orthogonally connected creek ribbon on `grid`, extend both outer ends gracefully
- * into the unlit parchment hills, round sharp 90° grid corners with weighted Laplacian smoothing
- * (pinning bridge tile centers so bridges always span dead-center across the stream), and sample
- * a smooth centripetal Catmull-Rom spline with continuous arc length, tangents, normals & widths.
- */
-function buildCreekSplineSamples(grid: TileNode[][]): CreekSplineSample[] {
-  const creekCells = new Map<string, { x: number; y: number }>();
-  const bridgeKeys = new Set<string>();
-  const watermillCells: Array<{ x: number; y: number }> = [];
-
-  for (let gy = 0; gy < GRID_SIZE; gy++) {
-    for (let gx = 0; gx < GRID_SIZE; gx++) {
-      const tile = grid[gy]?.[gx];
-      if (!tile) continue;
-      if (tile.terrain === 'creek') {
-        const k = `${gx},${gy}`;
-        creekCells.set(k, { x: gx, y: gy });
-        if (tile.tileId === 'bridge') bridgeKeys.add(k);
-      } else if (tile.landmarkId === 'abandoned_watermill') {
-        watermillCells.push({ x: gx, y: gy });
-      }
-    }
-  }
-  if (creekCells.size === 0) return [];
-
-  const getNeighbors = (x: number, y: number): Array<{ x: number; y: number }> => {
-    const out: Array<{ x: number; y: number }> = [];
-    const dirs = [
-      [1, 0],
-      [-1, 0],
-      [0, 1],
-      [0, -1],
-    ];
-    for (const [dx, dy] of dirs) {
-      const n = creekCells.get(`${x + dx},${y + dy}`);
-      if (n) out.push(n);
-    }
-    return out;
-  };
-
-  // Pick a border endpoint first so the chain walks cleanly from one side of the clearing to the other
-  const allCells = Array.from(creekCells.values());
-  const isBorder = (c: { x: number; y: number }) =>
-    c.x === 0 || c.x === GRID_SIZE - 1 || c.y === 0 || c.y === GRID_SIZE - 1;
-  const startCell =
-    allCells.find((c) => isBorder(c) && getNeighbors(c.x, c.y).length <= 1) ??
-    allCells.find((c) => getNeighbors(c.x, c.y).length <= 1) ??
-    allCells[0];
-
-  const ordered: Array<{ x: number; y: number }> = [startCell];
-  const visited = new Set<string>([`${startCell.x},${startCell.y}`]);
-  let curr = startCell;
-  while (ordered.length < creekCells.size) {
-    const nexts = getNeighbors(curr.x, curr.y).filter((n) => !visited.has(`${n.x},${n.y}`));
-    if (nexts.length === 0) break;
-    curr = nexts[0];
-    visited.add(`${curr.x},${curr.y}`);
-    ordered.push(curr);
-  }
+/** Round a creek path into a spline while keeping bridges and junctions pinned. */
+function buildCreekSplineSamples(
+  { cells: ordered, extendStart, extendEnd }: CreekPath,
+  grid: TileNode[][],
+  junctions: Set<GridPos>,
+  watermillCells: GridPos[]
+): CreekSplineSample[] {
+  const isBorder = ({ x, y }: GridPos) =>
+    x === 0 || y === 0 || x === GRID_SIZE - 1 || y === GRID_SIZE - 1;
+  const isNearMill = (cell: GridPos) =>
+    watermillCells.some((mill) => Math.abs(mill.x - cell.x) + Math.abs(mill.y - cell.y) <= 1);
 
   // Helper to compute outward direction at an endpoint so extensions leave the board smoothly
   const outwardDir = (
@@ -1948,7 +1902,7 @@ function buildCreekSplineSamples(grid: TileNode[][]): CreekSplineSample[] {
   }
 
   const pts: CtrlPt[] = [];
-  const startDir = outwardDir(ordered[0], ordered[1]);
+  const startDir = ordered.length === 1 ? { dx: -1, dz: 0 } : outwardDir(ordered[0], ordered[1]);
   const endDir = outwardDir(ordered[ordered.length - 1], ordered[ordered.length - 2]);
 
   const buildExtension = (
@@ -1972,7 +1926,7 @@ function buildCreekSplineSamples(grid: TileNode[][]): CreekSplineSample[] {
     });
   };
 
-  const startExt = buildExtension(ordered[0], startDir, 0.45);
+  const startExt = extendStart ? buildExtension(ordered[0], startDir, 0.45) : [];
   for (let i = startExt.length - 1; i >= 0; i--) {
     pts.push(startExt[i]);
   }
@@ -1980,17 +1934,13 @@ function buildCreekSplineSamples(grid: TileNode[][]): CreekSplineSample[] {
   for (let i = 0; i < ordered.length; i++) {
     const c = ordered[i];
     const w = gridToWorld(c.x, c.y);
-    const k = `${c.x},${c.y}`;
-    const nearWatermill = watermillCells.some(
-      (wm) => Math.abs(wm.x - c.x) + Math.abs(wm.y - c.y) <= 1
-    );
-    // Keep bridges pinned strictly at tile center; lightly anchor cells directly adjacent to the watermill
-    pts.push({ x: w.x, z: w.z, pinned: bridgeKeys.has(k) || (nearWatermill && i > 0 && i < ordered.length - 1 && isBorder(c)) });
+    const pinned = grid[c.y][c.x].tileId === 'bridge' || junctions.has(c) ||
+      (isNearMill(c) && i > 0 && i < ordered.length - 1 && isBorder(c));
+    pts.push({ x: w.x, z: w.z, pinned });
   }
   const interiorEnd = pts.length - 1;
-  const endExt = buildExtension(ordered[ordered.length - 1], endDir, 2.35);
-  for (const ep of endExt) {
-    pts.push(ep);
+  if (extendEnd) {
+    pts.push(...buildExtension(ordered[ordered.length - 1], endDir, 2.35));
   }
 
   // Gentle weighted Laplacian smoothing on interior non-pinned grid vertices:
@@ -1999,17 +1949,14 @@ function buildCreekSplineSamples(grid: TileNode[][]): CreekSplineSample[] {
   for (let it = 0; it < iters; it++) {
     const next = pts.map((p) => ({ ...p }));
     for (let i = interiorStart; i <= interiorEnd; i++) {
-      if (pts[i].pinned) continue;
+      if (pts[i].pinned || i === 0 || i === pts.length - 1) continue;
       // Preserve a soft tether to original tile center only near the watermill so its wheel still kisses the stream
       const cell = ordered[i - interiorStart];
-      const nearMill = watermillCells.some(
-        (wm) => Math.abs(wm.x - cell.x) + Math.abs(wm.y - cell.y) <= 1
-      );
       const prev = pts[i - 1];
       const nxt = pts[i + 1];
       const smoothX = pts[i].x * 0.36 + (prev.x + nxt.x) * 0.32;
       const smoothZ = pts[i].z * 0.36 + (prev.z + nxt.z) * 0.32;
-      if (nearMill) {
+      if (isNearMill(cell)) {
         const orig = gridToWorld(cell.x, cell.y);
         next[i].x = smoothX * 0.72 + orig.x * 0.28;
         next[i].z = smoothZ * 0.72 + orig.z * 0.28;
@@ -2088,7 +2035,9 @@ function queryClosestCreekSample(
 /** Build a continuous ribbon BufferGeometry following the smooth creek spline. */
 function buildCreekRibbonGeometry(
   samples: CreekSplineSample[],
-  waterY: number
+  waterY: number,
+  joiningRibbons: CreekSplineSample[],
+  underlyingRibbons: CreekSplineSample[]
 ): THREE.BufferGeometry {
   const cols = 7; // smooth cross-section across bends (v from 0..1)
   const rows = samples.length;
@@ -2097,6 +2046,7 @@ function buildCreekRibbonGeometry(
   const normals = new Float32Array(vertCount * 3);
   const uvs = new Float32Array(vertCount * 2);
   const indices: number[] = [];
+  const waterBlend = joiningRibbons.length > 0 ? new Float32Array(vertCount * 2) : null;
 
   for (let r = 0; r < rows; r++) {
     const s = samples[r];
@@ -2126,6 +2076,20 @@ function buildCreekRibbonGeometry(
       // UV.x = continuous distance along river flow; UV.y = exact cross-channel position (0..1)
       uvs[idx * 2] = s.arcLen * 0.58;
       uvs[idx * 2 + 1] = vCross;
+
+      if (waterBlend) {
+        const x = positions[idx * 3];
+        const z = positions[idx * 3 + 2];
+        const other = queryClosestCreekSample(joiningRibbons, x, z);
+        const below = queryClosestCreekSample(underlyingRibbons, x, z);
+        // Soften interior banks and blend the tributary into the water already underneath it.
+        waterBlend[idx * 2] = other
+          ? THREE.MathUtils.smoothstep(other.dist / other.sample.halfW, 0.68, 1.03)
+          : 1;
+        waterBlend[idx * 2 + 1] = below
+          ? THREE.MathUtils.smoothstep(below.dist / below.sample.halfW, 0.32, 0.96)
+          : 1;
+      }
     }
   }
 
@@ -2135,8 +2099,8 @@ function buildCreekRibbonGeometry(
       const b = a + 1;
       const d = (r + 1) * cols + c;
       const e = d + 1;
-      indices.push(a, d, b);
-      indices.push(b, d, e);
+      indices.push(a, b, d);
+      indices.push(b, e, d);
     }
   }
 
@@ -2145,6 +2109,7 @@ function buildCreekRibbonGeometry(
   geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
   geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   geo.setIndex(indices);
+  if (waterBlend) geo.setAttribute('aWaterBlend', new THREE.BufferAttribute(waterBlend, 2));
   return geo;
 }
 
@@ -2362,6 +2327,29 @@ function paintWorldSplatTexture(
       );
     }
   }
+
+  // Worn earth tapers into the clearing and widens at bridge landings.
+  for (const path of getVillageFootpaths(grid, (x, y) => getBridgeRotationY(x, y, grid))) {
+    const curve = new THREE.CatmullRomCurve3(path.map(({ x, z }) => new THREE.Vector3(x, 0, z)));
+    const points = curve.getSpacedPoints(Math.max(4, Math.ceil(curve.getLength() / 0.11)));
+    points.forEach((point, i) => {
+      const width = 0.27 + Math.cos(i * 0.65) * 0.045;
+      paintBloom(
+        point.x, point.z, width,
+        'rgba(200, 171, 130, 0.31)', 'rgba(188, 157, 112, 0.18)', 'rgba(188, 157, 112, 0)'
+      );
+    });
+  }
+
+  // Warm, worn clay under the fire and the space where its squad gathers.
+  paintBloom(
+    hWorld.x - 0.07, hWorld.z - 0.04, 0.93,
+    'rgba(171, 108, 81, 0.83)', 'rgba(186, 127, 94, 0.57)', 'rgba(170, 123, 93, 0)'
+  );
+  paintBloom(
+    hWorld.x + 0.25, hWorld.z + 0.24, 0.53,
+    'rgba(211, 159, 114, 0.70)', 'rgba(188, 132, 96, 0.38)', 'rgba(184, 132, 96, 0)'
+  );
 
   // 7. Meandering continuous uncolored ink path extensions winding into the wilds
   ctx.save();
@@ -2591,8 +2579,19 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
   const rng = makeRng(0.4242);
 
   const exits = computeMapExits(grid);
-  const creekSamples = buildCreekSplineSamples(grid);
-  lastCreekRibbonSamples = creekSamples;
+  const { paths, ponds, junctions } = traceWaterLayout(grid);
+  const watermillCells = grid.flat().filter((tile) => tile.landmarkId === 'abandoned_watermill')
+    .map((tile) => tile.gridPos);
+  const creekRibbons = paths.map((path) => buildCreekSplineSamples(path, grid, junctions, watermillCells));
+  const creekSamples = creekRibbons.flat();
+  const samplesByTile = new Map<TileNode, CreekSplineSample[]>();
+  for (const [i, { cells }] of paths.entries()) {
+    for (const { x, y } of cells) {
+      const tile = grid[y][x];
+      if (!samplesByTile.has(tile)) samplesByTile.set(tile, creekRibbons[i]);
+    }
+  }
+  creekSamplesByGrid.set(grid, samplesByTile);
 
   const cellTargetY = (gx: number, gy: number): number => {
     const cx = Math.max(0, Math.min(GRID_SIZE - 1, gx));
@@ -2642,20 +2641,21 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
       y += Math.max(0, ridge) * t * t * (1.85 - 0.45 * t) * southSuppress;
     }
 
-    // Carve a silky-smooth riverbed depression along the continuous river spline so banks curve
-    // organically and the river NEVER clips into a straight terrain wall at the board edges!
-    if (creekSamples.length > 0) {
-      const closest = queryClosestCreekSample(creekSamples, x, z);
-      if (closest) {
-        const inner = closest.sample.halfW * 0.82;
-        const outer = closest.sample.halfW + 0.72;
-        const bankT = Math.max(0, Math.min(1, (outer - closest.dist) / (outer - inner)));
-        const carve = bankT * bankT * (3 - 2 * bankT);
-        if (carve > 0.001) {
-          y = y * (1 - carve) + -0.095 * carve;
-        }
-      }
+    // Lower the bed under the same channels and pools that the water meshes cover.
+    let carve = 0;
+    const closest = queryClosestCreekSample(creekSamples, x, z);
+    if (closest) {
+      const inner = closest.sample.halfW * 0.82;
+      const outer = closest.sample.halfW + 0.72;
+      carve = THREE.MathUtils.smoothstep(outer - closest.dist, 0, outer - inner);
     }
+    for (const pond of ponds) {
+      const px = (x - pond.x) / pond.radiusX;
+      const pz = (z - pond.z) / pond.radiusZ;
+      const bankDist = Math.sqrt(Math.hypot(px * px, pz * pz));
+      carve = Math.max(carve, 1 - THREE.MathUtils.smoothstep(bankDist, 0.86, 1.5));
+    }
+    y = THREE.MathUtils.lerp(y, -0.095, carve);
 
     return y;
   };
@@ -2744,24 +2744,42 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
   terrainMesh.raycast = () => {};
   root.add(terrainMesh);
 
-  // 1b. Continuous spline-smoothed hand-painted watercolor & dip-pen ink river ribbon
-  if (creekSamples.length > 1) {
-    const riverGeo = buildCreekRibbonGeometry(creekSamples, 0.036);
-    const riverMat = createHearthlightMaterial(shared, {
+  const waterY = 0.036;
+  const addWater = (name: string, geo: THREE.BufferGeometry, isPond: boolean) => {
+    const mat = createHearthlightMaterial(shared, {
       color: '#6BA9B4',
       map: getWaterTexture(),
-      uvScale: [1.0, 1.0],
       isWater: true,
+      isPond,
       alpha: 0.94,
       unlitTint: '#F3ECE0',
       inkBias: 0.14,
       doubleSided: true,
     });
-    const riverMesh = new THREE.Mesh(riverGeo, riverMat);
-    riverMesh.name = 'painted_river_ribbon';
-    riverMesh.renderOrder = 1;
-    riverMesh.raycast = () => {};
-    root.add(riverMesh);
+    if (geo.hasAttribute('aWaterBlend')) mat.defines.CREEK_JUNCTION = 1;
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.name = name;
+    mesh.renderOrder = 1;
+    mesh.raycast = () => {};
+    root.add(mesh);
+  };
+  for (const [i, samples] of creekRibbons.entries()) {
+    const pathJunctions = paths[i].cells.filter((cell) => junctions.has(cell));
+    const joining = [];
+    const underlying = [];
+    for (const [j, path] of paths.entries()) {
+      if (i === j || !pathJunctions.some((cell) => path.cells.includes(cell))) continue;
+      joining.push(creekRibbons[j]);
+      if (j < i) underlying.push(creekRibbons[j]);
+    }
+    const geo = buildCreekRibbonGeometry(samples, waterY, joining.flat(), underlying.flat());
+    addWater('painted_river_ribbon', geo, false);
+  }
+  for (const pond of ponds) {
+    const geo = new THREE.PlaneGeometry(pond.radiusX * 2, pond.radiusZ * 2);
+    geo.rotateX(-Math.PI * 0.5);
+    geo.translate(pond.x, waterY, pond.z);
+    addWater('painted_pond', geo, true);
   }
 
   // 2. Soft distant watercolor hill silhouettes framing north/west/east horizon
@@ -2785,20 +2803,43 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
     root.add(mound);
   }
 
-  // 3. Place the 3 distinct storybook tree archetypes across the glades
-  for (const [tx, tz, sc, archetype] of activeTrees) {
-    const tree =
+  // 3. Place the 3 distinct storybook tree archetypes across the glades (GLB variants + procedural fallback)
+  const useOldFoliage = useProceduralFallback('foliage');
+  const treeVariantIds: Record<'oak' | 'pine' | 'birch', string[]> = {
+    oak: ['tree_oak', 'tree_oak_v1', 'tree_oak_v2'],
+    pine: ['tree_pine', 'tree_pine_v1', 'tree_pine_v2'],
+    birch: ['tree_birch', 'tree_birch_v1', 'tree_birch_v2'],
+  };
+  activeTrees.forEach(([tx, tz, sc, archetype], idx) => {
+    const holder = new THREE.Group();
+    holder.position.set(tx, sampleTerrainHeight(tx, tz) - 0.06, tz);
+    holder.rotation.y = rng() * Math.PI * 2;
+    root.add(holder);
+
+    const fallback =
       archetype === 'pine'
         ? buildPineTree(shared, rng, sc)
         : archetype === 'birch'
           ? buildBirchClump(shared, rng, sc)
           : buildOakTree(shared, rng, sc, rng() > 0.5 ? '#877057' : '#735E49');
-    tree.position.set(tx, sampleTerrainHeight(tx, tz) - 0.06, tz);
-    tree.rotation.y = rng() * Math.PI * 2;
-    root.add(tree);
-  }
+    holder.add(fallback);
 
-  // 4. Grounded Storytelling Vignettes: mossy cross-hatched boulders, hollow logs + toadstools, crooked fences
+    if (!useOldFoliage) {
+      const pool = treeVariantIds[archetype];
+      const variantId = pool[(idx + Math.floor(rng() * pool.length)) % pool.length];
+      attachGlbAsset(variantId, holder, shared, {
+        fallbackGroup: fallback,
+        scale: sc,
+        onAttached: ({ root: glbRoot }) => {
+          glbRoot.traverse((o) => {
+            o.raycast = () => {};
+          });
+        },
+      });
+    }
+  });
+
+  // 4. Grounded Storytelling Vignettes: mossy boulders, hollow logs + toadstools, crooked fences
   const boulderSpots: Array<[number, number, number]> = [
     [-6.2, -4.8, 1.12],
     [6.6, -5.2, 1.05],
@@ -2808,13 +2849,30 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
     [-4.1, -8.8, 1.24],
     [7.4, -7.8, 1.18],
   ];
-  for (const [bx, bz, bs] of boulderSpots) {
-    if (isNearCreekExit(bx, bz)) continue;
-    const cluster = buildMossyBoulderCluster(shared, rng, bs);
-    cluster.position.set(bx, sampleTerrainHeight(bx, bz) - 0.03, bz);
-    cluster.rotation.y = rng() * Math.PI * 2;
-    root.add(cluster);
-  }
+  const boulderVariants = ['boulder_cluster', 'boulder_cluster_v1'];
+  boulderSpots.forEach(([bx, bz, bs], idx) => {
+    if (isNearCreekExit(bx, bz)) return;
+    const holder = new THREE.Group();
+    holder.position.set(bx, sampleTerrainHeight(bx, bz) - 0.03, bz);
+    holder.rotation.y = rng() * Math.PI * 2;
+    root.add(holder);
+
+    const fallback = buildMossyBoulderCluster(shared, rng, bs);
+    holder.add(fallback);
+
+    if (!useOldFoliage) {
+      const variantId = boulderVariants[(idx + Math.floor(rng() * boulderVariants.length)) % boulderVariants.length];
+      attachGlbAsset(variantId, holder, shared, {
+        fallbackGroup: fallback,
+        scale: bs,
+        onAttached: ({ root: glbRoot }) => {
+          glbRoot.traverse((o) => {
+            o.raycast = () => {};
+          });
+        },
+      });
+    }
+  });
 
   const logSpots: Array<[number, number, number, number]> = [
     [-5.8, -1.8, 1.05, 0.48],
@@ -2823,15 +2881,33 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
     [4.4, -6.2, 0.96, -0.35],
     [7.6, 4.6, 0.86, 0.72],
   ];
-  for (const [lx, lz, ls, rot] of logSpots) {
-    if (isNearCreekExit(lx, lz)) continue;
-    const log = buildFallenMossyLog(shared, rng, ls);
-    log.position.set(lx, sampleTerrainHeight(lx, lz) - 0.02, lz);
-    log.rotation.y = rot;
-    root.add(log);
-  }
+  const logVariants = ['mossy_log', 'mossy_log_v1'];
+  logSpots.forEach(([lx, lz, ls, rot], idx) => {
+    if (isNearCreekExit(lx, lz)) return;
+    const holder = new THREE.Group();
+    holder.position.set(lx, sampleTerrainHeight(lx, lz) - 0.02, lz);
+    holder.rotation.y = rot;
+    root.add(holder);
+
+    const fallback = buildFallenMossyLog(shared, rng, ls);
+    holder.add(fallback);
+
+    if (!useOldFoliage) {
+      const variantId = logVariants[(idx + Math.floor(rng() * logVariants.length)) % logVariants.length];
+      attachGlbAsset(variantId, holder, shared, {
+        fallbackGroup: fallback,
+        scale: ls,
+        onAttached: ({ root: glbRoot }) => {
+          glbRoot.traverse((o) => {
+            o.raycast = () => {};
+          });
+        },
+      });
+    }
+  });
 
   // Crooked split-rail wooden fences flanking two meandering path exits
+  const fenceVariants = ['crooked_fence', 'crooked_fence_v1'];
   for (let i = 0; i < Math.min(2, exits.paths.length); i++) {
     const ex = exits.paths[i];
     const dLen = Math.hypot(ex.dx, ex.dz) || 1;
@@ -2842,10 +2918,26 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
     const fx = ex.x + ux * 1.45 + px * 0.92;
     const fz = ex.z + uz * 1.45 + pz * 0.92;
     if (isNearCreekExit(fx, fz)) continue;
-    const fence = buildCrookedFenceRun(shared, rng, 4);
-    fence.position.set(fx, sampleTerrainHeight(fx, fz) - 0.02, fz);
-    fence.rotation.y = Math.atan2(-uz, ux) + (rng() - 0.5) * 0.25;
-    root.add(fence);
+    const holder = new THREE.Group();
+    holder.position.set(fx, sampleTerrainHeight(fx, fz) - 0.02, fz);
+    holder.rotation.y = Math.atan2(-uz, ux) + (rng() - 0.5) * 0.25;
+    root.add(holder);
+
+    const fallback = buildCrookedFenceRun(shared, rng, 4);
+    holder.add(fallback);
+
+    if (!useOldFoliage) {
+      const variantId = fenceVariants[i % fenceVariants.length];
+      attachGlbAsset(variantId, holder, shared, {
+        fallbackGroup: fallback,
+        scale: 1.0,
+        onAttached: ({ root: glbRoot }) => {
+          glbRoot.traverse((o) => {
+            o.raycast = () => {};
+          });
+        },
+      });
+    }
   }
 
   // 5. Low fern & berry-bramble glade clumps grounding tree bases, clearings & hill ridges
@@ -2863,13 +2955,30 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
     [-5.4, 5.7, 0.72],
     [5.6, 5.8, 0.72],
   ];
-  for (const [bx, bz, s] of brambleCoords) {
-    if (isNearCreekExit(bx, bz)) continue;
-    const bush = buildFernBrambleClump(shared, rng, s);
-    bush.position.set(bx, sampleTerrainHeight(bx, bz) - 0.02, bz);
-    bush.rotation.y = rng() * Math.PI * 2;
-    root.add(bush);
-  }
+  const fernVariants = ['fern_bramble', 'fern_bramble_v1'];
+  brambleCoords.forEach(([bx, bz, s], idx) => {
+    if (isNearCreekExit(bx, bz)) return;
+    const holder = new THREE.Group();
+    holder.position.set(bx, sampleTerrainHeight(bx, bz) - 0.02, bz);
+    holder.rotation.y = rng() * Math.PI * 2;
+    root.add(holder);
+
+    const fallback = buildFernBrambleClump(shared, rng, s);
+    holder.add(fallback);
+
+    if (!useOldFoliage) {
+      const variantId = fernVariants[(idx + Math.floor(rng() * fernVariants.length)) % fernVariants.length];
+      attachGlbAsset(variantId, holder, shared, {
+        fallbackGroup: fallback,
+        scale: s,
+        onAttached: ({ root: glbRoot }) => {
+          glbRoot.traverse((o) => {
+            o.raycast = () => {};
+          });
+        },
+      });
+    }
+  });
 
   // 6. Delicate foreground meadow tufts, ferns, twigs & mossy pebbles softly resting in south grass
   const twigMat = getSharedTileMat(shared, { color: '#7D664D', unlitTint: '#C4B094', inkBias: 0.08 });
@@ -3324,18 +3433,16 @@ function buildBridgeProp(shared: HearthlightUniforms): THREE.Group {
   // Slightly arched hand-painted plank footbridge — zero harsh internal box-crease
   // wires; alternate subtle driftwood washes so planks read as brush strokes!
   const plankCount = 9;
-  const deckHalfLen = 0.54;
   for (let i = 0; i < plankCount; i++) {
     const t = i / (plankCount - 1);
-    const px = -deckHalfLen + t * deckHalfLen * 2;
-    const archH = Math.sin(t * Math.PI) * 0.155;
+    const px = (t * 2 - 1) * BRIDGE_HALF_LENGTH;
     const slope = Math.cos(t * Math.PI) * Math.PI * 0.14;
     const plank = setMatColorMesh(
       wobbleGeo(makeRoundedSlab(0.118, 0.048, 0.69 + (i % 2) * 0.02, 0.015), 0.007, 13, i * 1.4),
       i % 2 === 0 ? woodMat : plankAltMat,
       0.0045
     );
-    plank.position.set(px, 0.095 + archH, 0);
+    plank.position.set(px, bridgeDeckHeight(px) - 0.025, 0);
     plank.rotation.z = slope * 0.66;
     g.add(plank);
   }
@@ -5062,9 +5169,11 @@ export function getBridgeRotationY(
   grid: TileNode[][] | null | undefined
 ): number {
   // Align directly with the rendered spline-smoothed river ribbon when available
-  if (lastCreekRibbonSamples.length > 0) {
+  const tile = grid?.[gy]?.[gx];
+  const samples = grid && tile ? creekSamplesByGrid.get(grid)?.get(tile) : undefined;
+  if (samples) {
     const tileWorld = gridToWorld(gx, gy);
-    const closest = queryClosestCreekSample(lastCreekRibbonSamples, tileWorld.x, tileWorld.z);
+    const closest = queryClosestCreekSample(samples, tileWorld.x, tileWorld.z);
     if (closest) {
       const { nx, nz } = closest.sample;
       return Math.atan2(-nz, nx);
@@ -5134,7 +5243,8 @@ export function buildTileMesh(
 
     // Align mossy bank pebbles, delicate fern tufts & bobbing lily pads to the smooth curved spline
     const tileWorld = gridToWorld(tile.gridPos.x, tile.gridPos.y);
-    const closest = queryClosestCreekSample(lastCreekRibbonSamples, tileWorld.x, tileWorld.z);
+    const samples = activeGrid && creekSamplesByGrid.get(activeGrid)?.get(tile);
+    const closest = samples ? queryClosestCreekSample(samples, tileWorld.x, tileWorld.z) : null;
 
     if (closest) {
       const s = closest.sample;
@@ -5214,16 +5324,19 @@ export function buildTileMesh(
   } else if (landmarkId === 'ancient_hollow_oak') {
     hitGroup.add(attachHeroGlb('hollow_oak', buildHollowOakLandmark(shared, animRefs, rng), shared, animRefs));
   } else if (landmarkId === 'wild_blackberry_thicket') {
-    hitGroup.add(buildBlackberryThicketLandmark(shared, animRefs, rng));
+    hitGroup.add(attachHeroGlb('wild_blackberry_thicket', buildBlackberryThicketLandmark(shared, animRefs, rng), shared, animRefs));
   } else if (landmarkId === 'sunken_bell_shrine') {
     hitGroup.add(attachHeroGlb('bell_shrine', buildSunkenBellShrineLandmark(shared, animRefs, rng), shared, animRefs));
   } else if (landmarkId === 'old_apiary') {
     hitGroup.add(attachHeroGlb('old_apiary', buildOldApiaryLandmark(shared, animRefs, rng), shared, animRefs));
   } else {
     switch (tile.tileId) {
-      case 'hearth':
-        hitGroup.add(attachHeroGlb('hearth', buildHearthProp(shared, animRefs), shared, animRefs));
+      case 'hearth': {
+        const hearth = attachHeroGlb('hearth', buildHearthProp(shared, animRefs), shared, animRefs);
+        hearth.position.set(HEARTH_PROP_OFFSET.x, 0, HEARTH_PROP_OFFSET.z);
+        hitGroup.add(hearth);
         break;
+      }
       case 'cobble_path':
         hitGroup.add(buildCobblePathProp(shared, rng));
         break;
@@ -5290,9 +5403,23 @@ export function buildTileMesh(
         hitGroup.add(attachHeroGlb('bee_hive', hive, shared, animRefs));
         break;
       }
-      case 'cottage':
-        hitGroup.add(buildCottageProp(shared, animRefs));
+      case 'cottage': {
+        const cottage = buildCottageProp(shared, animRefs);
+        if (activeGrid) {
+          const placement = getCottagePlacement(tile, activeGrid);
+          cottage.position.set(placement.x, 0, placement.z);
+          cottage.rotation.y = placement.rotation;
+          cottage.scale.setScalar(placement.scale);
+
+          const rear = buildSprigTuft(shared, '#C3CDA0', 0.35, rng, false, 1, 'fern');
+          rear.position.set(-0.25, 0.005, -0.36);
+          rear.rotation.y = rng() * Math.PI * 2;
+          cottage.add(rear);
+        }
+        animRefs.cottageProp = cottage;
+        hitGroup.add(cottage);
         break;
+      }
       case 'empty':
       default:
         if (!isCreek) {
@@ -5343,6 +5470,7 @@ function attachHeroGlb(
     | 'bee_hive'
     | 'bell_shrine'
     | 'hollow_oak'
+    | 'wild_blackberry_thicket'
     | 'old_apiary',
   fallback: THREE.Group,
   shared: HearthlightUniforms,
@@ -5420,6 +5548,18 @@ function attachHeroGlb(
         }
         if (sockets.halo_oak && animRefs.glowHalos?.[0]) {
           animRefs.glowHalos[0].position.copy(sockets.halo_oak);
+        }
+      } else if (assetId === 'wild_blackberry_thicket') {
+        if (animNodes.ANIM_canopy) {
+          animRefs.canopy = animNodes.ANIM_canopy;
+        }
+        if (sockets.halo_thicket) {
+          const halo = animRefs.glowHalos?.[0] ?? makeGlowHaloSprite(0.95, 0.24, '#D64572');
+          halo.position.copy(sockets.halo_thicket);
+          if (!halo.parent) {
+            holder.add(halo);
+            animRefs.glowHalos = [halo];
+          }
         }
       } else if (assetId === 'old_apiary') {
         if (sockets.halo_apiary && animRefs.glowHalos?.[0]) {
@@ -5577,6 +5717,7 @@ export function updateTileVisualState(
     } else if (
       tile.landmarkId === 'abandoned_watermill' ||
       tile.landmarkId === 'ancient_hollow_oak' ||
+      tile.landmarkId === 'wild_blackberry_thicket' ||
       tile.landmarkId === 'sunken_bell_shrine' ||
       tile.landmarkId === 'old_apiary'
     ) {
@@ -5594,6 +5735,26 @@ export function updateTileVisualState(
       halo.scale.set(sc, sc, 1);
     }
   }
+}
+
+export type ProceduralTreeKind = 'oak' | 'pine' | 'birch' | 'fern_bramble';
+
+/** Build an isolated preview copy of the current procedural foliage builders for the Asset Studio. */
+export function createProceduralTreePreview(
+  kind: ProceduralTreeKind,
+  shared: HearthlightUniforms,
+  seed = 1337,
+  scale = 1.0
+): THREE.Group {
+  let state = seed >>> 0;
+  const rng = () => {
+    state = (state * 1664525 + 1013904223) >>> 0;
+    return state / 4294967296;
+  };
+  if (kind === 'pine') return buildPineTree(shared, rng, scale);
+  if (kind === 'birch') return buildBirchClump(shared, rng, scale);
+  if (kind === 'fern_bramble') return buildFernBrambleClump(shared, rng, scale);
+  return buildOakTree(shared, rng, scale, rng() > 0.5 ? '#877057' : '#735E49');
 }
 
 /** Safely dispose geometries, non-shared materials, and unique maps (including owned splat CanvasTextures). */

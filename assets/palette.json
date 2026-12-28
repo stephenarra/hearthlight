@@ -9,7 +9,8 @@
   "budgets": {
     "prop": { "maxTris": 6500, "maxKb": 220, "maxFootprint": 0.84 },
     "landmark": { "maxTris": 10000, "maxKb": 350, "maxFootprint": 1.0 },
-    "unit": { "maxTris": 3000, "maxKb": 140, "maxFootprint": 0.6 }
+    "unit": { "maxTris": 3000, "maxKb": 140, "maxFootprint": 0.6 },
+    "foliage": { "maxTris": 6500, "maxKb": 220, "maxFootprint": 2.4 }
   },
   "materials": {
     "Plaster":     { "linear": [0.76, 0.65, 0.49], "roughness": 0.93, "metallic": 0.0,  "inkBias": 0.04, "outline": 0.011 },
@@ -33,6 +34,18 @@
     "MossLight":   { "linear": [0.27, 0.40, 0.15], "roughness": 0.95, "metallic": 0.0,  "inkBias": 0.04, "outline": 0.0, "isFoliage": true },
     "Leaf":        { "linear": [0.15, 0.28, 0.11], "roughness": 0.88, "metallic": 0.0,  "inkBias": 0.04, "outline": 0.0, "isFoliage": true },
     "GrassBase":   { "linear": [0.24, 0.33, 0.15], "roughness": 0.96, "metallic": 0.0,  "inkBias": 0.04, "outline": 0.0, "isFoliage": true },
+    "BirchBark":   { "linear": [0.80, 0.74, 0.63], "roughness": 0.92, "metallic": 0.0,  "inkBias": 0.09, "outline": 0.009 },
+    "BirchMark":   { "linear": [0.13, 0.09, 0.07], "roughness": 0.95, "metallic": 0.0,  "inkBias": 0.12, "outline": 0.0 },
+    "PineNeedle":  { "linear": [0.13, 0.25, 0.15], "roughness": 0.93, "metallic": 0.0,  "inkBias": 0.07, "outline": 0.0055, "isFoliage": true },
+    "PineNeedleLight": { "linear": [0.21, 0.35, 0.20], "roughness": 0.92, "metallic": 0.0, "inkBias": 0.06, "outline": 0.0055, "isFoliage": true },
+    "CanopyOak":   { "linear": [0.22, 0.37, 0.13], "roughness": 0.92, "metallic": 0.0,  "inkBias": 0.07, "outline": 0.0055, "isFoliage": true },
+    "CanopyOakLight": { "linear": [0.36, 0.48, 0.17], "roughness": 0.91, "metallic": 0.0, "inkBias": 0.06, "outline": 0.0055, "isFoliage": true },
+    "CanopyBirch": { "linear": [0.43, 0.54, 0.21], "roughness": 0.90, "metallic": 0.0,  "inkBias": 0.06, "outline": 0.0055, "isFoliage": true },
+    "FernGreen":   { "linear": [0.20, 0.34, 0.14], "roughness": 0.92, "metallic": 0.0,  "inkBias": 0.07, "outline": 0.0, "isFoliage": true },
+    "BrambleBerry": { "linear": [0.36, 0.11, 0.16], "roughness": 0.68, "metallic": 0.0, "inkBias": 0.05, "outline": 0.0 },
+    "ToadstoolCap":  { "linear": [0.54, 0.19, 0.15], "roughness": 0.78, "metallic": 0.0, "inkBias": 0.08, "outline": 0.006 },
+    "ToadstoolStem": { "linear": [0.80, 0.73, 0.60], "roughness": 0.90, "metallic": 0.0, "inkBias": 0.07, "outline": 0.005 },
+    "ToadstoolSpot": { "linear": [0.91, 0.85, 0.74], "roughness": 0.86, "metallic": 0.0, "inkBias": 0.03, "outline": 0.0 },
     "FlowerA":     { "linear": [0.76, 0.21, 0.16], "roughness": 0.72, "metallic": 0.0,  "inkBias": 0.03, "outline": 0.0 },
     "FlowerB":     { "linear": [0.88, 0.62, 0.14], "roughness": 0.72, "metallic": 0.0,  "inkBias": 0.03, "outline": 0.0 },
     "BlossomPink": { "linear": [0.88, 0.71, 0.77], "roughness": 0.85, "metallic": 0.0,  "inkBias": 0.03, "outline": 0.0 },

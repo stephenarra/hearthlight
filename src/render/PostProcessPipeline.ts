@@ -401,8 +401,8 @@ void main() {
   // Restore unmistakable cold-press watercolor paper tooth & subtle warm cotton dimples
   // AFTER TAA, AO blur, and tone mapping so nothing can ever smooth it away!
   float tooth = coldPressTooth(gl_FragCoord.xy);
-  float toothAmp = mix(0.095, 0.055, uNightFactor);
-  vec3 paperDimple = mix(vec3(1.0), vec3(0.96, 0.93, 0.88), clamp(-tooth * 2.4, 0.0, 1.0) * (1.0 - uNightFactor));
+  float toothAmp = mix(0.061, 0.055, uNightFactor);
+  vec3 paperDimple = mix(vec3(1.0), vec3(0.96, 0.93, 0.88), clamp(-tooth * 1.55, 0.0, 1.0) * (1.0 - uNightFactor));
   srgb = srgb * paperDimple * (1.0 + tooth * toothAmp);
 
   // Tiny triangular dither prevents 8-bit OLED banding on soft washes

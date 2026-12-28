@@ -10,7 +10,7 @@ import {
 
 export interface ModelManifestEntry {
   file: string;
-  class: 'prop' | 'landmark' | 'unit';
+  class: 'prop' | 'landmark' | 'unit' | 'foliage';
   variant?: number;
   tris: number;
   drawCalls: number;
@@ -22,6 +22,7 @@ export interface ModelManifestEntry {
   };
   sockets: Record<string, [number, number, number]>;
   animNodes: string[];
+  animations?: string[];
 }
 
 export interface ModelManifest {
@@ -288,6 +289,7 @@ export async function attachGlbAsset(
       roughness: spec?.roughness ?? 0.9,
       metalness: spec?.metallic ?? 0.0,
       isFoliage: spec?.isFoliage ?? false,
+      doubleSided: spec?.isFoliage ?? false,
       isEnemy: spec?.isEnemy ?? false,
       alwaysLit: spec?.alwaysLit ?? false,
       ...(spec?.emissive
@@ -305,7 +307,7 @@ export async function attachGlbAsset(
 
   const animNodeNames = new Set(entry.animNodes ?? []);
   const animNodes: Record<string, THREE.Object3D> = {};
-  const toOutline: { mesh: THREE.Mesh; thickness: number; color: string }[] = [];
+  const toOutline: { mesh: THREE.Mesh; thickness: number; color: string; isFoliage: boolean }[] = [];
 
   root.traverse((obj) => {
     if (obj.name && (obj.name.startsWith('ANIM_') || animNodeNames.has(obj.name))) {
@@ -328,13 +330,14 @@ export async function attachGlbAsset(
         mesh,
         thickness: outlineThickness,
         color: paletteMatch?.spec.outlineColor ?? PALETTE.inkBrown,
+        isFoliage: paletteMatch?.spec.isFoliage ?? false,
       });
     }
   });
 
   // Attach sepia ink outlines after traversal so we don't traverse newly added outline children
-  for (const { mesh, thickness, color } of toOutline) {
-    addInkOutline(mesh, thickness, color);
+  for (const { mesh, thickness, color, isFoliage } of toOutline) {
+    addInkOutline(mesh, thickness, color, { isFoliage, shared });
   }
 
   const sockets: Record<string, THREE.Vector3> = {};

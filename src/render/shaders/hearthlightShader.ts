@@ -47,6 +47,7 @@ export interface HearthlightMaterialOptions {
   emissiveStrength?: number;
   isEnemy?: boolean;
   isWater?: boolean;
+  isPond?: boolean;
   isFoliage?: boolean;
   isBloomCrown?: boolean;
   alpha?: number;
@@ -147,6 +148,9 @@ export function applySeasonThemeToUniforms(
 }
 
 const VERTEX_SHADER = /* glsl */ `
+#ifdef CREEK_JUNCTION
+attribute vec2 aWaterBlend;
+#endif
 #define MAX_LIGHTS ${MAX_LIGHTS}
 
 uniform vec4 uLights[MAX_LIGHTS];
@@ -159,6 +163,9 @@ uniform mat4 uShadowMatrix;
 varying vec3 vWorldPos;
 varying vec3 vWorldNormal;
 varying vec2 vUv;
+#ifdef CREEK_JUNCTION
+varying vec2 vWaterBlend;
+#endif
 varying vec3 vViewDir;
 varying vec4 vShadowCoord;
 
@@ -183,14 +190,15 @@ void main() {
     pos *= bloomScale;
   }
 
-  // Gentle organic storybook breeze sway for bushes & tree canopies
+  // Gentle cohesive storybook breeze sway for bushes & tree canopies.
+  // Locked at ground level (y <= 0.08) and low spatial frequency so crowns breathe calmly without shearing.
   if (uIsFoliage > 0.5 || uIsBloomCrown > 0.5) {
-    float heightMask = clamp((pos.y + 0.35) * 0.85, 0.15, 1.25);
-    float phase = baseWorld.x * 1.9 + baseWorld.z * 1.45;
-    float gust = sin(uTime * 1.65 + phase) * 0.65 + sin(uTime * 2.85 + phase * 1.7) * 0.35;
-    pos.x += gust * 0.032 * heightMask;
-    pos.z += cos(uTime * 1.35 + phase * 1.25) * 0.022 * heightMask;
-    pos.y += sin(uTime * 2.1 + phase * 0.8) * 0.008 * heightMask;
+    float heightMask = smoothstep(0.08, 1.35, pos.y) * 0.65;
+    float phase = baseWorld.x * 0.34 + baseWorld.z * 0.27;
+    float gust = sin(uTime * 1.15 + phase) * 0.72 + sin(uTime * 1.95 + phase * 1.3) * 0.28;
+    pos.x += gust * 0.016 * heightMask;
+    pos.z += cos(uTime * 0.95 + phase * 1.1) * 0.011 * heightMask;
+    pos.y += sin(uTime * 1.45 + phase * 0.7) * 0.003 * heightMask;
   }
 
   vec4 worldPos = modelMatrix * vec4(pos, 1.0);
@@ -206,6 +214,9 @@ void main() {
   );
   vWorldNormal = normalize(mat3(modelMatrix) * (normal * invScaleSq));
   vUv = uv;
+#ifdef CREEK_JUNCTION
+  vWaterBlend = aWaterBlend;
+#endif
   vViewDir = normalize(cameraPosition - worldPos.xyz);
   vShadowCoord = uShadowMatrix * worldPos;
 
@@ -252,6 +263,7 @@ uniform vec3 uEmissive;
 uniform float uEmissiveStrength;
 uniform float uIsEnemy;
 uniform float uIsWater;
+uniform float uIsPond;
 uniform float uIsFoliage;
 uniform float uIsBloomCrown;
 uniform float uAlpha;
@@ -264,6 +276,9 @@ uniform float uFlash;
 varying vec3 vWorldPos;
 varying vec3 vWorldNormal;
 varying vec2 vUv;
+#ifdef CREEK_JUNCTION
+varying vec2 vWaterBlend;
+#endif
 varying vec3 vViewDir;
 varying vec4 vShadowCoord;
 
@@ -473,19 +488,26 @@ void main() {
   float waterShoreEdge = 0.86;
   float waterBankDistWob = 0.0;
 
+  vec2 waterUv = uIsPond > 0.5 ? vWorldPos.xz * 0.58 : vUv;
   if (uIsWater > 0.5) {
     // Ribbon UV.x = continuous arc-length along river flow; UV.y = cross-channel 0..1
-    float bankDist = abs(vUv.y - 0.5) * 2.0;
+    float bankDist = abs(waterUv.y - 0.5) * 2.0;
+    if (uIsPond > 0.5) {
+      // Rounded pond footprint, centered in the plane's texture coordinates.
+      vec2 p = vUv * 2.0 - 1.0;
+      bankDist = sqrt(length(p * p));
+    }
+    float bankSide = uIsPond > 0.5 ? 1.0 : sign(waterUv.y - 0.5);
     float bankNoise =
-      (valueNoise(vec2(vUv.x * 5.2, vUv.y * 3.1 + 1.7)) - 0.5) * 0.085 +
-      (valueNoise(vec2(vUv.x * 11.4 - 3.2, vUv.y * 6.0)) - 0.5) * 0.045;
+      (valueNoise(vec2(waterUv.x * 5.2, waterUv.y * 3.1 + 1.7)) - 0.5) * 0.085 +
+      (valueNoise(vec2(waterUv.x * 11.4 - 3.2, waterUv.y * 6.0)) - 0.5) * 0.045;
     waterBankDistWob = clamp(bankDist + bankNoise, 0.0, 1.25);
     waterDepthT = clamp(1.0 - waterBankDistWob / waterShoreEdge, 0.0, 1.0);
     waterBankMask = 1.0 - smoothstep(waterShoreEdge - 0.05, waterShoreEdge + 0.04, waterBankDistWob);
 
     // Sample water wash strictly along the curved ribbon flow so ripples bend naturally
-    vec2 wUv1 = vec2(vUv.x * 0.92 - uTime * 0.058, vUv.y * 0.82 + sin(uTime * 0.45 + vUv.x * 2.2) * 0.025);
-    vec2 wUv2 = vec2(vUv.x * 1.35 - uTime * 0.036 + 0.37, vUv.y * 1.15 + 0.19);
+    vec2 wUv1 = vec2(waterUv.x * 0.92 - uTime * 0.058, waterUv.y * 0.82 + sin(uTime * 0.45 + waterUv.x * 2.2) * 0.025);
+    vec2 wUv2 = vec2(waterUv.x * 1.35 - uTime * 0.036 + 0.37, waterUv.y * 1.15 + 0.19);
     vec3 tex1 = uHasMap > 0.5 ? texture2D(uMap, wUv1).rgb : uBaseColor;
     vec3 tex2 = uHasMap > 0.5 ? texture2D(uMap, wUv2).rgb : uBaseColor;
     vec3 waterMix = mix(tex1, tex2, 0.46);
@@ -499,33 +521,35 @@ void main() {
     baseCol = mix(shallowCol, deepCol, smoothstep(0.06, 0.78, waterDepthT));
 
     // Hand-drawn variable-weight dip-pen ink shoreline along both banks
-    float penWeight = 0.021 + 0.014 * valueNoise(vec2(vUv.x * 6.8, sign(vUv.y - 0.5) * 4.3));
-    float rawShore = exp(-pow((waterBankDistWob - waterShoreEdge) / penWeight, 2.0));
-    float nibBreak = smoothstep(0.06, 0.28, valueNoise(vec2(vUv.x * 4.1 + 7.2, vUv.y * 2.0)));
+    float penWeight = 0.021 + 0.014 * valueNoise(vec2(waterUv.x * 6.8, bankSide * 4.3));
+    float shoreDist = (waterBankDistWob - waterShoreEdge) / penWeight;
+    float rawShore = exp(-shoreDist * shoreDist);
+    float nibBreak = smoothstep(0.06, 0.28, valueNoise(vec2(waterUv.x * 4.1 + 7.2, waterUv.y * 2.0)));
     waterShoreLine = rawShore * (0.74 + 0.26 * nibBreak);
 
     // Delicate broken secondary contour line just inside the shoreline
-    float innerDist = waterShoreEdge - 0.12 - 0.022 * sin(vUv.x * 3.7 + backrunCloud * 1.5);
-    float rawInner = exp(-pow((waterBankDistWob - innerDist) / 0.016, 2.0));
-    float innerBreak = smoothstep(0.32, 0.66, valueNoise(vec2(vUv.x * 3.4 - 2.1, vUv.y * 5.1)));
+    float innerDist = waterShoreEdge - 0.12 - 0.022 * sin(waterUv.x * 3.7 + backrunCloud * 1.5);
+    float innerOffset = (waterBankDistWob - innerDist) / 0.016;
+    float rawInner = exp(-innerOffset * innerOffset);
+    float innerBreak = smoothstep(0.32, 0.66, valueNoise(vec2(waterUv.x * 3.4 - 2.1, waterUv.y * 5.1)));
     waterInnerLine = rawInner * innerBreak;
 
     // Fine ink bank hatch ticks tucked gently along the outside bank
     float hatchZone = smoothstep(waterShoreEdge - 0.005, waterShoreEdge + 0.015, waterBankDistWob)
                     * (1.0 - smoothstep(waterShoreEdge + 0.055, waterShoreEdge + 0.115, waterBankDistWob));
-    float hatchStroke = smoothstep(0.42, 0.84, sin(vUv.x * 34.0 + (vUv.y - 0.5) * 14.0 + backrunCloud * 2.2));
-    float hatchCluster = smoothstep(0.30, 0.64, valueNoise(vec2(vUv.x * 2.6 + 5.1, sign(vUv.y - 0.5) * 2.9)));
+    float hatchStroke = smoothstep(0.42, 0.84, sin(waterUv.x * 34.0 + (waterUv.y - 0.5) * 14.0 + backrunCloud * 2.2));
+    float hatchCluster = smoothstep(0.30, 0.64, valueNoise(vec2(waterUv.x * 2.6 + 5.1, bankSide * 2.9)));
     waterBankHatch = hatchZone * hatchStroke * hatchCluster;
 
     // Flowing hand-drawn ink current & ripple strokes curving along the river's tangent:
     // - Static (frozen ink drawing) where unlit on bare parchment
     // - Gently animated downstream where lit with hearthlight watercolor!
     float channelMask = 1.0 - smoothstep(0.54, waterShoreEdge - 0.07, waterBankDistWob);
-    float flowCoordAnim = vUv.x * 3.8 - uTime * 0.20;
-    float stream1 = sin((vUv.y - 0.5) * 22.0 + sin(flowCoordAnim * 1.45 + backrunCloud * 2.0) * 1.35);
-    float stream2 = sin((vUv.y - 0.5) * 13.0 + sin(flowCoordAnim * 0.92 + 1.8) * 1.15);
-    float dash1 = smoothstep(0.16, 0.56, sin(flowCoordAnim * 2.5 + vUv.y * 19.0 + backrunCloud * 3.2));
-    float dash2 = smoothstep(0.26, 0.66, sin(flowCoordAnim * 1.85 - vUv.y * 14.0 + 1.4));
+    float flowCoordAnim = waterUv.x * 3.8 - uTime * 0.20;
+    float stream1 = sin((waterUv.y - 0.5) * 22.0 + sin(flowCoordAnim * 1.45 + backrunCloud * 2.0) * 1.35);
+    float stream2 = sin((waterUv.y - 0.5) * 13.0 + sin(flowCoordAnim * 0.92 + 1.8) * 1.15);
+    float dash1 = smoothstep(0.16, 0.56, sin(flowCoordAnim * 2.5 + waterUv.y * 19.0 + backrunCloud * 3.2));
+    float dash2 = smoothstep(0.26, 0.66, sin(flowCoordAnim * 1.85 - waterUv.y * 14.0 + 1.4));
     waterInkCurrent = clamp(
       (smoothstep(0.82, 0.96, stream1) * dash1 * 0.88 +
        smoothstep(0.85, 0.97, stream2) * dash2 * 0.72) * channelMask,
@@ -533,11 +557,11 @@ void main() {
       1.0
     );
 
-    float flowCoordStatic = vUv.x * 3.8;
-    float sStream1 = sin((vUv.y - 0.5) * 22.0 + sin(flowCoordStatic * 1.45 + backrunCloud * 2.0) * 1.35);
-    float sStream2 = sin((vUv.y - 0.5) * 13.0 + sin(flowCoordStatic * 0.92 + 1.8) * 1.15);
-    float sDash1 = smoothstep(0.16, 0.56, sin(flowCoordStatic * 2.5 + vUv.y * 19.0 + backrunCloud * 3.2));
-    float sDash2 = smoothstep(0.26, 0.66, sin(flowCoordStatic * 1.85 - vUv.y * 14.0 + 1.4));
+    float flowCoordStatic = waterUv.x * 3.8;
+    float sStream1 = sin((waterUv.y - 0.5) * 22.0 + sin(flowCoordStatic * 1.45 + backrunCloud * 2.0) * 1.35);
+    float sStream2 = sin((waterUv.y - 0.5) * 13.0 + sin(flowCoordStatic * 0.92 + 1.8) * 1.15);
+    float sDash1 = smoothstep(0.16, 0.56, sin(flowCoordStatic * 2.5 + waterUv.y * 19.0 + backrunCloud * 3.2));
+    float sDash2 = smoothstep(0.26, 0.66, sin(flowCoordStatic * 1.85 - waterUv.y * 14.0 + 1.4));
     waterInkCurrentStatic = clamp(
       (smoothstep(0.82, 0.96, sStream1) * sDash1 * 0.88 +
        smoothstep(0.85, 0.97, sStream2) * sDash2 * 0.72) * channelMask,
@@ -547,11 +571,16 @@ void main() {
 
     // Subtle flowing watercolor foam highlights inside the channel
     float rippleWave =
-      sin(vUv.x * 11.0 - uTime * 1.9 + valueNoise(vec2(vUv.x * 4.0, vUv.y * 6.0)) * 3.0) * 0.5 +
-      sin(vUv.y * 14.0 - uTime * 1.1 + vUv.x * 5.0) * 0.5;
+      sin(waterUv.x * 11.0 - uTime * 1.9 + valueNoise(vec2(waterUv.x * 4.0, waterUv.y * 6.0)) * 3.0) * 0.5 +
+      sin(waterUv.y * 14.0 - uTime * 1.1 + waterUv.x * 5.0) * 0.5;
     foamMask = smoothstep(0.58, 0.92, rippleWave) * channelMask;
     float texFoam = smoothstep(0.74, 0.92, (tex1.r + tex1.g) * 0.5) * channelMask;
     foamMask = clamp(foamMask * 0.62 + texFoam * 0.52, 0.0, 1.0);
+#ifdef CREEK_JUNCTION
+    waterShoreLine *= vWaterBlend.x;
+    waterInnerLine *= vWaterBlend.x;
+    waterBankHatch *= vWaterBlend.x;
+#endif
   } else if (uHasMap > 0.5) {
     vec3 texCol = texture2D(uMap, scaledUv).rgb;
     baseCol = uBaseColor * texCol;
@@ -580,10 +609,12 @@ void main() {
     vec2 lmUv = clamp(vWorldPos.xz / (uLightMapWorldHalf * 2.0) + 0.5, 0.0, 1.0);
     vec4 lm = texture2D(uLightMap, lmUv);
     float rawPaint = lm.r;
-    // Apply ragged watercolor edge noise right on top of lm.r transition without dirtying bare paper
-    float edgeWindow = smoothstep(0.0, 0.14, rawPaint) * (1.0 - smoothstep(0.86, 1.0, rawPaint));
-    colorFactor = clamp(rawPaint + edgeNoise * 0.34 * edgeWindow, 0.0, 1.0);
-    colorFactor = smoothstep(0.04, 0.94, colorFactor);
+    // Broad uneven bleeds give the daytime wash soft, broken edges.
+    float bleed = valueNoise(vWorldPos.xz * vec2(0.78, 0.52) + vec2(2.4, -1.7));
+    float edgeWindow = smoothstep(0.0, 0.17, rawPaint) * (1.0 - smoothstep(0.78, 1.0, rawPaint));
+    float wetEdge = edgeNoise * 0.32 + (bleed - 0.5) * mix(0.47, 0.12, uNightFactor);
+    colorFactor = clamp(rawPaint + wetEdge * edgeWindow, 0.0, 1.0);
+    colorFactor = smoothstep(mix(0.0, 0.04, uNightFactor), mix(1.0, 0.94, uNightFactor), colorFactor);
     amberBounce = min(lm.g * 1.15, 1.15);
     wetRipple = lm.b;
   } else {
@@ -674,7 +705,7 @@ void main() {
   vec3 sketchPaper = mix(washedParchment, lavenderWash, (1.0 - softStep) * 0.52 + sideMask * 0.20 + undersideMask * 0.25);
   vec3 sketchTarget = mix(sketchPaper, uUnlitTint, uHasUnlitTint * 0.28);
   // Subtle graphite contour wash so props, roofs, trees & stones read distinctly on bare paper
-  vec3 unlitDay = mix(sketchTarget, sketchTarget * (0.85 + 0.19 * luma), 0.40 + sideMask * 0.22);
+  vec3 unlitDay = mix(sketchTarget, sketchTarget * (0.78 + 0.24 * luma), 0.46 + sideMask * 0.26);
   // Water reads as pure monochrome dip-pen ink linework on untouched bare parchment (zero color wash!)
   if (uIsWater > 0.5) {
     vec3 riverInkCol = mix(inkWalnut, inkGraphite, 0.24);
@@ -688,7 +719,14 @@ void main() {
     );
     unlitDay = mix(sketchTarget, riverInkCol, inkMaskUnlit);
   } else {
-    unlitDay = mix(unlitDay, sketchInk, clamp(hatchMask * (0.34 + uInkBias * 0.72), 0.0, 0.30));
+    // Delicate dip-pen silhouette contour + denser cross-hatching on unlit 3D forms
+    float penBreak = (blotchMask - 0.5) * 0.12 + (backrunCloud - 0.5) * 0.06;
+    float penRim = smoothstep(0.48, 0.80, rim + penBreak) * (1.0 - flatMask * 0.55);
+    float foliageBoost = uIsFoliage > 0.5 ? 1.18 : 1.0;
+    float unlitHatchAmt = clamp(hatchMask * (0.40 + uInkBias * 0.82) * foliageBoost, 0.0, 0.40);
+    float penLineAmt = clamp(penRim * (uIsFoliage > 0.5 ? 0.34 : 0.30 + uInkBias * 0.42), 0.0, 0.40);
+    unlitDay = mix(unlitDay, sketchInk, unlitHatchAmt);
+    unlitDay = mix(unlitDay, inkWalnut, penLineAmt);
   }
 
   // Lit watercolor wash: pronounced pigment granulation + chromatic cool shadow shift + bright paper highlights
@@ -708,7 +746,11 @@ void main() {
 
   // Harmonized hand-drawn bank contour, dried pigment backrun rim & delicate ink current inside color
   if (uIsWater > 0.5) {
-    float backrunBank = exp(-pow((waterBankDistWob - (waterShoreEdge - 0.04)) / 0.045, 2.0));
+    float backrunDist = (waterBankDistWob - (waterShoreEdge - 0.04)) / 0.045;
+    float backrunBank = exp(-backrunDist * backrunDist);
+#ifdef CREEK_JUNCTION
+    backrunBank *= vWaterBlend.x;
+#endif
     vec3 bankPigment = mix(vec3(0.32, 0.49, 0.53), inkWalnut, 0.28);
     litDay = mix(litDay, bankPigment, backrunBank * (0.30 + 0.22 * backrunCloud));
     vec3 litRiverInk = mix(inkWalnut, slateInk, 0.48);
@@ -736,9 +778,9 @@ void main() {
     unlitNight += vec3(0.24, 0.29, 0.44) * riverNightWave * 0.20;
   }
   unlitNight *= mix(0.88, 1.15, upHemisphere * 0.62 + softStep * 0.38);
-  // Crisp delicate pale moonlight rim readability on twilight silhouettes
-  unlitNight += vec3(0.36, 0.40, 0.56) * rim * 0.58;
-  unlitNight = mix(unlitNight, sumiInk, clamp(hatchMask * 0.24, 0.0, 0.18));
+  // Crisp delicate pale moonlight rim readability on twilight silhouettes (slightly bolder on foliage)
+  unlitNight += vec3(0.36, 0.40, 0.56) * rim * (uIsFoliage > 0.5 ? 0.72 : 0.58);
+  unlitNight = mix(unlitNight, sumiInk, clamp(hatchMask * (uIsFoliage > 0.5 ? 0.32 : 0.24), 0.0, 0.24));
 
   // Lit Night: opaque warm saffron-amber gouache wash with creamy matte highlights
   vec3 gouacheShade = baseCol * mix(vec3(0.76, 0.64, 0.62), amberGlow, 0.18);
@@ -761,7 +803,8 @@ void main() {
       smoothstep(0.08, 0.24, colorFactor) *
       (1.0 - smoothstep(0.32, 0.52, colorFactor));
     float pigmentMod = 0.55 + 0.72 * clamp(blotchMask * 0.7 + backrunCloud * 0.45, 0.0, 1.0);
-    // Day drying ring: darker higher-saturation russet-terracotta harmonized with surface pigment
+    float pooledPigment = smoothstep(0.27, 0.71, washCloud);
+    // Day pigment settles in patches along the edge of the wash.
     vec3 baseDeepSat = mix(vec3(luma), baseCol, 1.35) * 0.72;
     vec3 dayRimPigment = mix(russetEdge, baseDeepSat, 0.38);
     // Night drying ring: glowing burnt-amber rim where gouache meets sumi wash
@@ -770,7 +813,7 @@ void main() {
     finalColor = mix(
       finalColor,
       rimPigment,
-      clamp(edgeBand * pigmentMod * mix(0.36, 0.42, localNight), 0.0, 0.56)
+      clamp(edgeBand * pigmentMod * mix(0.07 + pooledPigment * 0.12, 0.42, localNight), 0.0, 0.56)
     );
   }
 
@@ -800,6 +843,9 @@ void main() {
     float inkAlphaBoost = clamp(waterShoreLine * 0.96 + waterBankHatch * 0.74 + waterInnerLine * 0.62 + inkCurrentAlpha * 0.66, 0.0, 1.0);
     float washAlpha = waterBankMask * colorFactor * mix(0.72, 0.94, waterDepthT);
     finalAlpha = clamp(max(washAlpha, inkAlphaBoost * (1.0 - 0.18 * localNight)), 0.0, 1.0) * uAlpha;
+#ifdef CREEK_JUNCTION
+    finalAlpha *= vWaterBlend.y;
+#endif
     if (finalAlpha < 0.015) discard;
   }
 
@@ -861,13 +907,13 @@ void main() {
 
   if (uIsWater > 0.5) {
     // Crisp animated dual-scroll water wave normal perturbation
-    vec2 wn1 = vec2(vUv.x * 1.4 - uTime * 0.12, vUv.y * 1.3 + sin(uTime * 0.5 + vUv.x * 2.5) * 0.06);
-    vec2 wn2 = vec2(vUv.x * 2.3 + uTime * 0.07, vUv.y * 2.1 - uTime * 0.05);
+    vec2 wn1 = vec2(waterUv.x * 1.4 - uTime * 0.12, waterUv.y * 1.3 + sin(uTime * 0.5 + waterUv.x * 2.5) * 0.06);
+    vec2 wn2 = vec2(waterUv.x * 2.3 + uTime * 0.07, waterUv.y * 2.1 - uTime * 0.05);
     vec3 wMap1 = uHasNormalMap > 0.5 ? texture2D(uNormalMap, wn1).rgb * 2.0 - 1.0 : vec3(0.0, 0.0, 1.0);
     vec3 wMap2 = uHasNormalMap > 0.5 ? texture2D(uNormalMap, wn2).rgb * 2.0 - 1.0 : vec3(0.0, 0.0, 1.0);
     vec3 waterN = normalize(vec3((wMap1.xy + wMap2.xy) * 0.5, 1.0));
     float ripStr = mix(0.25, 0.85, colorFactor);
-    pbrN = perturbNormal(N, vWorldPos, vUv, waterN, ripStr);
+    pbrN = perturbNormal(N, vWorldPos, waterUv, waterN, ripStr);
     roughness = mix(0.32, 0.055, colorFactor);
   } else if (uHasNormalMap > 0.5) {
     vec3 mapN = texture2D(uNormalMap, scaledUv).rgb * 2.0 - 1.0;
@@ -1099,6 +1145,7 @@ export function createHearthlightMaterial(
       uEmissiveStrength: { value: opts.emissiveStrength ?? 0.0 },
       uIsEnemy: { value: opts.isEnemy ? 1.0 : 0.0 },
       uIsWater: { value: opts.isWater ? 1.0 : 0.0 },
+      uIsPond: { value: opts.isPond ? 1.0 : 0.0 },
       uIsFoliage: { value: opts.isFoliage ? 1.0 : 0.0 },
       uIsBloomCrown: { value: opts.isBloomCrown ? 1.0 : 0.0 },
       uAlpha: { value: alpha },
@@ -1123,25 +1170,40 @@ export function createHearthlightMaterial(
 
 const OUTLINE_VERTEX_SHADER = /* glsl */ `
 uniform float uThickness;
+uniform float uTime;
+uniform float uIsFoliage;
 
 varying float vWorldDist;
 varying vec3 vWorldPos;
 
 void main() {
-  vec4 worldPos = modelMatrix * vec4(position, 1.0);
+  vec3 pos = position;
+  vec4 baseWorld = modelMatrix * vec4(pos, 1.0);
+
+  // Keep ink outline locked in exact sync with the gentle foliage breeze sway in VERTEX_SHADER.
+  if (uIsFoliage > 0.5) {
+    float heightMask = smoothstep(0.08, 1.35, pos.y) * 0.65;
+    float phase = baseWorld.x * 0.34 + baseWorld.z * 0.27;
+    float gust = sin(uTime * 1.15 + phase) * 0.72 + sin(uTime * 1.95 + phase * 1.3) * 0.28;
+    pos.x += gust * 0.016 * heightMask;
+    pos.z += cos(uTime * 0.95 + phase * 1.1) * 0.011 * heightMask;
+    pos.y += sin(uTime * 1.45 + phase * 0.7) * 0.003 * heightMask;
+  }
+
+  vec4 worldPos = modelMatrix * vec4(pos, 1.0);
   vWorldPos = worldPos.xyz;
   vWorldDist = length(worldPos.xz);
 
-  // Deterministic dip-pen nib thickness wobble (+/- 28%) for hand-inked organic contours
+  // Subtle dip-pen nib thickness wobble (+/- 10%) so borders stay even and crisp.
   float wobble =
-    sin(position.x * 11.3 + position.y * 9.7 + worldPos.z * 5.1) * 0.18 +
-    cos(position.z * 13.1 - position.y * 7.9 + worldPos.x * 4.3) * 0.10;
-  float nibWeight = 1.0 + clamp(wobble, -0.28, 0.28);
+    sin(position.x * 11.3 + position.y * 9.7 + worldPos.z * 5.1) * 0.065 +
+    cos(position.z * 13.1 - position.y * 7.9 + worldPos.x * 4.3) * 0.035;
+  float nibWeight = 1.0 + clamp(wobble, -0.10, 0.10);
 
   // View-space normal extrusion avoids distortion on non-uniformly scaled meshes.
   vec4 mvPosition = viewMatrix * worldPos;
   vec3 mvNormal = normalize(normalMatrix * normal);
-  float distScale = clamp(-mvPosition.z / 20.0, 0.72, 1.45);
+  float distScale = clamp(-mvPosition.z / 20.0, 0.72, 1.22);
   mvPosition.xyz += mvNormal * (uThickness * distScale * nibWeight);
   gl_Position = projectionMatrix * mvPosition;
 }
@@ -1171,21 +1233,42 @@ void main() {
 `;
 
 const outlineMaterialCache = new Map<string, THREE.ShaderMaterial>();
+const foliageOutlineCache = new WeakMap<object, Map<string, THREE.ShaderMaterial>>();
+
+export interface InkOutlineOptions {
+  isFoliage?: boolean;
+  shared?: HearthlightUniforms;
+}
 
 /** Create (or reuse cached) BackSide inverted-hull ink outline ShaderMaterial. */
 export function createInkOutlineMaterial(
   thickness = 0.022,
-  color: string | number = PALETTE.inkBrown
+  color: string | number = PALETTE.inkBrown,
+  opts?: InkOutlineOptions
 ): THREE.ShaderMaterial {
   const srgb = toSrgbColor(color);
-  const key = `${thickness.toFixed(4)}|${srgb.r.toFixed(3)},${srgb.g.toFixed(3)},${srgb.b.toFixed(3)}`;
-  const cached = outlineMaterialCache.get(key);
+  const isFoliage = Boolean(opts?.isFoliage && opts?.shared);
+  const key = `${thickness.toFixed(4)}|${srgb.r.toFixed(3)},${srgb.g.toFixed(3)},${srgb.b.toFixed(3)}|${isFoliage ? 'F' : 'S'}`;
+
+  let cache = outlineMaterialCache;
+  if (isFoliage && opts?.shared) {
+    let scoped = foliageOutlineCache.get(opts.shared.uTime);
+    if (!scoped) {
+      scoped = new Map<string, THREE.ShaderMaterial>();
+      foliageOutlineCache.set(opts.shared.uTime, scoped);
+    }
+    cache = scoped;
+  }
+
+  const cached = cache.get(key);
   if (cached) return cached;
 
   const mat = new THREE.ShaderMaterial({
     uniforms: {
       uThickness: { value: thickness },
       uColor: { value: srgb },
+      uTime: opts?.shared ? opts.shared.uTime : { value: 0.0 },
+      uIsFoliage: { value: isFoliage ? 1.0 : 0.0 },
     },
     vertexShader: OUTLINE_VERTEX_SHADER,
     fragmentShader: OUTLINE_FRAGMENT_SHADER,
@@ -1193,7 +1276,7 @@ export function createInkOutlineMaterial(
     depthWrite: true,
   });
   mat.userData.isOutlineShared = true;
-  outlineMaterialCache.set(key, mat);
+  cache.set(key, mat);
   return mat;
 }
 
@@ -1204,9 +1287,10 @@ export function createInkOutlineMaterial(
 export function addInkOutline(
   mesh: THREE.Mesh,
   thickness = 0.022,
-  color: string | number = PALETTE.inkBrown
+  color: string | number = PALETTE.inkBrown,
+  opts?: InkOutlineOptions
 ): THREE.Mesh {
-  const outlineMat = createInkOutlineMaterial(thickness, color);
+  const outlineMat = createInkOutlineMaterial(thickness, color, opts);
   const outline = new THREE.Mesh(mesh.geometry, outlineMat);
   outline.name = 'ink_outline';
   outline.raycast = () => {};
