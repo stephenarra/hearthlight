@@ -453,8 +453,6 @@ const TILE_WATERCOLOR_ART: Record<CardTileKind, string> = {
   lantern_post: '/art/tiles/lantern_post.jpg',
   squirrel_belfry: '/art/tiles/squirrel_belfry.jpg',
   berry_patch: '/art/tiles/berry_patch.jpg',
-  bramble_hedge: '/art/tiles/bramble_hedge.jpg',
-  hearth_brazier: '/art/tiles/hearth_brazier.jpg',
   bee_hive: '/art/tiles/bee_hive.jpg',
 };
 
@@ -666,45 +664,6 @@ export const TileCardArt: React.FC<TileCardArtProps> = ({
             <line x1="7" y1="51" x2="57" y2="51" stroke={ink} strokeWidth="1.2" />
             <rect x="10" y="45" width="4.5" height="12" rx="1" fill="#8C5D36" stroke={ink} strokeWidth="1.5" />
             <rect x="49.5" y="45" width="4.5" height="12" rx="1" fill="#8C5D36" stroke={ink} strokeWidth="1.5" />
-          </>
-        )}
-
-        {tileId === 'bramble_hedge' && (
-          <>
-            <rect x="3" y="3" width="58" height="58" fill="#CFDBAE" />
-            {/* Meadow band */}
-            <path d="M3 46 Q32 42 61 47 L61 61 L3 61 Z" fill="#87A65E" />
-
-            {/* Mossy cobblestones at base */}
-            <ellipse cx="16" cy="49" rx="7" ry="4" fill="#9A9A8C" stroke={ink} strokeWidth="1.7" />
-            <ellipse cx="32" cy="51" rx="8.5" ry="4.5" fill="#A9A898" stroke={ink} strokeWidth="1.7" />
-            <ellipse cx="48" cy="49" rx="7" ry="4" fill="#949486" stroke={ink} strokeWidth="1.7" />
-            <path d="M12 46 Q16 44 20 46 M27 48 Q32 46 37 48" stroke="#6E9448" strokeWidth="2.2" />
-
-            {/* Dense tangled briar mass */}
-            <path
-              d="M9 44 C7 30 16 17 28 19 C36 13 51 17 55 31 C58 40 52 46 44 46 L17 46 C12 46 10 46 9 44 Z"
-              fill="#466335"
-              stroke={ink}
-              strokeWidth="2.3"
-            />
-            <circle cx="23" cy="33" r="8" fill="#587A40" stroke={ink} strokeWidth="1.5" />
-            <circle cx="38" cy="31" r="9" fill="#5D8043" stroke={ink} strokeWidth="1.5" />
-
-            {/* Tangled woody thorny vines */}
-            <path d="M11 39 C21 25 35 42 52 24" fill="none" stroke="#6A4A2E" strokeWidth="2.8" />
-            <path d="M14 27 C27 43 41 18 54 39" fill="none" stroke="#533822" strokeWidth="2.6" />
-            {/* Crisp ink thorns */}
-            <path d="M19 30 L17 25 L22 28" fill="#D5C4A2" stroke={ink} strokeWidth="1.2" />
-            <path d="M31 28 L33 21 L35 28" fill="#D5C4A2" stroke={ink} strokeWidth="1.2" />
-            <path d="M44 29 L48 24 L47 31" fill="#D5C4A2" stroke={ink} strokeWidth="1.2" />
-            <path d="M26 39 L24 44 L29 41" fill="#D5C4A2" stroke={ink} strokeWidth="1.2" />
-            <path d="M41 37 L44 43 L38 40" fill="#D5C4A2" stroke={ink} strokeWidth="1.2" />
-
-            {/* Subtle dusty rose briar blossoms */}
-            <circle cx="20" cy="24" r="2.2" fill="#E39CA0" stroke={ink} strokeWidth="1.1" />
-            <circle cx="43" cy="22" r="2.2" fill="#E39CA0" stroke={ink} strokeWidth="1.1" />
-            <circle cx="31" cy="36" r="1.8" fill="#E39CA0" stroke={ink} strokeWidth="1" />
           </>
         )}
       </g>
@@ -1008,7 +967,6 @@ const BOON_WATERCOLOR_ART: Record<BoonId, string> = {
   river_current: '/art/boons/river_current.jpg',
   twin_bellringers: '/art/boons/twin_bellringers.jpg',
   hearth_embers: '/art/boons/hearth_embers.jpg',
-  briar_blood: '/art/boons/briar_blood.jpg',
   crows_tithe: '/art/boons/crows_tithe.jpg',
   gilded_feast: '/art/boons/gilded_feast.jpg',
   long_ember: '/art/boons/long_ember.jpg',
@@ -1096,15 +1054,6 @@ export const BoonIcon: React.FC<BoonIconProps> = ({ boonId, size = 20, className
           <circle cx="12" cy="12" r="7.5" fill="none" stroke="#D96B27" strokeWidth="1.8" strokeDasharray="3 2.5" />
           <circle cx="12" cy="12" r="4.2" fill="#FF9838" stroke="#34241B" strokeWidth="1.6" />
           <circle cx="12" cy="12" r="1.8" fill="#FFF3B8" />
-        </svg>
-      );
-    case 'briar_blood':
-      return (
-        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
-          <path d="M12 3.4 C15.2 7.2 17.8 10.6 17.8 14.2 C17.8 17.6 15.2 20.2 12 20.2 C8.8 20.2 6.2 17.6 6.2 14.2 C6.2 10.6 8.8 7.2 12 3.4 Z" fill="#8D3B43" stroke="#34241B" strokeWidth="1.7" strokeLinejoin="round" />
-          <path d="M9.6 13.8 C10.6 11.4 12.6 9.8 14.4 9" stroke="#F4B6BC" strokeWidth="1.4" strokeLinecap="round" opacity="0.85" />
-          <path d="M5.5 11.5 L8.2 12.4 L6.4 14.6" fill="#C24B4A" stroke="#34241B" strokeWidth="1.3" strokeLinejoin="round" />
-          <path d="M18.5 11.5 L15.8 12.4 L17.6 14.6" fill="#C24B4A" stroke="#34241B" strokeWidth="1.3" strokeLinejoin="round" />
         </svg>
       );
     case 'crows_tithe':

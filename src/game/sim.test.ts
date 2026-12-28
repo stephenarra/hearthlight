@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   APIARY_DAMAGE_BONUS,
-  BRAMBLE_SLOW_FACTOR,
   CHARTER_SPECS,
-  EXTRA_TILE_COST,
   GRID_SIZE,
   HARE_PERSONAL_LIGHT,
   HEARTH_POS,
@@ -14,7 +12,6 @@ import {
   SLOW_MO_SCALE,
   STAINED_GLASS_TETHER_RANGE,
   TETHER_RANGE,
-  WATERMILL_RAID_PENALTY,
   getDailySeed,
   getUpgradeCostForLevel,
   gridDist,
@@ -22,7 +19,7 @@ import {
 } from './constants';
 import { generateMap } from './mapGen';
 import { recomputeNetwork } from './network';
-import { canPlaceTile, findPath, getBrambleSlowAt, getTileSynergies, isAdjacentToBramble } from './pathfinding';
+import { canPlaceTile, findPath, getTileSynergies } from './pathfinding';
 import { GameSim } from './sim';
 import type { EnemyState, GridPos, SimEvent, TileNode } from './types';
 import { buildWavePlan, expandWaveSpawnQueue } from './waves';
@@ -338,8 +335,8 @@ describe('Hearthlight v2.0 GameSim', () => {
 
   it('M3: Otter swims unbridged creek faster than dry land speed', () => {
     const sim = makeTestSim(303);
-    sim.berries = 20;
-    expect(sim.recruitSquad('otter')).toBe(true);
+    sim.setCharter('riverfolk');
+    sim.startGame(303);
     const otter = sim.squads.find((s) => s.species === 'otter')!;
 
     // Find an unbridged creek tile with room to step east (x < 9).
@@ -581,54 +578,6 @@ describe('Hearthlight v2.0 GameSim', () => {
   // -------------------------------------------------------------------------
   // v2.0 Simulation Upgrade Tests
   // -------------------------------------------------------------------------
-  it('Bramble Hedge is passable for ground raiders and slows when standing on or adjacent', () => {
-    const sim = makeTestSim(501);
-    const bramblePos: GridPos = { x: 4, y: 5 };
-    placeStructureDirect(sim, bramblePos, 'bramble_hedge', 60);
-
-    // Surround Hearth completely with bramble_hedge on dry neighbors to confirm passability.
-    for (const d of [
-      { x: 1, y: 0 },
-      { x: -1, y: 0 },
-      { x: 0, y: 1 },
-      { x: 0, y: -1 },
-    ]) {
-      const nx = HEARTH_POS.x + d.x;
-      const ny = HEARTH_POS.y + d.y;
-      if (isInBounds(nx, ny)) {
-        placeStructureDirect(sim, { x: nx, y: ny }, 'bramble_hedge', 60);
-      }
-    }
-
-    const path = findPath(sim.grid, { x: 2, y: 5 }, HEARTH_POS, { mode: 'enemy_ground' });
-    expect(path.length).toBeGreaterThan(0);
-    expect(path[path.length - 1]).toEqual(HEARTH_POS);
-
-    // Standing directly on or adjacent to bramble triggers slow.
-    expect(isAdjacentToBramble(sim.grid, bramblePos.x, bramblePos.y)).toBe(true);
-    expect(isAdjacentToBramble(sim.grid, bramblePos.x - 1, bramblePos.y)).toBe(true);
-    expect(isAdjacentToBramble(sim.grid, 0, 0)).toBe(false);
-
-    // Verify movement speed slows on bramble.
-    sim.ringDuskBell();
-    clearNightEnemiesAndQueue(sim);
-    for (const s of sim.squads) {
-      s.pos = { x: 9, y: 9 };
-      s.currentTile = { x: 9, y: 9 };
-    }
-    const runner = injectEnemy(sim, {
-      kind: 'weasel',
-      pos: { x: bramblePos.x, y: bramblePos.y },
-      moveSpeed: 1.0,
-      path: [{ x: bramblePos.x + 1, y: bramblePos.y }],
-      pathIndex: 0,
-      targetTile: { x: HEARTH_POS.x, y: HEARTH_POS.y },
-    });
-    advance(sim, 0.25);
-    const moved = runner.pos.x - bramblePos.x;
-    expect(moved).toBeCloseTo(1.0 * (1 - BRAMBLE_SLOW_FACTOR) * 0.25, 1);
-  });
-
   it('Hare 1.5-tile lantern aura powers a dark Squirrel Belfry', () => {
     const sim = makeTestSim(502);
     const darkCorner: GridPos = { x: 0, y: 0 };
@@ -695,17 +644,12 @@ describe('Hearthlight v2.0 GameSim', () => {
     expect(sim.getSnapshot().needsRepair).toBe(true);
     expect(sim.repairAll()).toBe(true);
     expect(sim.berries).toBe(startBerries - sim.getSnapshot().repairCost);
-    expect(sim.hearthHp).toBe(10);
+    expect(sim.hearthHp).toBe(9);
   });
 
-  it('scales extraTileCost and squadUpgradeCosts dynamically', () => {
+  it('scales squadUpgradeCosts dynamically', () => {
     const sim = makeTestSim(505);
     sim.berries = 50;
-    const snap0 = sim.getSnapshot();
-    expect(snap0.extraTileCost).toBe(EXTRA_TILE_COST);
-
-    expect(sim.buyExtraTile()).toBe(true);
-    expect(sim.getSnapshot().extraTileCost).toBe(EXTRA_TILE_COST + 2);
 
     const badger = sim.squads.find((s) => s.species === 'badger')!;
     expect(sim.getSnapshot().squadUpgradeCosts[badger.id]).toBe(getUpgradeCostForLevel(1));
@@ -714,58 +658,10 @@ describe('Hearthlight v2.0 GameSim', () => {
     expect(sim.getSnapshot().squadUpgradeCosts[badger.id]).toBe(getUpgradeCostForLevel(2));
   });
 
-  it('Crow raiding a lit Watermill sets raidedThisNight and reduces Dawn payout', () => {
-    const sim = makeTestSim(506);
-    const mill = sim.landmarks.find((l) => l.landmarkId === 'abandoned_watermill')!;
-    for (const p of findPathableChainToward(HEARTH_POS, mill.gridPos, sim)) {
-      if (!sim.grid[p.y][p.x].landmarkId && sim.grid[p.y][p.x].tileId !== 'hearth') {
-        placeStructureDirect(sim, p, 'lantern_post');
-      }
-    }
-    sim.tethers = recomputeNetwork(sim.grid, sim.landmarks, sim.tethers, sim.simTime).tethers;
-    if (!mill.isLit) {
-      for (const d of [
-        { x: 1, y: 0 },
-        { x: -1, y: 0 },
-        { x: 0, y: 1 },
-        { x: 0, y: -1 },
-      ]) {
-        const nx = mill.gridPos.x + d.x;
-        const ny = mill.gridPos.y + d.y;
-        if (isInBounds(nx, ny) && sim.grid[ny][nx].terrain !== 'creek' && !sim.grid[ny][nx].landmarkId) {
-          placeStructureDirect(sim, { x: nx, y: ny }, 'lantern_post');
-          break;
-        }
-      }
-      sim.tethers = recomputeNetwork(sim.grid, sim.landmarks, sim.tethers, sim.simTime).tethers;
-    }
-    expect(mill.isLit).toBe(true);
-
-    sim.ringDuskBell();
-    clearNightEnemiesAndQueue(sim);
-    injectEnemy(sim, {
-      kind: 'crow',
-      pos: { x: mill.gridPos.x, y: mill.gridPos.y },
-      targetTile: { ...mill.gridPos },
-      isFlying: true,
-    });
-
-    advance(sim, 0.25);
-    expect(mill.raidedThisNight).toBe(true);
-
-    clearNightEnemiesAndQueue(sim);
-    advance(sim, 0.1);
-    expect(sim.phase).toBe('DAWN_PHASE');
-    expect(sim.dawnReport!.watermillYield).toBe(
-      LANDMARK_SPECS.abandoned_watermill.berryYield - WATERMILL_RAID_PENALTY,
-    );
-    expect(mill.raidedThisNight).toBe(false);
-  });
-
   it('Otter River Ambush splashes enemies knocked onto unbridged creek and keeps them in bounds', () => {
     const sim = makeTestSim(507);
-    sim.berries = 20;
-    expect(sim.recruitSquad('otter')).toBe(true);
+    sim.setCharter('riverfolk');
+    sim.startGame(507);
     const otter = sim.squads.find((s) => s.species === 'otter')!;
 
     // Find a dry tile adjacent to an unbridged creek tile.
@@ -844,9 +740,8 @@ describe('Hearthlight v2.0 GameSim', () => {
   // -------------------------------------------------------------------------
   // Hearthlight v2.0 Depth: Synergies, Boons, Landmarks, Weather, Bosses, Endless
   // -------------------------------------------------------------------------
-  it('computes adjacency synergies and applies choke bramble 50% slow', () => {
+  it('computes adjacency synergies for berry patch, belfry, and lantern chains', () => {
     const sim = makeTestSim(1);
-    // Find a dry tile orthogonally adjacent to a bridge -> choke_bramble + irrigated_berry.
     let bridgeAdj: GridPos | null = null;
     for (let y = 0; y < GRID_SIZE && !bridgeAdj; y++) {
       for (let x = 0; x < GRID_SIZE && !bridgeAdj; x++) {
@@ -871,12 +766,6 @@ describe('Hearthlight v2.0 GameSim', () => {
     expect(bridgeAdj).not.toBeNull();
     const berryTags = getTileSynergies(sim.grid, sim.landmarks, bridgeAdj!, 'berry_patch');
     expect(berryTags.some((t) => t.id === 'irrigated_berry')).toBe(true);
-    const brambleTags = getTileSynergies(sim.grid, sim.landmarks, bridgeAdj!, 'bramble_hedge');
-    expect(brambleTags.some((t) => t.id === 'choke_bramble')).toBe(true);
-
-    // Place choke bramble and verify 50% slow.
-    placeStructureDirect(sim, bridgeAdj!, 'bramble_hedge', 60);
-    expect(getBrambleSlowAt(sim.grid, bridgeAdj!.x, bridgeAdj!.y)).toBe(0.5);
 
     // High-watch belfry near Hearth.
     const belfryTags = getTileSynergies(sim.grid, sim.landmarks, { x: 4, y: 5 }, 'squirrel_belfry');
@@ -976,7 +865,7 @@ describe('Hearthlight v2.0 GameSim', () => {
     expect(sim.grid[farLantern.y][farLantern.x].isSnuffed).toBe(false);
     expect(sim.grid[farLantern.y][farLantern.x].hp).toBe(1);
     expect(sim.grid[farLantern.y][farLantern.x].wickSavedThisNight).toBe(true);
-    expect(sim.drainEvents().some((e) => e.type === 'FLOATING_TEXT' && e.text === 'WICK SAVED!')).toBe(true);
+    expect(sim.drainEvents().some((e) => e.type === 'FLOATING_TEXT' && e.text === 'LANTERN SAVED!')).toBe(true);
   });
 
   it('Sunken Bell Shrine tolls & stuns raiders once per night while lit', () => {
@@ -1029,9 +918,12 @@ describe('Hearthlight v2.0 GameSim', () => {
     sim.ringDuskBell();
     clearNightEnemiesAndQueue(sim);
     const badger = sim.squads.find((s) => s.species === 'badger')!;
-    const hare = sim.squads.find((s) => s.species === 'hare')!;
-    hare.pos = { x: 9, y: 9 };
-    hare.currentTile = { x: 9, y: 9 };
+    for (const s of sim.squads) {
+      if (s.id !== badger.id) {
+        s.pos = { x: 9, y: 9 };
+        s.currentTile = { x: 9, y: 9 };
+      }
+    }
     badger.pos = { x: 5, y: 4 };
     badger.currentTile = { x: 5, y: 4 };
 
@@ -1180,33 +1072,6 @@ describe('Hearthlight v2.0 GameSim', () => {
     expect(gridDist(badger.pos, anchor)).toBeLessThan(0.6);
   });
 
-  it('Bramble Hedge deals thorn chip damage to ground enemies passing through', () => {
-    const sim = makeTestSim(703);
-    const brambleTile: GridPos = { x: 4, y: 5 };
-    placeStructureDirect(sim, brambleTile, 'bramble_hedge', 60);
-
-    sim.ringDuskBell();
-    clearNightEnemiesAndQueue(sim);
-    // Keep squads away so only Bramble deals damage
-    for (const sq of sim.squads) {
-      sq.pos = { x: 0, y: 0 };
-      sq.currentTile = { x: 0, y: 0 };
-      sq.anchorTile = { x: 0, y: 0 };
-    }
-
-    const e = injectEnemy(sim, {
-      kind: 'stoat',
-      pos: { x: brambleTile.x, y: brambleTile.y },
-      hp: 100,
-      maxHp: 100,
-      moveSpeed: 0,
-      damage: 0,
-    });
-
-    advance(sim, 1.2);
-    expect(e.hp).toBeLessThan(100);
-  });
-
   it('achieves Grand Illumination victory after 3 consecutive dawns with all landmarks lit', () => {
     const sim = makeTestSim(704);
     for (const lm of sim.landmarks) {
@@ -1265,21 +1130,21 @@ describe('Hearthlight v2.0 GameSim', () => {
     expect(sim.offerFeastBerries()).toBe(false);
   });
 
-  it('applies Starting Charters (squads, berries, starting boon, harvest goal, and full recruit pool)', () => {
+  it('applies Starting Charters (2x2 locked roster from Day 1, equal berries, exclusive starting boon, harvest goal)', () => {
     const sim = new GameSim(801);
     sim.setCharter('riverfolk');
-    expect(sim.squads.map((s) => s.species)).toEqual(['otter', 'squirrel']);
+    expect(sim.squads.map((s) => s.species)).toEqual(['otter', 'otter', 'squirrel', 'squirrel']);
     expect(sim.activeBoons).toContain('river_current');
     sim.startGame();
-    expect(sim.berries).toBe(11);
-    expect(sim.getSnapshot().availableRecruits).toEqual(['badger', 'hare']);
-    expect(sim.recruitSquad('badger')).toBe(true);
-    expect(sim.squads.some((s) => s.species === 'badger')).toBe(true);
+    expect(sim.berries).toBe(12);
+    expect(sim.squads).toHaveLength(4);
+    expect(sim.squads.filter((s) => s.species === 'otter')).toHaveLength(2);
+    expect(sim.squads.filter((s) => s.species === 'squirrel')).toHaveLength(2);
 
     const foragers = new GameSim(802);
     foragers.setCharter('foragers');
     foragers.startGame();
-    expect(foragers.berries).toBe(16);
+    expect(foragers.berries).toBe(12);
     expect(foragers.getSnapshot().harvestGoal).toBe(75);
 
     const lampliters = new GameSim(803);
@@ -1289,12 +1154,11 @@ describe('Hearthlight v2.0 GameSim', () => {
     expect(lampliters.getTetherRange()).toBe(STAINED_GLASS_TETHER_RANGE);
   });
 
-  it('applies new Dawn Boon effects (crows_tithe, gilded_feast, long_ember, briar_blood, wayfarers_bell, starlit_spire)', () => {
+  it('applies new Dawn Boon effects (crows_tithe, gilded_feast, long_ember, wayfarers_bell, starlit_spire)', () => {
     const sim = makeTestSim(810);
-    sim.activeBoons.push('crows_tithe', 'gilded_feast', 'long_ember', 'briar_blood', 'wayfarers_bell', 'starlit_spire');
+    sim.activeBoons.push('crows_tithe', 'gilded_feast', 'long_ember', 'wayfarers_bell', 'starlit_spire');
 
     expect(sim.getSnapshot().harvestGoal).toBe(75);
-    expect(sim.getSnapshot().rerollCost).toBe(3);
     expect(sim.getSnapshot().repairCost).toBe(1);
 
     // Wayfarer's Bell reduces ability cooldown by 25%
@@ -1342,45 +1206,21 @@ describe('Hearthlight v2.0 GameSim', () => {
     expect(seenWithoutMill.count).toBeGreaterThan(0);
   });
 
-  it('applies seasonal gameplay twists for spring and frost plus deterministic daily seeds', () => {
-    // Daily seed stability
+  it('generates deterministic daily seeds and treats season themes as visual-only', () => {
     const d1 = getDailySeed(new Date('2026-12-27T01:00:00Z'));
     const d2 = getDailySeed(new Date('2026-12-27T23:59:59Z'));
     const d3 = getDailySeed(new Date('2026-12-28T00:00:00Z'));
     expect(d1).toBe(d2);
     expect(d1).not.toBe(d3);
 
-    // Spring: +15% weasels and +1 estimated berry income per lit berry patch
     const sim = makeTestSim(1);
     const autumnWeasels = sim.wavePlan.groups.reduce((acc, g) => acc + (g.enemyCounts.weasel ?? 0), 0);
     const autumnEst = sim.getSnapshot().estimatedBerryIncome;
     sim.setSeasonTheme('spring');
     const springWeasels = sim.wavePlan.groups.reduce((acc, g) => acc + (g.enemyCounts.weasel ?? 0), 0);
     const springEst = sim.getSnapshot().estimatedBerryIncome;
-    expect(springWeasels).toBeGreaterThan(autumnWeasels);
-    expect(springEst).toBeGreaterThan(autumnEst);
-
-    // Frost: Stoats spawn with +10% HP and ground enemies slow on bridge/creek
-    sim.setSeasonTheme('frost');
-    sim.ringDuskBell();
-    const stoat = injectEnemy(sim, { kind: 'stoat', pos: { x: 5, y: 7 }, hp: 100, maxHp: 100 });
-    expect(stoat.kind).toBe('stoat');
-    const bridgePos = { x: 5, y: 7 };
-    expect(sim.grid[bridgePos.y][bridgePos.x].tileId).toBe('bridge');
-    const xBefore = stoat.pos.x;
-    const yBefore = stoat.pos.y;
-    advance(sim, 0.25);
-    const movedFrost = Math.hypot(stoat.pos.x - xBefore, stoat.pos.y - yBefore);
-
-    const simAut = makeTestSim(1);
-    simAut.setSeasonTheme('autumn');
-    simAut.ringDuskBell();
-    const stoatAut = injectEnemy(simAut, { kind: 'stoat', pos: { x: 5, y: 7 }, hp: 100, maxHp: 100 });
-    const axBefore = stoatAut.pos.x;
-    const ayBefore = stoatAut.pos.y;
-    advance(simAut, 0.25);
-    const movedAutumn = Math.hypot(stoatAut.pos.x - axBefore, stoatAut.pos.y - ayBefore);
-    expect(movedFrost).toBeLessThan(movedAutumn);
+    expect(springWeasels).toBe(autumnWeasels);
+    expect(springEst).toBe(autumnEst);
   });
 
   it('Cobble Path allows building over with other cards and boosts squad speed', () => {
@@ -1399,7 +1239,7 @@ describe('Hearthlight v2.0 GameSim', () => {
     expect(canPlaceTile(sim.grid, cobbleSpot!, 'cobble_path').valid).toBe(false);
     const lanternCheck = canPlaceTile(sim.grid, cobbleSpot!, 'lantern_post');
     expect(lanternCheck.valid).toBe(true);
-    expect(lanternCheck.reason).toBe('Replaces cobble path');
+    expect(lanternCheck.reason).toBe('Replaces Stone Path');
 
     // Speed boost on cobble vs plain grass/village tile.
     const simCobble = makeTestSim(42);
@@ -1439,57 +1279,20 @@ describe('Hearthlight v2.0 GameSim', () => {
     expect(sim.grid[cobbleSpot!.y][cobbleSpot!.x].tileId).toBe('lantern_post');
   });
 
-  it('escalates recruit costs as the roster grows and applies difficulty Pacts', () => {
+  it('starts with 4 charter squads from Day 1 and applies difficulty Pacts', () => {
     const sim = makeTestSim(7);
-    expect(sim.squads.length).toBe(2);
-    const thirdCost = sim.getRecruitCost('squirrel');
-    expect(thirdCost).toBe(13); // base 10 + 3 for 3rd squad
+    expect(sim.squads.length).toBe(4);
+    expect(sim.squads.map((s) => s.species)).toEqual(['badger', 'badger', 'hare', 'hare']);
 
-    sim.berries = 30;
-    expect(sim.recruitSquad('squirrel')).toBe(true);
-    expect(sim.squads.length).toBe(3);
-    expect(sim.getRecruitCost('otter')).toBe(16); // base 8 + 8 for 4th squad
-
-    const baseRepair = sim.getRepairCost();
-    sim.setPacts(['costly_mending', 'deep_fog', 'lean_harvest', 'night_swarm']);
-    expect(sim.getRepairCost()).toBe(baseRepair + 2);
-    expect(sim.getSnapshot().activePacts).toHaveLength(4);
+    sim.setPacts(['deep_fog', 'night_swarm']);
+    expect(sim.getSnapshot().activePacts).toHaveLength(2);
   });
 
-  it('makes the first cobble_path each day free and emits FREE PATH! on dry tiles', () => {
-    const sim = makeTestSim(11);
-    const startPlacements = sim.placementsLeft;
-    const spot = findAdjacentEmptyDry(sim);
-    expect(spot).not.toBeNull();
-
-    sim.hand = [
-      { uid: 'free_p1', tileId: 'cobble_path', name: 'Cobble Path', shortDesc: '', cost: 0 },
-      { uid: 'paid_p2', tileId: 'cobble_path', name: 'Cobble Path', shortDesc: '', cost: 0 },
-    ];
-    sim.selectCard('free_p1');
-    expect(sim.placeCardAt(spot!)).toBe(true);
-    expect(sim.freePathUsedToday).toBe(true);
-    expect(sim.placementsLeft).toBe(startPlacements);
-
-    const events = sim.drainEvents();
-    expect(
-      events.some((e) => e.type === 'FLOATING_TEXT' && e.text === 'FREE PATH!'),
-    ).toBe(true);
-
-    const secondSpot = findAdjacentEmptyDry(sim);
-    expect(secondSpot).not.toBeNull();
-    sim.selectCard('paid_p2');
-    expect(sim.placeCardAt(secondSpot!)).toBe(true);
-    expect(sim.placementsLeft).toBe(startPlacements - 1);
-  });
-
-  it('applies Hearth Brazier healing aura and Beehive double-bee synergy near Berry Patch', () => {
+  it('applies Beehive double-bee synergy near Berry Patch', () => {
     const sim = makeTestSim(21);
-    const brazierPos: GridPos = { x: HEARTH_POS.x - 1, y: HEARTH_POS.y };
     const hivePos: GridPos = { x: HEARTH_POS.x + 1, y: HEARTH_POS.y };
     const berryPos: GridPos = { x: HEARTH_POS.x + 1, y: HEARTH_POS.y + 1 };
 
-    placeStructureDirect(sim, brazierPos, 'hearth_brazier');
     placeStructureDirect(sim, hivePos, 'bee_hive');
     placeStructureDirect(sim, berryPos, 'berry_patch');
 
@@ -1499,18 +1302,11 @@ describe('Hearthlight v2.0 GameSim', () => {
       ),
     ).toBe(true);
 
-    const squad = sim.squads[0];
-    squad.pos = { x: brazierPos.x, y: brazierPos.y };
-    squad.currentTile = { ...brazierPos };
-    squad.hp = Math.floor(squad.maxHp * 0.5);
-    const hpBefore = squad.hp;
-
     sim.ringDuskBell();
     clearNightEnemiesAndQueue(sim);
     injectEnemy(sim, { kind: 'crow', pos: { x: hivePos.x + 1, y: hivePos.y } });
     advance(sim, 0.5);
 
-    expect(squad.hp).toBeGreaterThan(hpBefore);
     const stings = sim.drainEvents().filter((e) => e.type === 'APIARY_STING');
     expect(stings.length).toBeGreaterThanOrEqual(2);
   });

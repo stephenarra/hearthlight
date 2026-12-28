@@ -322,10 +322,10 @@ export function App() {
       } else if (snapshot.phase === 'VICTORY') {
         const pathLabel =
           snapshot.victoryPath === 'illumination'
-            ? 'Grand Illumination'
+            ? 'All Lights On'
             : snapshot.victoryPath === 'harvest'
-              ? 'Bountiful Harvest'
-              : 'Hearthkeeper';
+              ? 'Big Feast'
+              : 'Safe & Sound';
         setLiveMessage(
           `Victory (${pathLabel})! Achieved on Day ${snapshot.day} with ${snapshot.hearthHp} Hearth HP remaining.`,
         );
@@ -365,7 +365,7 @@ export function App() {
       snapshot.phase === 'NIGHT_PHASE' &&
       snapshot.snuffedLanternCount > prevSnuffedRef.current
     ) {
-      setLiveMessage(`Alert: ${snapshot.snuffedLanternCount} lantern post${snapshot.snuffedLanternCount === 1 ? '' : 's'} snuffed!`);
+      setLiveMessage(`Alert: ${snapshot.snuffedLanternCount} lantern post${snapshot.snuffedLanternCount === 1 ? '' : 's'} went out!`);
     }
     prevSnuffedRef.current = snapshot.snuffedLanternCount;
   }, [snapshot]);
@@ -512,12 +512,6 @@ export function App() {
     sync();
   }, [sync]);
 
-  const handleBuyExtraTile = useCallback(() => {
-    audioRef.current?.playUi('extra_tile');
-    simRef.current?.buyExtraTile();
-    sync();
-  }, [sync]);
-
   const handleOfferFeast = useCallback(() => {
     audioRef.current?.playUi('click');
     simRef.current?.offerFeastBerries();
@@ -544,15 +538,6 @@ export function App() {
       const sim = simRef.current;
       if (!sim) return;
       sim.armAbility(squadId);
-      sync();
-    },
-    [sync],
-  );
-
-  const handleRecruitSquad = useCallback(
-    (species: SquadSpecies) => {
-      audioRef.current?.playUi('click');
-      simRef.current?.recruitSquad(species);
       sync();
     },
     [sync],
@@ -619,6 +604,11 @@ export function App() {
     audioRef.current?.playUi('click');
     engineRef.current?.resetCamera();
   }, []);
+
+  const handleDismissHover = useCallback(() => {
+    simRef.current?.setHoveredTile(null);
+    sync();
+  }, [sync]);
 
   const isNight = snapshot?.phase === 'NIGHT_PHASE';
   const isSlowMo = Boolean(snapshot?.isSlowMo);
@@ -717,12 +707,10 @@ export function App() {
             isDailyRun={isDailyRun}
             onSelectCard={handleSelectCard}
             onReroll={handleReroll}
-            onBuyExtraTile={handleBuyExtraTile}
             onOfferFeast={handleOfferFeast}
             onRingDuskBell={handleRingDuskBell}
             onSelectSquad={handleSelectSquad}
             onTriggerAbility={handleTriggerAbility}
-            onRecruitSquad={handleRecruitSquad}
             onUpgradeSquad={handleUpgradeSquad}
             onRepairAll={handleRepairAll}
             onTogglePause={handleTogglePause}
@@ -733,6 +721,7 @@ export function App() {
             onOpenJournal={handleOpenJournal}
             onRestartRun={handleRestart}
             onReturnToTitle={handleReturnToTitle}
+            onDismissHover={handleDismissHover}
           />
           <Overlays
             snapshot={snapshot}

@@ -10,7 +10,7 @@ export type VictoryPath = 'hearthkeeper' | 'illumination' | 'harvest';
 
 export type CharterId = 'hearthwardens' | 'riverfolk' | 'foragers' | 'lampliters';
 
-export type PactId = 'deep_fog' | 'costly_mending' | 'lean_harvest' | 'night_swarm';
+export type PactId = 'deep_fog' | 'night_swarm';
 
 export type WaveArchetype =
   | 'runner_pack'
@@ -31,8 +31,6 @@ export type TileKind =
   | 'lantern_post'
   | 'squirrel_belfry'
   | 'berry_patch'
-  | 'bramble_hedge'
-  | 'hearth_brazier'
   | 'bee_hive'
   | 'cottage'; // decorative village cottage (also optional light anchor visual)
 
@@ -41,8 +39,6 @@ export type CardTileKind =
   | 'lantern_post'
   | 'squirrel_belfry'
   | 'berry_patch'
-  | 'bramble_hedge'
-  | 'hearth_brazier'
   | 'bee_hive';
 
 export type LandmarkKind =
@@ -63,7 +59,6 @@ export type BoonId =
   | 'river_current'
   | 'twin_bellringers'
   | 'hearth_embers'
-  | 'briar_blood'
   | 'crows_tithe'
   | 'gilded_feast'
   | 'long_ember'
@@ -78,11 +73,9 @@ export type MapArchetype = 'winding_creek' | 'forked_delta' | 'highland_ridge' |
 
 export type SynergyKind =
   | 'irrigated_berry'
-  | 'choke_bramble'
   | 'high_watch_belfry'
   | 'lantern_chain'
-  | 'berry_beehive'
-  | 'brazier_warmth';
+  | 'berry_beehive';
 
 export interface SynergyTag {
   id: SynergyKind;
@@ -106,7 +99,6 @@ export interface CharterSpec {
   startingBerries: number;
   startingBoon?: BoonId;
   harvestGoalDelta?: number;
-  deckBias?: Partial<Record<CardTileKind, number>>;
   accent: string;
 }
 
@@ -146,7 +138,6 @@ export interface LandmarkNode {
   isLit: boolean;
   berryYield: number;
   fireCooldown: number; // Ancient Hollow Oak acts as 3.5-tile Squirrel Belfry while lit
-  raidedThisNight?: boolean; // Set when a Crow raids the Abandoned Watermill
   shrineReady?: boolean; // Sunken Bell Shrine tolls once per night while lit
 }
 
@@ -270,6 +261,8 @@ export interface WavePlan {
 export interface DawnReport {
   dayCompleted: number;
   baseBerryBonus: number;
+  gildedFeastBonus?: number;
+  starlitSpireBonus?: number;
   berryPatchCount: number;
   berryPatchYield: number;
   berryPatchBonus: number;
@@ -308,7 +301,6 @@ export type SimEvent =
   | { type: 'SQUAD_DAMAGED'; squadId: string; pos: { x: number; y: number }; damage: number; knockedOut: boolean }
   | { type: 'BERRY_TRAMPLED'; gridPos: GridPos }
   | { type: 'CARD_REROLL' }
-  | { type: 'SQUAD_RECRUITED'; species: SquadSpecies }
   | { type: 'SQUAD_UPGRADED'; species: SquadSpecies; level: number }
   | { type: 'FLOATING_TEXT'; pos: { x: number; y: number }; text: string; color: string }
   | { type: 'CAMERA_SHAKE'; intensity: number; duration: number }
@@ -390,11 +382,8 @@ export interface HudSnapshot {
   endlessMode: boolean;
   discoveredIds: string[];
   rerollCost: number;
-  extraTileCost: number;
   repairCost: number;
   needsRepair: boolean;
-  availableRecruits: SquadSpecies[];
-  recruitCosts: Record<SquadSpecies, number>;
   upgradeCost: number;
   squadUpgradeCosts: Record<string, number>;
   objectiveText: string;

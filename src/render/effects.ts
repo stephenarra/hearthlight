@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import {
   ACORN_VOLLEY_RANGE,
+  BEE_HIVE_RANGE,
   BELFRY_RANGE,
+  CARDINAL_DIRS,
   GRID_SIZE,
   HEARTH_POS,
   LANTERN_LIGHT_RADIUS,
@@ -903,7 +905,7 @@ export class EffectsManager {
   private waveRibbonMeta: Array<{ mesh: THREE.Mesh; pathT: number; isCrow: boolean; isBoss: boolean }> = [];
   private waveChevrons: THREE.Mesh[] = [];
   private waveBadgeTextures: THREE.CanvasTexture[] = [];
-  private previewPulseMats: THREE.LineBasicMaterial[] = [];
+  private previewPulseMats: Array<THREE.LineBasicMaterial | THREE.MeshBasicMaterial> = [];
 
   // Shared tiny geometries for burst particles / projectiles
   private sparkGeo = new THREE.OctahedronGeometry(0.055, 0);
@@ -1746,21 +1748,68 @@ export class EffectsManager {
     this.ghostFill.rotation.z = Math.sin(time * 0.9) * 0.05;
 
     const lmKey = previewLinks?.wouldLightLandmarks?.join(',') ?? '';
-    const key = `${pos.x},${pos.y}|${cardTileId}|${valid ? 1 : 0}|${willAutoBridge ? 1 : 0}|${tetherRange.toFixed(2)}|${lmKey}`;
+    let comboKey = '';
+    const comboTargets: Array<{ pos: GridPos; color: string }> = [];
+    if (valid && cardTileId === 'squirrel_belfry') {
+      if (gridDist(pos, HEARTH_POS) <= 1.5 + 1e-6) {
+        comboTargets.push({ pos: HEARTH_POS, color: '#D97218' });
+      }
+      if (landmarks) {
+        for (const lm of landmarks) {
+          if (lm.landmarkId === 'ancient_hollow_oak' && gridDist(pos, lm.gridPos) <= 1.5 + 1e-6) {
+            comboTargets.push({ pos: lm.gridPos, color: '#D97218' });
+          }
+        }
+      }
+      if (comboTargets.length > 0) comboKey = `hw${comboTargets.length}`;
+    } else if (valid && cardTileId === 'bee_hive') {
+      for (let y = Math.max(0, pos.y - 1); y <= Math.min(GRID_SIZE - 1, pos.y + 1); y++) {
+        for (let x = Math.max(0, pos.x - 1); x <= Math.min(GRID_SIZE - 1, pos.x + 1); x++) {
+          if (x === pos.x && y === pos.y) continue;
+          if (grid[y][x].tileId === 'berry_patch') {
+            comboTargets.push({ pos: { x, y }, color: '#D97218' });
+          }
+        }
+      }
+      if (comboTargets.length > 0) comboKey = `bh${comboTargets.map((t) => `${t.pos.x},${t.pos.y}`).join(';')}`;
+    } else if (valid && cardTileId === 'berry_patch') {
+      for (const d of CARDINAL_DIRS) {
+        const nx = pos.x + d.x;
+        const ny = pos.y + d.y;
+        if (!isInBounds(nx, ny)) continue;
+        const neighbor = grid[ny][nx];
+        if (neighbor.terrain === 'creek' || neighbor.tileId === 'bridge') {
+          comboTargets.push({ pos: { x: nx, y: ny }, color: '#248399' });
+        }
+      }
+      if (comboTargets.length > 0) comboKey = `bp${comboTargets.map((t) => `${t.pos.x},${t.pos.y}`).join(';')}`;
+    }
+
+    const key = `${pos.x},${pos.y}|${cardTileId}|${valid ? 1 : 0}|${willAutoBridge ? 1 : 0}|${tetherRange.toFixed(2)}|${lmKey}|${comboKey}`;
     if (key !== this.lastPreviewKey) {
       this.lastPreviewKey = key;
       this.previewPulseMats = [];
       this.clearGroup(this.radiusRingGroup);
       this.clearGroup(this.previewTetherGroup);
 
-      // Radius ring for Lantern Post or Squirrel Belfry — soft watercolor wash + dashed compass ring
-      if (cardTileId === 'lantern_post' || cardTileId === 'squirrel_belfry') {
-        const radius = cardTileId === 'lantern_post' ? LANTERN_LIGHT_RADIUS : BELFRY_RANGE;
+      // Radius ring for Lantern Post, Acorn Tower (with High Spot bonus), or Beehive
+      if (
+        cardTileId === 'lantern_post' ||
+        cardTileId === 'squirrel_belfry' ||
+        cardTileId === 'bee_hive'
+      ) {
+        const isHighWatch = cardTileId === 'squirrel_belfry' && comboTargets.length > 0;
+        const radius =
+          cardTileId === 'lantern_post'
+            ? LANTERN_LIGHT_RADIUS
+            : cardTileId === 'bee_hive'
+              ? BEE_HIVE_RANGE
+              : BELFRY_RANGE + (isHighWatch ? 0.5 : 0);
         const fillDiscMat = new THREE.MeshBasicMaterial({
           map: this.washDiscTex,
-          color: new THREE.Color(valid ? '#FFB85C' : '#C24B4A'),
+          color: new THREE.Color(valid ? (isHighWatch ? '#E59A28' : '#E08F32') : '#C24B4A'),
           transparent: true,
-          opacity: valid ? 0.28 : 0.22,
+          opacity: valid ? (isHighWatch ? 0.34 : 0.28) : 0.22,
           side: THREE.DoubleSide,
           depthWrite: false,
         });
@@ -1775,27 +1824,49 @@ export class EffectsManager {
         fillDisc.raycast = () => {};
         this.radiusRingGroup.add(fillDisc);
 
-        const segs = 56;
-        for (const offset of [0, 0.04]) {
-          const pts: THREE.Vector3[] = [];
-          for (let i = 0; i <= segs; i++) {
-            const a = (i / segs) * Math.PI * 2;
-            pts.push(new THREE.Vector3(Math.cos(a) * (radius + offset), 0, Math.sin(a) * (radius + offset)));
-          }
-          const geo = new THREE.BufferGeometry().setFromPoints(pts);
-          const line = new THREE.Line(
-            geo,
-            new THREE.LineDashedMaterial({
-              color: new THREE.Color(valid ? '#F2C14E' : PALETTE.invalidRed),
-              dashSize: 0.28,
-              gapSize: 0.13,
-              transparent: true,
-              opacity: offset === 0 ? 0.98 : 0.72,
-            })
-          );
-          line.computeLineDistances();
-          line.raycast = () => {};
-          this.radiusRingGroup.add(line);
+        // Bold dashed flat ring segments (readable over parchment — WebGL lines stay 1px on Metal/ANGLE)
+        const dashCount = 24;
+        const step = (Math.PI * 2) / dashCount;
+        const arcLen = step * 0.62;
+        const ringColor = valid ? (isHighWatch ? '#C8660C' : '#BE701B') : PALETTE.invalidRed;
+        const ringMat = new THREE.MeshBasicMaterial({
+          color: new THREE.Color(ringColor),
+          transparent: true,
+          opacity: 0.9,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        });
+        for (let i = 0; i < dashCount; i++) {
+          const thetaStart = i * step;
+          const dashGeo = new THREE.RingGeometry(radius - 0.032, radius + 0.032, 6, 1, thetaStart, arcLen);
+          const dashMesh = new THREE.Mesh(dashGeo, ringMat);
+          dashMesh.rotation.x = -Math.PI * 0.5;
+          dashMesh.raycast = () => {};
+          this.radiusRingGroup.add(dashMesh);
+        }
+      }
+
+      // Pulsing thick combo link arcs (Beehive↔Berry Patch, Berry Patch↔Creek, Tower↔Hearth/Oak)
+      if (valid && comboTargets.length > 0) {
+        const fromW = this.getAnchorWorld(grid, pos);
+        for (const ct of comboTargets) {
+          const toW = this.getAnchorWorld(grid, ct.pos);
+          const mid = fromW.clone().lerp(toW, 0.5);
+          mid.y += 0.72;
+          const curve = new THREE.QuadraticBezierCurve3(fromW, mid, toW);
+          const tubeGeo = new THREE.TubeGeometry(curve, 18, 0.038, 6, false);
+          const pulseMat = new THREE.MeshBasicMaterial({
+            color: new THREE.Color(ct.color),
+            transparent: true,
+            opacity: 0.95,
+            depthTest: false,
+            depthWrite: false,
+          });
+          const arcMesh = new THREE.Mesh(tubeGeo, pulseMat);
+          arcMesh.renderOrder = 20;
+          arcMesh.raycast = () => {};
+          this.previewTetherGroup.add(arcMesh);
+          this.previewPulseMats.push(pulseMat);
         }
       }
 
@@ -1849,17 +1920,20 @@ export class EffectsManager {
             if (lm.isLit || !lmNames.has(lm.name)) continue;
             const toW = this.getAnchorWorld(grid, lm.gridPos);
             const mid = fromW.clone().lerp(toW, 0.5);
-            mid.y += 0.55;
+            mid.y += 0.75;
             const curve = new THREE.QuadraticBezierCurve3(fromW, mid, toW);
-            const geo = new THREE.BufferGeometry().setFromPoints(curve.getPoints(20));
-            const pulseMat = new THREE.LineBasicMaterial({
-              color: new THREE.Color('#F2C14E'),
+            const tubeGeo = new THREE.TubeGeometry(curve, 20, 0.036, 6, false);
+            const pulseMat = new THREE.MeshBasicMaterial({
+              color: new THREE.Color('#D97218'),
               transparent: true,
               opacity: 0.95,
+              depthTest: false,
+              depthWrite: false,
             });
-            const line = new THREE.Line(geo, pulseMat);
-            line.raycast = () => {};
-            this.previewTetherGroup.add(line);
+            const arcMesh = new THREE.Mesh(tubeGeo, pulseMat);
+            arcMesh.renderOrder = 20;
+            arcMesh.raycast = () => {};
+            this.previewTetherGroup.add(arcMesh);
             this.previewPulseMats.push(pulseMat);
           }
         }

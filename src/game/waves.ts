@@ -263,21 +263,21 @@ function buildDirectorSchedule(seed: number): DirectorSchedule {
 }
 
 function getForecastTag(archetype: WaveArchetype, isDay1CrowScout = false, isFoggyBoss = false): string {
-  if (isDay1CrowScout) return 'Winged Scouts';
+  if (isDay1CrowScout) return 'Crow Scout';
   if (isFoggyBoss) return 'Foggy Boss';
   switch (archetype) {
     case 'runner_pack':
-      return 'Weasel Swarm';
+      return 'Weasel Pack';
     case 'lantern_raiders':
-      return 'Lantern Raid';
+      return 'Lantern Attack';
     case 'creek_flank':
-      return 'Creek Flank';
+      return 'Creek Attack';
     case 'fog_bank':
-      return 'Fog Bank';
+      return 'Foggy Night';
     case 'murmuration':
-      return 'Murmuration';
+      return 'Crow Flock';
     case 'siege':
-      return 'Split Siege';
+      return 'Two-Side Attack';
     case 'boss_night':
       return 'Boss Night';
   }
@@ -285,16 +285,16 @@ function getForecastTag(archetype: WaveArchetype, isDay1CrowScout = false, isFog
 
 /** Smooth baseline threat budget roughly aligned with the original Day 1–10 curve. */
 const DAY_BUDGET: Record<number, { weasels: number; stoats: number; crows: number; edges: number }> = {
-  1: { weasels: 6, stoats: 0, crows: 0, edges: 1 },
-  2: { weasels: 9, stoats: 0, crows: 0, edges: 1 },
-  3: { weasels: 11, stoats: 1, crows: 0, edges: 1 },
-  4: { weasels: 10, stoats: 2, crows: 0, edges: 2 },
-  5: { weasels: 13, stoats: 3, crows: 0, edges: 2 },
-  6: { weasels: 14, stoats: 3, crows: 0, edges: 2 },
-  7: { weasels: 16, stoats: 3, crows: 4, edges: 2 },
-  8: { weasels: 18, stoats: 4, crows: 10, edges: 2 },
-  9: { weasels: 24, stoats: 5, crows: 8, edges: 3 },
-  10: { weasels: 26, stoats: 6, crows: 8, edges: 3 },
+  1: { weasels: 7, stoats: 0, crows: 0, edges: 1 },
+  2: { weasels: 10, stoats: 0, crows: 0, edges: 1 },
+  3: { weasels: 12, stoats: 1, crows: 0, edges: 1 },
+  4: { weasels: 12, stoats: 3, crows: 2, edges: 2 },
+  5: { weasels: 15, stoats: 3, crows: 3, edges: 2 },
+  6: { weasels: 18, stoats: 4, crows: 4, edges: 2 },
+  7: { weasels: 22, stoats: 5, crows: 6, edges: 3 },
+  8: { weasels: 26, stoats: 6, crows: 10, edges: 3 },
+  9: { weasels: 32, stoats: 8, crows: 12, edges: 3 },
+  10: { weasels: 36, stoats: 9, crows: 12, edges: 3 },
 };
 
 function composeArchetypeSpec(
@@ -341,7 +341,7 @@ function composeArchetypeSpec(
         forecastTag: getForecastTag('boss_night'),
         nightTitle: 'The Lantern Thief',
         bossKind: 'stoat_boss',
-        flavorText: 'The Lantern Thief prowls out of the brambles to snuff your lights!',
+        flavorText: 'The Lantern Thief sneaks out to put out your lights!',
       };
     }
     const isFoggyBoss = schedule.finalBossWeather === 'fog';
@@ -435,7 +435,7 @@ function composeArchetypeSpec(
         archetype,
         forecastTag: getForecastTag(archetype),
         preferCreekEdges: true,
-        flavorText: 'Heavy paws test the bridges while runners flank along the creek.',
+        flavorText: 'Heavy paws test the bridges while weasels sneak along the creek.',
       };
     }
     case 'fog_bank': {
@@ -451,7 +451,7 @@ function composeArchetypeSpec(
         archetype,
         forecastTag: getForecastTag(archetype),
         nightTitle: 'Foggy Dusk',
-        flavorText: 'Thick fog curls along the creek, dimming every lamp.',
+        flavorText: 'Thick fog dims every lamp—watch your lights!',
       };
     }
     case 'murmuration': {
@@ -466,8 +466,8 @@ function composeArchetypeSpec(
         weather: 'murmuration',
         archetype,
         forecastTag: getForecastTag(archetype),
-        nightTitle: 'Murmuration',
-        flavorText: 'A dark murmuration sweeps across the hollow—wings beat fast!',
+        nightTitle: 'Crow Flock',
+        flavorText: 'A big flock of crows swoops across the woods—wings beat fast!',
       };
     }
     case 'siege': {
@@ -483,11 +483,11 @@ function composeArchetypeSpec(
         weather: 'clear',
         archetype,
         forecastTag: getForecastTag(archetype),
-        nightTitle: edges >= 3 ? 'Three-Border Siege' : 'Split Siege',
+        nightTitle: edges >= 3 ? 'Three-Side Attack' : 'Two-Side Attack',
         flavorText:
           edges >= 3
-            ? 'Three borders stir—hold the string-lights together!'
-            : 'Twin flanks press hard across the hollow at once!',
+            ? 'Three borders stir—hold your light lines together!'
+            : 'Two sides attack at once—spread out your squads!',
       };
     }
   }
@@ -555,7 +555,7 @@ function getEndlessWaveSpec(day: number, seed: number): DayWaveSpec {
         weather: 'clear',
         archetype,
         forecastTag: getForecastTag(archetype),
-        flavorText: `Night ${day}: stoat raiders surge from the dark to snuff your lamps.`,
+        flavorText: `Night ${day}: stoats rush from the dark to put out your lamps.`,
       };
     case 'creek_flank':
       return {
@@ -567,7 +567,7 @@ function getEndlessWaveSpec(day: number, seed: number): DayWaveSpec {
         archetype,
         forecastTag: getForecastTag(archetype),
         preferCreekEdges: true,
-        flavorText: `Night ${day}: flankers converge along the creek crossings.`,
+        flavorText: `Night ${day}: raiders rush along the creek crossings.`,
       };
     case 'fog_bank':
       return {
@@ -590,7 +590,7 @@ function getEndlessWaveSpec(day: number, seed: number): DayWaveSpec {
         weather: 'murmuration',
         archetype,
         forecastTag: getForecastTag(archetype),
-        nightTitle: 'Murmuration',
+        nightTitle: 'Crow Flock',
         flavorText: `Night ${day}: the sky turns black with circling crows.`,
       };
     case 'siege':
@@ -603,8 +603,8 @@ function getEndlessWaveSpec(day: number, seed: number): DayWaveSpec {
         weather: 'clear',
         archetype: 'siege',
         forecastTag: getForecastTag('siege'),
-        nightTitle: 'Three-Border Siege',
-        flavorText: `Night ${day}: three borders erupt under relentless siege.`,
+        nightTitle: 'Three-Side Attack',
+        flavorText: `Night ${day}: three sides attack at once!`,
       };
   }
 }

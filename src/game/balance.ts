@@ -3,8 +3,6 @@ import {
   CHARTER_SPECS,
   GRID_SIZE,
   HEARTH_POS,
-  MAX_SQUADS,
-  RECRUITABLE_SPECIES_POOL,
 } from './constants';
 import { canPlaceTile } from './pathfinding';
 import { GameSim } from './sim';
@@ -102,9 +100,7 @@ function scoreCardChoice(policy: BotPolicy, tileId: CardTileKind): number {
       lantern_post: 5,
       squirrel_belfry: 3,
       bee_hive: 4,
-      hearth_brazier: 3,
       berry_patch: 3,
-      bramble_hedge: 2,
       cobble_path: 1,
     };
     return table[tileId];
@@ -113,8 +109,6 @@ function scoreCardChoice(policy: BotPolicy, tileId: CardTileKind): number {
     const table: Record<CardTileKind, number> = {
       berry_patch: 6,
       lantern_post: 4,
-      bramble_hedge: 3,
-      hearth_brazier: 3,
       bee_hive: 3,
       squirrel_belfry: 2,
       cobble_path: 1,
@@ -125,9 +119,7 @@ function scoreCardChoice(policy: BotPolicy, tileId: CardTileKind): number {
     const table: Record<CardTileKind, number> = {
       squirrel_belfry: 6,
       bee_hive: 5,
-      bramble_hedge: 5,
       lantern_post: 4,
-      hearth_brazier: 4,
       berry_patch: 2,
       cobble_path: 1,
     };
@@ -178,10 +170,6 @@ function chooseTilePosition(
       const d = Math.sqrt(distSq(pos, HEARTH_POS));
       score += tile.isConnectedToHearth ? 14 : -4;
       score += 10 - Math.abs(d - 2.8) * 2.5;
-    } else if (card.tileId === 'bramble_hedge') {
-      const d = Math.sqrt(distSq(pos, HEARTH_POS));
-      score += 10 - Math.abs(d - 2.5) * 2;
-      if (tile.tileId === 'bridge') score += 6;
     } else {
       const d = Math.sqrt(distSq(pos, HEARTH_POS));
       score += 6 - Math.abs(d - 3.0);
@@ -207,34 +195,6 @@ function playDayActions(
   // Always repair damaged/snuffed tiles first when non-random.
   if (policy !== 'random' && sim.hasAnythingToRepair() && sim.berries >= sim.getRepairCost()) {
     sim.repairAll();
-  }
-
-  // Try to recruit missing squads when affordable.
-  if (sim.squads.length < MAX_SQUADS) {
-    const owned = new Set(sim.squads.map((s) => s.species));
-    const missing = RECRUITABLE_SPECIES_POOL.filter((sp) => !owned.has(sp));
-    for (const species of missing) {
-      if (sim.squads.length >= MAX_SQUADS) break;
-      if (policy === 'random' && rng() > 0.5) continue;
-      if (sim.recruitSquad(species)) {
-        break;
-      }
-    }
-  }
-
-  // Spend free daily Cobble Path (0-cost cantrip) if holding one.
-  if (policy !== 'random' && !sim.freePathUsedToday) {
-    const pathCard = sim.hand.find((c) => c.tileId === 'cobble_path' && c.cost === 0);
-    if (pathCard) {
-      const valid = getValidPositionsForCard(sim, pathCard);
-      const target = chooseTilePosition(sim, policy, pathCard, valid, rng);
-      if (target) {
-        sim.selectCard(pathCard.uid);
-        if (sim.placeCardAt(target)) {
-          cardsPlacedByKind.cobble_path++;
-        }
-      }
-    }
   }
 
   // Place available cards according to policy.
@@ -271,32 +231,11 @@ function playDayActions(
     }
   }
 
-  // Spend surplus berries on upgrades after reaching full roster.
-  if (policy !== 'random' && sim.squads.length >= MAX_SQUADS) {
+  // Spend surplus berries on squad upgrades.
+  if (policy !== 'random') {
     for (const squad of sim.squads) {
       if (sim.berries >= 11) {
         sim.upgradeSquad(squad.id);
-      }
-    }
-  }
-
-  // Buy an extra tile placement when sitting on surplus berries (like a human player).
-  if (policy !== 'random' && sim.placementsLeft === 0 && sim.hand.length > 0) {
-    const extraCost = sim.getExtraTileCost();
-    if (sim.berries >= extraCost + 6 && sim.buyExtraTile()) {
-      const candidates = sim.hand
-        .map((card) => ({ card, valid: getValidPositionsForCard(sim, card) }))
-        .filter((entry) => entry.valid.length > 0);
-      if (candidates.length > 0) {
-        candidates.sort((a, b) => scoreCardChoice(policy, b.card.tileId) - scoreCardChoice(policy, a.card.tileId));
-        const chosen = candidates[0];
-        const target = chooseTilePosition(sim, policy, chosen.card, chosen.valid, rng);
-        if (target) {
-          sim.selectCard(chosen.card.uid);
-          if (sim.placeCardAt(target)) {
-            cardsPlacedByKind[chosen.card.tileId]++;
-          }
-        }
       }
     }
   }
@@ -322,12 +261,10 @@ export function simulateSingleRun(options: {
     lantern_post: 0,
     squirrel_belfry: 0,
     berry_patch: 0,
-    bramble_hedge: 0,
-    hearth_brazier: 0,
     bee_hive: 0,
   };
   const boonPicks: BoonId[] = [...sim.activeBoons];
-  let dayFullRosterReached: number | null = sim.squads.length >= MAX_SQUADS ? sim.day : null;
+  const dayFullRosterReached: number | null = sim.day;
   const dawnBerriesSamples: number[] = [];
   const nightDurationSamples: number[] = [];
 
@@ -340,9 +277,6 @@ export function simulateSingleRun(options: {
 
     if (sim.phase === 'DAY_PHASE') {
       playDayActions(sim, policy, rng, cardsPlacedByKind);
-      if (dayFullRosterReached === null && sim.squads.length >= MAX_SQUADS) {
-        dayFullRosterReached = sim.day;
-      }
       sim.ringDuskBell();
       sim.drainEvents();
     }
@@ -490,8 +424,6 @@ export function runBalanceSuite(options?: {
     lantern_post: 0,
     squirrel_belfry: 0,
     berry_patch: 0,
-    bramble_hedge: 0,
-    hearth_brazier: 0,
     bee_hive: 0,
   };
   const boonAgg = new Map<BoonId, { picks: number; wins: number }>();
