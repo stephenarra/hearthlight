@@ -401,31 +401,25 @@ export const CHARTER_EXCLUSIVE_BOON_IDS: BoonId[] = ALL_CHARTER_IDS.map(
 
 export const SEASON_THEMES: Record<
   SeasonTheme,
-  { name: string; twist: string; parchment: string; twilight: string; grassLit: string; foliageTint: string }
+  { name: string; twist: string; grassLit: string; foliageTint: string }
 > = {
   autumn: {
     name: 'Golden Autumn',
-    twist: 'Visual theme — warm golden leaves.',
-    parchment: '#F3ECE0',
-    twilight: '#26263D',
-    grassLit: '#7E9A54',
-    foliageTint: '#D8A24A',
+    twist: 'Visual theme — amber leaves and ochre meadows.',
+    grassLit: '#B59952',
+    foliageTint: '#D48B32',
   },
   frost: {
     name: 'First Frost',
-    twist: 'Visual theme — crisp snowy air.',
-    parchment: '#EFF2F5',
-    twilight: '#1F273B',
-    grassLit: '#84A398',
-    foliageTint: '#ADC3D4',
+    twist: 'Visual theme — frost-pale meadows and blue woodland.',
+    grassLit: '#C5DDE8',
+    foliageTint: '#ABCBDD',
   },
   spring: {
     name: 'Spring Blossom',
-    twist: 'Visual theme — soft blossom light.',
-    parchment: '#F4EDE4',
-    twilight: '#262A44',
-    grassLit: '#7FB264',
-    foliageTint: '#F2B8C2',
+    twist: 'Visual theme — pink blossoms and fresh green meadows.',
+    grassLit: '#78B670',
+    foliageTint: '#E692AE',
   },
 };
 
@@ -437,13 +431,12 @@ export function getDailySeed(date = new Date()): number {
 }
 
 export const MAP_ARCHETYPE_LABELS: Record<
-  'winding_creek' | 'forked_delta' | 'highland_ridge' | 'twin_ponds',
+  'winding_creek' | 'forked_delta' | 'highland_ridge',
   string
 > = {
   winding_creek: 'Winding Creek',
   forked_delta: 'Forked River',
   highland_ridge: 'High Hill',
-  twin_ponds: 'Twin Ponds',
 };
 
 export interface SquadSpec {

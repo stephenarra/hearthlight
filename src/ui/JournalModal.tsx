@@ -162,7 +162,7 @@ export const JournalModal: React.FC<JournalModalProps> = ({
     { id: 'raiders', label: 'Raiders' },
     { id: 'tiles', label: 'Cards' },
     { id: 'landmarks', label: 'Landmarks' },
-    { id: 'boons', label: 'Charms & Combos' },
+    { id: 'boons', label: 'Charms' },
   ];
 
   return (
@@ -228,13 +228,7 @@ export const JournalModal: React.FC<JournalModalProps> = ({
                 className={`hl-fg-tab${active ? ' is-active' : ''}`}
                 onClick={() => setTab(t.id)}
               >
-                {t.id === 'boons' ? (
-                  <>
-                    Charms<span className="hl-hide-mobile"> &amp; Combos</span>
-                  </>
-                ) : (
-                  t.label
-                )}
+                {t.label}
               </button>
             );
           })}
@@ -359,6 +353,27 @@ export const JournalModal: React.FC<JournalModalProps> = ({
                 })}
               </div>
               <div>
+                <h3 className="hl-fg-section-title">Card Combos</h3>
+                <div className="hl-fg-grid">
+                  {SYNERGY_ENTRIES.map((syn) => (
+                    <article key={syn.id} className="hl-fg-entry">
+                      <div className="hl-fg-entry-content">
+                        <div className="hl-fg-entry-head">
+                          <h3>{syn.name}</h3>
+                          <span
+                            className="hl-fg-badge"
+                            style={{ background: syn.accent, color: '#FFFDF7' }}
+                          >
+                            {syn.tag}
+                          </span>
+                        </div>
+                        <p className="hl-fg-desc">{syn.rule}</p>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              </div>
+              <div>
                 <h3 className="hl-fg-section-title">Word Guide</h3>
                 <KeywordGlossaryStrip />
               </div>
@@ -445,28 +460,6 @@ export const JournalModal: React.FC<JournalModalProps> = ({
                       </article>
                     );
                   })}
-                </div>
-              </div>
-
-              <div>
-                <h3 className="hl-fg-section-title">Card Combos</h3>
-                <div className="hl-fg-grid">
-                  {SYNERGY_ENTRIES.map((syn) => (
-                    <article key={syn.id} className="hl-fg-entry">
-                      <div className="hl-fg-entry-content">
-                        <div className="hl-fg-entry-head">
-                          <h3>{syn.name}</h3>
-                          <span
-                            className="hl-fg-badge"
-                            style={{ background: syn.accent, color: '#FFFDF7' }}
-                          >
-                            {syn.tag}
-                          </span>
-                        </div>
-                        <p className="hl-fg-desc">{syn.rule}</p>
-                      </div>
-                    </article>
-                  ))}
                 </div>
               </div>
             </div>

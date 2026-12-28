@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import {
   GRID_SIZE,
@@ -10,7 +11,7 @@ import {
   isInBounds,
 } from '../../game/constants';
 import type { GridPos, LandmarkNode, TileNode } from '../../game/types';
-import { BRIDGE_HALF_LENGTH, HEARTH_PROP_OFFSET, bridgeDeckHeight, getCottagePlacement, getVillageFootpaths } from '../villageLayout';
+import { BRIDGE_HALF_LENGTH, HEARTH_PROP_OFFSET, HEARTH_TETHER_ANCHOR, bridgeDeckHeight, getCottagePlacement, getVillageFootpaths } from '../villageLayout';
 import { traceWaterLayout, type CreekPath } from '../waterLayout';
 import { attachGlbAsset, getCachedSockets } from './glbLoader';
 import {
@@ -685,8 +686,8 @@ uniform vec4 uLights[MAX_LIGHTS];
 uniform int uLightCount;
 uniform float uNightFactor;
 uniform float uNightSweep;
-uniform vec3 uSeasonParchment;
-uniform vec3 uSeasonTwilight;
+uniform vec3 uParchment;
+uniform vec3 uTwilight;
 uniform vec3 uSeasonFoliage;
 
 varying vec2 vUv;
@@ -697,13 +698,15 @@ void main() {
   vec4 tex = texture2D(uMap, vUv);
   if (tex.a < 0.45) discard;
 
+  float rawPaint = 0.0;
   float colorFactor = 0.0;
   float amberBounce = 0.0;
   float wetRipple = 0.0;
   if (uHasLightMap > 0.5) {
     vec2 lmUv = clamp(vWorldPos.xz / (uLightMapWorldHalf * 2.0) + 0.5, 0.0, 1.0);
     vec4 lm = texture2D(uLightMap, lmUv);
-    colorFactor = lm.r;
+    rawPaint = lm.r;
+    colorFactor = smoothstep(0.28, 0.82, rawPaint);
     amberBounce = min(lm.g * 1.15, 1.0);
     wetRipple = lm.b;
   } else {
@@ -712,11 +715,12 @@ void main() {
       float rBase = uLights[i].w;
       if (rBase <= 0.001) continue;
       float dist = length(vWorldPos.xz - uLights[i].xz);
-      float f = 1.0 - smoothstep(max(0.0, rBase - 0.8), rBase + 0.15, dist);
-      colorFactor = max(colorFactor, f);
+      float f = 1.0 - smoothstep(max(0.0, rBase - 0.82), rBase + 0.72, dist);
+      rawPaint = max(rawPaint, f);
       float inner = 1.0 - smoothstep(0.0, rBase * 1.02, dist);
       amberBounce += inner * inner * 0.55;
     }
+    colorFactor = smoothstep(0.28, 0.82, rawPaint);
     amberBounce = min(amberBounce, 1.0);
   }
 
@@ -728,14 +732,14 @@ void main() {
 
   // Vertical gouache pigment pooling (brighter sunlit tips, deeper cool-sage bases)
   float tipLift = smoothstep(0.08, 0.92, vUv.y);
-  vec3 paintedLeaf = tex.rgb * uTint * mix(0.86, 1.09, tipLift);
-  paintedLeaf = mix(paintedLeaf, paintedLeaf * 0.58 + uSeasonFoliage * 0.48, 0.28);
+  vec3 leafPigment = mix(tex.rgb * uTint, uSeasonFoliage * (0.34 + luma), 0.76);
+  vec3 paintedLeaf = leafPigment * mix(0.86, 1.09, tipLift);
 
   // Unlit sketch leaf: soft monochrome wash tint with gentle top-to-bottom wash variation
   float shade = mix(0.86, 1.05, smoothstep(0.22, 0.78, luma)) * mix(0.93, 1.04, tipLift);
-  vec3 sketchLeaf = mix(uSeasonParchment * 0.95, uSketchTint, 0.48) * shade;
+  vec3 sketchLeaf = mix(uParchment * 0.95, uSketchTint, 0.48) * shade;
   if (uIsBloomCrown > 0.5) {
-    sketchLeaf = mix(uSeasonParchment * 0.96, uSketchTint * 0.98, 0.44) * shade;
+    sketchLeaf = mix(uParchment * 0.96, uSketchTint * 0.98, 0.44) * shade;
   }
 
   float localNight = uNightFactor;
@@ -746,11 +750,17 @@ void main() {
   }
 
   vec3 dayCol = mix(sketchLeaf, paintedLeaf, colorFactor);
+  // Translucent ochre/teal wet-on-wet bleed tint on foliage standing right at the wash boundary
+  float sprigBleed = smoothstep(0.06, 0.28, rawPaint) * (1.0 - smoothstep(0.32, 0.56, rawPaint));
+  float tealSide = fract(sin(dot(floor(vWorldPos.xz * 1.4), vec2(12.9898, 78.233))) * 43758.5453);
+  vec3 bleedTint = mix(vec3(0.76, 0.78, 0.48), vec3(0.30, 0.66, 0.72), smoothstep(0.35, 0.75, tealSide));
+  dayCol = mix(dayCol, bleedTint, sprigBleed * 0.38);
   // Translucent dusty indigo-plum sumi wash at Night (never flat black blobs!)
-  vec3 nightUnlit = mix(uSeasonTwilight * 1.42, uSeasonTwilight * 1.06, smoothstep(0.22, 0.80, luma)) * mix(0.92, 1.08, tipLift);
+  vec3 nightUnlit = mix(uTwilight * 1.42, uTwilight * 1.06, smoothstep(0.22, 0.80, luma)) * mix(0.92, 1.08, tipLift);
   vec3 amberGlow = vec3(1.0, 0.7216, 0.3608);
   vec3 nightLit = paintedLeaf * 0.9 + amberGlow * amberBounce * 0.28;
   vec3 nightCol = mix(nightUnlit, nightLit, colorFactor);
+  nightCol = mix(nightCol, vec3(0.18, 0.38, 0.46), sprigBleed * 0.22);
 
   vec3 col = mix(dayCol, nightCol, localNight);
   col += mix(vec3(0.95, 0.82, 0.58), vec3(1.0, 0.78, 0.42), localNight) * wetRipple * 0.22;
@@ -761,7 +771,7 @@ void main() {
 
   // Gentle folio horizon dissolve (keeps lush outer forest vividly inked to viewport edge)
   float distFade = smoothstep(13.5, 26.0, length(vWorldPos.xz));
-  vec3 pageCol = mix(uSeasonParchment, uSeasonTwilight * 0.72, localNight);
+  vec3 pageCol = mix(uParchment, uTwilight * 0.72, localNight);
   col = mix(col, pageCol, distFade * 0.30);
 
   // Convert sRGB watercolor output -> Linear HDR space
@@ -815,8 +825,8 @@ function getSharedSprigMat(
       uNightFactor: shared.uNightFactor,
       uNightSweep: shared.uNightSweep,
       uTime: shared.uTime,
-      uSeasonParchment: shared.uSeasonParchment,
-      uSeasonTwilight: shared.uSeasonTwilight,
+      uParchment: shared.uParchment,
+      uTwilight: shared.uTwilight,
       uSeasonFoliage: shared.uSeasonFoliage,
     },
     vertexShader: SPRIG_VERTEX_SHADER,
@@ -855,8 +865,8 @@ uniform vec4 uLights[MAX_LIGHTS];
 uniform int uLightCount;
 uniform float uNightFactor;
 uniform float uNightSweep;
-uniform vec3 uSeasonParchment;
-uniform vec3 uSeasonTwilight;
+uniform vec3 uParchment;
+uniform vec3 uTwilight;
 
 varying vec2 vUv;
 varying vec3 vWorldPos;
@@ -866,12 +876,14 @@ void main() {
   float a = tex.a * uAlpha;
   if (a < 0.015) discard;
 
+  float rawPaint = 0.0;
   float colorFactor = 0.0;
   float amberBounce = 0.0;
   if (uHasLightMap > 0.5) {
     vec2 lmUv = clamp(vWorldPos.xz / (uLightMapWorldHalf * 2.0) + 0.5, 0.0, 1.0);
     vec4 lm = texture2D(uLightMap, lmUv);
-    colorFactor = lm.r;
+    rawPaint = lm.r;
+    colorFactor = smoothstep(0.28, 0.82, rawPaint);
     amberBounce = min(lm.g * 1.15, 1.0);
   } else {
     for (int i = 0; i < MAX_LIGHTS; i++) {
@@ -879,11 +891,12 @@ void main() {
       float rBase = uLights[i].w;
       if (rBase <= 0.001) continue;
       float dist = length(vWorldPos.xz - uLights[i].xz);
-      float f = 1.0 - smoothstep(max(0.0, rBase - 0.85), rBase + 0.1, dist);
-      colorFactor = max(colorFactor, f);
+      float f = 1.0 - smoothstep(max(0.0, rBase - 0.85), rBase + 0.72, dist);
+      rawPaint = max(rawPaint, f);
       float inner = 1.0 - smoothstep(0.0, rBase * 1.04, dist);
       amberBounce += inner * inner * 0.45;
     }
+    colorFactor = smoothstep(0.28, 0.82, rawPaint);
     amberBounce = min(amberBounce, 1.0);
   }
 
@@ -895,10 +908,13 @@ void main() {
   }
 
   vec3 base = tex.rgb * uTint;
-  vec3 sketch = mix(uSeasonParchment * 0.94, vec3(0.89, 0.86, 0.85), 0.35);
-  vec3 dayCol = mix(sketch, base, colorFactor);
+  // Subtle capillary drying rim around the wash decal silhouette
+  float decalRim = smoothstep(0.04, 0.24, tex.a) * (1.0 - smoothstep(0.32, 0.62, tex.a));
+  base = mix(base, base * vec3(0.72, 0.70, 0.62), decalRim * 0.42);
+  vec3 sketch = mix(uParchment * 0.94, vec3(0.89, 0.86, 0.85), 0.35);
+  vec3 dayCol = mix(sketch, base, max(colorFactor, smoothstep(0.06, 0.34, rawPaint) * 0.35));
   vec3 amberGlow = vec3(1.0, 0.7216, 0.3608);
-  vec3 nightUnlit = uSeasonTwilight * 0.95;
+  vec3 nightUnlit = uTwilight * 0.95;
   vec3 nightLit = base * 0.88 + amberGlow * amberBounce * 0.25;
   vec3 col = mix(dayCol, mix(nightUnlit, nightLit, colorFactor), localNight);
 
@@ -930,8 +946,8 @@ function getSharedWashMat(
       uLightCount: shared.uLightCount,
       uNightFactor: shared.uNightFactor,
       uNightSweep: shared.uNightSweep,
-      uSeasonParchment: shared.uSeasonParchment,
-      uSeasonTwilight: shared.uSeasonTwilight,
+      uParchment: shared.uParchment,
+      uTwilight: shared.uTwilight,
     },
     vertexShader: WASH_VERTEX_SHADER,
     fragmentShader: WASH_FRAGMENT_SHADER,
@@ -1057,6 +1073,79 @@ function buildTinyFlower(
   return g;
 }
 
+/** Merge sibling meshes sharing the same material inside a static local group. */
+function mergeGroupMeshesByMaterial(group: THREE.Group): THREE.Group {
+  group.updateMatrixWorld(true);
+  const invRoot = new THREE.Matrix4().copy(group.matrixWorld).invert();
+  const buckets = new Map<
+    string,
+    { mat: THREE.Material; geos: THREE.BufferGeometry[]; renderOrder: number; castShadow: boolean; receiveShadow: boolean; name: string }
+  >();
+  const toRemove: THREE.Mesh[] = [];
+  const tempMat = new THREE.Matrix4();
+
+  group.traverse((obj) => {
+    if (!(obj as THREE.Mesh).isMesh) return;
+    const mesh = obj as THREE.Mesh;
+    if (Array.isArray(mesh.material)) return;
+    const mat = mesh.material;
+    if (!mat || mat.transparent) return;
+    const rawGeo = mesh.geometry;
+    if (!rawGeo || !rawGeo.attributes.position) return;
+    const attrKey = Object.keys(rawGeo.attributes).sort().join(',');
+    const key = `${mat.uuid}|${attrKey}|${mesh.renderOrder}|${mesh.name === 'ink_outline' ? 'o' : 'm'}`;
+    let bucket = buckets.get(key);
+    if (!bucket) {
+      bucket = {
+        mat,
+        geos: [],
+        renderOrder: mesh.renderOrder,
+        castShadow: mesh.castShadow,
+        receiveShadow: mesh.receiveShadow,
+        name: mesh.name,
+      };
+      buckets.set(key, bucket);
+    }
+    const g = rawGeo.index ? rawGeo.toNonIndexed() : rawGeo.clone();
+    tempMat.multiplyMatrices(invRoot, mesh.matrixWorld);
+    g.applyMatrix4(tempMat);
+    bucket.geos.push(g);
+    bucket.castShadow = bucket.castShadow || mesh.castShadow;
+    bucket.receiveShadow = bucket.receiveShadow || mesh.receiveShadow;
+    toRemove.push(mesh);
+  });
+
+  if (toRemove.length <= buckets.size) {
+    for (const b of buckets.values()) {
+      for (const g of b.geos) g.dispose();
+    }
+    return group;
+  }
+
+  for (const m of toRemove) {
+    m.parent?.remove(m);
+    if (!m.userData?.sharedGeometry) {
+      m.geometry.dispose();
+    }
+  }
+
+  for (const b of buckets.values()) {
+    const merged = b.geos.length === 1 ? b.geos[0] : mergeGeometries(b.geos, false);
+    if (b.geos.length > 1) {
+      for (const g of b.geos) g.dispose();
+    }
+    if (!merged) continue;
+    const mesh = new THREE.Mesh(merged, b.mat);
+    mesh.renderOrder = b.renderOrder;
+    mesh.castShadow = b.castShadow;
+    mesh.receiveShadow = b.receiveShadow;
+    if (b.name) mesh.name = b.name;
+    mesh.raycast = () => {};
+    group.add(mesh);
+  }
+  return group;
+}
+
 function buildLilyPad(
   shared: HearthlightUniforms,
   rng: () => number,
@@ -1091,13 +1180,22 @@ function buildLilyPad(
   if (withBlossom) {
     const petalMat = getSharedTileMat(shared, { color: '#F2C6CE' });
     const budMat = getSharedTileMat(shared, { color: '#F5D376' });
+    const petalGeos: THREE.BufferGeometry[] = [];
+    const dummy = new THREE.Object3D();
     for (let i = 0; i < 5; i++) {
       const a = (i / 5) * Math.PI * 2;
-      const petal = new THREE.Mesh(new THREE.SphereGeometry(0.024, 6, 4), petalMat);
-      petal.scale.set(0.75, 0.5, 1.32);
-      petal.position.set(Math.cos(a) * 0.024, 0.024, Math.sin(a) * 0.024);
-      petal.rotation.y = -a + Math.PI * 0.5;
-      pad.add(petal);
+      const g = new THREE.SphereGeometry(0.024, 6, 4);
+      dummy.scale.set(0.75, 0.5, 1.32);
+      dummy.position.set(Math.cos(a) * 0.024, 0.024, Math.sin(a) * 0.024);
+      dummy.rotation.set(0, -a + Math.PI * 0.5, 0);
+      dummy.updateMatrix();
+      g.applyMatrix4(dummy.matrix);
+      petalGeos.push(g);
+    }
+    const mergedPetals = mergeGeometries(petalGeos, false);
+    for (const g of petalGeos) g.dispose();
+    if (mergedPetals) {
+      pad.add(new THREE.Mesh(mergedPetals, petalMat));
     }
     const bud = new THREE.Mesh(new THREE.SphereGeometry(0.016, 6, 4), budMat);
     bud.position.y = 0.028;
@@ -1148,18 +1246,26 @@ function buildGrassClump(shared: HearthlightUniforms, rng: () => number): THREE.
     doubleSided: true,
   });
   const count = 3 + Math.floor(rng() * 3);
+  const geos: THREE.BufferGeometry[] = [];
+  const dummy = new THREE.Object3D();
   for (let i = 0; i < count; i++) {
     const a = (i / count) * Math.PI * 2 + rng() * 0.5;
     const h = 0.078 + rng() * 0.058;
-    const cone = new THREE.Mesh(wobbleGeo(new THREE.ConeGeometry(0.018, h, 4), 0.004, 18, i + rng() * 4), bladeMat);
-    cone.position.set(Math.cos(a) * 0.025, h * 0.45, Math.sin(a) * 0.025);
-    cone.rotation.z = Math.cos(a) * 0.32;
-    cone.rotation.x = Math.sin(a) * 0.32;
-    g.add(cone);
+    const geo = wobbleGeo(new THREE.ConeGeometry(0.018, h, 4), 0.004, 18, i + rng() * 4);
+    dummy.position.set(Math.cos(a) * 0.025, h * 0.45, Math.sin(a) * 0.025);
+    dummy.rotation.set(Math.sin(a) * 0.32, 0, Math.cos(a) * 0.32);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    geo.applyMatrix4(dummy.matrix);
+    geos.push(geo);
   }
-  g.traverse((o) => {
-    o.raycast = () => {};
-  });
+  const merged = mergeGeometries(geos, false);
+  for (const geo of geos) geo.dispose();
+  if (merged) {
+    const mesh = new THREE.Mesh(merged, bladeMat);
+    mesh.raycast = () => {};
+    g.add(mesh);
+  }
   return g;
 }
 
@@ -2579,7 +2685,7 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
   const rng = makeRng(0.4242);
 
   const exits = computeMapExits(grid);
-  const { paths, ponds, junctions } = traceWaterLayout(grid);
+  const { paths, junctions } = traceWaterLayout(grid);
   const watermillCells = grid.flat().filter((tile) => tile.landmarkId === 'abandoned_watermill')
     .map((tile) => tile.gridPos);
   const creekRibbons = paths.map((path) => buildCreekSplineSamples(path, grid, junctions, watermillCells));
@@ -2641,19 +2747,13 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
       y += Math.max(0, ridge) * t * t * (1.85 - 0.45 * t) * southSuppress;
     }
 
-    // Lower the bed under the same channels and pools that the water meshes cover.
+    // Lower the bed under the same channels that the water meshes cover.
     let carve = 0;
     const closest = queryClosestCreekSample(creekSamples, x, z);
     if (closest) {
       const inner = closest.sample.halfW * 0.82;
       const outer = closest.sample.halfW + 0.72;
       carve = THREE.MathUtils.smoothstep(outer - closest.dist, 0, outer - inner);
-    }
-    for (const pond of ponds) {
-      const px = (x - pond.x) / pond.radiusX;
-      const pz = (z - pond.z) / pond.radiusZ;
-      const bankDist = Math.sqrt(Math.hypot(px * px, pz * pz));
-      carve = Math.max(carve, 1 - THREE.MathUtils.smoothstep(bankDist, 0.86, 1.5));
     }
     y = THREE.MathUtils.lerp(y, -0.095, carve);
 
@@ -2736,6 +2836,7 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
   const terrainMat = createHearthlightMaterial(shared, {
     color: '#FFFFFF',
     map: splatTex,
+    isTerrain: true,
     unlitTint: '#F3ECE0',
     inkBias: 0.08,
   });
@@ -2745,12 +2846,11 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
   root.add(terrainMesh);
 
   const waterY = 0.036;
-  const addWater = (name: string, geo: THREE.BufferGeometry, isPond: boolean) => {
+  const addWater = (geo: THREE.BufferGeometry) => {
     const mat = createHearthlightMaterial(shared, {
       color: '#6BA9B4',
       map: getWaterTexture(),
       isWater: true,
-      isPond,
       alpha: 0.94,
       unlitTint: '#F3ECE0',
       inkBias: 0.14,
@@ -2758,7 +2858,7 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
     });
     if (geo.hasAttribute('aWaterBlend')) mat.defines.CREEK_JUNCTION = 1;
     const mesh = new THREE.Mesh(geo, mat);
-    mesh.name = name;
+    mesh.name = 'painted_river_ribbon';
     mesh.renderOrder = 1;
     mesh.raycast = () => {};
     root.add(mesh);
@@ -2773,13 +2873,7 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
       if (j < i) underlying.push(creekRibbons[j]);
     }
     const geo = buildCreekRibbonGeometry(samples, waterY, joining.flat(), underlying.flat());
-    addWater('painted_river_ribbon', geo, false);
-  }
-  for (const pond of ponds) {
-    const geo = new THREE.PlaneGeometry(pond.radiusX * 2, pond.radiusZ * 2);
-    geo.rotateX(-Math.PI * 0.5);
-    geo.translate(pond.x, waterY, pond.z);
-    addWater('painted_pond', geo, true);
+    addWater(geo);
   }
 
   // 2. Soft distant watercolor hill silhouettes framing north/west/east horizon
@@ -2981,6 +3075,8 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
   });
 
   // 6. Delicate foreground meadow tufts, ferns, twigs & mossy pebbles softly resting in south grass
+  const foregroundGroup = new THREE.Group();
+  foregroundGroup.name = 'foreground_scatter';
   const twigMat = getSharedTileMat(shared, { color: '#7D664D', unlitTint: '#C4B094', inkBias: 0.08 });
   const mossyRimMat = getSharedTileMat(shared, { color: '#8F9676', unlitTint: '#D2C5AC', inkBias: 0.06 });
   for (let i = 0; i < 18; i++) {
@@ -2992,11 +3088,11 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
       const tuft = buildGrassClump(shared, rng);
       tuft.scale.setScalar(0.9 + rng() * 0.45);
       tuft.position.set(sx, sy - 0.01, sz);
-      root.add(tuft);
+      foregroundGroup.add(tuft);
     } else if (roll < 0.62) {
       const fern = buildSprigTuft(shared, '#DCE5C2', 0.36 + rng() * 0.14, rng, false, 2, 'fern', 0.88);
       fern.position.set(sx, sy - 0.02, sz);
-      root.add(fern);
+      foregroundGroup.add(fern);
     } else if (roll < 0.82) {
       const twig = new THREE.Mesh(
         wobbleGeo(new THREE.CylinderGeometry(0.011, 0.02, 0.34 + rng() * 0.22, 5), 0.01, 14, i),
@@ -3006,7 +3102,7 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
       twig.rotation.y = rng() * Math.PI;
       twig.position.set(sx, sy + 0.008, sz);
       twig.raycast = () => {};
-      root.add(twig);
+      foregroundGroup.add(twig);
     } else {
       const stone = new THREE.Mesh(
         wobbleGeo(new THREE.IcosahedronGeometry(0.085 + rng() * 0.05, 1), 0.016, 16, i * 2),
@@ -3016,9 +3112,10 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
       stone.position.set(sx, sy + 0.005, sz);
       stone.rotation.y = rng() * Math.PI;
       stone.raycast = () => {};
-      root.add(stone);
+      foregroundGroup.add(stone);
     }
   }
+  root.add(mergeGroupMeshesByMaterial(foregroundGroup));
 
   return root;
 }
@@ -3026,6 +3123,29 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
 // ---------------------------------------------------------------------------
 // Tile prop & landmark builders (whimsical, organic, wobbled!)
 // ---------------------------------------------------------------------------
+
+function addHearthTetherPost(hearth: THREE.Group, shared: HearthlightUniforms): void {
+  const anchor = HEARTH_TETHER_ANCHOR;
+  const woodMat = getSharedTileMat(shared, {
+    color: '#967C62',
+    map: getWoodTexture(),
+    roughness: 0.92,
+  });
+  const postHeight = anchor.y + 0.025;
+  const post = setMatColorMesh(
+    wobbleGeo(new THREE.CylinderGeometry(0.027, 0.04, postHeight, 7), 0.004, 13, 4),
+    woodMat,
+    0.009
+  );
+  post.position.set(anchor.x, postHeight / 2, anchor.z);
+  hearth.add(post);
+
+  const ironMat = getSharedTileMat(shared, { color: '#635952', roughness: 0.62, metalness: 0.35 });
+  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.008, 6, 10), ironMat);
+  collar.rotation.x = Math.PI * 0.5;
+  collar.position.set(anchor.x, anchor.y, anchor.z);
+  hearth.add(collar);
+}
 
 function buildHearthProp(shared: HearthlightUniforms, animRefs: BuiltTileAnimRefs): THREE.Group {
   const g = new THREE.Group();
@@ -5225,22 +5345,8 @@ export function buildTileMesh(
       ? getBridgeRotationY(tile.gridPos.x, tile.gridPos.y, activeGrid)
       : 0;
 
-  // 1. Ground interaction layer (seamless — NO boxy tile slabs, NO permanent corner ticks!)
+  // 1. Creek shoreline pebbles, fern tufts & bobbing lily pads (raycasting uses mathematical ground plane)
   if (isCreek) {
-    // Invisible raycast hit plane so clicking/hovering creek tiles stays crisp while the
-    // continuous spline-smoothed river ribbon in `buildDioramaBase` renders the water seamlessly!
-    const hitGeo = new THREE.PlaneGeometry(TILE_SIZE, TILE_SIZE);
-    hitGeo.rotateX(-Math.PI * 0.5);
-    const hitMat = new THREE.MeshBasicMaterial({
-      transparent: true,
-      opacity: 0,
-      depthWrite: false,
-    });
-    const hitPlane = new THREE.Mesh(hitGeo, hitMat);
-    hitPlane.position.y = topY;
-    hitPlane.userData.tilePos = tile.gridPos;
-    group.add(hitPlane);
-
     // Align mossy bank pebbles, delicate fern tufts & bobbing lily pads to the smooth curved spline
     const tileWorld = gridToWorld(tile.gridPos.x, tile.gridPos.y);
     const samples = activeGrid && creekSamplesByGrid.get(activeGrid)?.get(tile);
@@ -5296,19 +5402,6 @@ export function buildTileMesh(
       }
       animRefs.lilyPads = lilyPads;
     }
-  } else {
-    // Invisible raycast hit plane so clicking/hovering stays crisp without any visible grid box!
-    const hitGeo = new THREE.PlaneGeometry(TILE_SIZE, TILE_SIZE);
-    hitGeo.rotateX(-Math.PI * 0.5);
-    const hitMat = new THREE.MeshBasicMaterial({
-      transparent: true,
-      opacity: 0,
-      depthWrite: false,
-    });
-    const hitPlane = new THREE.Mesh(hitGeo, hitMat);
-    hitPlane.position.y = topY;
-    hitPlane.userData.tilePos = tile.gridPos;
-    group.add(hitPlane);
   }
 
   // 2. Hit group holds all props / landmarks resting at `topY`
@@ -5333,6 +5426,7 @@ export function buildTileMesh(
     switch (tile.tileId) {
       case 'hearth': {
         const hearth = attachHeroGlb('hearth', buildHearthProp(shared, animRefs), shared, animRefs);
+        addHearthTetherPost(hearth, shared);
         hearth.position.set(HEARTH_PROP_OFFSET.x, 0, HEARTH_PROP_OFFSET.z);
         hitGroup.add(hearth);
         break;

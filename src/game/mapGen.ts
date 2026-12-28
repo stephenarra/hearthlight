@@ -43,10 +43,9 @@ interface CreekTemplate {
 
 /**
  * Hand-verified map templates around HEARTH_POS (5,5) across 4 distinct archetypes:
- * - winding_creek (4 templates): continuous edge-to-edge creek ribbon with 2 bridges
+ * - winding_creek (3 templates): continuous edge-to-edge creek ribbon with 2 bridges
  * - forked_delta (1 template): Y-shaped branching delta wrapping 3 sides with 3 bridges
  * - highland_ridge (1 template): gentle shorter creek (2 bridges) + elevated ridge ring
- * - twin_ponds (1 template): two separate compact 6-tile ponds with wide open center
  *
  * Each template:
  * - never touches (5,5)
@@ -128,16 +127,14 @@ const CREEK_TEMPLATES: CreekTemplate[] = [
     extraCottage: { x: 7, y: 4 },
   },
   {
-    name: 'twin_ponds',
-    archetype: 'twin_ponds',
-    // Two separate compact 6-tile ponds (NW and SE) with wide open central approaches.
+    name: 'north_to_southeast',
+    archetype: 'winding_creek',
+    // Curve around the west and south of the village, keeping both bridge approaches.
     creek: [
-      // NW pond (3x2)
-      { x: 1, y: 2 }, { x: 2, y: 2 }, { x: 3, y: 2 },
-      { x: 1, y: 3 }, { x: 2, y: 3 }, { x: 3, y: 3 },
-      // SE pond (3x2)
-      { x: 6, y: 7 }, { x: 7, y: 7 }, { x: 8, y: 7 },
-      { x: 6, y: 8 }, { x: 7, y: 8 }, { x: 8, y: 8 },
+      { x: 2, y: 0 }, { x: 2, y: 1 }, { x: 2, y: 2 }, { x: 3, y: 2 },
+      { x: 3, y: 3 }, { x: 3, y: 4 }, { x: 3, y: 5 }, { x: 3, y: 6 },
+      { x: 3, y: 7 }, { x: 4, y: 7 }, { x: 5, y: 7 }, { x: 6, y: 7 },
+      { x: 7, y: 7 }, { x: 8, y: 7 }, { x: 9, y: 7 },
     ],
     bridges: [{ x: 3, y: 3 }, { x: 6, y: 7 }],
     cobbleStubs: [{ x: 5, y: 6 }, { x: 5, y: 4 }],

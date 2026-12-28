@@ -26,13 +26,14 @@ interface BloomRipple {
 export class LightMapField {
   public readonly texture: THREE.DataTexture;
   public readonly data: Uint8Array<ArrayBuffer>;
+  private readonly data32: Uint32Array<ArrayBuffer>;
   private ripples: BloomRipple[] = [];
 
   constructor() {
-    this.data = new Uint8Array(new ArrayBuffer(LIGHTMAP_SIZE * LIGHTMAP_SIZE * 4));
-    for (let i = 3; i < this.data.length; i += 4) {
-      this.data[i] = 255;
-    }
+    const buffer = new ArrayBuffer(LIGHTMAP_SIZE * LIGHTMAP_SIZE * 4);
+    this.data = new Uint8Array(buffer);
+    this.data32 = new Uint32Array(buffer);
+    this.data32.fill(0xff000000);
     this.texture = new THREE.DataTexture(
       this.data,
       LIGHTMAP_SIZE,
@@ -63,14 +64,13 @@ export class LightMapField {
     const worldSpan = half * 2;
     const invSpan = 1 / worldSpan;
     const step = worldSpan / size;
+    const invStepSize = invSpan * size;
     const data = this.data;
+    const rowStride = size * 4;
+    const worldStart = -half + 0.5 * step;
 
-    // Clear RGB quickly; keep A = 255
-    for (let i = 0; i < data.length; i += 4) {
-      data[i] = 0;
-      data[i + 1] = 0;
-      data[i + 2] = 0;
-    }
+    // Clear RGB in one native memset; keep A = 255 (little-endian RGBA)
+    this.data32.fill(0xff000000);
 
     // Stamp each light source with soft painterly falloff and gentle candle flicker
     for (let li = 0; li < lights.length; li++) {
@@ -78,88 +78,108 @@ export class LightMapField {
       const rBase = l.radius * l.intensity;
       if (rBase <= 0.01) continue;
 
-      const reach = rBase * 1.18 + 0.35;
-      const minX = Math.max(0, Math.floor((l.x - reach + half) * invSpan * size));
-      const maxX = Math.min(size - 1, Math.ceil((l.x + reach + half) * invSpan * size));
-      const minZ = Math.max(0, Math.floor((l.z - reach + half) * invSpan * size));
-      const maxZ = Math.min(size - 1, Math.ceil((l.z + reach + half) * invSpan * size));
+      const outerEnd = rBase + 0.84;
+      const reach = Math.max(rBase * 1.18 + 0.35, outerEnd + 0.14);
+      const reachSq = reach * reach;
+      const lx = l.x;
+      const lz = l.z;
+      const minX = Math.max(0, Math.floor((lx - reach + half) * invStepSize));
+      const maxX = Math.min(size - 1, Math.ceil((lx + reach + half) * invStepSize));
+      const minZ = Math.max(0, Math.floor((lz - reach + half) * invStepSize));
+      const maxZ = Math.min(size - 1, Math.ceil((lz + reach + half) * invStepSize));
 
       const flicker =
-        0.94 +
-        0.042 * Math.sin(time * 6.8 + l.x * 3.1 + l.z * 2.3) +
-        0.022 * Math.sin(time * 12.7 + l.x * 5.3 - l.z * 4.1);
-      const innerStart = Math.max(0, rBase - 0.92);
-      const outerEnd = rBase + 0.22;
+        (0.94 +
+          0.042 * Math.sin(time * 6.8 + lx * 3.1 + lz * 2.3) +
+          0.022 * Math.sin(time * 12.7 + lx * 5.3 - lz * 4.1)) *
+        165;
+      const innerStart = Math.max(0, rBase - 0.86);
       const rangeInv = 1 / Math.max(0.05, outerEnd - innerStart);
       const bounceInv = 1 / Math.max(0.05, rBase * 1.12);
+      const startWx = worldStart + minX * step;
 
       for (let gz = minZ; gz <= maxZ; gz++) {
-        const wz = -half + (gz + 0.5) * step;
-        const dz = wz - l.z;
+        const dz = worldStart + gz * step - lz;
         const dzSq = dz * dz;
-        const rowOffset = gz * size * 4;
+        const maxDxSq = reachSq - dzSq;
+        if (maxDxSq <= 0) continue;
+        let idx = gz * rowStride + minX * 4;
+        let dx = startWx - lx;
 
-        for (let gx = minX; gx <= maxX; gx++) {
-          const wx = -half + (gx + 0.5) * step;
-          const dx = wx - l.x;
-          const dist = Math.sqrt(dx * dx + dzSq);
-          if (dist >= reach) continue;
+        for (let gx = minX; gx <= maxX; gx++, idx += 4, dx += step) {
+          const distSq = dx * dx + dzSq;
+          if (distSq >= reachSq) continue;
+
+          const dist = Math.sqrt(distSq);
 
           // Smooth Hermite paintFactor (max across overlapping pools)
-          const tPaint = Math.max(0, Math.min(1, (dist - innerStart) * rangeInv));
-          const paint = 1 - tPaint * tPaint * (3 - 2 * tPaint);
-          const paintByte = Math.round(paint * 255);
+          let tPaint = (dist - innerStart) * rangeInv;
+          if (tPaint <= 0) {
+            if (data[idx] < 255) data[idx] = 255;
+          } else if (tPaint < 1) {
+            const paint = 1 - tPaint * tPaint * (3 - 2 * tPaint);
+            const paintByte = (paint * 255 + 0.5) | 0;
+            if (paintByte > data[idx]) {
+              data[idx] = paintByte;
+            }
+          }
 
           // Additive soft amber lantern pool
-          const tBounce = Math.max(0, Math.min(1, dist * bounceInv));
-          const inner = 1 - tBounce * tBounce * (3 - 2 * tBounce);
-          const bounceAdd = Math.round(inner * inner * flicker * 165);
-
-          const idx = rowOffset + gx * 4;
-          if (paintByte > data[idx]) {
-            data[idx] = paintByte;
+          const tBounce = dist * bounceInv;
+          if (tBounce < 1) {
+            const inner = 1 - tBounce * tBounce * (3 - 2 * tBounce);
+            const innerSq = inner * inner;
+            const bounceAdd = (innerSq * flicker + 0.5) | 0;
+            const nextG = data[idx + 1] + bounceAdd;
+            data[idx + 1] = nextG > 255 ? 255 : nextG;
           }
-          const nextG = data[idx + 1] + bounceAdd;
-          data[idx + 1] = nextG > 255 ? 255 : nextG;
         }
       }
     }
 
     // Advance & stamp expanding wet-edge bloom ripples
+    const dt = realDt > 0 ? realDt : 0;
     for (let ri = this.ripples.length - 1; ri >= 0; ri--) {
       const rp = this.ripples[ri];
-      rp.age += Math.max(0, realDt);
+      rp.age += dt;
       if (rp.age >= rp.duration) {
         this.ripples.splice(ri, 1);
         continue;
       }
       const p = rp.age / rp.duration;
-      const eased = 1 - (1 - p) * (1 - p);
+      const invP = 1 - p;
+      const eased = 1 - invP * invP;
       const radius = eased * rp.maxRadius;
       const bandWidth = 0.65;
-      const strength = (1 - p) * (1 - p);
+      const invBand = 1 / bandWidth;
+      const strength = invP * invP * 220;
       const reach = radius + bandWidth;
+      const reachSq = reach * reach;
+      const innerR = Math.max(0, radius - bandWidth);
+      const innerRSq = innerR * innerR;
+      const rx = rp.x;
+      const rz = rp.z;
 
-      const minX = Math.max(0, Math.floor((rp.x - reach + half) * invSpan * size));
-      const maxX = Math.min(size - 1, Math.ceil((rp.x + reach + half) * invSpan * size));
-      const minZ = Math.max(0, Math.floor((rp.z - reach + half) * invSpan * size));
-      const maxZ = Math.min(size - 1, Math.ceil((rp.z + reach + half) * invSpan * size));
+      const minX = Math.max(0, Math.floor((rx - reach + half) * invStepSize));
+      const maxX = Math.min(size - 1, Math.ceil((rx + reach + half) * invStepSize));
+      const minZ = Math.max(0, Math.floor((rz - reach + half) * invStepSize));
+      const maxZ = Math.min(size - 1, Math.ceil((rz + reach + half) * invStepSize));
+      const startWx = worldStart + minX * step;
 
       for (let gz = minZ; gz <= maxZ; gz++) {
-        const wz = -half + (gz + 0.5) * step;
-        const dz = wz - rp.z;
+        const dz = worldStart + gz * step - rz;
         const dzSq = dz * dz;
-        const rowOffset = gz * size * 4;
+        if (dzSq >= reachSq) continue;
+        let idx = gz * rowStride + minX * 4 + 2;
+        let dx = startWx - rx;
 
-        for (let gx = minX; gx <= maxX; gx++) {
-          const wx = -half + (gx + 0.5) * step;
-          const dx = wx - rp.x;
-          const dist = Math.sqrt(dx * dx + dzSq);
-          const diff = Math.abs(dist - radius);
-          if (diff >= bandWidth) continue;
-          const wave = 1 - diff / bandWidth;
-          const addB = Math.round(wave * wave * strength * 220);
-          const idx = rowOffset + gx * 4 + 2;
+        for (let gx = minX; gx <= maxX; gx++, idx += 4, dx += step) {
+          const distSq = dx * dx + dzSq;
+          if (distSq >= reachSq || distSq <= innerRSq) continue;
+          const dist = Math.sqrt(distSq);
+          const diff = dist > radius ? dist - radius : radius - dist;
+          const wave = 1 - diff * invBand;
+          const addB = (wave * wave * strength + 0.5) | 0;
           const nextB = data[idx] + addB;
           data[idx] = nextB > 255 ? 255 : nextB;
         }

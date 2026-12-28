@@ -1179,7 +1179,7 @@ describe('Hearthlight v2.0 GameSim', () => {
     expect(sim.berries).toBeGreaterThanOrEqual(berriesBefore + 1);
   });
 
-  it('generates all 4 map archetypes with rotating landmarks (including runs without watermill)', () => {
+  it('generates all 3 map archetypes with rotating landmarks (including runs without watermill)', () => {
     const seenArchetypes = new Set<string>();
     const seenWithoutMill = { count: 0 };
     const seenLandmarks = new Set<string>();
@@ -1200,7 +1200,7 @@ describe('Hearthlight v2.0 GameSim', () => {
     }
 
     expect(seenArchetypes).toEqual(
-      new Set(['winding_creek', 'forked_delta', 'highland_ridge', 'twin_ponds']),
+      new Set(['winding_creek', 'forked_delta', 'highland_ridge']),
     );
     expect(seenLandmarks.size).toBe(5);
     expect(seenWithoutMill.count).toBeGreaterThan(0);

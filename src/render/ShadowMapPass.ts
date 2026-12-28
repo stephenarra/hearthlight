@@ -24,6 +24,10 @@ export class ShadowMapPass {
     0.0, 0.0, 0.0, 1.0
   );
   private tempTarget = new THREE.Vector3(0, 0.0, 0.25);
+  private prevVis: boolean[] = [];
+  private hiddenOutlines: THREE.Object3D[] = [];
+  private staticHiddenCache: THREE.Object3D[] = [];
+  private staticCacheValid = false;
 
   constructor(isMobile: boolean) {
     this.resolution = isMobile ? 1024 : 2048;
@@ -55,11 +59,38 @@ export class ShadowMapPass {
     });
   }
 
+  /** Call when static world geometry (base or tiles) is rebuilt or modified. */
+  public invalidateCache(): void {
+    this.staticCacheValid = false;
+  }
+
+  private isNonShadowCaster(obj: THREE.Object3D): boolean {
+    if (
+      obj.name === 'ink_outline' ||
+      obj.name === 'ink_edges' ||
+      obj.userData?.isHitBox ||
+      obj instanceof THREE.Sprite
+    ) {
+      return true;
+    }
+    if (obj instanceof THREE.Mesh) {
+      const mat = obj.material as THREE.Material & {
+        transparent?: boolean;
+        uniforms?: { uIsWater?: { value: number } };
+      };
+      if (mat?.transparent || (mat?.uniforms?.uIsWater && mat.uniforms.uIsWater.value > 0.5)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   public render(
     renderer: THREE.WebGLRenderer,
     scene: THREE.Scene,
     lightDir: THREE.Vector3,
-    hiddenObjects: THREE.Object3D[]
+    hiddenObjects: THREE.Object3D[],
+    dynamicSubtrees?: THREE.Object3D[]
   ): void {
     const dist = 24.0;
     this.lightCamera.position.set(
@@ -78,27 +109,60 @@ export class ShadowMapPass {
 
     // Temporarily hide effects layer (ribbons, fireflies, smoke, preview rings)
     // and any inverted-hull ink outlines so only solid 3D geometry casts shadows
-    const prevVis: boolean[] = hiddenObjects.map((o) => o.visible);
+    const prevVis = this.prevVis;
+    prevVis.length = hiddenObjects.length;
     for (let i = 0; i < hiddenObjects.length; i++) {
+      prevVis[i] = hiddenObjects[i].visible;
       hiddenObjects[i].visible = false;
     }
 
-    const hiddenOutlines: THREE.Object3D[] = [];
-    scene.traverse((obj) => {
-      if (obj.visible && (obj.name === 'ink_outline' || obj.name === 'ink_edges' || obj.userData?.isHitBox)) {
-        obj.visible = false;
-        hiddenOutlines.push(obj);
-      } else if (obj.visible && obj instanceof THREE.Sprite) {
-        obj.visible = false;
-        hiddenOutlines.push(obj);
-      } else if (obj.visible && obj instanceof THREE.Mesh) {
-        const mat = obj.material as THREE.Material & { transparent?: boolean; uniforms?: { uIsWater?: { value: number } } };
-        if (mat?.transparent || (mat?.uniforms?.uIsWater && mat.uniforms.uIsWater.value > 0.5)) {
+    const hiddenOutlines = this.hiddenOutlines;
+    hiddenOutlines.length = 0;
+
+    if (dynamicSubtrees) {
+      // Fast path: cache static non-shadow-casters and only traverse dynamic unit layer
+      if (!this.staticCacheValid) {
+        this.staticHiddenCache.length = 0;
+        const dynamicSet = new Set(dynamicSubtrees);
+        const walkStatic = (node: THREE.Object3D): void => {
+          if (dynamicSet.has(node) || hiddenObjects.includes(node)) return;
+          if (this.isNonShadowCaster(node)) {
+            this.staticHiddenCache.push(node);
+            return;
+          }
+          const children = node.children;
+          for (let i = 0; i < children.length; i++) {
+            walkStatic(children[i]);
+          }
+        };
+        walkStatic(scene);
+        this.staticCacheValid = true;
+      }
+
+      const staticCache = this.staticHiddenCache;
+      for (let i = 0; i < staticCache.length; i++) {
+        const obj = staticCache[i];
+        if (obj.visible) {
           obj.visible = false;
           hiddenOutlines.push(obj);
         }
       }
-    });
+      for (let s = 0; s < dynamicSubtrees.length; s++) {
+        dynamicSubtrees[s].traverse((obj) => {
+          if (obj.visible && this.isNonShadowCaster(obj)) {
+            obj.visible = false;
+            hiddenOutlines.push(obj);
+          }
+        });
+      }
+    } else {
+      scene.traverse((obj) => {
+        if (obj.visible && this.isNonShadowCaster(obj)) {
+          obj.visible = false;
+          hiddenOutlines.push(obj);
+        }
+      });
+    }
 
     const prevOverride = scene.overrideMaterial;
     const prevTarget = renderer.getRenderTarget();
@@ -121,6 +185,7 @@ export class ShadowMapPass {
     for (let i = 0; i < hiddenOutlines.length; i++) {
       hiddenOutlines[i].visible = true;
     }
+    hiddenOutlines.length = 0;
   }
 
   public dispose(): void {

@@ -6,7 +6,6 @@ import {
   MAX_LIGHTS,
   PALETTE,
   PATROL_LEASH_RADIUS,
-  SEASON_THEMES,
   TETHER_RANGE,
   TILE_SIZE,
   gridToWorld,
@@ -38,6 +37,7 @@ import { LIGHTMAP_WORLD_HALF, LightMapField } from './lightmap';
 import { PostProcessPipeline } from './PostProcessPipeline';
 import { ShadowMapPass } from './ShadowMapPass';
 import { HEARTH_PROP_OFFSET, bridgeDeckHeight, getSquadStandingPoint, getStructureGathering, structureClearance } from './villageLayout';
+import { getGlbAttachVersion } from './meshes/glbLoader';
 import {
   buildDioramaBase,
   buildTileMesh,
@@ -155,8 +155,6 @@ export class DioramaEngine {
   private cottageSmokeAnchors: THREE.Vector3[] = [];
   private lastHearthHp = 10;
   private lastSeasonTheme: SeasonTheme | null = null;
-  private seasonDayBg = DAY_BG.clone();
-  private seasonNightBg = NIGHT_BG.clone();
 
   // Hitstop & micro camera shake
   private hitstopTimer = 0;
@@ -198,9 +196,40 @@ export class DioramaEngine {
   private elapsedTime = 0;
   private snapshotAccum = 0;
   private lastSnapshotPhase: GamePhase | null = null;
+  private perfHook: {
+    enabled: boolean;
+    samples: number;
+    simMs: number;
+    lightMapMs: number;
+    syncMs: number;
+    effectsMs: number;
+    shadowMs: number;
+    postMs: number;
+    totalCpuMs: number;
+    calls: number;
+    triangles: number;
+    geometries: number;
+    textures: number;
+    programs: number;
+    phase: GamePhase;
+    enemies: number;
+    squads: number;
+    lights: number;
+    startGame?: () => void;
+    startNight?: () => void;
+    selectFirstCard?: () => void;
+    getPassStats?: () => Record<string, unknown>;
+    getSceneBreakdown?: () => Record<string, unknown>;
+  } | null = null;
   private hoverPreviewKey = '';
   private hoverPreviewSourcePlan: WavePlan | null = null;
   private hoverPreviewPlan: WavePlan | null = null;
+  private worldRevision = 0;
+  private lastGlbAttachVersion = -1;
+  private validTilesCacheKey = '';
+  private cachedValidTiles: GridPos[] = [];
+  private cachedLinkTiles: GridPos[] = [];
+  private landmarkLookup = new Map<number, LandmarkNode>();
   private disposed = false;
   private contextLost = false;
   private resizeObserver: ResizeObserver | null = null;
@@ -222,7 +251,7 @@ export class DioramaEngine {
     const maxDpr = this.isCoarsePointer ? 1.5 : 2.0;
 
     this.renderer = new THREE.WebGLRenderer({
-      antialias: true,
+      antialias: false,
       alpha: false,
       powerPreference: 'high-performance',
     });
@@ -292,6 +321,86 @@ export class DioramaEngine {
 
     // Emit initial snapshot immediately
     this.callbacks.onSnapshot(this.sim.getSnapshot());
+
+    if (typeof window !== 'undefined' && (window as unknown as { __HEARTHLIGHT_PERF_ENABLE__?: boolean }).__HEARTHLIGHT_PERF_ENABLE__) {
+      const simAny = this.sim as unknown as {
+        startGame?: () => void;
+        ringDuskBell?: () => void;
+        selectCard?: (uid: string | null) => void;
+      };
+      this.postProcess.lastPassStats.enabled = true;
+      const gl = this.renderer.getContext();
+      const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+      const gpuRenderer = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : 'unknown';
+      this.perfHook = {
+        enabled: true,
+        samples: 0,
+        simMs: 0,
+        lightMapMs: 0,
+        syncMs: 0,
+        effectsMs: 0,
+        shadowMs: 0,
+        postMs: 0,
+        totalCpuMs: 0,
+        calls: 0,
+        triangles: 0,
+        geometries: 0,
+        textures: 0,
+        programs: 0,
+        phase: this.sim.phase,
+        enemies: 0,
+        squads: 0,
+        lights: 0,
+        startGame: () => simAny.startGame?.(),
+        startNight: () => simAny.ringDuskBell?.(),
+        selectFirstCard: () => {
+          const first = this.sim.hand[0];
+          if (first) simAny.selectCard?.(first.uid);
+        },
+        getPassStats: () => ({
+          ...this.postProcess.lastPassStats,
+          gpuRenderer,
+        }),
+        getSceneBreakdown: () => {
+          const countGroup = (root: THREE.Object3D | null) => {
+            if (!root) return { meshes: 0, outlines: 0, sprites: 0, tris: 0, hidden: 0 };
+            let meshes = 0;
+            let outlines = 0;
+            let sprites = 0;
+            let tris = 0;
+            let hidden = 0;
+            const walk = (o: THREE.Object3D, vis: boolean) => {
+              const v = vis && o.visible;
+              if ((o as THREE.Mesh).isMesh) {
+                if (!v) {
+                  hidden++;
+                } else {
+                  meshes++;
+                  if (o.name === 'ink_outline' || o.name === 'ink_edges') outlines++;
+                  const g = (o as THREE.Mesh).geometry;
+                  if (g) {
+                    const cnt = g.index ? g.index.count : (g.attributes.position?.count ?? 0);
+                    tris += Math.round(cnt / 3);
+                  }
+                }
+              } else if ((o as THREE.Sprite).isSprite && v) {
+                sprites++;
+              }
+              for (let i = 0; i < o.children.length; i++) walk(o.children[i], v);
+            };
+            walk(root, true);
+            return { meshes, outlines, sprites, tris, hidden };
+          };
+          return {
+            base: countGroup(this.dioramaBase),
+            tiles: countGroup(this.tileGroup),
+            units: countGroup(this.unitGroup),
+            effects: countGroup(this.effects.group),
+          };
+        },
+      };
+      (window as unknown as Record<string, unknown>).__HEARTHLIGHT_PERF__ = this.perfHook;
+    }
 
     this.lastFrameMs = performance.now();
     this.rafId = requestAnimationFrame(this.loop);
@@ -414,20 +523,31 @@ export class DioramaEngine {
     this.cottageSmokeAnchors = [];
 
     // Rebuild base & tiles
+    this.landmarkLookup.clear();
+    for (let i = 0; i < this.sim.landmarks.length; i++) {
+      const lm = this.sim.landmarks[i];
+      this.landmarkLookup.set(lm.gridPos.y * GRID_SIZE + lm.gridPos.x, lm);
+    }
     this.dioramaBase = buildDioramaBase(this.sharedUniforms, this.sim.grid);
+    this.dioramaBase.updateMatrixWorld(true);
+    this.dioramaBase.matrixAutoUpdate = false;
     this.scene.add(this.dioramaBase);
+    this.shadowPass.invalidateCache();
+    this.worldRevision++;
     this.syncTiles(0);
   }
 
   private getLandmarkAt(x: number, y: number): LandmarkNode | undefined {
-    return this.sim.landmarks.find((l) => l.gridPos.x === x && l.gridPos.y === y);
+    return this.landmarkLookup.get(y * GRID_SIZE + x);
   }
 
   private syncTiles(time: number): void {
     const grid = this.sim.grid;
+    let geometryChanged = false;
     for (let y = 0; y < GRID_SIZE; y++) {
+      const row = grid[y];
       for (let x = 0; x < GRID_SIZE; x++) {
-        const tile = grid[y][x];
+        const tile = row[x];
         const lm = this.getLandmarkAt(x, y);
         const bridgeRotKey =
           tile.tileId === 'bridge' ? Math.round(getBridgeRotationY(x, y, grid) * 100) : 0;
@@ -436,6 +556,7 @@ export class DioramaEngine {
         let entry = this.tileCache.get(cacheId);
 
         if (!entry || entry.key !== key) {
+          geometryChanged = true;
           if (entry) {
             this.tileGroup.remove(entry.visual.group);
             disposeObject3D(entry.visual.group);
@@ -488,6 +609,10 @@ export class DioramaEngine {
           cottageProp.localToWorld(entry.smokeAnchor.copy(cottageSmokeAnchor));
         }
       }
+    }
+    if (geometryChanged) {
+      this.shadowPass.invalidateCache();
+      this.worldRevision++;
     }
   }
 
@@ -852,15 +977,15 @@ export class DioramaEngine {
     if (theme !== this.lastSeasonTheme) {
       this.lastSeasonTheme = theme;
       applySeasonThemeToUniforms(this.sharedUniforms, theme);
-      const spec = SEASON_THEMES[theme] ?? SEASON_THEMES.autumn;
-      this.seasonDayBg.set(spec.parchment);
-      this.seasonNightBg.set(spec.twilight).multiplyScalar(0.72);
     }
 
     // Decay micro camera shake
     if (this.shakeTimer > 0) {
       this.shakeTimer = Math.max(0, this.shakeTimer - realDt);
     }
+
+    const perf = this.perfHook;
+    const tFrameStart = perf ? performance.now() : 0;
 
     // Step simulation (with crisp hitstop freeze-frame support)
     if (this.hitstopTimer > 0) {
@@ -873,6 +998,7 @@ export class DioramaEngine {
     if (events.length > 0) {
       this.handleSimEvents(events);
     }
+    const tAfterSim = perf ? performance.now() : 0;
 
     // Update baked 128x128 lightmap & shared shader uniforms ONCE per frame
     const lights = this.sim.getLightSources();
@@ -891,15 +1017,17 @@ export class DioramaEngine {
     this.sharedUniforms.uNightFactor.value = this.sim.nightFactor;
     this.sharedUniforms.uNightSweep.value = this.sim.nightFactor;
     this.sharedUniforms.uTime.value = this.elapsedTime;
+    const tAfterLightMap = perf ? performance.now() : 0;
 
     // Smoothly lerp background clear color between Day parchment & Night twilight
-    this.tempBg.copy(this.seasonDayBg).lerp(this.seasonNightBg, this.sim.nightFactor);
+    this.tempBg.copy(DAY_BG).lerp(NIGHT_BG, this.sim.nightFactor);
     this.scene.background = this.tempBg;
 
     // Sync world visuals
     this.syncTiles(this.elapsedTime);
     this.syncSquads(this.elapsedTime, realDt);
     this.syncEnemies(this.elapsedTime, realDt);
+    const tAfterSync = perf ? performance.now() : 0;
 
     const selectedCard = this.sim.hand.find((c) => c.uid === this.sim.selectedCardUid) ?? null;
 
@@ -959,37 +1087,42 @@ export class DioramaEngine {
     const selectedSquad = this.sim.squads.find((s) => s.id === this.sim.selectedSquadId) ?? null;
     const isArmed = Boolean(selectedSquad && this.sim.armedAbilitySquadId === selectedSquad.id);
     if (this.sim.phase === 'DAY_PHASE' && selectedCard) {
-      const validTiles: GridPos[] = [];
-      const linkTiles: GridPos[] = [];
-      for (let gy = 0; gy < GRID_SIZE; gy++) {
-        for (let gx = 0; gx < GRID_SIZE; gx++) {
-          const p = { x: gx, y: gy };
-          const check = canPlaceTile(this.sim.grid, p, selectedCard.tileId);
-          if (!check.valid) continue;
-          const tile = this.sim.grid[gy][gx];
-          const links = this.sim.getPreviewLinks
-            ? this.sim.getPreviewLinks(p, selectedCard.tileId)
-            : { neighborPositions: [], wouldLightLandmarks: [] };
-          const isTactical =
-            selectedCard.tileId === 'lantern_post'
-              ? links.neighborPositions.length > 0 || links.wouldLightLandmarks.length > 0
-              : tile.isConnectedToHearth || links.neighborPositions.length > 0;
-          if (isTactical) {
-            validTiles.push(p);
-            if (links.wouldLightLandmarks.length > 0) {
-              linkTiles.push(p);
+      const overlayKey = `${this.worldRevision}|${selectedCard.uid}|${selectedCard.tileId}|${this.sim.tethers.length}|${this.sim.wavePlan.day}`;
+      if (overlayKey !== this.validTilesCacheKey) {
+        this.validTilesCacheKey = overlayKey;
+        this.cachedValidTiles.length = 0;
+        this.cachedLinkTiles.length = 0;
+        for (let gy = 0; gy < GRID_SIZE; gy++) {
+          for (let gx = 0; gx < GRID_SIZE; gx++) {
+            const p = { x: gx, y: gy };
+            const check = canPlaceTile(this.sim.grid, p, selectedCard.tileId);
+            if (!check.valid) continue;
+            const tile = this.sim.grid[gy][gx];
+            const links = this.sim.getPreviewLinks
+              ? this.sim.getPreviewLinks(p, selectedCard.tileId)
+              : { neighborPositions: [], wouldLightLandmarks: [] };
+            const isTactical =
+              selectedCard.tileId === 'lantern_post'
+                ? links.neighborPositions.length > 0 || links.wouldLightLandmarks.length > 0
+                : tile.isConnectedToHearth || links.neighborPositions.length > 0;
+            if (isTactical) {
+              this.cachedValidTiles.push(p);
+              if (links.wouldLightLandmarks.length > 0) {
+                this.cachedLinkTiles.push(p);
+              }
             }
           }
         }
       }
       this.effects.updateValidTilesOverlay(
-        validTiles,
-        linkTiles,
+        this.cachedValidTiles,
+        this.cachedLinkTiles,
         this.sim.grid,
         this.elapsedTime,
         true
       );
     } else {
+      this.validTilesCacheKey = '';
       this.effects.updateValidTilesOverlay([], [], this.sim.grid, this.elapsedTime, false);
     }
 
@@ -1051,6 +1184,9 @@ export class DioramaEngine {
 
     this.updateCameraTransform(this.elapsedTime);
     this.updateSquadRallyMarks(this.elapsedTime, realDt);
+    const tAfterEffects = perf ? performance.now() : 0;
+    let tAfterShadow = tAfterEffects;
+    let tAfterPost = tAfterEffects;
     if (!this.contextLost) {
       // Smoothly shift key directional light angle from golden-hour sun to moonlit sky
       this.tempKeyLightDir
@@ -1060,13 +1196,48 @@ export class DioramaEngine {
       this.sharedUniforms.uLightDir.value.copy(this.tempKeyLightDir);
 
       // 1. Render dedicated directional Shadow Depth Map (soft PCF contact shadows)
-      this.shadowPass.render(this.renderer, this.scene, this.tempKeyLightDir, [
-        this.effects.group,
-      ]);
+      const glbVer = getGlbAttachVersion();
+      if (glbVer !== this.lastGlbAttachVersion) {
+        this.lastGlbAttachVersion = glbVer;
+        this.shadowPass.invalidateCache();
+      }
+      this.shadowPass.render(
+        this.renderer,
+        this.scene,
+        this.tempKeyLightDir,
+        [this.effects.group],
+        [this.unitGroup]
+      );
       this.sharedUniforms.uShadowMatrix.value.copy(this.shadowPass.shadowMatrix);
+      tAfterShadow = perf ? performance.now() : 0;
 
       // 2. Render HDR scene -> SSAO -> Bloom -> Motion Blur -> TAA -> ACES Filmic Composite
+      // ShadowMapPass just updated all world matrices this frame; skip redundant full-tree matrix walk.
+      const prevMatrixAuto = this.scene.matrixWorldAutoUpdate;
+      this.scene.matrixWorldAutoUpdate = false;
       this.postProcess.render(this.scene, this.camera, this.sim.nightFactor, this.elapsedTime);
+      this.scene.matrixWorldAutoUpdate = prevMatrixAuto;
+      tAfterPost = perf ? performance.now() : 0;
+
+      if (perf) {
+        perf.samples++;
+        perf.simMs = tAfterSim - tFrameStart;
+        perf.lightMapMs = tAfterLightMap - tAfterSim;
+        perf.syncMs = tAfterSync - tAfterLightMap;
+        perf.effectsMs = tAfterEffects - tAfterSync;
+        perf.shadowMs = tAfterShadow - tAfterEffects;
+        perf.postMs = tAfterPost - tAfterShadow;
+        perf.totalCpuMs = tAfterPost - tFrameStart;
+        perf.calls = this.renderer.info.render.calls;
+        perf.triangles = this.renderer.info.render.triangles;
+        perf.geometries = this.renderer.info.memory.geometries;
+        perf.textures = this.renderer.info.memory.textures;
+        perf.programs = this.renderer.info.programs?.length ?? 0;
+        perf.phase = this.sim.phase;
+        perf.enemies = this.sim.enemies.length;
+        perf.squads = this.sim.squads.length;
+        perf.lights = lights.length;
+      }
     }
 
     // Snapshot churn gating: skip 15 Hz churn on static screens unless phase/events change

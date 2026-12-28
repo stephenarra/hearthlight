@@ -5,8 +5,7 @@ import { traceWaterLayout } from './waterLayout';
 describe('diorama water layout', () => {
   it.each([1, 7, 12])('keeps the creek continuous on seed %i', (seed) => {
     const { grid, creekTiles } = generateMap(seed);
-    const { paths, ponds } = traceWaterLayout(grid);
-    expect(ponds).toHaveLength(0);
+    const { paths } = traceWaterLayout(grid);
     expect(paths).toHaveLength(1);
     expect(new Set(paths[0].cells)).toEqual(new Set(creekTiles));
     expect(paths[0]).toMatchObject({ extendStart: true, extendEnd: true });
@@ -26,15 +25,17 @@ describe('diorama water layout', () => {
     });
   });
 
-  it('keeps both inland ponds separate and includes the water under both bridges', () => {
-    const { grid, creekTiles } = generateMap(4);
-    const { paths, ponds } = traceWaterLayout(grid);
-    expect(paths).toHaveLength(0);
-    expect(ponds).toHaveLength(2);
-    expect(ponds.map(({ cells }) => cells.length)).toEqual([6, 6]);
-    expect(new Set(ponds.flatMap(({ cells }) => cells))).toEqual(new Set(creekTiles));
-    for (const pond of ponds) {
-      expect(pond.cells.filter(({ x, y }) => grid[y][x].tileId === 'bridge')).toHaveLength(1);
-    }
+  it('connects both former pond bridges to the same edge-to-edge river', () => {
+    const { grid, creekTiles, mapArchetype } = generateMap(4);
+    const { paths } = traceWaterLayout(grid);
+    expect(mapArchetype).toBe('winding_creek');
+    expect(paths).toHaveLength(1);
+    const [river] = paths;
+    expect(new Set(river.cells)).toEqual(new Set(creekTiles));
+    expect(river.cells[0]).toEqual({ x: 2, y: 0 });
+    expect(river.cells.at(-1)).toEqual({ x: 9, y: 7 });
+    expect(river.cells.filter(({ x, y }) => grid[y][x].tileId === 'bridge')).toEqual([
+      { x: 3, y: 3 }, { x: 6, y: 7 },
+    ]);
   });
 });
