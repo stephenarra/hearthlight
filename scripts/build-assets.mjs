@@ -24,6 +24,7 @@ const ASSET_GROUPS = [
   { dir: 'props', assetClass: 'prop' },
   { dir: 'landmarks', assetClass: 'landmark' },
   { dir: 'units', assetClass: 'unit' },
+  { dir: 'foliage', assetClass: 'foliage' },
 ];
 
 function printUsage() {

@@ -36,51 +36,44 @@
   --radius-tab: 5px 7px 1px 1px / 6px 5px 1px 1px;
   --radius-stamp: 3px 4px 3px 4px / 4px 3px 4px 3px;
 
-  /* Tactile cold-press cotton-paper bump relief, rag fibers, mottling & laid wire lines */
-  --paper-grain-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'%3E%3Cfilter id='tooth'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.66' numOctaves='4' seed='13' stitchTiles='stitch' result='n'/%3E%3CfeDiffuseLighting in='n' lighting-color='%23fff6e4' surfaceScale='1.85' diffuseConstant='1.0' result='lit'%3E%3CfeDistantLight azimuth='225' elevation='52'/%3E%3C/feDiffuseLighting%3E%3CfeColorMatrix in='lit' type='matrix' values='0.44 0 0 0 0.04 0 0.34 0 0 0.02 0 0 0.22 0 0 -0.58 -0.46 -0.34 0 1.04'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23tooth)' opacity='0.42'/%3E%3C/svg%3E");
-  --paper-grain-dark-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'%3E%3Cfilter id='toothD'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.66' numOctaves='4' seed='13' stitchTiles='stitch' result='n'/%3E%3CfeDiffuseLighting in='n' lighting-color='%23fff6e4' surfaceScale='1.75' diffuseConstant='1.0' result='lit'%3E%3CfeDistantLight azimuth='225' elevation='52'/%3E%3C/feDiffuseLighting%3E%3CfeColorMatrix in='lit' type='matrix' values='0 0 0 0 0.96 0 0 0 0 0.89 0 0 0 0 0.74 0.52 0.36 0.20 0 -0.64'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23toothD)' opacity='0.28'/%3E%3C/svg%3E");
-  --paper-fibers-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220' viewBox='0 0 220 220'%3E%3Cg fill='none' stroke-linecap='round'%3E%3Cpath d='M18 32q8 3 15-2' stroke='%236f5032' stroke-opacity='0.14' stroke-width='0.7'/%3E%3Cpath d='M92 14q-4 9 3 16' stroke='%236a4c30' stroke-opacity='0.11' stroke-width='0.6'/%3E%3Cpath d='M164 46q10-4 18 3' stroke='%23fffaf0' stroke-opacity='0.34' stroke-width='0.75'/%3E%3Cpath d='M48 96q12-2 19 6' stroke='%236e4f32' stroke-opacity='0.12' stroke-width='0.6'/%3E%3Cpath d='M132 84q-7 10 2 18' stroke='%23fff9ee' stroke-opacity='0.28' stroke-width='0.65'/%3E%3Cpath d='M196 118q-10 6-14 14' stroke='%236a4c30' stroke-opacity='0.13' stroke-width='0.65'/%3E%3Cpath d='M26 168q11 4 19-3' stroke='%23fffaf0' stroke-opacity='0.3' stroke-width='0.7'/%3E%3Cpath d='M86 154q-5 12 4 19' stroke='%236f5032' stroke-opacity='0.11' stroke-width='0.6'/%3E%3Cpath d='M148 182q9-5 17 2' stroke='%236a4c30' stroke-opacity='0.13' stroke-width='0.6'/%3E%3Cpath d='M204 198q-6-9 2-17' stroke='%236e4f32' stroke-opacity='0.1' stroke-width='0.55'/%3E%3Cpath d='M62 204q8 2 14-5' stroke='%236a4c30' stroke-opacity='0.12' stroke-width='0.55'/%3E%3Cpath d='M118 42q6 7 15 5' stroke='%236f5032' stroke-opacity='0.1' stroke-width='0.55'/%3E%3C/g%3E%3Cg fill='%236b4c2e'%3E%3Ccircle cx='34' cy='58' r='0.75' opacity='0.16'/%3E%3Ccircle cx='146' cy='24' r='0.6' opacity='0.14'/%3E%3Ccircle cx='186' cy='82' r='0.85' opacity='0.12'/%3E%3Ccircle cx='14' cy='128' r='0.65' opacity='0.15'/%3E%3Ccircle cx='112' cy='132' r='0.7' opacity='0.13'/%3E%3Ccircle cx='174' cy='154' r='0.8' opacity='0.14'/%3E%3Ccircle cx='66' cy='188' r='0.6' opacity='0.15'/%3E%3Ccircle cx='206' cy='40' r='0.55' opacity='0.14'/%3E%3Ccircle cx='98' cy='198' r='0.75' opacity='0.11'/%3E%3Ccircle cx='158' cy='112' r='0.55' opacity='0.13'/%3E%3Ccircle cx='78' cy='70' r='0.65' opacity='0.12'/%3E%3Ccircle cx='42' cy='194' r='0.7' opacity='0.14'/%3E%3C/g%3E%3C/svg%3E");
-  --paper-mottle-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='320' viewBox='0 0 320 320'%3E%3Cfilter id='m'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.022' numOctaves='4' seed='29' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.44 0 0 0 0 0.30 0 0 0 0 0.16 0.58 0 0 0 -0.18'/%3E%3C/filter%3E%3Crect width='320' height='320' filter='url(%23m)' opacity='0.34'/%3E%3C/svg%3E");
-  --paper-laid-lines: repeating-linear-gradient(
-    0deg,
-    rgba(96, 68, 42, 0.042) 0px,
-    rgba(96, 68, 42, 0.042) 1px,
-    rgba(255, 252, 244, 0) 1px,
-    rgba(255, 252, 244, 0) 7px
-  );
+  /* Airy matte cold-press watercolor paper & fine cross-woven linen canvas */
+  --paper-grain-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cfilter id='wc'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.92' numOctaves='3' seed='11' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.56 0 0 0 0 0.45 0 0 0 0 0.34 0.52 0 0 0 -0.20'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23wc)' opacity='0.28'/%3E%3C/svg%3E");
+  --paper-grain-dark-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cfilter id='wcD'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.92' numOctaves='3' seed='11' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.96 0 0 0 0 0.91 0 0 0 0 0.80 0.48 0 0 0 -0.18'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23wcD)' opacity='0.2'/%3E%3C/svg%3E");
+  --paper-fibers-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220' viewBox='0 0 220 220'%3E%3Cg fill='none' stroke-linecap='round'%3E%3Cpath d='M18 32q8 3 15-2' stroke='%23856e56' stroke-opacity='0.08' stroke-width='0.55'/%3E%3Cpath d='M92 14q-4 9 3 16' stroke='%23856e56' stroke-opacity='0.07' stroke-width='0.5'/%3E%3Cpath d='M164 46q10-4 18 3' stroke='%23fffdf9' stroke-opacity='0.4' stroke-width='0.6'/%3E%3Cpath d='M48 96q12-2 19 6' stroke='%23856e56' stroke-opacity='0.07' stroke-width='0.5'/%3E%3Cpath d='M132 84q-7 10 2 18' stroke='%23fffdf8' stroke-opacity='0.34' stroke-width='0.55'/%3E%3Cpath d='M196 118q-10 6-14 14' stroke='%23856e56' stroke-opacity='0.08' stroke-width='0.5'/%3E%3Cpath d='M26 168q11 4 19-3' stroke='%23fffdf9' stroke-opacity='0.36' stroke-width='0.6'/%3E%3Cpath d='M86 154q-5 12 4 19' stroke='%23856e56' stroke-opacity='0.07' stroke-width='0.5'/%3E%3Cpath d='M148 182q9-5 17 2' stroke='%23856e56' stroke-opacity='0.07' stroke-width='0.5'/%3E%3Cpath d='M204 198q-6-9 2-17' stroke='%23856e56' stroke-opacity='0.06' stroke-width='0.45'/%3E%3C/g%3E%3Cg fill='%237d6650'%3E%3Ccircle cx='34' cy='58' r='0.55' opacity='0.09'/%3E%3Ccircle cx='146' cy='24' r='0.5' opacity='0.08'/%3E%3Ccircle cx='186' cy='82' r='0.6' opacity='0.07'/%3E%3Ccircle cx='14' cy='128' r='0.5' opacity='0.08'/%3E%3Ccircle cx='112' cy='132' r='0.55' opacity='0.07'/%3E%3Ccircle cx='174' cy='154' r='0.55' opacity='0.08'/%3E%3Ccircle cx='66' cy='188' r='0.45' opacity='0.08'/%3E%3C/g%3E%3C/svg%3E");
+  --paper-mottle-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='360' height='360' viewBox='0 0 360 360'%3E%3Cfilter id='m'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.018' numOctaves='3' seed='29' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.62 0 0 0 0 0.52 0 0 0 0 0.40 0.42 0 0 0 -0.14'/%3E%3C/filter%3E%3Crect width='360' height='360' filter='url(%23m)' opacity='0.14'/%3E%3C/svg%3E");
+  --paper-laid-lines:
+    repeating-linear-gradient(
+      0deg,
+      rgba(116, 94, 72, 0.044) 0px,
+      rgba(116, 94, 72, 0.044) 1px,
+      rgba(255, 253, 248, 0) 1px,
+      rgba(255, 253, 248, 0) 3px
+    ),
+    repeating-linear-gradient(
+      90deg,
+      rgba(116, 94, 72, 0.032) 0px,
+      rgba(116, 94, 72, 0.032) 1px,
+      rgba(255, 253, 248, 0) 1px,
+      rgba(255, 253, 248, 0) 3px
+    );
 
-  /* Soft watercolor contact shadows + subtle cut-paper thickness lip */
+  /* Flat matte watercolor paper shadows — zero beveled/padded leather lips */
   --card-shadow:
-    0 1.5px 0 rgba(214, 195, 166, 0.72),
-    0 5px 14px rgba(56, 37, 26, 0.16),
-    0 1px 3px rgba(56, 37, 26, 0.14),
-    inset 0 1px 0 rgba(255, 253, 246, 0.78),
-    inset 1px 0 0 rgba(255, 252, 244, 0.44),
-    inset 0 -1.5px 0 rgba(132, 102, 70, 0.2),
-    inset -1px 0 0 rgba(132, 102, 70, 0.12),
-    inset 0 0 18px rgba(164, 128, 86, 0.14);
+    0 4px 14px rgba(56, 40, 28, 0.13),
+    0 1px 3px rgba(56, 40, 28, 0.1),
+    inset 0 0 14px rgba(182, 154, 118, 0.07);
 
   --card-shadow-lift:
-    0 2px 0 rgba(214, 195, 166, 0.78),
-    0 14px 28px rgba(48, 32, 20, 0.22),
-    0 4px 9px rgba(56, 37, 26, 0.15),
-    inset 0 1px 0 rgba(255, 253, 246, 0.85),
-    inset 1px 0 0 rgba(255, 252, 244, 0.48),
-    inset 0 -1.5px 0 rgba(132, 102, 70, 0.22),
-    inset 0 0 20px rgba(164, 128, 86, 0.12);
+    0 12px 26px rgba(48, 34, 22, 0.18),
+    0 3px 8px rgba(56, 40, 28, 0.12),
+    inset 0 0 14px rgba(182, 154, 118, 0.06);
 
   --paper-shadow:
-    0 1px 0 rgba(216, 198, 170, 0.65),
-    0 4px 12px rgba(56, 37, 26, 0.15),
-    0 1px 2px rgba(56, 37, 26, 0.12),
-    inset 0 1px 0 rgba(255, 253, 246, 0.72),
-    inset 0 -1px 0 rgba(132, 102, 70, 0.16);
+    0 3px 10px rgba(56, 40, 28, 0.12),
+    0 1px 2px rgba(56, 40, 28, 0.09);
   --paper-shadow-soft:
-    0 1.5px 0 rgba(216, 198, 170, 0.68),
-    0 7px 20px rgba(56, 37, 26, 0.14),
-    0 1px 3px rgba(56, 37, 26, 0.1),
-    inset 0 1px 0 rgba(255, 253, 246, 0.76),
-    inset 0 -1px 0 rgba(132, 102, 70, 0.16);
+    0 6px 18px rgba(56, 40, 28, 0.11),
+    0 1px 3px rgba(56, 40, 28, 0.08);
 
   /* Typography */
   --font-display: 'Fraunces', Georgia, 'Palatino Linotype', serif;
@@ -248,14 +241,14 @@ button {
   pointer-events: none;
   border-radius: var(--radius-card);
   background-image:
-    var(--paper-fibers-svg),
     var(--paper-grain-svg),
+    var(--paper-laid-lines),
+    var(--paper-fibers-svg),
     var(--paper-mottle-svg),
-    radial-gradient(ellipse at 18% 12%, rgba(255, 252, 242, 0.78) 0%, rgba(255, 252, 242, 0) 60%),
-    radial-gradient(ellipse at 86% 88%, rgba(196, 166, 128, 0.24) 0%, rgba(196, 166, 128, 0) 64%),
-    linear-gradient(172deg, #fdf9f1 0%, #f4ebd8 68%, #ead9c4 100%);
-  background-size: 220px 220px, 180px 180px, 320px 320px, 100% 100%, 100% 100%, 100% 100%;
-  border: 1px solid rgba(58, 38, 26, 0.28);
+    radial-gradient(ellipse at 18% 12%, rgba(255, 254, 250, 0.86) 0%, rgba(255, 254, 250, 0) 62%),
+    linear-gradient(174deg, #fefcf7 0%, #f7f1e6 72%, #efe6d6 100%);
+  background-size: 160px 160px, 100% 100%, 100% 100%, 220px 220px, 360px 360px, 100% 100%, 100% 100%;
+  border: 1px solid rgba(74, 54, 38, 0.24);
   box-shadow: var(--card-shadow);
   filter: url(#hl-deckle);
 }
@@ -643,16 +636,15 @@ button {
 .hl-hud-root.is-night .parchment-ribbon::before {
   background-image:
     var(--paper-grain-dark-svg),
+    var(--paper-laid-lines),
     var(--paper-fibers-svg),
-    radial-gradient(ellipse at 22% 8%, rgba(242, 194, 118, 0.14) 0%, rgba(242, 194, 118, 0) 64%),
-    linear-gradient(174deg, rgba(48, 40, 62, 0.94) 0%, rgba(34, 29, 46, 0.94) 100%);
-  background-size: 180px 180px, 220px 220px, 100% 100%, 100% 100%;
-  border-color: rgba(232, 196, 134, 0.3);
+    radial-gradient(ellipse at 22% 8%, rgba(242, 194, 118, 0.12) 0%, rgba(242, 194, 118, 0) 64%),
+    linear-gradient(174deg, rgba(48, 40, 62, 0.93) 0%, rgba(34, 29, 46, 0.93) 100%);
+  background-size: 160px 160px, 100% 100%, 100% 100%, 220px 220px, 100% 100%, 100% 100%;
+  border-color: rgba(232, 196, 134, 0.28);
   box-shadow:
-    0 6px 18px rgba(10, 8, 22, 0.44),
-    inset 0 1px 0 rgba(250, 222, 168, 0.14),
-    inset 0 -1px 0 rgba(10, 8, 20, 0.42),
-    inset 0 0 16px rgba(242, 194, 118, 0.06);
+    0 5px 16px rgba(10, 8, 22, 0.4),
+    inset 0 0 14px rgba(242, 194, 118, 0.05);
 }
 
 .hl-hud-root.is-night .storybook-btn:not(.storybook-btn--bell):not(.storybook-btn--amber):not(.hl-journal-btn) {
@@ -1164,27 +1156,23 @@ button {
   animation: cardLift 0.14s ease;
 }
 
-/* Tactile laid-paper note-slip surface for popovers */
+/* Fine woven watercolor canvas note-slip surface for popovers */
 .hl-forecast-popover::before,
 .hl-mobile-menu::before,
 .hl-hover-card::before {
   background-image:
-    var(--paper-fibers-svg),
     var(--paper-grain-svg),
     var(--paper-laid-lines),
+    var(--paper-fibers-svg),
     var(--paper-mottle-svg),
-    radial-gradient(ellipse at 18% 10%, rgba(255, 253, 246, 0.72) 0%, rgba(255, 253, 246, 0) 58%),
-    radial-gradient(ellipse at 86% 92%, rgba(188, 154, 112, 0.24) 0%, rgba(188, 154, 112, 0) 62%),
-    linear-gradient(174deg, #fdf9f0 0%, #f3e8d4 66%, #e7d5b8 100%);
-  background-size: 220px 220px, 180px 180px, 100% 100%, 320px 320px, 100% 100%, 100% 100%, 100% 100%;
-  border-color: rgba(58, 38, 26, 0.3);
+    radial-gradient(ellipse at 18% 10%, rgba(255, 254, 250, 0.88) 0%, rgba(255, 254, 250, 0) 60%),
+    linear-gradient(175deg, #fefcf7 0%, #f6f0e4 72%, #eee5d4 100%);
+  background-size: 160px 160px, 100% 100%, 100% 100%, 220px 220px, 360px 360px, 100% 100%, 100% 100%;
+  border-color: rgba(74, 54, 38, 0.26);
   box-shadow:
-    0 2px 0 rgba(212, 192, 162, 0.68),
-    0 9px 22px rgba(48, 32, 20, 0.19),
-    0 2px 5px rgba(56, 37, 26, 0.12),
-    inset 0 1px 0 rgba(255, 253, 246, 0.8),
-    inset 0 -1.5px 0 rgba(132, 102, 70, 0.18),
-    inset 0 0 18px rgba(164, 128, 86, 0.15);
+    0 8px 20px rgba(48, 34, 22, 0.16),
+    0 2px 5px rgba(56, 40, 28, 0.1),
+    inset 0 0 14px rgba(182, 154, 118, 0.08);
 }
 
 .hl-night-top-stack {
@@ -1726,7 +1714,7 @@ button {
   transform-origin: bottom center;
 }
 
-/* Single heavy 300gsm mould-made cotton paper card backing with deckled edge & physical thickness */
+/* Matte cold-press watercolor canvas card backing with delicate woven tooth */
 .hl-tile-card::before {
   content: '';
   position: absolute;
@@ -1734,14 +1722,14 @@ button {
   z-index: -1;
   border-radius: var(--radius-card);
   background-image:
-    var(--paper-fibers-svg),
     var(--paper-grain-svg),
+    var(--paper-laid-lines),
+    var(--paper-fibers-svg),
     var(--paper-mottle-svg),
-    radial-gradient(ellipse at 24% 12%, rgba(255, 253, 246, 0.82) 0%, rgba(255, 253, 246, 0) 60%),
-    radial-gradient(ellipse at 78% 92%, rgba(190, 158, 118, 0.26) 0%, rgba(190, 158, 118, 0) 62%),
-    linear-gradient(176deg, #fdfaf2 0%, #f4ebd8 70%, #e9dac1 100%);
-  background-size: 220px 220px, 180px 180px, 320px 320px, 100% 100%, 100% 100%, 100% 100%;
-  border: 1px solid rgba(58, 38, 26, 0.32);
+    radial-gradient(ellipse at 24% 12%, rgba(255, 254, 250, 0.9) 0%, rgba(255, 254, 250, 0) 62%),
+    linear-gradient(176deg, #fefcf7 0%, #f7f2e7 74%, #efe7d7 100%);
+  background-size: 160px 160px, 100% 100%, 100% 100%, 220px 220px, 360px 360px, 100% 100%, 100% 100%;
+  border: 1px solid rgba(74, 54, 38, 0.28);
   box-shadow: var(--card-shadow);
   filter: url(#hl-deckle);
   transition: box-shadow 0.16s ease, border-color 0.16s ease;
@@ -2520,14 +2508,14 @@ button {
   z-index: -1;
   border-radius: var(--radius-card);
   background-image:
-    var(--paper-fibers-svg),
     var(--paper-grain-svg),
+    var(--paper-laid-lines),
+    var(--paper-fibers-svg),
     var(--paper-mottle-svg),
-    radial-gradient(ellipse at 24% 12%, rgba(255, 253, 246, 0.8) 0%, rgba(255, 253, 246, 0) 60%),
-    radial-gradient(ellipse at 80% 90%, rgba(188, 156, 114, 0.25) 0%, rgba(188, 156, 114, 0) 64%),
-    linear-gradient(176deg, #fdfaf2 0%, #f3e9d5 72%, #e8d8be 100%);
-  background-size: 220px 220px, 180px 180px, 320px 320px, 100% 100%, 100% 100%, 100% 100%;
-  border: 1px solid rgba(58, 38, 26, 0.32);
+    radial-gradient(ellipse at 24% 12%, rgba(255, 254, 250, 0.9) 0%, rgba(255, 254, 250, 0) 62%),
+    linear-gradient(176deg, #fefcf7 0%, #f7f2e7 74%, #efe7d7 100%);
+  background-size: 160px 160px, 100% 100%, 100% 100%, 220px 220px, 360px 360px, 100% 100%, 100% 100%;
+  border: 1px solid rgba(74, 54, 38, 0.28);
   box-shadow: var(--card-shadow);
   filter: url(#hl-deckle);
   transition: box-shadow 0.16s ease, border-color 0.16s ease;
@@ -2605,24 +2593,19 @@ button {
 
 .hl-field-guide::before {
   background-image:
-    var(--paper-fibers-svg),
     var(--paper-grain-svg),
     var(--paper-laid-lines),
+    var(--paper-fibers-svg),
     var(--paper-mottle-svg),
-    linear-gradient(90deg, rgba(164, 132, 92, 0.12) 0%, rgba(255, 252, 245, 0) 6%, rgba(255, 252, 245, 0) 47%, rgba(112, 82, 52, 0.11) 50%, rgba(255, 252, 245, 0) 53%, rgba(255, 252, 245, 0) 94%, rgba(164, 132, 92, 0.12) 100%),
-    linear-gradient(175deg, #fdfaf2 0%, #f3e8d3 70%, #e7d6ba 100%);
-  background-size: 220px 220px, 180px 180px, 100% 100%, 320px 320px, 100% 100%, 100% 100%;
-  border: 1px solid rgba(58, 38, 26, 0.34);
+    linear-gradient(90deg, rgba(164, 138, 106, 0.08) 0%, rgba(255, 253, 248, 0) 6%, rgba(255, 253, 248, 0) 47%, rgba(124, 96, 68, 0.07) 50%, rgba(255, 253, 248, 0) 53%, rgba(255, 253, 248, 0) 94%, rgba(164, 138, 106, 0.08) 100%),
+    linear-gradient(175deg, #fefcf7 0%, #f7f1e5 74%, #eee5d4 100%);
+  background-size: 160px 160px, 100% 100%, 100% 100%, 220px 220px, 360px 360px, 100% 100%, 100% 100%;
+  border: 1px solid rgba(74, 54, 38, 0.28);
   box-shadow:
-    2px 2px 0 #eadec7,
-    3px 3px 0 rgba(128, 98, 66, 0.38),
-    5px 5px 0 #e2d3b8,
-    6px 6px 0 rgba(112, 84, 54, 0.28),
-    0 20px 48px rgba(34, 22, 16, 0.3),
-    0 4px 12px rgba(34, 22, 16, 0.14),
-    inset 6px 0 0 rgba(132, 162, 148, 0.24),
-    inset 0 1px 0 rgba(255, 253, 246, 0.8),
-    inset 0 0 32px rgba(164, 132, 92, 0.16);
+    0 18px 46px rgba(34, 24, 18, 0.24),
+    0 3px 10px rgba(34, 24, 18, 0.11),
+    inset 6px 0 0 rgba(132, 162, 148, 0.2),
+    inset 0 0 22px rgba(182, 154, 118, 0.09);
 }
 
 .hl-fg-header {
@@ -3195,14 +3178,14 @@ button {
   z-index: -1;
   border-radius: var(--radius-card);
   background-image:
-    var(--paper-fibers-svg),
     var(--paper-grain-svg),
+    var(--paper-laid-lines),
+    var(--paper-fibers-svg),
     var(--paper-mottle-svg),
-    radial-gradient(ellipse at 24% 12%, rgba(255, 253, 246, 0.8) 0%, rgba(255, 253, 246, 0) 60%),
-    radial-gradient(ellipse at 80% 90%, rgba(188, 156, 114, 0.25) 0%, rgba(188, 156, 114, 0) 64%),
-    linear-gradient(176deg, #fdfaf2 0%, #f3e9d5 72%, #e8d8be 100%);
-  background-size: 220px 220px, 180px 180px, 320px 320px, 100% 100%, 100% 100%, 100% 100%;
-  border: 1px solid rgba(58, 38, 26, 0.32);
+    radial-gradient(ellipse at 24% 12%, rgba(255, 254, 250, 0.9) 0%, rgba(255, 254, 250, 0) 62%),
+    linear-gradient(176deg, #fefcf7 0%, #f7f2e7 74%, #efe7d7 100%);
+  background-size: 160px 160px, 100% 100%, 100% 100%, 220px 220px, 360px 360px, 100% 100%, 100% 100%;
+  border: 1px solid rgba(74, 54, 38, 0.28);
   box-shadow: var(--card-shadow);
   filter: url(#hl-deckle);
   transition: box-shadow 0.16s ease, border-color 0.16s ease;
@@ -3565,28 +3548,22 @@ button {
   margin: auto;
 }
 
-/* Heavy stitched folio leaves for modals (Dawn, Victory, Game Over) */
+/* Airy cold-press watercolor folio sheets for modals (Dawn, Victory, Game Over) */
 .hl-journal-card::before,
 .hl-dawn-card::before {
   background-image:
-    var(--paper-fibers-svg),
     var(--paper-grain-svg),
     var(--paper-laid-lines),
+    var(--paper-fibers-svg),
     var(--paper-mottle-svg),
-    radial-gradient(ellipse at 20% 10%, rgba(255, 253, 246, 0.72) 0%, rgba(255, 253, 246, 0) 58%),
-    radial-gradient(ellipse at 86% 90%, rgba(182, 146, 102, 0.26) 0%, rgba(182, 146, 102, 0) 64%),
-    linear-gradient(175deg, #fdfaf2 0%, #f2e7d1 68%, #e6d4b6 100%);
-  background-size: 220px 220px, 180px 180px, 100% 100%, 320px 320px, 100% 100%, 100% 100%, 100% 100%;
-  border-color: rgba(58, 38, 26, 0.34);
+    radial-gradient(ellipse at 20% 10%, rgba(255, 254, 250, 0.88) 0%, rgba(255, 254, 250, 0) 60%),
+    linear-gradient(175deg, #fefcf7 0%, #f6f0e4 74%, #eee5d4 100%);
+  background-size: 160px 160px, 100% 100%, 100% 100%, 220px 220px, 360px 360px, 100% 100%, 100% 100%;
+  border-color: rgba(74, 54, 38, 0.28);
   box-shadow:
-    0 2px 0 #eadec7,
-    0 3px 0 rgba(128, 98, 66, 0.34),
-    0 18px 42px rgba(34, 22, 16, 0.26),
-    0 4px 10px rgba(34, 22, 16, 0.14),
-    inset 0 1px 0 rgba(255, 253, 246, 0.82),
-    inset 1px 0 0 rgba(255, 252, 244, 0.45),
-    inset 0 -1.5px 0 rgba(132, 102, 70, 0.2),
-    inset 0 0 28px rgba(164, 128, 86, 0.16);
+    0 16px 40px rgba(34, 24, 18, 0.22),
+    0 3px 10px rgba(34, 24, 18, 0.11),
+    inset 0 0 22px rgba(182, 154, 118, 0.09);
 }
 
 /* ==================== ANIMATIONS ==================== */

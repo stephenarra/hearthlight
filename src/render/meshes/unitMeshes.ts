@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { PALETTE } from '../../game/constants';
-import type { EnemyState, SquadSpecies, SquadState, TerrainKind } from '../../game/types';
+import { HEARTH_POS, PALETTE, TILE_SIZE } from '../../game/constants';
+import type { EnemyKind, EnemyState, SquadSpecies, SquadState, TerrainKind } from '../../game/types';
 import { attachGlbAsset } from './glbLoader';
 import {
   addInkOutline,
@@ -9,6 +9,7 @@ import {
   type HearthlightUniforms,
 } from '../shaders/hearthlightShader';
 import { getGlowHaloTexture, getSoftShadowTexture } from '../textures';
+import { bridgeDeckHeight, type Gathering } from '../villageLayout';
 
 export interface CritterVisual {
   group: THREE.Group;
@@ -21,6 +22,19 @@ export interface CritterVisual {
   critterNodes: THREE.Group[];
   hitBox: THREE.Mesh;
 }
+
+export interface SquadVisual extends CritterVisual {
+  standingOffset: THREE.Vector2;
+  tileMarker: THREE.Group;
+  rallyMark: THREE.Sprite;
+}
+
+const SQUAD_CLOTH = {
+  badger: '#3E7391',
+  hare: '#327D75',
+  otter: '#397F9B',
+  squirrel: '#4A729F',
+} satisfies Record<SquadSpecies, string>;
 
 interface HpBarRefs {
   sprite: THREE.Sprite;
@@ -151,6 +165,49 @@ function updateHpBar(refs: HpBarRefs, hp: number, maxHp: number, visible: boolea
   refs.texture.needsUpdate = true;
 }
 
+function buildRallyMark(): THREE.Sprite {
+  const canvas = document.createElement('canvas');
+  canvas.width = 48;
+  canvas.height = 48;
+  const ctx = canvas.getContext('2d')!;
+  ctx.beginPath();
+  ctx.moveTo(8, 8);
+  ctx.quadraticCurveTo(24, 5, 40, 9);
+  ctx.lineTo(37, 24);
+  ctx.quadraticCurveTo(33, 32, 24, 41);
+  ctx.quadraticCurveTo(14, 33, 11, 24);
+  ctx.closePath();
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = '#FBF0D8';
+  ctx.lineWidth = 6;
+  ctx.stroke();
+  const wash = ctx.createLinearGradient(10, 8, 37, 36);
+  wash.addColorStop(0, '#498D9C');
+  wash.addColorStop(1, '#205662');
+  ctx.fillStyle = wash;
+  ctx.fill();
+  ctx.strokeStyle = '#2C5A65';
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const material = new THREE.SpriteMaterial({
+    map,
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+    opacity: 0,
+  });
+  const mark = new THREE.Sprite(material);
+  mark.position.y = 0.66;
+  mark.scale.set(0.22, 0.22, 1);
+  mark.renderOrder = 24;
+  mark.visible = false;
+  mark.raycast = () => {};
+  return mark;
+}
+
 function makeHitBox(radius: number, height: number, userData: Record<string, unknown>): THREE.Mesh {
   const geo = new THREE.CylinderGeometry(radius, radius * 1.05, height, 10);
   const mat = new THREE.MeshBasicMaterial({
@@ -181,6 +238,52 @@ function buildSelectionRing(radius: number): THREE.Mesh {
   return ring;
 }
 
+/** Short corner strokes identify the squad's actual grid space. */
+function buildSquadTileMarker(): THREE.Group {
+  const marker = new THREE.Group();
+  marker.visible = false;
+  const layers = [
+    { color: '#795028', width: 0.061, inset: 0, opacity: 0.87 },
+    { color: '#FFD17C', width: 0.029, inset: 0.016, opacity: 0.96 },
+  ];
+  for (const [index, layer] of layers.entries()) {
+    const corners: THREE.Shape[] = [];
+    for (let i = 0; i < 4; i++) {
+      const c = Math.cos(i * Math.PI * 0.5);
+      const s = Math.sin(i * Math.PI * 0.5);
+      const corner = new THREE.Shape();
+      const edge = TILE_SIZE * 0.48 - layer.inset;
+      const inside = edge - layer.width;
+      const tip = TILE_SIZE * 0.235 + layer.inset;
+      const points = [
+        [edge, tip], [edge, edge], [tip, edge], [tip, inside],
+        [inside, inside], [inside, tip],
+      ];
+      points.forEach(([x, y], pointIndex) => {
+        const u = x * c - y * s;
+        const v = x * s + y * c;
+        if (pointIndex === 0) corner.moveTo(u, v);
+        else corner.lineTo(u, v);
+      });
+      corner.closePath();
+      corners.push(corner);
+    }
+    const geometry = new THREE.ShapeGeometry(corners);
+    geometry.rotateX(-Math.PI * 0.5);
+    const material = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(layer.color),
+      transparent: true,
+      opacity: layer.opacity,
+      depthWrite: false,
+    });
+    const strokes = new THREE.Mesh(geometry, material);
+    strokes.renderOrder = 9 + index;
+    strokes.raycast = () => {};
+    marker.add(strokes);
+  }
+  return marker;
+}
+
 function buildGroundShadowDisc(radius: number, opacity = 0.3): THREE.Mesh {
   const geo = new THREE.PlaneGeometry(radius * 2.35, radius * 2.35);
   geo.rotateX(-Math.PI * 0.5);
@@ -200,11 +303,49 @@ function buildGroundShadowDisc(radius: number, opacity = 0.3): THREE.Mesh {
   return disc;
 }
 
-interface BadgerRigState {
+interface UnitRigState {
   mixer: THREE.AnimationMixer;
   actions: Partial<Record<'idle' | 'walk' | 'attack', THREE.AnimationAction>>;
   active: 'idle' | 'walk' | 'attack';
   attackTimer: number;
+}
+
+function createMixerRig(
+  root: THREE.Group,
+  animations: THREE.AnimationClip[],
+  phase: number
+): UnitRigState | null {
+  if (animations.length === 0) return null;
+  const mixer = new THREE.AnimationMixer(root);
+  const actions: UnitRigState['actions'] = {};
+  for (const clip of animations) {
+    const key = clip.name.toLowerCase();
+    if (key === 'idle' || key === 'walk' || key === 'attack') {
+      const act = mixer.clipAction(clip);
+      if (key === 'attack') {
+        act.setLoop(THREE.LoopOnce, 1);
+        act.clampWhenFinished = false;
+      } else {
+        act.setLoop(THREE.LoopRepeat, Infinity);
+      }
+      actions[key] = act;
+    }
+  }
+
+  if (actions.idle) {
+    actions.idle.play();
+    actions.idle.time = (phase * 0.35) % Math.max(0.1, actions.idle.getClip().duration);
+  }
+  if (actions.walk) {
+    actions.walk.time = (phase * 0.16) % Math.max(0.1, actions.walk.getClip().duration);
+  }
+
+  return {
+    mixer,
+    actions,
+    active: 'idle',
+    attackTimer: 0,
+  };
 }
 
 function attachSquadUnitGlb(
@@ -227,41 +368,99 @@ function attachSquadUnitGlb(
     fallbackGroup: fallback,
     scale,
     onAttached: ({ root, animations, materials }) => {
+      const cloth = toSrgbColor(SQUAD_CLOTH[species]);
       for (const m of materials) {
+        const paletteKey = m.userData.paletteKey;
+        if (paletteKey === 'CloakBlue' || paletteKey === 'ScarfRust') {
+          m.uniforms.uBaseColor.value.copy(cloth);
+        }
         flashMats.push(m);
       }
-      if (animations.length === 0) return;
+      const rig = createMixerRig(root, animations, phase);
+      if (rig) {
+        node.userData.glbRig = rig;
+      }
+    },
+  });
+}
 
-      const mixer = new THREE.AnimationMixer(root);
-      const actions: BadgerRigState['actions'] = {};
-      for (const clip of animations) {
-        const key = clip.name.toLowerCase();
-        if (key === 'idle' || key === 'walk' || key === 'attack') {
-          const act = mixer.clipAction(clip);
-          if (key === 'attack') {
-            act.setLoop(THREE.LoopOnce, 1);
-            act.clampWhenFinished = false;
-          } else {
-            act.setLoop(THREE.LoopRepeat, Infinity);
+function attachEnemyUnitGlb(
+  kind: EnemyKind,
+  holder: THREE.Group,
+  fallbackNodes: THREE.Object3D[],
+  shared: HearthlightUniforms,
+  flashMats: THREE.ShaderMaterial[],
+  eyeMats: THREE.ShaderMaterial[],
+  scale: number,
+  phase: number
+): void {
+  if (
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('glb') === 'old'
+  ) {
+    return;
+  }
+
+  attachGlbAsset(kind, holder, shared, {
+    scale,
+    onAttached: ({ root, animations, materials, sockets, animNodes }) => {
+      for (const fn of fallbackNodes) {
+        fn.visible = false;
+      }
+      const chillTargets: THREE.ShaderMaterial[] = [];
+      for (const m of materials) {
+        const key = String(m.userData.paletteKey ?? '');
+        if (key === 'EnemyEyeRed' || key === 'EnemyEyeGold' || key === 'EnemyEyeAmber') {
+          eyeMats.push(m);
+        } else {
+          flashMats.push(m);
+          if (key === 'EnemyCharcoal') {
+            chillTargets.push(m);
           }
-          actions[key] = act;
+        }
+      }
+      holder.userData.chillTargets = chillTargets;
+
+      // Attach stolen lantern halo on stoat_boss
+      if (kind === 'stoat_boss' && sockets.halo_lantern) {
+        const haloMat = new THREE.SpriteMaterial({
+          map: getGlowHaloTexture(),
+          color: new THREE.Color('#FFB14F'),
+          transparent: true,
+          opacity: 0.28,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        haloMat.userData.sharedTexture = true;
+        const cageHalo = new THREE.Sprite(haloMat);
+        cageHalo.scale.set(0.68 / scale, 0.68 / scale, 1);
+        cageHalo.raycast = () => {};
+        cageHalo.userData.sharedTexture = true;
+
+        const lanternNode = animNodes.ANIM_lantern;
+        if (lanternNode) {
+          root.updateMatrixWorld(true);
+          const localWorld = sockets.halo_lantern.clone().divideScalar(scale);
+          root.localToWorld(localWorld);
+          lanternNode.worldToLocal(localWorld);
+          cageHalo.position.copy(localWorld);
+          lanternNode.add(cageHalo);
+        } else {
+          cageHalo.position.copy(sockets.halo_lantern);
+          holder.add(cageHalo);
         }
       }
 
-      if (actions.idle) {
-        actions.idle.play();
-        actions.idle.time = (phase * 0.35) % Math.max(0.1, actions.idle.getClip().duration);
+      const rig = createMixerRig(root, animations, phase);
+      if (rig) {
+        // Start enemies right into their walk clip so marching waves feel immediately alive
+        if (rig.actions.walk) {
+          rig.actions.idle?.stop();
+          rig.actions.walk.play();
+          rig.active = 'walk';
+        }
+        holder.userData.glbRig = rig;
       }
-      if (actions.walk) {
-        actions.walk.time = (phase * 0.16) % Math.max(0.1, actions.walk.getClip().duration);
-      }
-
-      node.userData.glbRig = {
-        mixer,
-        actions,
-        active: 'idle',
-        attackTimer: 0,
-      } satisfies BadgerRigState;
     },
   });
 }
@@ -279,7 +478,7 @@ function buildBadgerCritter(
 
   const furDark = createHearthlightMaterial(shared, { color: '#3F3834', inkBias: 0.16 });
   const furWhite = createHearthlightMaterial(shared, { color: '#F2E9D8', inkBias: 0.08 });
-  const cloakMat = createHearthlightMaterial(shared, { color: '#4A6B84', inkBias: 0.14 });
+  const cloakMat = createHearthlightMaterial(shared, { color: SQUAD_CLOTH.badger, inkBias: 0.14 });
   const woodMat = createHearthlightMaterial(shared, { color: '#A67248' });
   const goldMat = createHearthlightMaterial(shared, { color: '#E8B654' });
   const steelMat = createHearthlightMaterial(shared, { color: '#CDD3D6' });
@@ -405,7 +604,7 @@ function buildHareCritter(
 
   const furMat = createHearthlightMaterial(shared, { color: '#E0C9AA', inkBias: 0.1 });
   const earInner = createHearthlightMaterial(shared, { color: '#DCA49C', inkBias: 0.06 });
-  const tunicMat = createHearthlightMaterial(shared, { color: '#5F8E4E', inkBias: 0.12 });
+  const tunicMat = createHearthlightMaterial(shared, { color: SQUAD_CLOTH.hare, inkBias: 0.12 });
   const woodMat = createHearthlightMaterial(shared, { color: '#8C5F3B' });
   const brassMat = createHearthlightMaterial(shared, { color: '#D4A44C' });
   const eyeMat = createHearthlightMaterial(shared, { color: '#241811', alwaysLit: true });
@@ -533,7 +732,7 @@ function buildOtterCritter(
 
   const furMat = createHearthlightMaterial(shared, { color: '#8A5638', inkBias: 0.14 });
   const bellyMat = createHearthlightMaterial(shared, { color: '#EDE0C8', inkBias: 0.08 });
-  const scarfMat = createHearthlightMaterial(shared, { color: '#398E96', inkBias: 0.12 });
+  const scarfMat = createHearthlightMaterial(shared, { color: SQUAD_CLOTH.otter, inkBias: 0.12 });
   const woodMat = createHearthlightMaterial(shared, { color: '#9E6E46' });
   const steelMat = createHearthlightMaterial(shared, { color: '#D0D6DA' });
   const eyeMat = createHearthlightMaterial(shared, { color: '#211812', alwaysLit: true });
@@ -624,7 +823,7 @@ function buildSquirrelCritter(
 
   const furMat = createHearthlightMaterial(shared, { color: '#C96A36', inkBias: 0.12 });
   const bellyMat = createHearthlightMaterial(shared, { color: '#F2E3C8', inkBias: 0.07 });
-  const tunicMat = createHearthlightMaterial(shared, { color: '#708E4B', inkBias: 0.12 });
+  const tunicMat = createHearthlightMaterial(shared, { color: SQUAD_CLOTH.squirrel, inkBias: 0.12 });
   const woodMat = createHearthlightMaterial(shared, { color: '#8C5B35' });
   const goldMat = createHearthlightMaterial(shared, { color: '#E8B849' });
   const eyeMat = createHearthlightMaterial(shared, { color: '#211812', alwaysLit: true });
@@ -696,18 +895,19 @@ function buildSquirrelCritter(
 // Public Squad Builder
 // ---------------------------------------------------------------------------
 
-export function buildSquadVisual(shared: HearthlightUniforms, squad: SquadState): CritterVisual {
+export function buildSquadVisual(shared: HearthlightUniforms, squad: SquadState): SquadVisual {
   const group = new THREE.Group();
   group.name = `squad_${squad.id}_${squad.species}`;
 
   const flashMats: THREE.ShaderMaterial[] = [];
   const critterNodes: THREE.Group[] = [];
 
-  // Tight cozy triangle formation around squad center
+  // Give each squad a slightly different silhouette, stable across frames.
+  const variation = Math.sin(squad.pos.x * 3.13 + squad.pos.y * 5.77 + squad.id.length);
   const formation: Array<[number, number, number]> = [
-    [0, 0.17, 1.05],
-    [-0.195, -0.13, 0.93],
-    [0.195, -0.13, 0.93],
+    [0.055 * variation, 0.19, 1.02],
+    [-0.23, -0.075 + variation * 0.065, 0.94],
+    [0.22, -0.13 - variation * 0.065, 0.96],
   ];
 
   let lanternLightBulb: THREE.Mesh | undefined;
@@ -817,6 +1017,10 @@ export function buildSquadVisual(shared: HearthlightUniforms, squad: SquadState)
   // Warm golden-amber selection ring
   const selectionRing = buildSelectionRing(0.46);
   group.add(selectionRing);
+  const tileMarker = buildSquadTileMarker();
+  group.add(tileMarker);
+  const rallyMark = buildRallyMark();
+  group.add(rallyMark);
 
   // World-space HP bar
   const hpBar = makeHpBar(0.7, true);
@@ -827,12 +1031,14 @@ export function buildSquadVisual(shared: HearthlightUniforms, squad: SquadState)
   group.userData.lastPosY = squad.pos.y;
   group.userData.isMovingSmooth = 0;
 
-  // Generous raycast hitBox (radius 0.56) for effortless slow-mo selection!
-  const hitBox = makeHitBox(0.56, 0.85, { squadId: squad.id });
+  const hitBox = makeHitBox(0.43, 0.85, { squadId: squad.id });
   group.add(hitBox);
 
   return {
     group,
+    standingOffset: new THREE.Vector2(),
+    tileMarker,
+    rallyMark,
     flashMats,
     selectionRing,
     shieldDome,
@@ -1279,6 +1485,34 @@ export function buildEnemyVisual(shared: HearthlightUniforms, enemy: EnemyState)
   });
   group.add(hitBox);
 
+  const glbHolder = new THREE.Group();
+  glbHolder.name = `enemy_glb_${enemy.kind}`;
+  group.add(glbHolder);
+  group.userData.glbHolder = glbHolder;
+
+  const fallbackNodes: THREE.Object3D[] =
+    enemy.kind === 'crow' && group.userData.crowBody
+      ? [group.userData.crowBody as THREE.Object3D]
+      : critterNodes;
+  const enemyScale =
+    enemy.kind === 'stoat_boss'
+      ? 1.32
+      : enemy.kind === 'briarback_boss'
+        ? 1.22
+        : enemy.kind === 'crow'
+          ? 1.22
+          : 1.0;
+  attachEnemyUnitGlb(
+    enemy.kind,
+    glbHolder,
+    fallbackNodes,
+    shared,
+    flashMats,
+    eyeMats,
+    enemyScale,
+    group.userData.phase as number
+  );
+
   return {
     group,
     flashMats,
@@ -1295,14 +1529,21 @@ export function buildEnemyVisual(shared: HearthlightUniforms, enemy: EnemyState)
 const NORMAL_ENEMY_COLOR = toSrgbColor(PALETTE.enemyCharcoal);
 const CHILLED_ENEMY_COLOR = toSrgbColor('#4A689C');
 
+const WATCH_SECTORS = [0, -0.62, 0.70];
+
 export function updateSquadVisual(
-  vis: CritterVisual,
+  vis: SquadVisual,
   squad: SquadState,
   terrain: TerrainKind,
   time: number,
   isSelected: boolean,
   dt = 1 / 60,
-  nightFactor = 0.5
+  nightFactor = 0.5,
+  bridge?: { rotation: number; along: number },
+  gathering?: Gathering,
+  allowConversation = false,
+  openGround = false,
+  showTileMarker = false,
 ): void {
   const { group, flashMats, selectionRing, shieldDome, lanternHalo, critterNodes } = vis;
 
@@ -1332,7 +1573,7 @@ export function updateSquadVisual(
   group.rotation.y = squad.facingAngle;
 
   if (selectionRing) {
-    selectionRing.visible = isSelected && !squad.isKnockedOut;
+    selectionRing.visible = isSelected && !squad.isKnockedOut && !showTileMarker;
     if (selectionRing.visible) {
       const pulse = 1.0 + Math.sin(time * 5.2) * 0.065;
       selectionRing.scale.set(pulse, 1, pulse);
@@ -1373,24 +1614,70 @@ export function updateSquadVisual(
 
   const atk = squad.attackAnimTimer > 0 ? Math.sin(Math.min(1, squad.attackAnimTimer * 5.5) * Math.PI) : 0;
 
+  const c = Math.cos(squad.facingAngle);
+  const s = Math.sin(squad.facingAngle);
+  const canIdle = !squad.isKnockedOut && !squad.shieldwallActive && squad.attackAnimTimer <= 0;
+  const chat = gathering && allowConversation && canIdle;
+  const watch = openGround && !targetMoving && canIdle && squad.attackCooldown <= 0;
+  const hearthDx = squad.pos.x - HEARTH_POS.x;
+  const hearthDz = squad.pos.y - HEARTH_POS.y;
+  const outward = Math.atan2(hearthDx, hearthDz);
+  const watchPhase = squad.pos.x * 1.7 + squad.pos.y * 2.3;
   for (let i = 0; i < critterNodes.length; i++) {
     const node = critterNodes[i];
-    const baseX = (node.userData.baseX as number) ?? 0;
-    const baseZ = (node.userData.baseZ as number) ?? 0;
+    let baseX = (node.userData.baseX as number) ?? 0;
+    let baseZ = (node.userData.baseZ as number) ?? 0;
+    let deckY = 0;
+    if (bridge) {
+      const forward = bridge.rotation - squad.facingAngle;
+      const spacing = (i - 1) * 0.26;
+      baseX = Math.cos(forward) * spacing;
+      baseZ = -Math.sin(forward) * spacing;
+      deckY = bridgeDeckHeight(bridge.along + spacing) - bridgeDeckHeight(bridge.along);
+    } else if (gathering) {
+      const member = gathering.members[i];
+      const dx = member.x - gathering.center.x;
+      const dz = member.z - gathering.center.z;
+      baseX = dx * c - dz * s;
+      baseZ = dx * s + dz * c;
+    }
+    const placeAlpha = bridge ? 1 : smoothAlpha;
+    baseX = THREE.MathUtils.lerp(node.userData.formationX ?? baseX, baseX, placeAlpha);
+    baseZ = THREE.MathUtils.lerp(node.userData.formationZ ?? baseZ, baseZ, placeAlpha);
+    node.userData.formationX = baseX;
+    node.userData.formationZ = baseZ;
+
     const phase = (node.userData.phase as number) ?? 0;
-    const rig = node.userData.glbRig as BadgerRigState | undefined;
+    let look = 0;
+    let nod = 0;
+    if (chat && gathering) {
+      const member = gathering.members[i];
+      look = member.facing - squad.facingAngle + Math.sin(time * 0.8 + phase) * 0.15;
+      const speaking = Math.pow(Math.max(0, Math.sin(time * 1.05 + phase)), 5);
+      nod = speaking * Math.sin(time * 7.5 + phase) * 0.065 * member.gesture;
+    } else if (watch) {
+      const scan = Math.sin(time * (0.37 + i * 0.11) + phase + watchPhase) * 0.17;
+      look = outward - squad.facingAngle + WATCH_SECTORS[i] + scan;
+    }
+    const prevLook = node.userData.idleLook ?? look;
+    const deltaLook = Math.atan2(Math.sin(look - prevLook), Math.cos(look - prevLook));
+    const yaw = canIdle
+      ? THREE.MathUtils.euclideanModulo(prevLook + deltaLook * smoothAlpha + Math.PI, Math.PI * 2) - Math.PI
+      : 0;
+    node.userData.idleLook = yaw;
+    const rig = node.userData.glbRig as UnitRigState | undefined;
 
     if (rig) {
       const clampedDt = Math.min(0.05, Math.max(0.0, dt));
       if (squad.isKnockedOut) {
-        node.position.set(baseX, -0.02, baseZ);
+        node.position.set(baseX, deckY - 0.02, baseZ);
         node.rotation.set(0, 0, i % 2 === 0 ? 1.15 : -1.15);
         node.scale.set(0.88, 0.72, 0.88);
         continue;
       }
 
-      node.position.set(baseX, 0, baseZ);
-      node.rotation.set(0, 0, 0);
+      node.position.set(baseX, deckY, baseZ);
+      node.rotation.set(nod, yaw, 0);
       node.scale.set(1, 1, 1);
 
       const atkClip = rig.actions.attack;
@@ -1416,7 +1703,7 @@ export function updateSquadVisual(
     }
 
     if (squad.isKnockedOut) {
-      node.position.set(baseX, -0.02, baseZ);
+      node.position.set(baseX, deckY - 0.02, baseZ);
       node.rotation.set(0, 0, i % 2 === 0 ? 1.15 : -1.15);
       node.scale.set(0.88, 0.72, 0.88);
     } else if (isSwimming) {
@@ -1430,22 +1717,28 @@ export function updateSquadVisual(
       const idleBreath = Math.sin(time * 2.8 + phase) * 0.012 * (1 - moveSmooth);
       const waddle = Math.sin(time * hopRate + phase) * 0.12 * moveSmooth;
 
-      node.position.set(baseX, hop + idleBreath, baseZ + atk * 0.14);
-      node.rotation.set(atk * 0.28, 0, waddle);
+      node.position.set(baseX, deckY + hop + idleBreath, baseZ + atk * 0.14);
+      node.rotation.set(atk * 0.28 + nod, yaw, waddle);
       const stretch = 1 + atk * 0.12;
       const squash = 1 - atk * 0.08;
       node.scale.set(squash, stretch, squash);
     }
   }
 
+  const showHp = !squad.isKnockedOut && squad.hp < squad.maxHp - 0.5;
   const hpBar = group.userData.hpBar as HpBarRefs | undefined;
-  if (hpBar) {
-    const showHp = !squad.isKnockedOut && squad.hp < squad.maxHp - 0.5;
-    updateHpBar(hpBar, squad.hp, squad.maxHp, showHp);
-  }
+  if (hpBar) updateHpBar(hpBar, squad.hp, squad.maxHp, showHp);
+
+  const { rallyMark } = vis;
+  rallyMark.position.y = showHp ? 0.87 : 0.66;
 }
 
-export function updateEnemyVisual(vis: CritterVisual, enemy: EnemyState, time: number): void {
+export function updateEnemyVisual(
+  vis: CritterVisual,
+  enemy: EnemyState,
+  time: number,
+  dt = 1 / 60
+): void {
   const { group, flashMats, eyeMats, critterNodes } = vis;
   const phase = (group.userData.phase as number) ?? 0;
 
@@ -1454,11 +1747,24 @@ export function updateEnemyVisual(vis: CritterVisual, enemy: EnemyState, time: n
   const flash = Math.min(1, Math.max(0, enemy.hitFlashTimer * 6.5));
   const isSlowed = enemy.slowTimer > 0;
   const isStunned = Boolean(enemy.stunTimer && enemy.stunTimer > 0);
+  const glbHolder = group.userData.glbHolder as THREE.Group | undefined;
+  const chillTargets = glbHolder?.userData.chillTargets as THREE.ShaderMaterial[] | undefined;
+
   for (let i = 0; i < flashMats.length; i++) {
     const m = flashMats[i];
     m.uniforms.uFlash.value = flash;
-    if (i === 0 && group.userData.slowTinted !== isSlowed) {
+    if (!chillTargets && i === 0 && group.userData.slowTinted !== isSlowed) {
       m.uniforms.uBaseColor.value.copy(isSlowed ? CHILLED_ENEMY_COLOR : NORMAL_ENEMY_COLOR);
+    }
+  }
+  if (chillTargets && group.userData.slowTinted !== isSlowed) {
+    for (const cm of chillTargets) {
+      if (!cm.userData.baseColorCopy) {
+        cm.userData.baseColorCopy = cm.uniforms.uBaseColor.value.clone();
+      }
+      cm.uniforms.uBaseColor.value.copy(
+        isSlowed ? CHILLED_ENEMY_COLOR : (cm.userData.baseColorCopy as THREE.Color)
+      );
     }
   }
   group.userData.slowTinted = isSlowed;
@@ -1468,6 +1774,41 @@ export function updateEnemyVisual(vis: CritterVisual, enemy: EnemyState, time: n
     for (const em of eyeMats) {
       em.uniforms.uEmissiveStrength.value = eyeGlow;
     }
+  }
+
+  const rig = glbHolder?.userData.glbRig as UnitRigState | undefined;
+  if (rig && glbHolder) {
+    const clampedDt = Math.min(0.05, Math.max(0.0, dt));
+    const dizzyZ = isStunned ? Math.sin(time * 11.0 + phase) * 0.24 : 0;
+    const dizzyX = isStunned ? Math.cos(time * 9.0 + phase) * 0.14 : 0;
+    glbHolder.rotation.set(dizzyX, 0, dizzyZ);
+
+    const atkClip = rig.actions.attack;
+    if (enemy.attackAnimTimer > 0 && rig.attackTimer <= 0 && atkClip) {
+      const prev = rig.actions[rig.active];
+      if (prev && prev !== atkClip) prev.fadeOut(0.08);
+      atkClip.reset().fadeIn(0.06).play();
+      rig.active = 'attack';
+      rig.attackTimer = Math.min(0.95, atkClip.getClip().duration);
+    } else if (rig.attackTimer > 0) {
+      rig.attackTimer = Math.max(0, rig.attackTimer - clampedDt);
+    } else {
+      const want: 'walk' | 'idle' = isStunned ? 'idle' : 'walk';
+      if (rig.active !== want && rig.actions[want]) {
+        rig.actions[rig.active]?.fadeOut(0.18);
+        rig.actions[want]?.reset().fadeIn(0.18).play();
+        rig.active = want;
+      }
+    }
+
+    rig.mixer.timeScale = isStunned ? 0.35 : isSlowed ? 0.62 : 1.0;
+    rig.mixer.update(clampedDt);
+
+    const hpBar = group.userData.hpBar as HpBarRefs | undefined;
+    if (hpBar) {
+      updateHpBar(hpBar, enemy.hp, enemy.maxHp, enemy.hp < enemy.maxHp - 0.5);
+    }
+    return;
   }
 
   const atk = enemy.attackAnimTimer > 0 ? Math.sin(Math.min(1, enemy.attackAnimTimer * 5.0) * Math.PI) : 0;
