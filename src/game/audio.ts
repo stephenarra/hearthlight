@@ -487,7 +487,6 @@ export class AudioEngine {
         }
         break;
 
-      case 'SQUAD_RECRUITED':
       case 'SQUAD_UPGRADED':
         this.playTone(440, 0.18, 'triangle', 0.13, 0);
         this.playTone(554.37, 0.2, 'triangle', 0.13, 0.07);

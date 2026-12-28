@@ -10,6 +10,7 @@ import {
   isInBounds,
 } from '../../game/constants';
 import type { LandmarkNode, TileNode } from '../../game/types';
+import { attachGlbAsset, getCachedSockets } from './glbLoader';
 import {
   addInkOutline,
   createFlatInkEdges,
@@ -32,6 +33,7 @@ export interface BuiltTileAnimRefs {
   waterwheel?: THREE.Object3D;
   bell?: THREE.Object3D;
   bellPivot?: THREE.Object3D;
+  lanternPivot?: THREE.Object3D;
   flameGroup?: THREE.Object3D;
   lanternBulb?: THREE.Mesh;
   lanternGlowMat?: THREE.ShaderMaterial;
@@ -3936,6 +3938,11 @@ function buildCottageProp(
   animRefs: BuiltTileAnimRefs
 ): THREE.Group {
   const g = new THREE.Group();
+  const useOldProcedural = useProceduralFallback('cottage');
+
+  const fallbackGroup = new THREE.Group();
+  g.add(fallbackGroup);
+
   const plasterMat = getSharedTileMat(shared, { color: '#EFE5D3', inkBias: 0.05, roughness: 0.94 });
   const stoneMat = getSharedTileMat(shared, {
     color: '#CEC1AB',
@@ -3981,19 +3988,19 @@ function buildCottageProp(
     0.009
   );
   base.position.y = 0.035;
-  g.add(base);
+  fallbackGroup.add(base);
 
   // Softly bowed cream plaster wall
   const wallGeo = wobbleGeo(new THREE.CylinderGeometry(0.282, 0.304, 0.33, 14, 2), 0.012, 8.5, 2.4);
   const wall = setMatColorMesh(wallGeo, plasterMat, 0.010);
   wall.position.y = 0.25;
-  g.add(wall);
+  fallbackGroup.add(wall);
 
   // Curved wooden half-timbering band
   const beam = new THREE.Mesh(wobbleGeo(new THREE.TorusGeometry(0.295, 0.015, 6, 16), 0.005, 12, 3.1), woodMat);
   beam.rotation.x = Math.PI * 0.5;
   beam.position.y = 0.37;
-  g.add(beam);
+  fallbackGroup.add(beam);
 
   // Flared overhanging scalloped thatch roof!
   const roofGeo = new THREE.ConeGeometry(0.45, 0.45, 18, 4);
@@ -4010,7 +4017,7 @@ function buildCottageProp(
   wobbleGeo(roofGeo, 0.014, 7.5, 4.2);
   const roof = setMatColorMesh(roofGeo, thatchMat, 0.022);
   roof.position.y = 0.6;
-  g.add(roof);
+  fallbackGroup.add(roof);
 
   // Softly wobbled scalloped brim ring under thatch eave
   const brim = setMatColorMesh(
@@ -4020,7 +4027,7 @@ function buildCottageProp(
   );
   brim.rotation.x = Math.PI * 0.5;
   brim.position.y = 0.39;
-  g.add(brim);
+  fallbackGroup.add(brim);
 
   // Playfully crooked brick chimney
   const chim = setMatColorMesh(
@@ -4030,7 +4037,7 @@ function buildCottageProp(
   );
   chim.position.set(0.19, 0.63, -0.1);
   chim.rotation.set(0.04, 0.08, -0.11);
-  g.add(chim);
+  fallbackGroup.add(chim);
   const chimRim = setMatColorMesh(
     wobbleGeo(makeRoundedSlab(0.15, 0.04, 0.15, 0.014), 0.005, 14, 6.6),
     stoneMat,
@@ -4038,8 +4045,11 @@ function buildCottageProp(
   );
   chimRim.position.set(0.205, 0.775, -0.095);
   chimRim.rotation.z = -0.11;
-  g.add(chimRim);
-  animRefs.smokeAnchor = new THREE.Vector3(0.21, 0.82, -0.095);
+  fallbackGroup.add(chimRim);
+  const cachedSockets = useOldProcedural ? null : getCachedSockets('cottage');
+  animRefs.smokeAnchor = useOldProcedural
+    ? new THREE.Vector3(0.21, 0.82, -0.095)
+    : cachedSockets?.smoke?.clone() ?? new THREE.Vector3(0.2186, 0.9744, 0.0218);
   animRefs.cottageSmokeAnchor = animRefs.smokeAnchor;
 
   // Arched wooden front door + brass knob + rounded stepping stone
@@ -4049,38 +4059,56 @@ function buildCottageProp(
     0.011
   );
   doorFrame.position.set(0, 0.18, 0.28);
-  g.add(doorFrame);
+  fallbackGroup.add(doorFrame);
   const knob = new THREE.Mesh(
     new THREE.SphereGeometry(0.015, 6, 5),
     getSharedTileMat(shared, { color: '#E0B24F' })
   );
   knob.position.set(0.038, 0.175, 0.316);
-  g.add(knob);
+  fallbackGroup.add(knob);
   const step = setMatColorMesh(
     wobbleGeo(makeRoundedSlab(0.2, 0.045, 0.13, 0.02), 0.008, 16, 7.8),
     stoneMat,
     0.009
   );
   step.position.set(0, 0.018, 0.345);
-  g.add(step);
+  fallbackGroup.add(step);
 
-  // Two glowing amber round windows
+  // Two glowing amber windows (positions automatically synced to manifest sockets once loaded)
   const winHalos: THREE.Sprite[] = [];
+  let winLeftHalo: THREE.Sprite | null = null;
+  let winRightHalo: THREE.Sprite | null = null;
   for (const side of [-1, 1]) {
     const winAng = side * 0.92;
     const wFrame = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.015, 6, 12), woodMat);
     wFrame.position.set(Math.sin(winAng) * 0.308, 0.26, Math.cos(winAng) * 0.308);
     wFrame.rotation.y = winAng;
-    g.add(wFrame);
+    fallbackGroup.add(wFrame);
     const wGlass = new THREE.Mesh(new THREE.CircleGeometry(0.056, 10), windowGlowMat);
     wGlass.position.set(Math.sin(winAng) * 0.302, 0.26, Math.cos(winAng) * 0.302);
     wGlass.rotation.y = winAng;
-    g.add(wGlass);
+    fallbackGroup.add(wGlass);
 
     const wHalo = makeGlowHaloSprite(0.42, 0.14, '#FFB14F');
-    wHalo.position.set(Math.sin(winAng) * 0.34, 0.26, Math.cos(winAng) * 0.34);
+    if (useOldProcedural) {
+      wHalo.position.set(Math.sin(winAng) * 0.34, 0.26, Math.cos(winAng) * 0.34);
+    } else {
+      const sock = side < 0 ? cachedSockets?.halo_win_L : cachedSockets?.halo_win_R;
+      wHalo.position.copy(sock ?? new THREE.Vector3(side * 0.1898, 0.2444, 0.2392));
+    }
     g.add(wHalo);
     winHalos.push(wHalo);
+    if (side < 0) winLeftHalo = wHalo;
+    else winRightHalo = wHalo;
+  }
+  let porchHalo: THREE.Sprite | null = null;
+  if (!useOldProcedural) {
+    porchHalo = makeGlowHaloSprite(0.42, 0.18, '#FFB85C');
+    porchHalo.position.copy(
+      cachedSockets?.halo_porch ?? new THREE.Vector3(0.1144, 0.234, 0.2873)
+    );
+    g.add(porchHalo);
+    winHalos.push(porchHalo);
   }
   animRefs.lanternGlowMat = windowGlowMat;
   animRefs.glowHalos = winHalos;
@@ -4089,7 +4117,24 @@ function buildCottageProp(
   const rng = makeRng(0.91);
   const garden = buildSprigTuft(shared, '#FFFFFF', 0.24, rng, false, 1);
   garden.position.set(-0.22, 0.02, 0.26);
-  g.add(garden);
+  fallbackGroup.add(garden);
+
+  // Swap in the Blender-sculpted storybook cottage driven by manifest.json & palette.json
+  if (!useOldProcedural) {
+    attachGlbAsset('cottage', g, shared, {
+      fallbackGroup,
+      emissiveMat: windowGlowMat,
+      scale: 1.0,
+      onAttached: ({ sockets }) => {
+        if (sockets.smoke) {
+          animRefs.smokeAnchor?.copy(sockets.smoke);
+        }
+        if (sockets.halo_win_L && winLeftHalo) winLeftHalo.position.copy(sockets.halo_win_L);
+        if (sockets.halo_win_R && winRightHalo) winRightHalo.position.copy(sockets.halo_win_R);
+        if (sockets.halo_porch && porchHalo) porchHalo.position.copy(sockets.halo_porch);
+      },
+    });
+  }
 
   return g;
 }
@@ -5165,19 +5210,19 @@ export function buildTileMesh(
 
   const landmarkId = tile.landmarkId ?? landmark?.landmarkId;
   if (landmarkId === 'abandoned_watermill') {
-    hitGroup.add(buildWatermillLandmark(shared, animRefs));
+    hitGroup.add(attachHeroGlb('watermill', buildWatermillLandmark(shared, animRefs), shared, animRefs));
   } else if (landmarkId === 'ancient_hollow_oak') {
-    hitGroup.add(buildHollowOakLandmark(shared, animRefs, rng));
+    hitGroup.add(attachHeroGlb('hollow_oak', buildHollowOakLandmark(shared, animRefs, rng), shared, animRefs));
   } else if (landmarkId === 'wild_blackberry_thicket') {
     hitGroup.add(buildBlackberryThicketLandmark(shared, animRefs, rng));
   } else if (landmarkId === 'sunken_bell_shrine') {
-    hitGroup.add(buildSunkenBellShrineLandmark(shared, animRefs, rng));
+    hitGroup.add(attachHeroGlb('bell_shrine', buildSunkenBellShrineLandmark(shared, animRefs, rng), shared, animRefs));
   } else if (landmarkId === 'old_apiary') {
-    hitGroup.add(buildOldApiaryLandmark(shared, animRefs, rng));
+    hitGroup.add(attachHeroGlb('old_apiary', buildOldApiaryLandmark(shared, animRefs, rng), shared, animRefs));
   } else {
     switch (tile.tileId) {
       case 'hearth':
-        hitGroup.add(buildHearthProp(shared, animRefs));
+        hitGroup.add(attachHeroGlb('hearth', buildHearthProp(shared, animRefs), shared, animRefs));
         break;
       case 'cobble_path':
         hitGroup.add(buildCobblePathProp(shared, rng));
@@ -5189,23 +5234,14 @@ export function buildTileMesh(
         break;
       }
       case 'lantern_post':
-        hitGroup.add(buildLanternPostProp(shared, animRefs));
+        hitGroup.add(attachHeroGlb('lantern_post', buildLanternPostProp(shared, animRefs), shared, animRefs));
         break;
       case 'squirrel_belfry':
-        hitGroup.add(buildSquirrelBelfryProp(shared, animRefs));
+        hitGroup.add(attachHeroGlb('squirrel_belfry', buildSquirrelBelfryProp(shared, animRefs), shared, animRefs));
         break;
       case 'berry_patch':
-        hitGroup.add(buildBerryPatchProp(shared, rng));
+        hitGroup.add(attachHeroGlb('berry_patch', buildBerryPatchProp(shared, rng), shared, animRefs));
         break;
-      case 'bramble_hedge':
-        hitGroup.add(buildBrambleHedgeProp(shared, rng));
-        break;
-      case 'hearth_brazier': {
-        const brazier = buildLanternPostProp(shared, animRefs);
-        brazier.scale.set(1.18, 0.72, 1.18);
-        hitGroup.add(brazier);
-        break;
-      }
       case 'bee_hive': {
         const hive = new THREE.Group();
         const postMat = getSharedTileMat(shared, {
@@ -5251,7 +5287,7 @@ export function buildTileMesh(
         );
         hole.position.set(0, 0.24, 0.19);
         hive.add(hole);
-        hitGroup.add(hive);
+        hitGroup.add(attachHeroGlb('bee_hive', hive, shared, animRefs));
         break;
       }
       case 'cottage':
@@ -5289,6 +5325,113 @@ export function buildTileMesh(
   return { group, animRefs };
 }
 
+function useProceduralFallback(assetId?: string): boolean {
+  if (typeof window === 'undefined') return false;
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('glb') === 'old') return true;
+  if (assetId === 'cottage' && params.get('cottage') === 'old') return true;
+  return false;
+}
+
+function attachHeroGlb(
+  assetId:
+    | 'hearth'
+    | 'lantern_post'
+    | 'squirrel_belfry'
+    | 'watermill'
+    | 'berry_patch'
+    | 'bee_hive'
+    | 'bell_shrine'
+    | 'hollow_oak'
+    | 'old_apiary',
+  fallback: THREE.Group,
+  shared: HearthlightUniforms,
+  animRefs: BuiltTileAnimRefs
+): THREE.Group {
+  if (useProceduralFallback(assetId)) return fallback;
+  const holder = new THREE.Group();
+  holder.add(fallback);
+
+  const cached = getCachedSockets(assetId);
+  if (cached?.smoke) {
+    animRefs.smokeAnchor = cached.smoke.clone();
+  }
+
+  attachGlbAsset(assetId, holder, shared, {
+    fallbackGroup: fallback,
+    emissiveMat: animRefs.lanternGlowMat,
+    scale: 1.0,
+    onAttached: ({ sockets, animNodes }) => {
+      if (sockets.smoke) {
+        if (animRefs.smokeAnchor) animRefs.smokeAnchor.copy(sockets.smoke);
+        else animRefs.smokeAnchor = sockets.smoke.clone();
+      }
+      if (assetId === 'hearth') {
+        if (animNodes.ANIM_flame) {
+          animRefs.flameGroup = animNodes.ANIM_flame;
+        }
+        if (sockets.halo_fire) {
+          const halo = animRefs.hearthGlowHalo ?? makeGlowHaloSprite(1.35, 0.28, '#FFB85C');
+          halo.position.copy(sockets.halo_fire);
+          if (!halo.parent) {
+            holder.add(halo);
+            animRefs.hearthGlowHalo = halo;
+          }
+        }
+      } else if (assetId === 'lantern_post') {
+        // Keep the sculpted GLB post visible whether lit or snuffed; glow/halos toggle via state
+        animRefs.litOverlay = undefined;
+        animRefs.snuffedOverlay = undefined;
+        if (animNodes.ANIM_lantern) {
+          animRefs.lanternPivot = animNodes.ANIM_lantern;
+        }
+        if (sockets.halo_lamp) {
+          const halo = animRefs.glowHalos?.[0] ?? makeGlowHaloSprite(0.95, 0.24, '#FFB85C');
+          halo.position.copy(sockets.halo_lamp);
+          if (!halo.parent) {
+            holder.add(halo);
+            animRefs.glowHalos = [halo];
+          }
+        }
+      } else if (assetId === 'squirrel_belfry') {
+        if (animNodes.ANIM_bell) {
+          animRefs.bellPivot = animNodes.ANIM_bell;
+        }
+        if (sockets.halo_bell && animRefs.glowHalos?.[0]) {
+          animRefs.glowHalos[0].position.copy(sockets.halo_bell);
+        }
+      } else if (assetId === 'watermill') {
+        if (animNodes.ANIM_wheel) {
+          animRefs.waterwheel = animNodes.ANIM_wheel;
+        }
+        if (sockets.halo_door && animRefs.glowHalos?.[0]) {
+          animRefs.glowHalos[0].position.copy(sockets.halo_door);
+        }
+      } else if (assetId === 'bell_shrine') {
+        if (animNodes.ANIM_bell) {
+          animRefs.bellPivot = animNodes.ANIM_bell;
+        }
+        if (sockets.halo_shrine && animRefs.glowHalos?.[0]) {
+          animRefs.glowHalos[0].position.copy(sockets.halo_shrine);
+        }
+      } else if (assetId === 'hollow_oak') {
+        if (animNodes.ANIM_canopy) {
+          animRefs.canopy = animNodes.ANIM_canopy;
+        }
+        if (sockets.halo_oak && animRefs.glowHalos?.[0]) {
+          animRefs.glowHalos[0].position.copy(sockets.halo_oak);
+        }
+      } else if (assetId === 'old_apiary') {
+        if (sockets.halo_apiary && animRefs.glowHalos?.[0]) {
+          animRefs.glowHalos[0].position.copy(sockets.halo_apiary);
+        }
+      }
+    },
+  });
+
+  return holder;
+}
+
 /** Update continuous animations & lit/snuffed states for a tile visual. */
 export function updateTileVisualState(
   visual: BuiltTileVisual,
@@ -5319,6 +5462,14 @@ export function updateTileVisualState(
     const freq = active ? 2.4 : 1.1;
     bellNode.rotation.z = Math.sin(time * freq + tile.gridPos.x) * amp;
     bellNode.rotation.x = Math.cos(time * (freq * 0.7) + tile.gridPos.y) * amp * 0.4;
+  }
+
+  if (animRefs.lanternPivot) {
+    const lit = !tile.isSnuffed;
+    const phase = tile.gridPos.x * 1.3 + tile.gridPos.y * 0.9;
+    const amp = lit ? 0.085 : 0.03;
+    animRefs.lanternPivot.rotation.z = Math.sin(time * 1.65 + phase) * amp;
+    animRefs.lanternPivot.rotation.x = Math.cos(time * 1.15 + phase) * amp * 0.45;
   }
 
   if (animRefs.bees && animRefs.bees.length > 0) {

@@ -12,137 +12,102 @@ export interface CopyToken {
 export interface TileCardCopySpec {
   typeLabel: string;
   typeClass: 'path' | 'light' | 'tower' | 'harvest' | 'defense';
-  lines: CopyToken[][];
+  /** Short 1-2 word label shown directly on narrow mobile cards. */
+  mobileTag: string;
+  /** What you get right away (plain kid-friendly language). */
+  benefit: CopyToken[];
+  /** Where to put it / placement decision. */
+  tip: CopyToken[];
 }
 
 export const TILE_CARD_COPY: Record<CardTileKind, TileCardCopySpec> = {
   cobble_path: {
     typeLabel: 'Path',
     typeClass: 'path',
-    lines: [
-      [
-        { text: '1st/day ' },
-        { text: 'free', tone: 'nature', bold: true },
-        { text: '.' },
-      ],
-      [
-        { text: 'Creek', tone: 'water', bold: true },
-        { text: ' → ' },
-        { text: 'Bridge', tone: 'water', bold: true },
-        { text: '.' },
-      ],
+    mobileTag: 'Bridge',
+    benefit: [
+      { text: 'Team runs ' },
+      { text: 'faster', tone: 'nature', bold: true },
+    ],
+    tip: [
+      { text: 'Creek → ' },
+      { text: 'Bridge', tone: 'water', bold: true },
+      { text: ' · Steers foes' },
     ],
   },
   lantern_post: {
     typeLabel: 'Light',
     typeClass: 'light',
-    lines: [
-      [
-        { text: 'Light', tone: 'light', bold: true },
-        { text: ' radius ' },
-        { text: '2.5', tone: 'num', bold: true },
-        { text: '.' },
-      ],
-      [
-        { text: 'Relight ' },
-        { text: 'Snuffed', tone: 'dmg', bold: true },
-        { text: '.' },
-      ],
+    mobileTag: 'Light',
+    benefit: [
+      { text: 'Powers ' },
+      { text: 'towers & goals', tone: 'light', bold: true },
+    ],
+    tip: [
+      { text: 'From Hearth · Fixes ' },
+      { text: 'Out', tone: 'dmg', bold: true },
     ],
   },
   squirrel_belfry: {
     typeLabel: 'Tower',
     typeClass: 'tower',
-    lines: [
-      [
-        { text: '21', tone: 'dmg', bold: true },
-        { text: ' dmg · ' },
-        { text: '2.5', tone: 'num', bold: true },
-        { text: ' rng.' },
-      ],
-      [
-        { text: 'Needs ' },
-        { text: 'Light', tone: 'light', bold: true },
-        { text: '.' },
-      ],
+    mobileTag: 'Shoots',
+    benefit: [
+      { text: 'Shoots ' },
+      { text: 'ground & air', tone: 'dmg', bold: true },
+    ],
+    tip: [
+      { text: 'Needs ' },
+      { text: 'Light', tone: 'light', bold: true },
+      { text: ' · +by Hearth' },
     ],
   },
   berry_patch: {
-    typeLabel: 'Harvest',
+    typeLabel: 'Berries',
     typeClass: 'harvest',
-    lines: [
-      [
-        { text: '+2', tone: 'nature', bold: true },
-        { text: ' at ' },
-        { text: 'Dawn', tone: 'light', bold: true },
-        { text: '.' },
-      ],
-      [
-        { text: '+1', tone: 'nature', bold: true },
-        { text: ' if ' },
-        { text: 'Lit', tone: 'light', bold: true },
-        { text: ' & safe.' },
-      ],
+    mobileTag: '+Berries',
+    benefit: [
+      { text: '+2 berries', tone: 'nature', bold: true },
+      { text: ' every morning' },
     ],
-  },
-  bramble_hedge: {
-    typeLabel: 'Defense',
-    typeClass: 'defense',
-    lines: [
-      [
-        { text: 'Slow', tone: 'nature', bold: true },
-        { text: ' ' },
-        { text: '35%', tone: 'num', bold: true },
-        { text: ' · ' },
-        { text: '4', tone: 'dmg', bold: true },
-        { text: ' dmg/s' },
-      ],
-      [
-        { text: '50%', tone: 'water', bold: true },
-        { text: ' by ' },
-        { text: 'Bridge', tone: 'water', bold: true },
-        { text: '.' },
-      ],
-    ],
-  },
-  hearth_brazier: {
-    typeLabel: 'Light',
-    typeClass: 'light',
-    lines: [
-      [
-        { text: 'Heals ' },
-        { text: '+5 HP/s', tone: 'nature', bold: true },
-        { text: ' · ' },
-        { text: 'Light', tone: 'light', bold: true },
-        { text: ' 1.6.' },
-      ],
-      [
-        { text: 'Towers nearby ' },
-        { text: '+25%', tone: 'num', bold: true },
-        { text: ' rate.' },
-      ],
+    tip: [
+      { text: '+1', tone: 'light', bold: true },
+      { text: ' in Light · ' },
+      { text: '+1', tone: 'water', bold: true },
+      { text: ' by Creek' },
     ],
   },
   bee_hive: {
-    typeLabel: 'Tower',
+    typeLabel: 'Swarm',
     typeClass: 'tower',
-    lines: [
-      [
-        { text: '16', tone: 'dmg', bold: true },
-        { text: ' dmg · ' },
-        { text: '×1.5', tone: 'light', bold: true },
-        { text: ' vs. ' },
-        { text: 'Crows', tone: 'dmg', bold: true },
-        { text: '.' },
-      ],
-      [
-        { text: '×2 bees by ' },
-        { text: 'Berry Patch', tone: 'nature', bold: true },
-        { text: '.' },
-      ],
+    mobileTag: 'Anti-Air',
+    benefit: [
+      { text: 'Extra sting vs. ' },
+      { text: 'Crows', tone: 'dmg', bold: true },
+    ],
+    tip: [
+      { text: 'Needs ' },
+      { text: 'Light', tone: 'light', bold: true },
+      { text: ' · ' },
+      { text: '2×', tone: 'nature', bold: true },
+      { text: ' by Berry' },
     ],
   },
 };
+
+function renderTokens(tokens: CopyToken[]): React.ReactNode {
+  return tokens.map((tok, ti) => {
+    if (!tok.tone && !tok.bold) return <React.Fragment key={ti}>{tok.text}</React.Fragment>;
+    return (
+      <strong
+        key={ti}
+        className={tok.tone ? `hl-kw hl-kw--${tok.tone}` : 'hl-kw'}
+      >
+        {tok.text}
+      </strong>
+    );
+  });
+}
 
 export const TileCardEffects: React.FC<{ tileId: CardTileKind; className?: string }> = ({
   tileId,
@@ -151,21 +116,8 @@ export const TileCardEffects: React.FC<{ tileId: CardTileKind; className?: strin
   const spec = TILE_CARD_COPY[tileId];
   return (
     <span className={className ? `hl-tile-effects ${className}` : 'hl-tile-effects'}>
-      {spec.lines.map((line, li) => (
-        <span key={li} className="hl-tile-line">
-          {line.map((tok, ti) => {
-            if (!tok.tone && !tok.bold) return <React.Fragment key={ti}>{tok.text}</React.Fragment>;
-            return (
-              <strong
-                key={ti}
-                className={tok.tone ? `hl-kw hl-kw--${tok.tone}` : 'hl-kw'}
-              >
-                {tok.text}
-              </strong>
-            );
-          })}
-        </span>
-      ))}
+      <span className="hl-tile-line hl-tile-benefit">{renderTokens(spec.benefit)}</span>
+      <span className="hl-tile-line hl-tile-tip">{renderTokens(spec.tip)}</span>
     </span>
   );
 };
@@ -173,23 +125,22 @@ export const TileCardEffects: React.FC<{ tileId: CardTileKind; className?: strin
 export const BOON_CARD_COPY: Record<BoonId, CopyToken[][]> = {
   braided_wick: [
     [
-      { text: 'Lanterns survive ' },
-      { text: '1', tone: 'num', bold: true },
-      { text: ' lethal hit/night' },
+      { text: 'Lanterns take ' },
+      { text: 'less damage', tone: 'nature', bold: true },
     ],
     [
-      { text: 'at ' },
+      { text: 'Survive 1st knockout at ' },
       { text: '1 HP', tone: 'dmg', bold: true },
-      { text: ' with a flash.' },
     ],
   ],
   stained_glass: [
     [
-      { text: 'Light line reach ' },
-      { text: '2.5', tone: 'num', bold: true },
-      { text: ' → ' },
-      { text: '3.2', tone: 'light', bold: true },
-      { text: ' tiles.' },
+      { text: 'Light lines reach ' },
+      { text: 'much farther', tone: 'light', bold: true },
+    ],
+    [
+      { text: 'Lanterns are ' },
+      { text: 'easier to break', tone: 'dmg', bold: true },
     ],
   ],
   briar_apiaries: [
@@ -198,109 +149,88 @@ export const BOON_CARD_COPY: Record<BoonId, CopyToken[][]> = {
       { text: ' Berry Patches send bees' },
     ],
     [
-      { text: 'to sting nearby ' },
+      { text: 'to chase nearby ' },
       { text: 'Crows', tone: 'dmg', bold: true },
-      { text: '.' },
     ],
   ],
   river_current: [
     [
-      { text: 'Otters heal ' },
-      { text: '+9 HP/s', tone: 'nature', bold: true },
+      { text: 'Otters are ' },
+      { text: 'faster & stronger', tone: 'water', bold: true },
     ],
     [
-      { text: 'while in ' },
+      { text: '+15% HP', tone: 'nature', bold: true },
+      { text: ' · Heal fast in ' },
       { text: 'Creek', tone: 'water', bold: true },
-      { text: ' tiles.' },
     ],
   ],
   twin_bellringers: [
     [
-      { text: 'Towers & Oak fire ' },
-      { text: '2', tone: 'dmg', bold: true },
-      { text: ' acorns' },
+      { text: 'Towers & Oak shoot ' },
+      { text: '2 acorns', tone: 'dmg', bold: true },
     ],
     [
-      { text: 'in Hare ' },
+      { text: 'inside Hare ' },
       { text: 'Light', tone: 'light', bold: true },
-      { text: ' aura.' },
     ],
   ],
   hearth_embers: [
     [
-      { text: 'Hearth pulses ' },
-      { text: 'dmg', tone: 'dmg', bold: true },
-      { text: ' to raiders' },
+      { text: 'Hearth zaps ' },
+      { text: 'nearby foes', tone: 'dmg', bold: true },
     ],
     [
-      { text: '& heals nearby tiles.' },
-    ],
-  ],
-  briar_blood: [
-    [
-      { text: 'Hedges: ' },
-      { text: '2×', tone: 'dmg', bold: true },
-      { text: ' dmg & ' },
-      { text: '50% Slow', tone: 'nature', bold: true },
-      { text: '.' },
-    ],
-    [
-      { text: 'Rerolls cost ' },
-      { text: '+1', tone: 'dmg', bold: true },
-      { text: ' Berry.' },
+      { text: '& fixes nearby tiles' },
     ],
   ],
   crows_tithe: [
     [
-      { text: 'Defeating a ' },
+      { text: 'Every ' },
       { text: 'Crow', tone: 'dmg', bold: true },
-      { text: ' gives ' },
-      { text: '+2', tone: 'nature', bold: true },
-      { text: ' Berries.' },
+      { text: ' you stop' },
+    ],
+    [
+      { text: 'gives ' },
+      { text: '+2 berries', tone: 'nature', bold: true },
     ],
   ],
   gilded_feast: [
     [
-      { text: 'Goal needs ' },
-      { text: '-15', tone: 'nature', bold: true },
-      { text: ' Berries.' },
+      { text: 'Feast goal is ' },
+      { text: '15 lower', tone: 'nature', bold: true },
     ],
     [
-      { text: 'Offerings give ' },
-      { text: '+2', tone: 'light', bold: true },
-      { text: ' at ' },
-      { text: 'Dawn', tone: 'light', bold: true },
-      { text: '.' },
+      { text: '+2 berries', tone: 'light', bold: true },
+      { text: ' each morning after' },
     ],
   ],
   long_ember: [
     [
-      { text: 'Repairs & relights cost ' },
-      { text: '1', tone: 'nature', bold: true },
-      { text: '.' },
+      { text: 'Fixes & relights cost ' },
+      { text: '1 berry', tone: 'nature', bold: true },
     ],
     [
-      { text: 'Lanterns gain ' },
-      { text: '+25% HP', tone: 'light', bold: true },
-      { text: '.' },
+      { text: 'Lanterns are ' },
+      { text: 'tougher (+40%)', tone: 'light', bold: true },
     ],
   ],
   wayfarers_bell: [
     [
-      { text: 'Squad abilities recharge ' },
-      { text: '25%', tone: 'water', bold: true },
-      { text: ' faster.' },
+      { text: 'Animal powers recharge' },
+    ],
+    [
+      { text: '25% faster', tone: 'water', bold: true },
     ],
   ],
   starlit_spire: [
     [
       { text: 'Each ' },
       { text: 'Lit', tone: 'light', bold: true },
-      { text: ' Landmark grants ' },
-      { text: '+2', tone: 'nature', bold: true },
-      { text: ' at ' },
-      { text: 'Dawn', tone: 'light', bold: true },
-      { text: '.' },
+      { text: ' Landmark gives' },
+    ],
+    [
+      { text: '+2 berries', tone: 'nature', bold: true },
+      { text: ' every morning' },
     ],
   ],
 };
@@ -314,17 +244,7 @@ export const BoonCardEffects: React.FC<{ boonId: BoonId; className?: string }> =
     <span className={className ? `hl-boon-effects ${className}` : 'hl-boon-effects'}>
       {lines.map((line, li) => (
         <span key={li} className="hl-boon-line">
-          {line.map((tok, ti) => {
-            if (!tok.tone && !tok.bold) return <React.Fragment key={ti}>{tok.text}</React.Fragment>;
-            return (
-              <strong
-                key={ti}
-                className={tok.tone ? `hl-kw hl-kw--${tok.tone}` : 'hl-kw'}
-              >
-                {tok.text}
-              </strong>
-            );
-          })}
+          {renderTokens(line)}
         </span>
       ))}
     </span>
@@ -333,10 +253,10 @@ export const BoonCardEffects: React.FC<{ boonId: BoonId; className?: string }> =
 
 export const KEYWORD_GLOSSARY: Array<{ term: string; tone: KeywordTone; def: string }> = [
   { term: 'Light / Lit', tone: 'light', def: 'Connected to the Hearth by a light line.' },
-  { term: 'Snuffed', tone: 'dmg', def: 'Darkened Lantern Post; relight with a card or Hare.' },
-  { term: 'Bridge', tone: 'water', def: 'Cobble Path placed onto a Creek tile.' },
-  { term: 'Slow', tone: 'nature', def: 'Reduces raider movement speed.' },
-  { term: 'Dawn', tone: 'light', def: 'End-of-night harvest, healing & recovery.' },
+  { term: 'Out', tone: 'dmg', def: "Lantern went dark! Relight it with a Lantern card or Hares' dash." },
+  { term: 'Bridge', tone: 'water', def: 'Put a Stone Path on a Creek to cross it.' },
+  { term: 'Creek', tone: 'water', def: 'Boosts nearby Berry Patches (+1) and heals River Friends Otters.' },
+  { term: 'Landmark', tone: 'light', def: 'Special map spots that give big bonuses when Lit.' },
 ];
 
 export const KeywordGlossaryStrip: React.FC = () => (
@@ -355,12 +275,12 @@ export const CHARTER_CARD_COPY: Record<CharterId, { frameClass: string; lines: C
     frameClass: 'tower',
     lines: [
       [
-        { text: '1-Berry', tone: 'nature', bold: true },
-        { text: ' repairs.' },
+        { text: 'Fixes & relights cost ' },
+        { text: '1 berry', tone: 'nature', bold: true },
       ],
       [
-        { text: '+25% HP', tone: 'light', bold: true },
-        { text: ' lanterns.' },
+        { text: 'Lanterns are ' },
+        { text: 'tougher (+40%)', tone: 'light', bold: true },
       ],
     ],
   },
@@ -368,14 +288,12 @@ export const CHARTER_CARD_COPY: Record<CharterId, { frameClass: string; lines: C
     frameClass: 'river',
     lines: [
       [
-        { text: 'Otters mend in ' },
-        { text: 'Creek', tone: 'water', bold: true },
-        { text: '.' },
+        { text: 'Otters: ' },
+        { text: 'faster, tougher & stronger', tone: 'water', bold: true },
       ],
       [
-        { text: 'More ' },
-        { text: 'Paths', tone: 'num', bold: true },
-        { text: ' & Towers.' },
+        { text: 'Heal fast in the ' },
+        { text: 'Creek', tone: 'water', bold: true },
       ],
     ],
   },
@@ -383,13 +301,12 @@ export const CHARTER_CARD_COPY: Record<CharterId, { frameClass: string; lines: C
     frameClass: 'defense',
     lines: [
       [
-        { text: '-15', tone: 'nature', bold: true },
-        { text: ' Harvest goal.' },
+        { text: 'Feast goal ' },
+        { text: '−15 berries', tone: 'nature', bold: true },
       ],
       [
-        { text: 'More ' },
-        { text: 'Berries', tone: 'dmg', bold: true },
-        { text: ' & Hedges.' },
+        { text: '+2 berries', tone: 'light', bold: true },
+        { text: ' each morning after' },
       ],
     ],
   },
@@ -397,14 +314,12 @@ export const CHARTER_CARD_COPY: Record<CharterId, { frameClass: string; lines: C
     frameClass: 'light',
     lines: [
       [
-        { text: 'Tethers ' },
-        { text: '3.2', tone: 'light', bold: true },
-        { text: ' tiles.' },
+        { text: 'Light lines reach ' },
+        { text: 'much farther', tone: 'light', bold: true },
       ],
       [
-        { text: 'More ' },
-        { text: 'Lantern', tone: 'light', bold: true },
-        { text: ' cards.' },
+        { text: 'Lanterns are ' },
+        { text: 'easier to break', tone: 'dmg', bold: true },
       ],
     ],
   },
@@ -419,17 +334,7 @@ export const CharterCardEffects: React.FC<{ charterId: CharterId; className?: st
     <span className={className ? `hl-tile-effects ${className}` : 'hl-tile-effects'}>
       {lines.map((line, li) => (
         <span key={li} className="hl-tile-line">
-          {line.map((tok, ti) => {
-            if (!tok.tone && !tok.bold) return <React.Fragment key={ti}>{tok.text}</React.Fragment>;
-            return (
-              <strong
-                key={ti}
-                className={tok.tone ? `hl-kw hl-kw--${tok.tone}` : 'hl-kw'}
-              >
-                {tok.text}
-              </strong>
-            );
-          })}
+          {renderTokens(line)}
         </span>
       ))}
     </span>

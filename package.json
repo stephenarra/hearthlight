@@ -6,10 +6,14 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "assets": "node scripts/build-assets.mjs",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "balance": "BALANCE=1 vitest run src/game/balance.test.ts"
+    "balance": "BALANCE=1 vitest run src/game/balance.test.ts",
+    "metrics": "METRICS=1 vitest run src/game/designMetrics.test.ts",
+    "metrics:strict": "METRICS=1 METRICS_STRICT=1 vitest run src/game/designMetrics.test.ts",
+    "audit": "AUDIT=1 vitest run src/game/layerAudit.test.ts"
   },
   "dependencies": {
     "react": "^18.3.1",

@@ -6,6 +6,7 @@ import {
   CHARTER_SPECS,
   MAP_ARCHETYPE_LABELS,
   PACT_SPECS,
+  SQUAD_SPECS,
 } from '../game/constants';
 import type { BoonId, CharterId, HudSnapshot, PactId } from '../game/types';
 import { BoonCardEffects, CHARTER_CARD_COPY, CharterCardEffects } from './cardCopy';
@@ -179,21 +180,23 @@ export const Overlays: React.FC<OverlaysProps> = ({
           ref={dialogRef}
           role="dialog"
           aria-modal="true"
-          aria-label="Choose Your Charter"
+          aria-label="Choose Your Team"
           className="hl-charter-overlay"
         >
           <div className="hl-charter-sheet">
             <div className="hl-charter-header">
-              <h2 className="hl-charter-heading">Choose Your Charter</h2>
+              <h2 className="hl-charter-heading">Choose Your Team</h2>
               <p className="hl-charter-sub">
-                Each charter sets your starting companions, berries, and Hearth blessing.
+                Start with two pairs of animals and a unique Charm for the run.
               </p>
             </div>
 
-            <div className="hl-charter-grid" role="group" aria-label="Starting Charter">
+            <div className="hl-charter-grid" role="group" aria-label="Starting Team">
               {ALL_CHARTER_IDS.map((id, idx) => {
                 const spec = CHARTER_SPECS[id];
                 const boon = spec.startingBoon ? BOON_SPECS[spec.startingBoon] : undefined;
+                const firstAnimal = SQUAD_SPECS[spec.starterSquads[0]];
+                const secondAnimal = SQUAD_SPECS[spec.starterSquads[1]];
                 const selected = snapshot.charterId === id;
                 const frameClass = CHARTER_CARD_COPY[id].frameClass;
                 const bestPact = bestStats?.charterBestPacts?.[id];
@@ -211,29 +214,27 @@ export const Overlays: React.FC<OverlaysProps> = ({
                       onStartGame();
                     }}
                   >
-                    <span
-                      className="hl-tile-cost hl-charter-berry-orb"
-                      title={`Starts with ${spec.startingBerries} berries`}
-                    >
-                      <BerryIcon size={11} />
-                      <span>{spec.startingBerries}</span>
-                    </span>
                     {bestPact !== undefined && (
                       <span
-                        className="hl-charter-crown"
+                        className="hl-charter-crown hl-tnum"
                         title={
                           bestPact > 0
-                            ? `Cleared with ${bestPact} Pact${bestPact === 1 ? '' : 's'}`
-                            : 'Charter cleared'
+                            ? `Won with ${bestPact} Challenge${bestPact === 1 ? '' : 's'}`
+                            : 'Team won!'
                         }
                         aria-label={
                           bestPact > 0
-                            ? `Cleared with ${bestPact} pacts`
-                            : 'Cleared'
+                            ? `Won with ${bestPact} challenges`
+                            : 'Won'
                         }
                       >
                         <HearthIcon size={11} />
                         {bestPact > 0 && <span>+{bestPact}</span>}
+                      </span>
+                    )}
+                    {selected && (
+                      <span className="hl-charter-selected-mark" aria-hidden="true">
+                        ✓
                       </span>
                     )}
 
@@ -251,6 +252,13 @@ export const Overlays: React.FC<OverlaysProps> = ({
                         {spec.name}
                       </span>
 
+                      <span
+                        className="hl-charter-pair-roles"
+                        title={`${firstAnimal.name} (${firstAnimal.role}) + ${secondAnimal.name} (${secondAnimal.role})`}
+                      >
+                        {firstAnimal.name} · {secondAnimal.name}
+                      </span>
+
                       {boon && (
                         <span className="hl-charter-blessing" title={boon.description}>
                           <BoonIcon boonId={boon.id} size={13} />
@@ -262,8 +270,8 @@ export const Overlays: React.FC<OverlaysProps> = ({
                         <CharterCardEffects charterId={id} className="hl-charter-desc" />
                       </div>
 
-                      <span className="hl-tile-type hl-charter-tagline-stamp" style={{ color: '#2e1f16' }}>
-                        {spec.tagline}
+                      <span className="hl-tile-type hl-charter-tagline-stamp">
+                        {firstAnimal.role} + {secondAnimal.role}
                       </span>
                     </div>
                   </button>
@@ -272,8 +280,8 @@ export const Overlays: React.FC<OverlaysProps> = ({
             </div>
 
             {hasWon && (
-              <div className="hl-pact-bar" role="group" aria-label="Optional Difficulty Pacts">
-                <span className="hl-pact-label">Pacts</span>
+              <div className="hl-pact-bar" role="group" aria-label="Optional Hard Mode Challenges">
+                <span className="hl-pact-label">Challenges</span>
                 {ALL_PACT_IDS.map((pactId) => {
                   const pact = PACT_SPECS[pactId];
                   const active = snapshot.activePacts.includes(pactId);
@@ -307,16 +315,16 @@ export const Overlays: React.FC<OverlaysProps> = ({
                 autoFocus
                 data-primary-action="true"
                 onClick={onStartGame}
-                aria-label={`Embark with ${CHARTER_SPECS[snapshot.charterId].name}${
+                aria-label={`Start with ${CHARTER_SPECS[snapshot.charterId].name}${
                   snapshot.activePacts.length > 0
-                    ? ` and ${snapshot.activePacts.length} active pact${snapshot.activePacts.length === 1 ? '' : 's'}`
+                    ? ` and ${snapshot.activePacts.length} challenge${snapshot.activePacts.length === 1 ? '' : 's'}`
                     : ''
                 }`}
                 className="storybook-btn storybook-btn--bell hl-play-btn hl-overlay-btn hl-title-play-btn"
               >
                 {snapshot.activePacts.length > 0
-                  ? `Embark · +${snapshot.activePacts.length}`
-                  : 'Embark'}
+                  ? `Start · +${snapshot.activePacts.length} Challenge${snapshot.activePacts.length === 1 ? '' : 's'}`
+                  : 'Start'}
               </button>
             </div>
           </div>
@@ -359,10 +367,10 @@ export const Overlays: React.FC<OverlaysProps> = ({
             <button
               type="button"
               onClick={onStartDaily}
-              title="Play today's shared daily seed"
+              title="Play today's shared daily map"
               className="storybook-btn hl-daily-btn"
             >
-              Daily Seed
+              Daily Map
             </button>
           </div>
         </div>
@@ -429,7 +437,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
                   margin: 0,
                 }}
               >
-                Dawn of Day {nextDay}
+                Morning of Day {nextDay}
               </h2>
             </div>
             <StationeryFlourish width={180} opacity={0.4} />
@@ -438,23 +446,43 @@ export const Overlays: React.FC<OverlaysProps> = ({
           {report ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
               <div className="hl-ledger-row">
-                <span>Base Dawn Harvest</span>
-                <span style={{ fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                <span>Morning Harvest</span>
+                <span className="hl-tnum" style={{ fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                   +{report.baseBerryBonus}
                   <BerryIcon size={16} />
                 </span>
               </div>
 
+              {(report.gildedFeastBonus ?? 0) > 0 && (
+                <div className="hl-ledger-row">
+                  <span style={{ color: '#9a6814' }}>Golden Feast Charm</span>
+                  <span className="hl-tnum" style={{ fontWeight: 700, color: '#9a6814', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    +{report.gildedFeastBonus}
+                    <BerryIcon size={16} />
+                  </span>
+                </div>
+              )}
+
+              {(report.starlitSpireBonus ?? 0) > 0 && (
+                <div className="hl-ledger-row">
+                  <span style={{ color: '#465892' }}>Star Bonus Charm</span>
+                  <span className="hl-tnum" style={{ fontWeight: 700, color: '#465892', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    +{report.starlitSpireBonus}
+                    <BerryIcon size={16} />
+                  </span>
+                </div>
+              )}
+
               <div className="hl-ledger-row">
                 <span>
-                  Berry Patches ({report.berryPatchCount} × 2)
+                  Berry Patches ({report.berryPatchCount})
                   {report.berryPatchBonus > 0 && (
                     <span style={{ display: 'block', fontSize: 12, color: '#3E6B24', fontStyle: 'italic' }}>
-                      Untouched &amp; lit bonus +{report.berryPatchBonus}
+                      Lit &amp; safe bonus +{report.berryPatchBonus}
                     </span>
                   )}
                 </span>
-                <span style={{ fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                <span className="hl-tnum" style={{ fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                   +{report.berryPatchYield + report.berryPatchBonus}
                   <BerryIcon size={16} />
                 </span>
@@ -462,8 +490,8 @@ export const Overlays: React.FC<OverlaysProps> = ({
 
               {(report.irrigatedBerryBonus ?? 0) > 0 && (
                 <div className="hl-ledger-row">
-                  <span style={{ color: '#2E6873' }}>Irrigated Creek Bonus</span>
-                  <span style={{ fontWeight: 700, color: '#2E6873', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <span style={{ color: '#2E6873' }}>Wet Berry Patch Bonus</span>
+                  <span className="hl-tnum" style={{ fontWeight: 700, color: '#2E6873', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                     +{report.irrigatedBerryBonus}
                     <BerryIcon size={16} />
                   </span>
@@ -471,31 +499,31 @@ export const Overlays: React.FC<OverlaysProps> = ({
               )}
 
               <div className="hl-ledger-row">
-                <span>Lit Watermill</span>
+                <span>Watermill</span>
                 {report.watermillYield > 0 ? (
-                  <span style={{ fontWeight: 700, color: '#3E6B24', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <span className="hl-tnum" style={{ fontWeight: 700, color: '#3E6B24', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                     +{report.watermillYield}
                     <BerryIcon size={16} />
                   </span>
                 ) : (
-                  <span style={{ opacity: 0.55, fontStyle: 'italic', fontSize: 14 }}>Dormant</span>
+                  <span style={{ opacity: 0.55, fontStyle: 'italic', fontSize: 14 }}>Unlit</span>
                 )}
               </div>
 
               <div className="hl-ledger-row">
-                <span>Wild Blackberry Thicket</span>
+                <span>Blackberry Bush</span>
                 {report.thicketHealed ? (
                   <span style={{ fontWeight: 700, color: '#3E6B24', fontSize: 14 }}>
-                    All squads healed!
+                    All animals healed!
                   </span>
                 ) : (
-                  <span style={{ opacity: 0.55, fontStyle: 'italic', fontSize: 14 }}>Dormant</span>
+                  <span style={{ opacity: 0.55, fontStyle: 'italic', fontSize: 14 }}>Unlit</span>
                 )}
               </div>
 
               {report.recoveredSquads.length > 0 && (
                 <div className="hl-ledger-row">
-                  <span>Recovered Squads</span>
+                  <span>Back at Hearth</span>
                   <span style={{ fontWeight: 700, fontSize: 13.5, color: '#476A73', textAlign: 'right' }}>
                     {report.recoveredSquads.join(', ')}
                   </span>
@@ -515,10 +543,10 @@ export const Overlays: React.FC<OverlaysProps> = ({
                 }}
               >
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                  <TetherIcon size={15} /> {report.tethersLit} lit
+                  <TetherIcon size={15} /> {report.tethersLit} light {report.tethersLit === 1 ? 'line' : 'lines'}
                 </span>
                 <span>·</span>
-                <span>{report.tethersSnapped} snapped</span>
+                <span>{report.tethersSnapped} broken</span>
                 <span>·</span>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                   <LandmarkIcon size={14} /> {report.landmarksLit}/{snapshot.landmarks.length}
@@ -539,9 +567,10 @@ export const Overlays: React.FC<OverlaysProps> = ({
                 }}
               >
                 <span style={{ fontFamily: 'var(--font-display)', fontSize: 15, fontWeight: 800, letterSpacing: '0.02em' }}>
-                  Total Berries Earned
+                  Total Earned
                 </span>
                 <span
+                  className="hl-tnum"
                   style={{
                     fontFamily: 'var(--font-display)',
                     fontSize: 19,
@@ -573,7 +602,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
                   color: '#578275',
                 }}
               >
-                Choose a Hearthlight Boon
+                Choose a Lucky Charm
               </div>
               <div className="hl-boon-grid">
                 {pendingBoons.map((boonId, idx) => {
@@ -626,7 +655,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
               onClick={onContinueFromDawn}
               className="storybook-btn storybook-btn--amber hl-overlay-btn hl-modal-cta"
             >
-              {mustPickBoon ? 'Choose a boon above' : `Begin Day ${nextDay}`}
+              {mustPickBoon ? 'Pick a charm above' : `Begin Day ${nextDay}`}
             </button>
           </div>
         </div>
@@ -639,20 +668,20 @@ export const Overlays: React.FC<OverlaysProps> = ({
     const victoryMeta =
       snapshot.victoryPath === 'illumination'
         ? {
-            badge: 'Grand Illumination',
-            title: 'The Wilds Shine Bright',
-            subtitle: 'All three landmarks blazed together across three unbroken nights.',
+            badge: 'All Lights On',
+            title: 'The Woods Shine Bright',
+            subtitle: 'All three Landmarks stayed lit for three nights in a row!',
           }
         : snapshot.victoryPath === 'harvest'
           ? {
-              badge: 'Bountiful Harvest',
+              badge: 'Big Feast',
               title: 'The Great Feast',
-              subtitle: 'The Hearth overflows with golden berries for winters to come.',
+              subtitle: 'Your village has berries to last all winter!',
             }
           : {
-              badge: 'Hearthkeeper',
-              title: 'The Hearth Endures',
-              subtitle: 'Morning sun crowns the woodland. Every lantern glows bright across the meadow.',
+              badge: 'Safe & Sound',
+              title: 'The Hearth Shines On',
+              subtitle: 'Morning sun warms the woods. Every lantern glows bright!',
             };
 
     return (
@@ -743,22 +772,22 @@ export const Overlays: React.FC<OverlaysProps> = ({
                 <strong>{litLandmarksCount} / {snapshot.landmarks.length}</strong>
               </div>
               <div className="hl-ledger-row">
-                <span>Illumination Streak</span>
+                <span>All-Lit Streak</span>
                 <strong>{snapshot.illuminationStreak} / {snapshot.illuminationGoal} nights</strong>
               </div>
               <div className="hl-ledger-row">
-                <span>Harvest Offered</span>
+                <span>Feast Offered</span>
                 <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                   {snapshot.harvestOffered} / {snapshot.harvestGoal}
                   <BerryIcon size={15} />
                 </strong>
               </div>
               <div className="hl-ledger-row">
-                <span>Tethers Glowing</span>
+                <span>Light Lines Lit</span>
                 <strong>{snapshot.tethersLitCount}</strong>
               </div>
               <div className="hl-ledger-row">
-                <span>Hearth HP Remaining</span>
+                <span>Hearth HP Left</span>
                 <strong>{snapshot.hearthHp} / {snapshot.hearthMaxHp}</strong>
               </div>
               <div className="hl-ledger-row">
@@ -778,23 +807,12 @@ export const Overlays: React.FC<OverlaysProps> = ({
             )}
 
             {bestStats && (
-              <div
-                style={{
-                  width: '100%',
-                  display: 'flex',
-                  justifyContent: 'space-around',
-                  gap: 8,
-                  padding: '6px 10px',
-                  background: 'rgba(132, 179, 164, 0.14)',
-                  border: '1px solid rgba(58, 38, 26, 0.2)',
-                  borderRadius: 'var(--radius-slip)',
-                  fontSize: 12,
-                  color: '#34241B',
-                }}
-              >
-                <span><strong>Wins:</strong> {bestStats.wins}</span>
-                <span><strong>Best Hearth:</strong> {bestStats.bestHearthHp}/{snapshot.hearthMaxHp}</span>
-                <span><strong>Best Berries:</strong> {bestStats.bestBerries}</span>
+              <div className="hl-best-stats hl-tnum">
+                <span><strong>Wins</strong> {bestStats.wins}</span>
+                <span aria-hidden="true">·</span>
+                <span><strong>Best Hearth</strong> {bestStats.bestHearthHp}/{snapshot.hearthMaxHp}</span>
+                <span aria-hidden="true">·</span>
+                <span><strong>Best Berries</strong> {bestStats.bestBerries}</span>
               </div>
             )}
 
@@ -910,19 +928,8 @@ export const Overlays: React.FC<OverlaysProps> = ({
             </div>
           )}
 
-          <p
-            style={{
-              fontSize: 13.5,
-              fontStyle: 'italic',
-              lineHeight: 1.35,
-              color: '#463C4E',
-              background: 'rgba(38, 38, 61, 0.06)',
-              borderRadius: 'var(--radius-slip)',
-              padding: '7px 12px',
-              margin: 0,
-            }}
-          >
-            Tip: Anchor Badgers on creek bridges with Oak Shieldwall, and dash Hares out to relight snuffed Lantern Posts during 0.2x Slow-Mo.
+          <p className="hl-gameover-tip">
+            Put Badgers on bridges with Shield Wall, and dash Hares to relight lanterns that went out.
           </p>
 
           <button

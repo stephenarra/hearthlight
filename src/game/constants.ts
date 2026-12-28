@@ -17,20 +17,16 @@ export const GRID_SIZE = 10;
 export const TILE_SIZE = 1.0;
 export const HEARTH_POS: GridPos = { x: 5, y: 5 };
 export const MAX_DAYS = 10;
-export const MAX_SQUADS = 4;
 export const MAX_LIGHTS = 32;
 
 export const TETHER_RANGE = 2.5;
-export const STAINED_GLASS_TETHER_RANGE = 3.2;
+export const STAINED_GLASS_TETHER_RANGE = 3.0;
 export const HEARTH_LIGHT_RADIUS = 3.0;
 export const LANTERN_LIGHT_RADIUS = 2.5;
 export const BELFRY_LIGHT_RADIUS = 1.0;
-export const BRAZIER_LIGHT_RADIUS = 1.6;
-export const BRAZIER_HEAL_RADIUS = 2.2;
-export const BRAZIER_HEAL_PER_SEC = 5;
 export const BEE_HIVE_LIGHT_RADIUS = 0.8;
 export const BEE_HIVE_RANGE = 2.8;
-export const BEE_HIVE_DAMAGE = 16;
+export const BEE_HIVE_DAMAGE = 18;
 export const BEE_HIVE_CROW_MULT = 1.5;
 export const BEE_HIVE_INTERVAL = 1.15;
 export const BELFRY_RANGE = 2.5;
@@ -46,8 +42,7 @@ export const FOG_LIGHT_MULTIPLIER = 0.8;
 
 export const PATROL_LEASH_RADIUS = 2.0;
 export const COBBLE_PATH_SQUAD_SPEED_MULT = 1.3;
-export const BRAMBLE_THORN_DPS = 4;
-export const BELFRY_DAMAGE_VALUE = 21;
+export const BELFRY_DAMAGE_VALUE = 24;
 export const CREEK_SPLASH_DMG = 22;
 export const CREEK_SPLASH_SLOW_DUR = 2.0;
 export const CREEK_SPLASH_SLOW_FAC = 0.55;
@@ -60,32 +55,19 @@ export const FEAST_OFFERING_STEP = 15;
 export const STARTING_BERRIES = 12;
 export const PLACEMENTS_PER_DAY = 2;
 export const REROLL_COST = 2;
-export const EXTRA_TILE_COST = 4;
 export const REPAIR_COST = 3;
 export const UPGRADE_COST = 7;
 
 export const SLOW_MO_SCALE = 0.2;
-export const BRAMBLE_SLOW_FACTOR = 0.35;
 export const ACORN_VOLLEY_SLOW_FACTOR = 0.5;
 export const ACORN_VOLLEY_SLOW_DURATION = 3.0;
 export const ACORN_VOLLEY_RANGE = 4.0;
 export const LIT_SQUAD_ATTACK_SPEED_BONUS = 0.15;
-export const WATERMILL_RAID_PENALTY = 2;
 
 export function getUpgradeCostForLevel(currentLevel: number): number {
   if (currentLevel <= 1) return UPGRADE_COST;
   if (currentLevel === 2) return 11;
   return 16 + Math.max(0, currentLevel - 3) * 5;
-}
-
-/**
- * Escalates squad recruit cost as the roster grows so the charter's starting
- * pair defines the early game instead of every run hitting 4/4 by Day 2.
- */
-export function getRecruitCostForRoster(baseCost: number, currentSquadCount: number): number {
-  if (currentSquadCount <= 1) return baseCost;
-  if (currentSquadCount === 2) return baseCost + 3;
-  return baseCost + 8;
 }
 
 export interface PactSpec {
@@ -99,24 +81,12 @@ export const PACT_SPECS: Record<PactId, PactSpec> = {
   deep_fog: {
     id: 'deep_fog',
     name: 'Deep Fog',
-    shortDesc: '−20% light radius',
-    difficultyWeight: 1,
-  },
-  costly_mending: {
-    id: 'costly_mending',
-    name: 'Costly Mending',
-    shortDesc: '+2 berry repair cost',
-    difficultyWeight: 1,
-  },
-  lean_harvest: {
-    id: 'lean_harvest',
-    name: 'Lean Harvest',
-    shortDesc: '−1 Dawn base berries',
+    shortDesc: '−20% light size',
     difficultyWeight: 1,
   },
   night_swarm: {
     id: 'night_swarm',
-    name: 'Night Swarm',
+    name: 'Tough Raiders',
     shortDesc: '+20% raider HP',
     difficultyWeight: 1,
   },
@@ -124,8 +94,6 @@ export const PACT_SPECS: Record<PactId, PactSpec> = {
 
 export const ALL_PACT_IDS: PactId[] = [
   'deep_fog',
-  'costly_mending',
-  'lean_harvest',
   'night_swarm',
 ];
 
@@ -183,23 +151,23 @@ export const TILE_SPECS: Record<TileKind, TileSpec> = {
     id: 'hearth',
     name: 'Central Hearth',
     category: 'core',
-    shortDesc: 'Root of the Color Network. Keep it lit!',
+    shortDesc: 'Your village fire. Keep it lit!',
     maxHp: 10,
     baseLightRadius: HEARTH_LIGHT_RADIUS,
     placeable: false,
   },
   cobble_path: {
     id: 'cobble_path',
-    name: 'Cobble Path',
+    name: 'Stone Path',
     category: 'path',
-    shortDesc: 'Guides raiders, +30% squad speed. Place on Creek for a bridge.',
+    shortDesc: 'Team runs faster. Put on a Creek to build a Bridge, or guide raiders past your towers.',
     maxHp: 999,
     baseLightRadius: 0,
     placeable: true,
   },
   bridge: {
     id: 'bridge',
-    name: 'Timber Bridge',
+    name: 'Bridge',
     category: 'terrain',
     shortDesc: 'Crosses the creek. Great spot to block raiders.',
     maxHp: 999,
@@ -210,7 +178,7 @@ export const TILE_SPECS: Record<TileKind, TileSpec> = {
     id: 'lantern_post',
     name: 'Lantern Post',
     category: 'utility',
-    shortDesc: 'Extends light lines and lights nearby tiles (2.5).',
+    shortDesc: 'Powers nearby towers and lights Landmarks. Chain it from the Hearth, or place on a dark lamp to relight it.',
     maxHp: 45,
     baseLightRadius: LANTERN_LIGHT_RADIUS,
     placeable: true,
@@ -219,7 +187,7 @@ export const TILE_SPECS: Record<TileKind, TileSpec> = {
     id: 'squirrel_belfry',
     name: 'Acorn Tower',
     category: 'tower',
-    shortDesc: 'Shoots acorns in 2.5 range. Needs Light.',
+    shortDesc: 'Shoots ground and air raiders. Needs Light. Extra reach near the Hearth or Hollow Oak.',
     maxHp: 50,
     baseLightRadius: BELFRY_LIGHT_RADIUS,
     placeable: true,
@@ -228,43 +196,25 @@ export const TILE_SPECS: Record<TileKind, TileSpec> = {
     id: 'berry_patch',
     name: 'Berry Patch',
     category: 'economy',
-    shortDesc: '+2 Berries at Dawn (+1 bonus if undamaged & lit).',
+    shortDesc: '+2 berries every morning. +1 in Light (safe) and +1 next to a Creek.',
     maxHp: 35,
     baseLightRadius: 0,
-    placeable: true,
-  },
-  bramble_hedge: {
-    id: 'bramble_hedge',
-    name: 'Bramble Hedge',
-    category: 'defense',
-    shortDesc: 'Thorns slow raiders 35% (50% by bridge) & deal 4 DPS.',
-    maxHp: 60,
-    baseLightRadius: 0,
-    placeable: true,
-  },
-  hearth_brazier: {
-    id: 'hearth_brazier',
-    name: 'Hearth Brazier',
-    category: 'utility',
-    shortDesc: 'Sheds warm light (1.6) & mends nearby squads +5 HP/s while lit.',
-    maxHp: 45,
-    baseLightRadius: BRAZIER_LIGHT_RADIUS,
     placeable: true,
   },
   bee_hive: {
     id: 'bee_hive',
     name: 'Beehive',
     category: 'tower',
-    shortDesc: 'Stings raiders in 2.8 range (×1.5 dmg vs. Crows). Needs light.',
+    shortDesc: 'Stings raiders with extra damage vs. Crows. Needs Light. Place next to a Berry Patch for 2× bees.',
     maxHp: 45,
     baseLightRadius: BEE_HIVE_LIGHT_RADIUS,
     placeable: true,
   },
   cottage: {
     id: 'cottage',
-    name: 'Thatch Cottage',
+    name: 'Cottage',
     category: 'decor',
-    shortDesc: 'Cozy village home with a warm hearth window.',
+    shortDesc: 'Cozy village home with a glowing window.',
     maxHp: 60,
     baseLightRadius: 1.1,
     placeable: false,
@@ -272,13 +222,11 @@ export const TILE_SPECS: Record<TileKind, TileSpec> = {
 };
 
 export const DECK_WEIGHTS: Record<CardTileKind, number> = {
-  cobble_path: 24,
-  lantern_post: 22,
-  squirrel_belfry: 14,
-  berry_patch: 15,
-  bramble_hedge: 13,
-  hearth_brazier: 8,
-  bee_hive: 10,
+  cobble_path: 18,
+  lantern_post: 24,
+  squirrel_belfry: 16,
+  berry_patch: 16,
+  bee_hive: 12,
 };
 
 export const LANDMARK_SPECS: Record<
@@ -286,30 +234,30 @@ export const LANDMARK_SPECS: Record<
   { name: string; description: string; berryYield: number; lightRange?: number }
 > = {
   abandoned_watermill: {
-    name: 'Abandoned Watermill',
-    description: '+5 Berries/day while lit by the network.',
-    berryYield: 5,
+    name: 'Old Watermill',
+    description: '+8 Berries at Dawn while Lit.',
+    berryYield: 8,
   },
   ancient_hollow_oak: {
-    name: 'Ancient Hollow Oak',
-    description: 'Long-range 3.5-tile Acorn Tower while lit.',
+    name: 'Hollow Oak',
+    description: 'Fires acorns up to 3.5 tiles while Lit.',
     berryYield: 0,
     lightRange: OAK_RANGE,
   },
   wild_blackberry_thicket: {
-    name: 'Wild Blackberry Thicket',
-    description: 'Heals all squads at Dawn & +15% max HP while lit.',
+    name: 'Blackberry Bush',
+    description: 'Heals all animals at Dawn & +8% max HP while Lit.',
     berryYield: 0,
   },
   sunken_bell_shrine: {
-    name: 'Sunken Bell Shrine',
-    description: 'Tolls once per night while lit, stunning nearby raiders.',
+    name: 'Sunken Bell',
+    description: 'Rings every 14s while Lit, stunning nearby raiders.',
     berryYield: 0,
     lightRange: SHRINE_STUN_RADIUS,
   },
   old_apiary: {
-    name: 'Old Apiary',
-    description: 'Grants +20% squad damage & +15% attack speed while lit.',
+    name: 'Old Bee House',
+    description: 'Animals deal +20% damage & attack 15% faster while Lit.',
     berryYield: 0,
   },
 };
@@ -317,86 +265,79 @@ export const LANDMARK_SPECS: Record<
 export const BOON_SPECS: Record<BoonId, BoonSpec> = {
   braided_wick: {
     id: 'braided_wick',
-    name: 'Braided Wick',
-    tagline: 'Lasting Flame',
-    description: 'Each Lantern Post survives its first lethal hit per night at 1 HP with a flash.',
+    name: 'Sturdy Flame',
+    tagline: 'Lasts Longer',
+    description: 'Lanterns take less damage & survive their first knockout hit at 1 HP.',
     accent: '#E8A838',
   },
   stained_glass: {
     id: 'stained_glass',
-    name: 'Stained Glass',
-    tagline: 'Longer Light',
-    description: 'Light lines reach farther (2.5 → 3.2 tiles).',
+    name: 'Long Light',
+    tagline: 'Longer Reach',
+    description: 'Light lines reach much farther (3 tiles), but Lanterns break easier (−55% HP).',
     accent: '#6CA6B0',
   },
   briar_apiaries: {
     id: 'briar_apiaries',
     name: 'Berry Bees',
-    tagline: 'Anti-Crow',
-    description: 'Lit Berry Patches send bees to sting nearby Crows.',
+    tagline: 'Chases Crows',
+    description: 'Lit Berry Patches send bees to chase nearby Crows.',
     accent: '#C97B32',
   },
   river_current: {
     id: 'river_current',
-    name: 'River Current',
-    tagline: 'Creek Healing',
-    description: 'Otters heal +9 HP/s while in Creek tiles.',
+    name: 'Healing Creek',
+    tagline: 'Swift in Water',
+    description: 'Otters are faster, tougher & stronger, and heal fast in Creeks.',
     accent: '#4F9DA6',
   },
   twin_bellringers: {
     id: 'twin_bellringers',
     name: 'Twin Acorns',
     tagline: 'Double Shot',
-    description: 'Towers and Hollow Oak fire 2 acorns inside the Hare light aura.',
+    description: 'Towers and Hollow Oak shoot 2 acorns while inside Hare Light.',
     accent: '#9A634C',
   },
   hearth_embers: {
     id: 'hearth_embers',
-    name: 'Hearth Embers',
-    tagline: 'Pulse & Mend',
-    description: 'Hearth pulses to hurt nearby raiders and heal nearby tiles.',
+    name: 'Fire Wave',
+    tagline: 'Hits & Fixes',
+    description: 'Hearth zaps nearby raiders and fixes nearby tiles.',
     accent: '#D96B27',
-  },
-  briar_blood: {
-    id: 'briar_blood',
-    name: 'Sharp Thorns',
-    tagline: 'Stronger Hedge',
-    description: 'Hedges deal 2× damage & slow 50%, but rerolls cost +1 berry.',
-    accent: '#8D3B43',
   },
   crows_tithe: {
     id: 'crows_tithe',
-    name: "Crow's Bounty",
-    tagline: 'Extra Berries',
-    description: 'Defeating a Crow gives +2 Berries.',
+    name: 'Crow Berries',
+    tagline: 'Bonus Berries',
+    description: 'Every Crow you stop gives +2 berries.',
     accent: '#4F5D75',
   },
   gilded_feast: {
     id: 'gilded_feast',
-    name: 'Gilded Feast',
-    tagline: 'Easier Goal',
-    description: 'Harvest goal needs 15 fewer berries. Offerings give +2 at Dawn.',
+    name: 'Golden Feast',
+    tagline: 'Easier Feast',
+    description: 'Feast goal is 15 berries lower. +2 every morning once you offer.',
     accent: '#C99A2E',
   },
   long_ember: {
     id: 'long_ember',
-    name: 'Long Ember',
-    tagline: 'Cheap Repairs',
-    description: 'Repairs & relights cost 1 berry. Lanterns gain +25% HP.',
+    name: 'Easy Fixes',
+    tagline: 'Cheap Fix',
+    description: 'Fixes & relights cost 1 berry. Lanterns are tougher (+40% HP).',
     accent: '#C66B3D',
   },
   wayfarers_bell: {
     id: 'wayfarers_bell',
-    name: "Quick Bell",
-    tagline: 'Fast Cooldown',
-    description: 'All squad abilities recharge 25% faster.',
+    name: 'Quick Bell',
+    tagline: 'Fast Powers',
+    description: 'All animal powers recharge 25% faster.',
     accent: '#578275',
   },
   starlit_spire: {
     id: 'starlit_spire',
-    name: 'Starlit Spire',
-    tagline: 'Landmark Bonus',
-    description: 'Each lit Landmark gives +2 Berries at Dawn.',
+    name: 'Star Bonus',
+    tagline: 'Landmark Gift',
+    description: 'Each lit Landmark gives +2 berries every morning.',
     accent: '#6376B5',
   },
 };
@@ -406,45 +347,42 @@ export const ALL_BOON_IDS: BoonId[] = Object.keys(BOON_SPECS) as BoonId[];
 export const CHARTER_SPECS: Record<CharterId, CharterSpec> = {
   hearthwardens: {
     id: 'hearthwardens',
-    name: 'Hearthwardens',
-    tagline: 'Steady & True',
-    description: '1-berry repairs & relights, +25% lantern HP.',
+    name: 'Fire Guards',
+    tagline: 'Safe & Steady',
+    description: 'Fixes & relights cost 1 berry; tougher Lanterns.',
     starterSquads: ['badger', 'hare'],
-    startingBerries: 13,
+    startingBerries: STARTING_BERRIES,
     startingBoon: 'long_ember',
     accent: '#D97A32',
   },
   riverfolk: {
     id: 'riverfolk',
-    name: 'Riverfolk',
-    tagline: 'Creek & Current',
-    description: 'Otters mend in creeks; more paths & belfries.',
+    name: 'River Friends',
+    tagline: 'Fast in Water',
+    description: 'Stronger, faster Otters that heal fast in Creeks.',
     starterSquads: ['otter', 'squirrel'],
-    startingBerries: 11,
+    startingBerries: STARTING_BERRIES,
     startingBoon: 'river_current',
-    deckBias: { cobble_path: 8, squirrel_belfry: 8 },
     accent: '#4F9DA6',
   },
   foragers: {
     id: 'foragers',
-    name: 'Foragers',
-    tagline: 'Feast & Briar',
-    description: 'Smaller Harvest goal; more berries & brambles.',
+    name: 'Berry Pickers',
+    tagline: 'Extra Berries',
+    description: 'Easier Feast goal & bonus morning berries.',
     starterSquads: ['badger', 'squirrel'],
-    startingBerries: 16,
+    startingBerries: STARTING_BERRIES,
     startingBoon: 'gilded_feast',
-    deckBias: { berry_patch: 10, bramble_hedge: 8 },
     accent: '#7FA352',
   },
   lampliters: {
     id: 'lampliters',
-    name: 'Lamplighters',
-    tagline: 'Long Flame',
-    description: 'Longer tethers (3.2 tiles); more lanterns.',
+    name: 'Lamp Keepers',
+    tagline: 'Longer Light',
+    description: 'Light lines reach much farther; Lanterns break easier.',
     starterSquads: ['hare', 'otter'],
-    startingBerries: 12,
+    startingBerries: STARTING_BERRIES,
     startingBoon: 'stained_glass',
-    deckBias: { lantern_post: 12 },
     accent: '#E8A838',
   },
 };
@@ -456,12 +394,10 @@ export const ALL_CHARTER_IDS: CharterId[] = [
   'lampliters',
 ];
 
-export const RECRUITABLE_SPECIES_POOL: SquadSpecies[] = [
-  'badger',
-  'hare',
-  'otter',
-  'squirrel',
-];
+/** Starting Charms are exclusive to their team and excluded from Dawn offers. */
+export const CHARTER_EXCLUSIVE_BOON_IDS: BoonId[] = ALL_CHARTER_IDS.map(
+  (id) => CHARTER_SPECS[id].startingBoon,
+).filter((id): id is BoonId => id !== undefined);
 
 export const SEASON_THEMES: Record<
   SeasonTheme,
@@ -469,7 +405,7 @@ export const SEASON_THEMES: Record<
 > = {
   autumn: {
     name: 'Golden Autumn',
-    twist: 'Balanced harvests, tethers, and raiding packs.',
+    twist: 'Visual theme — warm golden leaves.',
     parchment: '#F3ECE0',
     twilight: '#26263D',
     grassLit: '#7E9A54',
@@ -477,7 +413,7 @@ export const SEASON_THEMES: Record<
   },
   frost: {
     name: 'First Frost',
-    twist: 'Creeks & bridges chill raiders (−20% speed); +10% Stoat HP.',
+    twist: 'Visual theme — crisp snowy air.',
     parchment: '#EFF2F5',
     twilight: '#1F273B',
     grassLit: '#84A398',
@@ -485,7 +421,7 @@ export const SEASON_THEMES: Record<
   },
   spring: {
     name: 'Spring Blossom',
-    twist: 'Lit Berry Patches yield +1 extra berry at Dawn; +15% Weasel spawns.',
+    twist: 'Visual theme — soft blossom light.',
     parchment: '#F4EDE4',
     twilight: '#262A44',
     grassLit: '#7FB264',
@@ -505,8 +441,8 @@ export const MAP_ARCHETYPE_LABELS: Record<
   string
 > = {
   winding_creek: 'Winding Creek',
-  forked_delta: 'Forked Delta',
-  highland_ridge: 'Highland Ridge',
+  forked_delta: 'Forked River',
+  highland_ridge: 'High Hill',
   twin_ponds: 'Twin Ponds',
 };
 
@@ -526,81 +462,76 @@ export interface SquadSpec {
   abilityName: string;
   abilityDesc: string;
   abilityCooldown: number;
-  recruitCost: number;
 }
 
 export const SQUAD_SPECS: Record<SquadSpecies, SquadSpec> = {
   badger: {
     species: 'badger',
     name: 'Badgers',
-    role: 'Frontline Tank',
-    hp: 140,
-    damage: 14,
-    attackInterval: 0.95,
+    role: 'Blocker',
+    hp: 145,
+    damage: 18,
+    attackInterval: 0.9,
     moveSpeed: 1.25,
     creekSpeedMultiplier: 0.75,
     range: 0.85,
     personalLightRadius: 0,
     critterCount: 3,
-    trait: '-20% melee damage taken',
-    abilityName: 'Oak Shieldwall',
-    abilityDesc: 'Block all raiders 5s. -60% dmg taken & thorns.',
-    abilityCooldown: 16,
-    recruitCost: 8,
+    trait: 'Takes 20% less close damage',
+    abilityName: 'Shield Wall',
+    abilityDesc: 'Block raiders 5s. Take less dmg & poke back.',
+    abilityCooldown: 13,
   },
   hare: {
     species: 'hare',
     name: 'Hares',
-    role: 'Runner / Support',
-    hp: 75,
-    damage: 9,
-    attackInterval: 0.85,
+    role: 'Fast Runner',
+    hp: 120,
+    damage: 16,
+    attackInterval: 0.82,
     moveSpeed: 2.35,
     creekSpeedMultiplier: 0.95,
     range: 0.85,
     personalLightRadius: HARE_PERSONAL_LIGHT,
     critterCount: 3,
-    trait: 'Carries 1.5-tile lantern aura',
-    abilityName: 'Kindle Dash',
-    abilityDesc: 'Dash to tile or Lantern. Stun & +35% tower rate.',
-    abilityCooldown: 14,
-    recruitCost: 8,
+    trait: 'Carries a lantern light circle',
+    abilityName: 'Lantern Dash',
+    abilityDesc: 'Dash & relight Lanterns that went out.',
+    abilityCooldown: 12,
   },
   otter: {
     species: 'otter',
     name: 'Otters',
-    role: 'Creek Skirmisher',
+    role: 'Swimmer',
     hp: 95,
-    damage: 19,
-    attackInterval: 0.82,
+    damage: 16,
+    attackInterval: 0.88,
     moveSpeed: 1.7,
     creekSpeedMultiplier: 1.5,
     range: 0.9,
     personalLightRadius: 0,
     critterCount: 3,
-    trait: 'Swims Creeks 150% speed; knocks foes into water',
-    abilityName: 'River Ambush',
-    abilityDesc: 'Lunge for burst dmg. Knock raiders back 1.2.',
+    trait: 'Swims fast & splashes foes into creeks',
+    abilityName: 'Splash Jump',
+    abilityDesc: 'Jump in for big dmg & push raiders back.',
     abilityCooldown: 14,
-    recruitCost: 8,
   },
   squirrel: {
     species: 'squirrel',
     name: 'Squirrels',
-    role: 'Ranged Archers',
-    hp: 68,
-    damage: 16,
-    attackInterval: 1.05,
+    role: 'Archer',
+    hp: 78,
+    damage: 13,
+    attackInterval: 1.12,
     moveSpeed: 1.55,
     creekSpeedMultiplier: 0.85,
     range: 2.5,
     personalLightRadius: 0,
     critterCount: 3,
-    trait: 'Fires over Creeks & Bridges (2.5)',
-    abilityName: 'Acorn Volley',
-    abilityDesc: 'Rain 8 acorns. Slow 50% for 3.0s.',
+    trait: 'Shoots acorns over Creeks & Bridges',
+    abilityName: 'Acorn Rain',
+    abilityDesc: 'Rain 8 acorns to slow raiders (50%, 3s).',
     abilityCooldown: 16,
-    recruitCost: 10,
   },
 };
 
@@ -620,8 +551,8 @@ export const ENEMY_SPECS: Record<EnemyKind, EnemySpec> = {
   weasel: {
     kind: 'weasel',
     name: 'Weasel Runner',
-    hp: 38,
-    damage: 10,
+    hp: 46,
+    damage: 11,
     attackInterval: 0.95,
     moveSpeed: 1.12,
     hearthDamage: 1,
@@ -630,9 +561,9 @@ export const ENEMY_SPECS: Record<EnemyKind, EnemySpec> = {
   },
   stoat: {
     kind: 'stoat',
-    name: 'Stoat Bruiser',
-    hp: 118,
-    damage: 17,
+    name: 'Stoat Raider',
+    hp: 135,
+    damage: 19,
     attackInterval: 1.15,
     moveSpeed: 0.68,
     hearthDamage: 2,
@@ -641,9 +572,9 @@ export const ENEMY_SPECS: Record<EnemyKind, EnemySpec> = {
   },
   crow: {
     kind: 'crow',
-    name: 'Crow Swooper',
-    hp: 42,
-    damage: 11,
+    name: 'Crow Flyer',
+    hp: 50,
+    damage: 12,
     attackInterval: 0.95,
     moveSpeed: 1.08,
     hearthDamage: 1,

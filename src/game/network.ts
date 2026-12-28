@@ -281,8 +281,6 @@ function tileLightHeightAndIntensity(tile: TileNode): { y: number; intensity: nu
       return { y: tile.elevation + 0.65, intensity: 1.0 };
     case 'squirrel_belfry':
       return { y: tile.elevation + 0.85, intensity: 0.78 };
-    case 'hearth_brazier':
-      return { y: tile.elevation + 0.55, intensity: 0.92 };
     case 'bee_hive':
       return { y: tile.elevation + 0.65, intensity: 0.68 };
     case 'cottage':

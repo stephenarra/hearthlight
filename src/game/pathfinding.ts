@@ -1,9 +1,7 @@
 import {
-  BRAMBLE_SLOW_FACTOR,
   CARDINAL_DIRS,
   GRID_SIZE,
   HEARTH_POS,
-  NEIGHBOR_8_DIRS,
   TETHER_RANGE,
   gridDist,
   isInBounds,
@@ -74,8 +72,6 @@ function getStepCost(
     }
     if (tile.landmarkId && tile.landmarkId !== 'wild_blackberry_thicket') {
       baseCost = 8.5; // steer ground routes around solid landmark buildings
-    } else if (tile.tileId === 'bramble_hedge') {
-      baseCost = 2.2;
     } else if (tile.tileId === 'cobble_path' || tile.tileId === 'bridge' || tile.tileId === 'hearth') {
       baseCost = 1.0;
     } else if (tile.placed) {
@@ -277,12 +273,11 @@ export function findNearestLitLantern(grid: TileNode[][], from: GridPos): GridPo
 /**
  * Finds the nearest economy target for Crow Swoopers:
  * 1) undamaged `berry_patch` (not damaged this night and hp > 0)
- * 2) lit `abandoned_watermill`
- * 3) `null` (caller falls back to Hearth)
+ * 2) `null` (caller falls back to Hearth)
  */
 export function findNearestBerryOrEconomy(
   grid: TileNode[][],
-  landmarks: LandmarkNode[],
+  _landmarks: LandmarkNode[],
   from: GridPos,
 ): GridPos | null {
   let bestBerry: GridPos | null = null;
@@ -307,20 +302,7 @@ export function findNearestBerryOrEconomy(
     }
   }
 
-  if (bestBerry) return bestBerry;
-
-  let bestMill: GridPos | null = null;
-  let bestMillDist = Infinity;
-  for (const lm of landmarks) {
-    if (lm.landmarkId !== 'abandoned_watermill' || !lm.isLit) continue;
-    const d = gridDist(from, lm.gridPos);
-    if (d < bestMillDist - 1e-9) {
-      bestMillDist = d;
-      bestMill = { x: lm.gridPos.x, y: lm.gridPos.y };
-    }
-  }
-
-  return bestMill;
+  return bestBerry;
 }
 
 /**
@@ -351,50 +333,6 @@ export function findNearestSnuffedLantern(grid: TileNode[][], from: GridPos): Gr
 }
 
 /**
- * Returns true if the rounded tile `(Math.round(x), Math.round(y))` is a `bramble_hedge`
- * OR any orthogonal/diagonal neighbor around it contains a `bramble_hedge`.
- */
-export function isAdjacentToBramble(grid: TileNode[][], x: number, y: number): boolean {
-  const gx = Math.round(x);
-  const gy = Math.round(y);
-  if (isInBounds(gx, gy) && grid[gy][gx].tileId === 'bramble_hedge') return true;
-  for (const dir of NEIGHBOR_8_DIRS) {
-    const nx = gx + dir.x;
-    const ny = gy + dir.y;
-    if (!isInBounds(nx, ny)) continue;
-    if (grid[ny][nx].tileId === 'bramble_hedge') return true;
-  }
-  return false;
-}
-
-/**
- * Returns the bramble slow factor applied to a ground raider at `(x, y)`.
- * Choke brambles orthogonally adjacent to a Timber Bridge apply 50% slow;
- * standard brambles apply BRAMBLE_SLOW_FACTOR (35%).
- */
-export function getBrambleSlowAt(grid: TileNode[][], x: number, y: number): number {
-  const gx = Math.round(x);
-  const gy = Math.round(y);
-  let foundStandard = false;
-
-  const checkBramble = (bx: number, by: number): boolean => {
-    if (!isInBounds(bx, by) || grid[by][bx].tileId !== 'bramble_hedge') return false;
-    foundStandard = true;
-    return CARDINAL_DIRS.some((d) => {
-      const nx = bx + d.x;
-      const ny = by + d.y;
-      return isInBounds(nx, ny) && grid[ny][nx].tileId === 'bridge';
-    });
-  };
-
-  if (checkBramble(gx, gy)) return 0.5;
-  for (const dir of NEIGHBOR_8_DIRS) {
-    if (checkBramble(gx + dir.x, gy + dir.y)) return 0.5;
-  }
-  return foundStandard ? BRAMBLE_SLOW_FACTOR : 0;
-}
-
-/**
  * Returns live adjacency/placement synergies for placing `tileId` at `pos`.
  */
 export function getTileSynergies(
@@ -416,16 +354,7 @@ export function getTileSynergies(
       return t.terrain === 'creek' || t.tileId === 'bridge';
     });
     if (nearWater) {
-      tags.push({ id: 'irrigated_berry', label: '+1 Berry/day' });
-    }
-  } else if (tileId === 'bramble_hedge') {
-    const nearBridge = CARDINAL_DIRS.some((d) => {
-      const nx = pos.x + d.x;
-      const ny = pos.y + d.y;
-      return isInBounds(nx, ny) && grid[ny][nx].tileId === 'bridge';
-    });
-    if (nearBridge) {
-      tags.push({ id: 'choke_bramble', label: 'Choke: 50% Slow' });
+      tags.push({ id: 'irrigated_berry', label: '+1 Berry · Creek' });
     }
   } else if (tileId === 'squirrel_belfry') {
     const nearHearth = gridDist(pos, HEARTH_POS) <= 1.5 + 1e-6;
@@ -433,12 +362,12 @@ export function getTileSynergies(
       (lm) => lm.landmarkId === 'ancient_hollow_oak' && gridDist(pos, lm.gridPos) <= 1.5 + 1e-6,
     );
     if (nearHearth || nearOak) {
-      tags.push({ id: 'high_watch_belfry', label: '+0.5 Range' });
+      tags.push({ id: 'high_watch_belfry', label: '+Reach · High Spot' });
     }
   } else if (tileId === 'lantern_post') {
     const preview = previewPlacementLinks(grid, landmarks, pos, tileId, tetherRange);
     if (preview.neighborPositions.length >= 1 && preview.wouldLightLandmarks.length >= 1) {
-      tags.push({ id: 'lantern_chain', label: 'Links Landmark!' });
+      tags.push({ id: 'lantern_chain', label: 'Lights Landmark!' });
     }
   } else if (tileId === 'bee_hive') {
     let nearBerry = false;
@@ -453,33 +382,7 @@ export function getTileSynergies(
       if (nearBerry) break;
     }
     if (nearBerry) {
-      tags.push({ id: 'berry_beehive', label: '×2 Bees!' });
-    }
-  } else if (tileId === 'hearth_brazier') {
-    let nearTower = false;
-    for (let y = 0; y < GRID_SIZE; y++) {
-      for (let x = 0; x < GRID_SIZE; x++) {
-        const t = grid[y][x];
-        if (
-          (t.tileId === 'squirrel_belfry' || t.tileId === 'bee_hive') &&
-          gridDist(pos, { x, y }) <= 1.6 + 1e-6
-        ) {
-          nearTower = true;
-          break;
-        }
-      }
-      if (nearTower) break;
-    }
-    if (
-      !nearTower &&
-      landmarks.some(
-        (lm) => lm.landmarkId === 'ancient_hollow_oak' && gridDist(pos, lm.gridPos) <= 1.6 + 1e-6,
-      )
-    ) {
-      nearTower = true;
-    }
-    if (nearTower) {
-      tags.push({ id: 'brazier_warmth', label: '+25% Tower Rate' });
+      tags.push({ id: 'berry_beehive', label: '2× Bees · By Berry' });
     }
   }
 
@@ -510,22 +413,22 @@ export function canPlaceTile(
   const tile = grid[pos.y][pos.x];
 
   if (tile.landmarkId) {
-    return { valid: false, reason: 'Cannot build on a landmark' };
+    return { valid: false, reason: "Can't build on a Landmark" };
   }
   if (tile.tileId === 'hearth') {
-    return { valid: false, reason: 'Cannot replace the Hearth' };
+    return { valid: false, reason: "Can't cover the Hearth" };
   }
   if (tile.tileId === 'cottage') {
-    return { valid: false, reason: 'Cottage occupies this tile' };
+    return { valid: false, reason: 'A cottage is here' };
   }
   if (tile.tileId === 'bridge') {
-    return { valid: false, reason: 'Bridge already spans this creek' };
+    return { valid: false, reason: 'Bridge is already here' };
   }
 
   // Allow repairing/relighting a snuffed Lantern Post with a Lantern Post card.
   if (tile.tileId === 'lantern_post' && tile.isSnuffed) {
     if (cardTileId === 'lantern_post') {
-      return { valid: true, reason: 'Relights snuffed lantern' };
+      return { valid: true, reason: 'Relights this lantern!' };
     }
     return { valid: false, reason: 'Use a Lantern Post to relight' };
   }
@@ -534,34 +437,32 @@ export function canPlaceTile(
     tile.tileId === 'lantern_post' ||
     tile.tileId === 'squirrel_belfry' ||
     tile.tileId === 'berry_patch' ||
-    tile.tileId === 'bramble_hedge' ||
-    tile.tileId === 'hearth_brazier' ||
     tile.tileId === 'bee_hive'
   ) {
-    return { valid: false, reason: 'Tile is already occupied' };
+    return { valid: false, reason: 'Something is already here' };
   }
 
   if (tile.tileId === 'cobble_path') {
     if (cardTileId === 'cobble_path') {
-      return { valid: false, reason: 'Path already exists here' };
+      return { valid: false, reason: 'Path is already here' };
     }
-    return { valid: true, reason: 'Replaces cobble path' };
+    return { valid: true, reason: 'Replaces Stone Path' };
   }
 
   // Auto-Bridge rule for unbridged creek tiles.
   if (tile.terrain === 'creek') {
     if (cardTileId !== 'cobble_path') {
-      return { valid: false, reason: 'Requires dry ground' };
+      return { valid: false, reason: 'Needs dry ground (or use Path)' };
     }
     if (!tile.placed && !isOrthogonallyAdjacentToPlaced(grid, pos)) {
-      return { valid: false, reason: 'Must adjoin cleared village' };
+      return { valid: false, reason: 'Place next to your village' };
     }
-    return { valid: true, willAutoBridge: true, reason: 'Auto-builds Timber Bridge' };
+    return { valid: true, willAutoBridge: true, reason: 'Builds a Bridge!' };
   }
 
   // Dry empty tile: must already be cleared village or orthogonally adjacent to placed tile.
   if (!tile.placed && !isOrthogonallyAdjacentToPlaced(grid, pos)) {
-    return { valid: false, reason: 'Must adjoin cleared village' };
+    return { valid: false, reason: 'Place next to your village' };
   }
 
   return { valid: true };

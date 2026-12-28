@@ -38,8 +38,6 @@ const TILE_CARD_ORDER: CardTileKind[] = [
   'lantern_post',
   'squirrel_belfry',
   'berry_patch',
-  'bramble_hedge',
-  'hearth_brazier',
   'bee_hive',
 ];
 const LANDMARK_ORDER: LandmarkKind[] = [
@@ -66,31 +64,31 @@ function formatMoveSpeed(speed: number): string {
 const SYNERGY_ENTRIES = [
   {
     id: 'irrigated_berry',
-    name: 'Irrigated Patch',
-    tag: '+1 Berry / Dawn',
-    rule: 'Place a Berry Patch adjacent to a Creek or Bridge tile.',
+    name: 'Wet Berry Patch',
+    tag: '+1 Berry · Creek',
+    rule: 'Put a Berry Patch next to a Creek or Bridge for +1 extra berry every morning.',
     accent: '#578275',
   },
   {
-    id: 'choke_bramble',
-    name: 'Choke Bramble',
-    tag: '50% Slow',
-    rule: 'Place a Bramble Hedge adjacent to a Bridge.',
-    accent: '#7E9A54',
-  },
-  {
     id: 'high_watch_belfry',
-    name: 'High Watch',
-    tag: '+0.5 Range',
-    rule: 'Place an Acorn Tower within 1.5 tiles of the Hearth or Ancient Hollow Oak.',
+    name: 'High Tower',
+    tag: '+Reach',
+    rule: 'Put an Acorn Tower near the Hearth or Hollow Oak so it shoots farther.',
     accent: '#D47D44',
   },
   {
     id: 'lantern_chain',
     name: 'Landmark Link',
-    tag: 'Instant Activation',
-    rule: 'Place a Lantern Post within tether range of a dormant Landmark.',
+    tag: 'Lights It Up',
+    rule: 'Put a Lantern Post near an unlit Landmark to power it up.',
     accent: '#D99B3C',
+  },
+  {
+    id: 'berry_beehive',
+    name: 'Berry Beehive',
+    tag: '2× Bees',
+    rule: 'Put a Beehive next to a Berry Patch for twice as many bees.',
+    accent: '#C98B2E',
   },
 ];
 
@@ -160,11 +158,11 @@ export const JournalModal: React.FC<JournalModalProps> = ({
     ALL_BOON_IDS.filter((b) => activeBoons.includes(b) || isDiscovered(b)).length;
 
   const tabs: { id: JournalTab; label: string }[] = [
-    { id: 'squads', label: 'Squads' },
+    { id: 'squads', label: 'Animals' },
     { id: 'raiders', label: 'Raiders' },
-    { id: 'tiles', label: 'Tiles' },
+    { id: 'tiles', label: 'Cards' },
     { id: 'landmarks', label: 'Landmarks' },
-    { id: 'boons', label: 'Boons & Synergies' },
+    { id: 'boons', label: 'Charms & Combos' },
   ];
 
   return (
@@ -197,9 +195,10 @@ export const JournalModal: React.FC<JournalModalProps> = ({
               <JournalIcon size={22} />
             </span>
             <div>
-              <h2 className="hl-fg-title">Field Guide &amp; Almanac</h2>
-              <span className="hl-fg-sub">
-                {discoveredCount} of {totalEntries} entries recorded in ink
+              <h2 className="hl-fg-title">Field Guide</h2>
+              <span className="hl-fg-sub hl-tnum">
+                {discoveredCount} of {totalEntries} discovered
+                <span className="hl-only-pointer" style={{ opacity: 0.7 }}> · J to toggle</span>
               </span>
             </div>
           </div>
@@ -231,7 +230,7 @@ export const JournalModal: React.FC<JournalModalProps> = ({
               >
                 {t.id === 'boons' ? (
                   <>
-                    Boons<span className="hl-hide-mobile"> &amp; Synergies</span>
+                    Charms<span className="hl-hide-mobile"> &amp; Combos</span>
                   </>
                 ) : (
                   t.label
@@ -265,9 +264,11 @@ export const JournalModal: React.FC<JournalModalProps> = ({
                       {seen ? (
                         <>
                           <p className="hl-fg-desc">{spec.trait}</p>
-                          <p className="hl-fg-meta">
-                            HP {spec.hp} · DMG {spec.damage} · {formatMoveSpeed(spec.moveSpeed)} · Ability:{' '}
-                            <strong>{spec.abilityName}</strong>
+                          <p className="hl-fg-desc" style={{ marginTop: 2 }}>
+                            <strong>{spec.abilityName}:</strong> {spec.abilityDesc}
+                          </p>
+                          <p className="hl-fg-meta hl-tnum">
+                            HP {spec.hp} · Attack {spec.damage} · {formatMoveSpeed(spec.moveSpeed)}
                           </p>
                         </>
                       ) : (
@@ -303,7 +304,7 @@ export const JournalModal: React.FC<JournalModalProps> = ({
                         <h3>{seen ? spec.name : isBoss ? 'Ancient Threat' : 'Unseen Raider'}</h3>
                         {isBoss && (
                           <span className="hl-fg-badge is-boss">
-                            <BossCrownIcon size={11} /> BOSS
+                            <BossCrownIcon size={11} /> Boss
                           </span>
                         )}
                       </div>
@@ -313,8 +314,8 @@ export const JournalModal: React.FC<JournalModalProps> = ({
                             Targets: <strong>{PRIORITY_LABELS[spec.priority]}</strong>
                             {spec.isFlying ? ' · Flying' : ' · Ground'}
                           </p>
-                          <p className="hl-fg-meta">
-                            HP {spec.hp} · DMG {spec.damage} · Hearth Hit {spec.hearthDamage}
+                          <p className="hl-fg-meta hl-tnum">
+                            HP {spec.hp} · Attack {spec.damage} · Hearth −{spec.hearthDamage}
                           </p>
                         </>
                       ) : (
@@ -347,8 +348,8 @@ export const JournalModal: React.FC<JournalModalProps> = ({
                         <p className="hl-fg-desc">
                           <TileCardEffects tileId={tileId} className="hl-fg-tile-effects" />
                         </p>
-                        <p className="hl-fg-meta">
-                          {spec.baseLightRadius > 0 ? `Light ${spec.baseLightRadius}` : ''}
+                        <p className="hl-fg-meta hl-tnum">
+                          {spec.baseLightRadius > 0 ? `Light ${spec.baseLightRadius} tiles` : ''}
                           {spec.baseLightRadius > 0 && spec.maxHp > 0 && spec.maxHp < 900 ? ' · ' : ''}
                           {spec.maxHp > 0 && spec.maxHp < 900 ? `HP ${spec.maxHp}` : ''}
                         </p>
@@ -358,7 +359,7 @@ export const JournalModal: React.FC<JournalModalProps> = ({
                 })}
               </div>
               <div>
-                <h3 className="hl-fg-section-title">Card Keywords</h3>
+                <h3 className="hl-fg-section-title">Word Guide</h3>
                 <KeywordGlossaryStrip />
               </div>
             </div>
@@ -380,9 +381,9 @@ export const JournalModal: React.FC<JournalModalProps> = ({
                     </div>
                     <div className="hl-fg-entry-content">
                       <div className="hl-fg-entry-head">
-                        <h3>{seen ? spec.name : 'Dormant Ruin'}</h3>
+                        <h3>{seen ? spec.name : 'Unlit Ruin'}</h3>
                         {seen && spec.berryYield > 0 && (
-                          <span className="hl-fg-badge">+{spec.berryYield} / day</span>
+                          <span className="hl-fg-badge">+{spec.berryYield} / Dawn</span>
                         )}
                       </div>
                       {seen ? (
@@ -400,7 +401,7 @@ export const JournalModal: React.FC<JournalModalProps> = ({
           {tab === 'boons' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               <div>
-                <h3 className="hl-fg-section-title">Hearthlight Boons</h3>
+                <h3 className="hl-fg-section-title">Lucky Charms</h3>
                 <div className="hl-fg-grid">
                   {ALL_BOON_IDS.map((boonId) => {
                     const spec = BOON_SPECS[boonId];
@@ -425,8 +426,8 @@ export const JournalModal: React.FC<JournalModalProps> = ({
                         </div>
                         <div className="hl-fg-entry-content">
                           <div className="hl-fg-entry-head">
-                            <h3>{seen ? spec.name : 'Sealed Boon'}</h3>
-                            {owned && <span className="hl-fg-badge is-active">ACTIVE</span>}
+                            <h3>{seen ? spec.name : 'Locked Charm'}</h3>
+                            {owned && <span className="hl-fg-badge is-active">Active</span>}
                           </div>
                           {seen ? (
                             <>
@@ -448,7 +449,7 @@ export const JournalModal: React.FC<JournalModalProps> = ({
               </div>
 
               <div>
-                <h3 className="hl-fg-section-title">Tile Adjacency Synergies</h3>
+                <h3 className="hl-fg-section-title">Card Combos</h3>
                 <div className="hl-fg-grid">
                   {SYNERGY_ENTRIES.map((syn) => (
                     <article key={syn.id} className="hl-fg-entry">

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { PALETTE } from '../../game/constants';
-import type { EnemyState, SquadState, TerrainKind } from '../../game/types';
+import type { EnemyState, SquadSpecies, SquadState, TerrainKind } from '../../game/types';
+import { attachGlbAsset } from './glbLoader';
 import {
   addInkOutline,
   createHearthlightMaterial,
@@ -197,6 +198,72 @@ function buildGroundShadowDisc(radius: number, opacity = 0.3): THREE.Mesh {
   disc.userData.sharedTexture = true;
   disc.raycast = () => {};
   return disc;
+}
+
+interface BadgerRigState {
+  mixer: THREE.AnimationMixer;
+  actions: Partial<Record<'idle' | 'walk' | 'attack', THREE.AnimationAction>>;
+  active: 'idle' | 'walk' | 'attack';
+  attackTimer: number;
+}
+
+function attachSquadUnitGlb(
+  species: SquadSpecies,
+  node: THREE.Group,
+  fallback: THREE.Group,
+  shared: HearthlightUniforms,
+  flashMats: THREE.ShaderMaterial[],
+  scale: number,
+  phase: number
+): void {
+  if (
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('glb') === 'old'
+  ) {
+    return;
+  }
+
+  attachGlbAsset(species, node, shared, {
+    fallbackGroup: fallback,
+    scale,
+    onAttached: ({ root, animations, materials }) => {
+      for (const m of materials) {
+        flashMats.push(m);
+      }
+      if (animations.length === 0) return;
+
+      const mixer = new THREE.AnimationMixer(root);
+      const actions: BadgerRigState['actions'] = {};
+      for (const clip of animations) {
+        const key = clip.name.toLowerCase();
+        if (key === 'idle' || key === 'walk' || key === 'attack') {
+          const act = mixer.clipAction(clip);
+          if (key === 'attack') {
+            act.setLoop(THREE.LoopOnce, 1);
+            act.clampWhenFinished = false;
+          } else {
+            act.setLoop(THREE.LoopRepeat, Infinity);
+          }
+          actions[key] = act;
+        }
+      }
+
+      if (actions.idle) {
+        actions.idle.play();
+        actions.idle.time = (phase * 0.35) % Math.max(0.1, actions.idle.getClip().duration);
+      }
+      if (actions.walk) {
+        actions.walk.time = (phase * 0.16) % Math.max(0.1, actions.walk.getClip().duration);
+      }
+
+      node.userData.glbRig = {
+        mixer,
+        actions,
+        active: 'idle',
+        attackTimer: 0,
+      } satisfies BadgerRigState;
+    },
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -650,25 +717,31 @@ export function buildSquadVisual(shared: HearthlightUniforms, squad: SquadState)
   for (let i = 0; i < 3; i++) {
     const [fx, fz, sc] = formation[i];
     let node: THREE.Group;
+    let fallback: THREE.Group;
     if (squad.species === 'badger') {
-      node = buildBadgerCritter(shared, flashMats, sc);
+      fallback = buildBadgerCritter(shared, flashMats, sc);
     } else if (squad.species === 'hare') {
       const built = buildHareCritter(shared, flashMats, sc, i === 0);
-      node = built.group;
+      fallback = built.group;
       if (built.bulb) lanternLightBulb = built.bulb;
       if (built.halo) lanternHalo = built.halo;
     } else if (squad.species === 'otter') {
-      node = buildOtterCritter(shared, flashMats, sc);
+      fallback = buildOtterCritter(shared, flashMats, sc);
     } else {
-      node = buildSquirrelCritter(shared, flashMats, sc);
+      fallback = buildSquirrelCritter(shared, flashMats, sc);
     }
 
+    const holder = new THREE.Group();
+    holder.add(fallback);
+    node = holder;
     node.position.set(fx, 0, fz);
     node.userData.baseX = fx;
     node.userData.baseZ = fz;
     node.userData.phase = i * 2.09;
     group.add(node);
     critterNodes.push(node);
+
+    attachSquadUnitGlb(squad.species, node, fallback, shared, flashMats, sc, i * 2.09);
   }
 
   // Badger Oak Shieldwall golden aura dome
@@ -1305,6 +1378,42 @@ export function updateSquadVisual(
     const baseX = (node.userData.baseX as number) ?? 0;
     const baseZ = (node.userData.baseZ as number) ?? 0;
     const phase = (node.userData.phase as number) ?? 0;
+    const rig = node.userData.glbRig as BadgerRigState | undefined;
+
+    if (rig) {
+      const clampedDt = Math.min(0.05, Math.max(0.0, dt));
+      if (squad.isKnockedOut) {
+        node.position.set(baseX, -0.02, baseZ);
+        node.rotation.set(0, 0, i % 2 === 0 ? 1.15 : -1.15);
+        node.scale.set(0.88, 0.72, 0.88);
+        continue;
+      }
+
+      node.position.set(baseX, 0, baseZ);
+      node.rotation.set(0, 0, 0);
+      node.scale.set(1, 1, 1);
+
+      const atkClip = rig.actions.attack;
+      if (squad.attackAnimTimer > 0 && rig.attackTimer <= 0 && atkClip) {
+        const prev = rig.actions[rig.active];
+        if (prev && prev !== atkClip) prev.fadeOut(0.08);
+        atkClip.reset().fadeIn(0.06).play();
+        rig.active = 'attack';
+        rig.attackTimer = Math.min(0.9, atkClip.getClip().duration);
+      } else if (rig.attackTimer > 0) {
+        rig.attackTimer = Math.max(0, rig.attackTimer - clampedDt);
+      } else {
+        const want: 'walk' | 'idle' = moveSmooth > 0.22 ? 'walk' : 'idle';
+        if (rig.active !== want && rig.actions[want]) {
+          rig.actions[rig.active]?.fadeOut(0.18);
+          rig.actions[want]?.reset().fadeIn(0.18).play();
+          rig.active = want;
+        }
+      }
+
+      rig.mixer.update(clampedDt);
+      continue;
+    }
 
     if (squad.isKnockedOut) {
       node.position.set(baseX, -0.02, baseZ);
