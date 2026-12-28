@@ -12,8 +12,6 @@ export interface CopyToken {
 export interface TileCardCopySpec {
   typeLabel: string;
   typeClass: 'path' | 'light' | 'tower' | 'harvest' | 'defense';
-  /** Short 1-2 word label shown directly on narrow mobile cards. */
-  mobileTag: string;
   /** What you get right away (plain kid-friendly language). */
   benefit: CopyToken[];
   /** Where to put it / placement decision. */
@@ -24,7 +22,6 @@ export const TILE_CARD_COPY: Record<CardTileKind, TileCardCopySpec> = {
   cobble_path: {
     typeLabel: 'Path',
     typeClass: 'path',
-    mobileTag: 'Bridge',
     benefit: [
       { text: 'Team runs ' },
       { text: 'faster', tone: 'nature', bold: true },
@@ -32,13 +29,12 @@ export const TILE_CARD_COPY: Record<CardTileKind, TileCardCopySpec> = {
     tip: [
       { text: 'Creek → ' },
       { text: 'Bridge', tone: 'water', bold: true },
-      { text: ' · Steers foes' },
+      { text: ' · Steers raiders' },
     ],
   },
   lantern_post: {
     typeLabel: 'Light',
     typeClass: 'light',
-    mobileTag: 'Light',
     benefit: [
       { text: 'Powers ' },
       { text: 'towers & goals', tone: 'light', bold: true },
@@ -49,23 +45,19 @@ export const TILE_CARD_COPY: Record<CardTileKind, TileCardCopySpec> = {
     ],
   },
   squirrel_belfry: {
-    typeLabel: 'Tower',
+    typeLabel: 'Attack',
     typeClass: 'tower',
-    mobileTag: 'Shoots',
     benefit: [
-      { text: 'Shoots ' },
-      { text: 'ground & air', tone: 'dmg', bold: true },
+      { text: 'Hits ground & air · ' },
+      { text: 'Best against ground', tone: 'dmg', bold: true },
     ],
     tip: [
-      { text: 'Needs ' },
-      { text: 'Light', tone: 'light', bold: true },
-      { text: ' · +by Hearth' },
+      { text: 'Shoots farther near Hearth or Oak' },
     ],
   },
   berry_patch: {
-    typeLabel: 'Berries',
+    typeLabel: 'Harvest',
     typeClass: 'harvest',
-    mobileTag: '+Berries',
     benefit: [
       { text: '+2 berries', tone: 'nature', bold: true },
       { text: ' every morning' },
@@ -78,19 +70,15 @@ export const TILE_CARD_COPY: Record<CardTileKind, TileCardCopySpec> = {
     ],
   },
   bee_hive: {
-    typeLabel: 'Swarm',
+    typeLabel: 'Attack',
     typeClass: 'tower',
-    mobileTag: 'Anti-Air',
     benefit: [
-      { text: 'Extra sting vs. ' },
-      { text: 'Crows', tone: 'dmg', bold: true },
+      { text: 'Hits ground & air · ' },
+      { text: 'Best against air', tone: 'dmg', bold: true },
     ],
     tip: [
-      { text: 'Needs ' },
-      { text: 'Light', tone: 'light', bold: true },
-      { text: ' · ' },
-      { text: '2×', tone: 'nature', bold: true },
-      { text: ' by Berry' },
+      { text: 'Stings twice', tone: 'nature', bold: true },
+      { text: ' next to a Berry Patch (corners count)' },
     ],
   },
 };
@@ -177,7 +165,7 @@ export const BOON_CARD_COPY: Record<BoonId, CopyToken[][]> = {
   hearth_embers: [
     [
       { text: 'Hearth zaps ' },
-      { text: 'nearby foes', tone: 'dmg', bold: true },
+      { text: 'nearby raiders', tone: 'dmg', bold: true },
     ],
     [
       { text: '& fixes nearby tiles' },

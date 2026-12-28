@@ -608,6 +608,8 @@ void main() {
                   + (blotchMask - 0.5) * 0.80
                   + (backrunCloud - 0.5) * 0.52;
   float puddleLobe = (lobeLow - 0.5) * 1.38 + (lobeBroad - 0.5) * 0.95 + (backrunCloud - 0.5) * 0.58;
+  // Slowly varying transition width makes the wash feather unevenly across the paper.
+  float paintFadeWidth = mix(0.82, 1.12, lobeBroad);
   // Asymmetric pigment-separation lobes so cerulean/teal & ochre/olive bleed independently
   float tealLobeField = clamp(
     0.52 + (valueNoise((vWorldPos.xz + vec2(1.6, -0.9)) * 0.46 + warpShift * 0.62) - 0.5) * 1.56
@@ -645,10 +647,16 @@ void main() {
     );
     float ochreEdge = texture2D(uLightMap, ochreUv).r;
     float tealEdge  = texture2D(uLightMap, tealUv).r;
-    ochreField = clamp(ochreEdge + (puddleLobe * 0.42 + edgeNoise * 0.24) * smoothstep(0.0, 0.14, ochreEdge), 0.0, 1.0);
+    // Keep the outer wash connected to the core even when the offset sample
+    // shifts its irregular edge away from the unshifted light pool.
+    float connectedOchre = max(lmPaint, ochreEdge);
+    ochreField = clamp(connectedOchre + (puddleLobe * 0.42 + edgeNoise * 0.24) * smoothstep(0.0, 0.14, connectedOchre), 0.0, 1.0);
     tealField  = clamp(tealEdge  + (edgeNoise * 0.30 - puddleLobe * 0.20) * smoothstep(0.0, 0.14, tealEdge), 0.0, 1.0);
 
-    colorFactor = smoothstep(mix(0.32, 0.28, uNightFactor), mix(0.84, 0.78, uNightFactor), rawPaint);
+    // Carry terrain pigment into the same irregular field as the outer wash.
+    // Otherwise the core reaches bare paper well before the drying edge.
+    float connectedPaint = max(rawPaint, ochreField * 0.7);
+    colorFactor = smoothstep(0.02, mix(0.84, 0.78, uNightFactor) * paintFadeWidth, connectedPaint);
     amberBounce = min(lm.g * 1.15, 1.15);
     wetRipple = lm.b;
   } else {
@@ -672,7 +680,7 @@ void main() {
     }
     ochreField = rawPaint;
     tealField = rawPaint;
-    colorFactor = smoothstep(mix(0.32, 0.28, uNightFactor), mix(0.84, 0.78, uNightFactor), rawPaint);
+    colorFactor = smoothstep(mix(0.32, 0.28, uNightFactor), mix(0.84, 0.78, uNightFactor) * paintFadeWidth, rawPaint);
     amberBounce = min(amberBounce, 1.15);
   }
 
@@ -740,8 +748,11 @@ void main() {
   // Cool lavender-grey shadow valleys on bare paper keep unlit hills, trunks & undersides airy and dimensional
   vec3 sketchPaper = mix(washedParchment, lavenderWash, (1.0 - softStep) * 0.52 + sideMask * 0.20 + undersideMask * 0.25);
   vec3 sketchTarget = mix(sketchPaper, uUnlitTint, uHasUnlitTint * 0.28);
+  // On bare terrain, let the paper dominate rather than showing the full
+  // contrast of the grass texture; the lit blend brings that detail back.
+  float sketchLuma = mix(luma, 0.8, uIsTerrain * 0.7);
   // Subtle graphite contour wash so props, roofs, trees & stones read distinctly on bare paper
-  vec3 unlitDay = mix(sketchTarget, sketchTarget * (0.78 + 0.24 * luma), 0.46 + sideMask * 0.26);
+  vec3 unlitDay = mix(sketchTarget, sketchTarget * (0.78 + 0.24 * sketchLuma), 0.46 + sideMask * 0.26);
   // Water reads as pure monochrome dip-pen ink linework on untouched bare parchment (zero color wash!)
   if (uIsWater > 0.5) {
     vec3 riverInkCol = mix(inkWalnut, inkGraphite, 0.24);
@@ -812,7 +823,7 @@ void main() {
   // 7. Nighttime blend (uNightFactor = 1): translucent Indigo-Plum sumi wash -> opaque saffron-amber gouache
   vec3 twilight = uTwilight;
   vec3 sumiInk = twilight * 0.56;
-  vec3 unlitNight = mix(twilight * (0.86 + 0.42 * luma), vec3(luma) * twilight * 1.95, 0.42);
+  vec3 unlitNight = mix(twilight * (0.86 + 0.42 * sketchLuma), vec3(sketchLuma) * twilight * 1.95, 0.42);
   if (uIsWater > 0.5) {
     vec3 unlitWaterNight = vec3(0.175, 0.215, 0.325); // soft sumi slate creek blending into twilight wash
     float riverNightWave = smoothstep(0.38, 0.80, foamMask);
@@ -880,24 +891,24 @@ void main() {
       clamp(tealWashAmt * mix(0.84, 0.58, localNight), 0.0, 0.56)
     );
 
-    // --- Outer capillary drying tide-line (crisp wobbly ring where ochre bleed stops on paper) ---
-    float outerLip = (ochreField - 0.095) / (0.016 + 0.012 * blotchMask);
+    // Broken, soft pigment deposits at the edge of the wash.
+    float edgeDeposits = smoothstep(0.40, 0.68, lobeMid * 0.65 + lobeBroad * 0.35);
+    float outerLip = (ochreField - 0.095) / (0.028 + 0.018 * blotchMask);
     float outerTideLine = exp(-outerLip * outerLip) * (1.0 - smoothstep(0.28, 0.48, rawPaint));
-    float outerBreak = smoothstep(0.14, 0.52, blotchMask * 0.7 + backrunCloud * 0.45);
     float tideTerrainW = mix(0.55, 1.0, flatMask);
     finalColor = mix(
       finalColor,
       mix(tideOliveRim, mix(bleedNightTeal * 0.72, tideNightSienna * 0.85, 0.42), localNight),
-      clamp(outerTideLine * outerBreak * pigmentMod * tideTerrainW * mix(0.56, 0.38, localNight), 0.0, 0.68)
+      clamp(outerTideLine * edgeDeposits * pigmentMod * tideTerrainW * mix(0.28, 0.22, localNight), 0.0, 0.38)
     );
 
     // --- Teal capillary drying tide-line (crisp turquoise-indigo rim on cool bleed lobes) ---
-    float tealLip = (tealField - 0.145) / (0.014 + 0.011 * backrunCloud);
+    float tealLip = (tealField - 0.145) / (0.025 + 0.016 * backrunCloud);
     float tealTideLine = exp(-tealLip * tealLip) * tealMask * (1.0 - smoothstep(0.34, 0.54, rawPaint));
     finalColor = mix(
       finalColor,
       mix(tideTealRim, vec3(0.09, 0.28, 0.42), localNight),
-      clamp(tealTideLine * pigmentMod * tideTerrainW * mix(0.68, 0.48, localNight), 0.0, 0.74)
+      clamp(tealTideLine * edgeDeposits * pigmentMod * tideTerrainW * mix(0.32, 0.25, localNight), 0.0, 0.40)
     );
 
     // --- Inner capillary backrun ring hugging the core saturated clearing edge ---

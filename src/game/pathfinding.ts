@@ -77,7 +77,7 @@ function getStepCost(
     } else if (tile.placed) {
       baseCost = 1.8;
     } else {
-      baseCost = 2.2;
+      baseCost = 3.0; // raiders favor established paths and bridge approaches over rough woodland
     }
   } else if (mode === 'otter') {
     if (!isGoal && tile.tileId === 'cottage') return Infinity;
@@ -395,7 +395,7 @@ export function getTileSynergies(
       (lm) => lm.landmarkId === 'ancient_hollow_oak' && gridDist(pos, lm.gridPos) <= 1.5 + 1e-6,
     );
     if (nearHearth || nearOak) {
-      tags.push({ id: 'high_watch_belfry', label: '+Reach · High Spot' });
+      tags.push({ id: 'high_watch_belfry', label: 'Hearth or Oak: shoots farther!' });
     }
   } else if (tileId === 'lantern_post') {
     const preview = previewPlacementLinks(grid, landmarks, pos, tileId, tetherRange);
@@ -415,7 +415,7 @@ export function getTileSynergies(
       if (nearBerry) break;
     }
     if (nearBerry) {
-      tags.push({ id: 'berry_beehive', label: '2× Bees · By Berry' });
+      tags.push({ id: 'berry_beehive', label: 'Next to berries: 2 stings!' });
     }
   }
 

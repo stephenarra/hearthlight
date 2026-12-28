@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { HEARTH_POS, PALETTE, TILE_SIZE } from '../../game/constants';
+import { HEARTH_POS, PALETTE } from '../../game/constants';
 import type { EnemyKind, EnemyState, SquadSpecies, SquadState, TerrainKind } from '../../game/types';
 import { attachGlbAsset } from './glbLoader';
 import {
@@ -10,12 +10,12 @@ import {
 } from '../shaders/hearthlightShader';
 import { getGlowHaloTexture, getSoftShadowTexture } from '../textures';
 import { bridgeDeckHeight, type Gathering } from '../villageLayout';
+import { createFootprintPaint } from '../watercolorIndicator';
 
 export interface CritterVisual {
   group: THREE.Group;
   flashMats: THREE.ShaderMaterial[];
   eyeMats?: THREE.ShaderMaterial[];
-  selectionRing?: THREE.Mesh;
   shieldDome?: THREE.Group;
   lanternLightBulb?: THREE.Mesh;
   lanternHalo?: THREE.Sprite;
@@ -25,7 +25,8 @@ export interface CritterVisual {
 
 export interface SquadVisual extends CritterVisual {
   standingOffset: THREE.Vector2;
-  tileMarker: THREE.Group;
+  selectionPaint: THREE.Mesh;
+  tileMarker: THREE.Mesh;
   rallyMark: THREE.Sprite;
 }
 
@@ -35,6 +36,7 @@ const SQUAD_CLOTH = {
   otter: '#397F9B',
   squirrel: '#4A729F',
 } satisfies Record<SquadSpecies, string>;
+
 
 interface HpBarRefs {
   sprite: THREE.Sprite;
@@ -219,69 +221,6 @@ function makeHitBox(radius: number, height: number, userData: Record<string, unk
   mesh.position.y = height * 0.5;
   mesh.userData = { ...userData, isHitBox: true };
   return mesh;
-}
-
-function buildSelectionRing(radius: number): THREE.Mesh {
-  const geo = new THREE.TorusGeometry(radius, 0.032, 8, 32);
-  geo.rotateX(Math.PI * 0.5);
-  const mat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color('#E8A84B'),
-    transparent: true,
-    opacity: 0.9,
-    depthWrite: false,
-  });
-  const ring = new THREE.Mesh(geo, mat);
-  ring.position.y = 0.042;
-  ring.visible = false;
-  ring.renderOrder = 8;
-  ring.raycast = () => {};
-  return ring;
-}
-
-/** Short corner strokes identify the squad's actual grid space. */
-function buildSquadTileMarker(): THREE.Group {
-  const marker = new THREE.Group();
-  marker.visible = false;
-  const layers = [
-    { color: '#795028', width: 0.061, inset: 0, opacity: 0.87 },
-    { color: '#FFD17C', width: 0.029, inset: 0.016, opacity: 0.96 },
-  ];
-  for (const [index, layer] of layers.entries()) {
-    const corners: THREE.Shape[] = [];
-    for (let i = 0; i < 4; i++) {
-      const c = Math.cos(i * Math.PI * 0.5);
-      const s = Math.sin(i * Math.PI * 0.5);
-      const corner = new THREE.Shape();
-      const edge = TILE_SIZE * 0.48 - layer.inset;
-      const inside = edge - layer.width;
-      const tip = TILE_SIZE * 0.235 + layer.inset;
-      const points = [
-        [edge, tip], [edge, edge], [tip, edge], [tip, inside],
-        [inside, inside], [inside, tip],
-      ];
-      points.forEach(([x, y], pointIndex) => {
-        const u = x * c - y * s;
-        const v = x * s + y * c;
-        if (pointIndex === 0) corner.moveTo(u, v);
-        else corner.lineTo(u, v);
-      });
-      corner.closePath();
-      corners.push(corner);
-    }
-    const geometry = new THREE.ShapeGeometry(corners);
-    geometry.rotateX(-Math.PI * 0.5);
-    const material = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(layer.color),
-      transparent: true,
-      opacity: layer.opacity,
-      depthWrite: false,
-    });
-    const strokes = new THREE.Mesh(geometry, material);
-    strokes.renderOrder = 9 + index;
-    strokes.raycast = () => {};
-    marker.add(strokes);
-  }
-  return marker;
 }
 
 function buildGroundShadowDisc(radius: number, opacity = 0.3): THREE.Mesh {
@@ -1109,10 +1048,12 @@ export function buildSquadVisual(shared: HearthlightUniforms, squad: SquadState)
   // Airy warm watercolor contact shadow
   group.add(buildGroundShadowDisc(0.39, 0.28));
 
-  // Warm golden-amber selection ring
-  const selectionRing = buildSelectionRing(0.46);
-  group.add(selectionRing);
-  const tileMarker = buildSquadTileMarker();
+  const selectionPaint = createFootprintPaint(0.48);
+  selectionPaint.position.y = 0.065;
+  selectionPaint.visible = false;
+  group.add(selectionPaint);
+  const tileMarker = createFootprintPaint(0.46);
+  tileMarker.visible = false;
   group.add(tileMarker);
   const rallyMark = buildRallyMark();
   group.add(rallyMark);
@@ -1135,7 +1076,7 @@ export function buildSquadVisual(shared: HearthlightUniforms, squad: SquadState)
     tileMarker,
     rallyMark,
     flashMats,
-    selectionRing,
+    selectionPaint,
     shieldDome,
     lanternLightBulb,
     lanternHalo,
@@ -1640,7 +1581,7 @@ export function updateSquadVisual(
   openGround = false,
   showTileMarker = false,
 ): void {
-  const { group, flashMats, selectionRing, shieldDome, lanternHalo, critterNodes } = vis;
+  const { group, flashMats, selectionPaint, shieldDome, lanternHalo, critterNodes } = vis;
 
   const lastX = (group.userData.lastPosX as number) ?? squad.pos.x;
   const lastY = (group.userData.lastPosY as number) ?? squad.pos.y;
@@ -1667,15 +1608,8 @@ export function updateSquadVisual(
 
   group.rotation.y = squad.facingAngle;
 
-  if (selectionRing) {
-    selectionRing.visible = isSelected && !squad.isKnockedOut && !showTileMarker;
-    if (selectionRing.visible) {
-      const pulse = 1.0 + Math.sin(time * 5.2) * 0.065;
-      selectionRing.scale.set(pulse, 1, pulse);
-      const rMat = selectionRing.material as THREE.MeshBasicMaterial;
-      rMat.opacity = 0.74 + Math.sin(time * 5.2) * 0.2;
-    }
-  }
+  selectionPaint.visible = isSelected && !squad.isKnockedOut && !showTileMarker;
+  selectionPaint.rotation.y = -group.rotation.y;
 
   if (shieldDome) {
     const active = squad.shieldwallActive && !squad.isKnockedOut;

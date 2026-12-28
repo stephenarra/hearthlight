@@ -221,6 +221,34 @@ describe('Hearthlight v2.0 GameSim', () => {
   // -------------------------------------------------------------------------
   // Milestone 2: Day/Night Loop, Auto-Bridge, Weasels, Game Over & Dawn
   // -------------------------------------------------------------------------
+  it('matches hovered placement feedback to the card’s play and berry limits', () => {
+    const sim = makeTestSim();
+    const pos = findAdjacentEmptyDry(sim)!;
+    const card = sim.hand.find((entry) => entry.tileId === 'lantern_post')!;
+    sim.selectCard(card.uid);
+    sim.setHoveredTile(pos);
+
+    card.cost = 0;
+    sim.placementsLeft = 0;
+    expect(sim.getSnapshot().hoveredTileInfo).toMatchObject({
+      canPlaceSelectedCard: false,
+      placeReason: 'No card plays left today',
+    });
+    expect(sim.placeCardAt(pos)).toBe(false);
+
+    card.cost = 1;
+    sim.berries = 0;
+    expect(sim.getSnapshot().hoveredTileInfo).toMatchObject({
+      canPlaceSelectedCard: false,
+      placeReason: 'Not enough berries',
+    });
+    expect(sim.placeCardAt(pos)).toBe(false);
+
+    sim.berries = 1;
+    expect(sim.getSnapshot().hoveredTileInfo?.canPlaceSelectedCard).toBe(true);
+    expect(sim.placeCardAt(pos)).toBe(true);
+  });
+
   it('M2: Day Phase has no timer, auto-bridges creek tiles, and transitions cleanly to Night', () => {
     const sim = makeTestSim(202);
     advance(sim, 30);
@@ -278,7 +306,7 @@ describe('Hearthlight v2.0 GameSim', () => {
   // -------------------------------------------------------------------------
   // Milestone 3: Slow-Mo, Badger Shieldwall, Otter Creek Speed, Belfry Light Gate
   // -------------------------------------------------------------------------
-  it('M3: Night squad selection triggers 0.2x slow-mo and stays selected after move until deselected', () => {
+  it('M3: Night squad selection triggers 0.2x slow-mo and auto-resumes on move or Escape', () => {
     const sim = makeTestSim(301);
     sim.ringDuskBell();
     const badger = sim.squads.find((s) => s.species === 'badger')!;
@@ -287,7 +315,15 @@ describe('Hearthlight v2.0 GameSim', () => {
     expect(sim.timeScale).toBe(SLOW_MO_SCALE);
 
     sim.issueSquadMove(badger.id, { x: HEARTH_POS.x, y: HEARTH_POS.y });
-    expect(sim.selectedSquadId).toBe(badger.id);
+    expect(sim.selectedSquadId).toBeNull();
+    expect(sim.timeScale).toBe(1);
+
+    // Explicit manual slow-mo stays active even after issuing a move.
+    sim.toggleSlowMo();
+    expect(sim.timeScale).toBe(SLOW_MO_SCALE);
+    sim.selectSquad(badger.id);
+    sim.issueSquadMove(badger.id, { x: HEARTH_POS.x, y: HEARTH_POS.y });
+    expect(sim.selectedSquadId).toBeNull();
     expect(sim.timeScale).toBe(SLOW_MO_SCALE);
 
     sim.handleEscape();
@@ -632,6 +668,20 @@ describe('Hearthlight v2.0 GameSim', () => {
     expect(badger.path.length).toBe(0);
   });
 
+  it('deselects a squad when its tile is clicked again during day or night', () => {
+    const sim = makeTestSim(503);
+    const squad = sim.squads.find((s) => s.species === 'badger')!;
+
+    for (const phase of ['day', 'night']) {
+      if (phase === 'night') sim.ringDuskBell();
+      sim.selectSquad(squad.id);
+      expect(sim.handleTileLeftClick(squad.currentTile)).toBe(true);
+      expect(sim.selectedSquadId).toBeNull();
+      expect(sim.armedAbilitySquadId).toBeNull();
+      expect(squad.path).toHaveLength(0);
+    }
+  });
+
   it('repairAll refuses to charge berries when nothing needs repair', () => {
     const sim = makeTestSim(504);
     const startBerries = sim.berries;
@@ -710,11 +760,9 @@ describe('Hearthlight v2.0 GameSim', () => {
     sim.selectSquad(otter.id);
     expect(sim.timeScale).toBe(SLOW_MO_SCALE);
     expect(sim.triggerSquadAbility(otter.id, dryPos!)).toBe(true);
-    // Keeps squad selected in slow-mo after casting (clears armed state); deselecting resumes 1.0x.
-    expect(sim.selectedSquadId).toBe(otter.id);
+    // Deselects and resumes normal speed immediately after casting.
+    expect(sim.selectedSquadId).toBeNull();
     expect(sim.armedAbilitySquadId).toBeNull();
-    expect(sim.timeScale).toBe(SLOW_MO_SCALE);
-    sim.selectSquad(null);
     expect(sim.timeScale).toBe(1);
 
     const hpAfterAmbush = victim.hp;
@@ -1017,19 +1065,21 @@ describe('Hearthlight v2.0 GameSim', () => {
     expect(sim.selectedSquadId).toBeNull();
     expect(hare.abilityCooldownRemaining).toBe(0);
 
-    // Arm & left-click casts at chosen target tile and stays selected
+    // Arm & left-click casts at chosen target tile and auto-resumes from slow-mo
     expect(sim.armAbility(hare.id)).toBe(true);
     const dest: GridPos = { x: 4, y: 5 };
     expect(sim.handleTileLeftClick(dest)).toBe(true);
     expect(sim.armedAbilitySquadId).toBeNull();
-    expect(sim.selectedSquadId).toBe(hare.id);
+    expect(sim.selectedSquadId).toBeNull();
+    expect(sim.timeScale).toBe(1);
     expect(hare.abilityCooldownRemaining).toBeGreaterThan(0);
 
-    // Badger Shieldwall self-casts immediately on armAbility
+    // Badger Shieldwall self-casts immediately on armAbility and auto-resumes
     expect(sim.armAbility(badger.id)).toBe(true);
     expect(badger.shieldwallActive).toBe(true);
     expect(sim.armedAbilitySquadId).toBeNull();
-    expect(sim.selectedSquadId).toBe(badger.id);
+    expect(sim.selectedSquadId).toBeNull();
+    expect(sim.timeScale).toBe(1);
   });
 
   it('patrol leash intercepts threats within anchorTile radius and returns afterward', () => {
@@ -1045,7 +1095,7 @@ describe('Hearthlight v2.0 GameSim', () => {
     badger.path = [];
     badger.isIntercepting = false;
 
-    // Place stationary enemy 1.5 tiles from anchor (inside PATROL_LEASH_RADIUS=2.0)
+    // Place stationary enemy 1.0 tile from anchor (inside tightened PATROL_LEASH_RADIUS=1.4)
     injectEnemy(sim, {
       kind: 'weasel',
       pos: { x: 3, y: 5 },
@@ -1070,6 +1120,32 @@ describe('Hearthlight v2.0 GameSim', () => {
     });
     advance(sim, 1.8);
     expect(gridDist(badger.pos, anchor)).toBeLessThan(0.6);
+  });
+
+  it('Squirrels hold anchorTile instead of chasing out; squads auto-cast powerups tactically', () => {
+    const sim = makeTestSim(703);
+    sim.setCharter('riverfolk');
+    sim.startGame(703);
+    sim.ringDuskBell();
+    clearNightEnemiesAndQueue(sim);
+
+    const squirrel = sim.squads.find((s) => s.species === 'squirrel')!;
+    const anchor: GridPos = { x: 5, y: 4 };
+    squirrel.pos = { ...anchor };
+    squirrel.currentTile = { ...anchor };
+    squirrel.anchorTile = { ...anchor };
+    squirrel.path = [];
+    squirrel.abilityCooldownRemaining = 0;
+
+    // Two enemies outside melee but inside Acorn Rain range (4.0)
+    injectEnemy(sim, { kind: 'weasel', pos: { x: 5, y: 1 }, hp: 300, maxHp: 300, moveSpeed: 0, damage: 0 });
+    injectEnemy(sim, { kind: 'weasel', pos: { x: 5.5, y: 1 }, hp: 300, maxHp: 300, moveSpeed: 0, damage: 0 });
+
+    advance(sim, 0.5);
+    // Squirrel should still be at its anchor post (did not wander off toward enemies)
+    expect(gridDist(squirrel.pos, anchor)).toBeLessThan(0.1);
+    // Squirrel should have auto-cast Acorn Rain onto the clustered enemies
+    expect(squirrel.abilityCooldownRemaining).toBeGreaterThan(0);
   });
 
   it('achieves Grand Illumination victory after 3 consecutive dawns with all landmarks lit', () => {
@@ -1133,13 +1209,13 @@ describe('Hearthlight v2.0 GameSim', () => {
   it('applies Starting Charters (2x2 locked roster from Day 1, equal berries, exclusive starting boon, harvest goal)', () => {
     const sim = new GameSim(801);
     sim.setCharter('riverfolk');
-    expect(sim.squads.map((s) => s.species)).toEqual(['otter', 'otter', 'squirrel', 'squirrel']);
+    expect(sim.squads.map((s) => s.species)).toEqual(['otter', 'squirrel']);
     expect(sim.activeBoons).toContain('river_current');
     sim.startGame();
     expect(sim.berries).toBe(12);
-    expect(sim.squads).toHaveLength(4);
-    expect(sim.squads.filter((s) => s.species === 'otter')).toHaveLength(2);
-    expect(sim.squads.filter((s) => s.species === 'squirrel')).toHaveLength(2);
+    expect(sim.squads).toHaveLength(2);
+    expect(sim.squads.filter((s) => s.species === 'otter')).toHaveLength(1);
+    expect(sim.squads.filter((s) => s.species === 'squirrel')).toHaveLength(1);
 
     const foragers = new GameSim(802);
     foragers.setCharter('foragers');
@@ -1279,10 +1355,10 @@ describe('Hearthlight v2.0 GameSim', () => {
     expect(sim.grid[cobbleSpot!.y][cobbleSpot!.x].tileId).toBe('lantern_post');
   });
 
-  it('starts with 4 charter squads from Day 1 and applies difficulty Pacts', () => {
+  it('starts with 2 distinct charter squads from Day 1 and applies difficulty Pacts', () => {
     const sim = makeTestSim(7);
-    expect(sim.squads.length).toBe(4);
-    expect(sim.squads.map((s) => s.species)).toEqual(['badger', 'badger', 'hare', 'hare']);
+    expect(sim.squads.length).toBe(2);
+    expect(sim.squads.map((s) => s.species)).toEqual(['badger', 'hare']);
 
     sim.setPacts(['deep_fog', 'night_swarm']);
     expect(sim.getSnapshot().activePacts).toHaveLength(2);

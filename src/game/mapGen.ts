@@ -226,6 +226,12 @@ function chooseLandmarkPositions(
     if (tile.terrain === 'creek') return false;
     if (tile.placed) return false;
     if (tile.tileId !== 'empty') return false;
+    // Keep both banks around starter bridges clear of landmark models.
+    if (CARDINAL_DIRS.some((d) => {
+      const x = pos.x + d.x;
+      const y = pos.y + d.y;
+      return isInBounds(x, y) && grid[y][x].tileId === 'bridge';
+    })) return false;
     const dHearth = gridDist(pos, HEARTH_POS);
     if (dHearth < minHearthDist || dHearth > maxHearthDist) return false;
     if (gridDist(pos, starterLantern) <= minLanternDist) return false;
@@ -295,12 +301,28 @@ function chooseLandmarkPositions(
   const picked = findTriple(true) ?? findTriple(false);
   if (picked) return picked;
 
-  // Deterministic ultimate fallback guaranteed to satisfy adjacency on template 0.
-  return {
-    [landmarkOrder[0]]: { x: 8, y: 2 },
-    [landmarkOrder[1]]: { x: 2, y: 2 },
-    [landmarkOrder[2]]: { x: 2, y: 8 },
-  };
+  // Relax spacing only as a last resort, while retaining bridge clearance and
+  // the watermill's preference for a creek bank.
+  const available: GridPos[] = [];
+  for (let y = 0; y < GRID_SIZE; y++) {
+    for (let x = 0; x < GRID_SIZE; x++) {
+      const pos = { x, y };
+      if (isEligibleBase(pos, false)) available.push(pos);
+    }
+  }
+  const result: Record<string, GridPos> = {};
+  const orderedIds = landmarkOrder.includes('abandoned_watermill')
+    ? ['abandoned_watermill' as const, ...landmarkOrder.filter((id) => id !== 'abandoned_watermill')]
+    : landmarkOrder;
+  for (const id of orderedIds) {
+    const index = id === 'abandoned_watermill'
+      ? Math.max(0, available.findIndex((pos) => isOrthogonallyAdjacentToCreek(pos, creekSet)))
+      : 0;
+    const [pos] = available.splice(index, 1);
+    if (!pos) throw new Error('Not enough safe tiles for landmarks');
+    result[id] = pos;
+  }
+  return result;
 }
 
 function makeBaseTile(x: number, y: number, rng: () => number): TileNode {
@@ -455,6 +477,26 @@ export function generateMap(seed?: number): {
     applyStructure(extraCottage, 'cottage');
   }
 
+  // Safety pass: verify every candidate edge spawn tile (3..6 on all 4 edges) has a
+  // land/bridge route to Hearth. If any were ever sealed off, bridge the closest creek tile along that axis.
+  for (const spawn of CANDIDATE_EDGE_TILES) {
+    const edgeTile = grid[spawn.y][spawn.x];
+    if (edgeTile.terrain === 'creek') continue;
+    if (isReachableByLandOrBridge(grid, spawn, HEARTH_POS)) continue;
+    const dx = Math.sign(HEARTH_POS.x - spawn.x);
+    const dy = Math.sign(HEARTH_POS.y - spawn.y);
+    let cx = spawn.x;
+    let cy = spawn.y;
+    while (cx !== HEARTH_POS.x || cy !== HEARTH_POS.y) {
+      const t = grid[cy][cx];
+      if (t.terrain === 'creek' && t.tileId !== 'bridge') {
+        applyStructure(t, 'bridge');
+      }
+      if (cx !== HEARTH_POS.x) cx += dx;
+      else if (cy !== HEARTH_POS.y) cy += dy;
+    }
+  }
+
   // Place 3 Dormant Landmarks in the outer sepia ring:
   // Keep seed 1 as the classic trio for consistent default previews.
   // For all other seeds, shuffle all 5 landmarks and pick 3.
@@ -507,26 +549,6 @@ export function generateMap(seed?: number): {
       shrineReady: landmarkId === 'sunken_bell_shrine' ? true : undefined,
     };
   });
-
-  // Safety pass: verify every candidate edge spawn tile (3..6 on all 4 edges) has a
-  // land/bridge route to Hearth. If any were ever sealed off, bridge the closest creek tile along that axis.
-  for (const spawn of CANDIDATE_EDGE_TILES) {
-    const edgeTile = grid[spawn.y][spawn.x];
-    if (edgeTile.terrain === 'creek' || edgeTile.landmarkId) continue;
-    if (isReachableByLandOrBridge(grid, spawn, HEARTH_POS)) continue;
-    const dx = Math.sign(HEARTH_POS.x - spawn.x);
-    const dy = Math.sign(HEARTH_POS.y - spawn.y);
-    let cx = spawn.x;
-    let cy = spawn.y;
-    while (cx !== HEARTH_POS.x || cy !== HEARTH_POS.y) {
-      const t = grid[cy][cx];
-      if (t.terrain === 'creek' && t.tileId !== 'bridge') {
-        applyStructure(t, 'bridge');
-      }
-      if (cx !== HEARTH_POS.x) cx += dx;
-      else if (cy !== HEARTH_POS.y) cy += dy;
-    }
-  }
 
   // Compute initial light network and initialize currentLightRadius so frame 1 glows immediately.
   recomputeNetwork(grid, landmarks, [], 0);

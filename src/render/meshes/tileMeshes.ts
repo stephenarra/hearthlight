@@ -452,16 +452,16 @@ function getFernClusterTexture(): THREE.CanvasTexture {
 
         ctx.fillStyle = t > 0.55 ? lightHex : darkHex;
         ctx.fill(lp);
-        ctx.strokeStyle = PALETTE.inkBrown;
-        ctx.lineWidth = 2.0;
+        ctx.strokeStyle = '#718064';
+        ctx.lineWidth = 1.15;
         ctx.lineJoin = 'round';
         ctx.stroke(lp);
       }
     }
 
     // Delicate ink rachis stem
-    ctx.strokeStyle = PALETTE.inkBrown;
-    ctx.lineWidth = 2.4;
+    ctx.strokeStyle = '#798368';
+    ctx.lineWidth = 1.4;
     ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.moveTo(0, 2);
@@ -480,8 +480,8 @@ function getFernClusterTexture(): THREE.CanvasTexture {
   ];
   for (const [bx, by, lean, bh] of blades) {
     ctx.fillStyle = '#7C9B52';
-    ctx.strokeStyle = PALETTE.inkBrown;
-    ctx.lineWidth = 2.1;
+    ctx.strokeStyle = '#798368';
+    ctx.lineWidth = 1.2;
     ctx.beginPath();
     ctx.moveTo(bx - 3, by);
     ctx.quadraticCurveTo(bx + lean * 0.45 - 2, by - bh * 0.55, bx + lean, by - bh);
@@ -491,16 +491,14 @@ function getFernClusterTexture(): THREE.CanvasTexture {
     ctx.stroke();
   }
 
-  // 5 graceful arching woodland fern fronds
-  drawFrond(61, 120, -0.78, -16, 86, 6, '#4F7039', '#7EA055');
-  drawFrond(67, 120, 0.78, 16, 84, 6, '#4E6E38', '#7C9D54');
-  drawFrond(62, 120, -0.34, -10, 102, 7, '#587A3F', '#8CAD60');
-  drawFrond(66, 120, 0.34, 10, 100, 7, '#56773E', '#89A95E');
-  drawFrond(64, 120, 0.02, 6, 108, 7, '#648647', '#97B76B');
+  // A few uneven fronds leave space between the painted leaves.
+  drawFrond(61, 120, -0.72, -16, 78, 5, '#789064', '#A9BC8D');
+  drawFrond(67, 120, 0.67, 14, 88, 5, '#829B6C', '#B0C598');
+  drawFrond(63, 120, -0.20, -8, 101, 6, '#819C6D', '#B4C99E');
 
   // Charming tiny curled fiddlehead sprout in the center
-  ctx.strokeStyle = PALETTE.inkBrown;
-  ctx.lineWidth = 2.6;
+  ctx.strokeStyle = '#798368';
+  ctx.lineWidth = 1.4;
   ctx.beginPath();
   ctx.moveTo(64, 120);
   ctx.quadraticCurveTo(58, 92, 66, 86);
@@ -1971,18 +1969,12 @@ function creekWidthWobble(arcLen: number, seed: number): number {
   );
 }
 
-/** Round a creek path into a spline while keeping bridges and junctions pinned. */
+/** Round a creek path while keeping it close to its gameplay tiles. */
 function buildCreekSplineSamples(
   { cells: ordered, extendStart, extendEnd }: CreekPath,
   grid: TileNode[][],
-  junctions: Set<GridPos>,
-  watermillCells: GridPos[]
+  junctions: Set<GridPos>
 ): CreekSplineSample[] {
-  const isBorder = ({ x, y }: GridPos) =>
-    x === 0 || y === 0 || x === GRID_SIZE - 1 || y === GRID_SIZE - 1;
-  const isNearMill = (cell: GridPos) =>
-    watermillCells.some((mill) => Math.abs(mill.x - cell.x) + Math.abs(mill.y - cell.y) <= 1);
-
   // Helper to compute outward direction at an endpoint so extensions leave the board smoothly
   const outwardDir = (
     end: { x: number; y: number },
@@ -2004,7 +1996,6 @@ function buildCreekSplineSamples(
   interface CtrlPt {
     x: number;
     z: number;
-    pinned: boolean;
   }
 
   const pts: CtrlPt[] = [];
@@ -2027,7 +2018,6 @@ function buildCreekSplineSamples(
       return {
         x: base.x + dir.dx * dist + px * sway,
         z: base.z + dir.dz * dist + pz * sway,
-        pinned: true,
       };
     });
   };
@@ -2036,47 +2026,25 @@ function buildCreekSplineSamples(
   for (let i = startExt.length - 1; i >= 0; i--) {
     pts.push(startExt[i]);
   }
-  const interiorStart = pts.length;
   for (let i = 0; i < ordered.length; i++) {
     const c = ordered[i];
     const w = gridToWorld(c.x, c.y);
-    const pinned = grid[c.y][c.x].tileId === 'bridge' || junctions.has(c) ||
-      (isNearMill(c) && i > 0 && i < ordered.length - 1 && isBorder(c));
-    pts.push({ x: w.x, z: w.z, pinned });
+    const prev = ordered[i - 1];
+    const next = ordered[i + 1];
+    // Ease only corners, keeping straight sections and endpoints on their tiles.
+    // The small offset is bounded to one quarter of a tile in each axis.
+    const isCorner = prev && next && prev.x !== next.x && prev.y !== next.y &&
+      grid[c.y][c.x].tileId !== 'bridge' && !junctions.has(c);
+    pts.push({
+      x: w.x + (isCorner ? (prev.x + next.x - 2 * c.x) * TILE_SIZE * 0.25 : 0),
+      z: w.z + (isCorner ? (prev.y + next.y - 2 * c.y) * TILE_SIZE * 0.25 : 0),
+    });
   }
-  const interiorEnd = pts.length - 1;
   if (extendEnd) {
     pts.push(...buildExtension(ordered[ordered.length - 1], endDir, 2.35));
   }
 
-  // Gentle weighted Laplacian smoothing on interior non-pinned grid vertices:
-  // turns sharp 90° grid corners & zig-zags into sweeping, painterly S-bends!
-  const iters = 7;
-  for (let it = 0; it < iters; it++) {
-    const next = pts.map((p) => ({ ...p }));
-    for (let i = interiorStart; i <= interiorEnd; i++) {
-      if (pts[i].pinned || i === 0 || i === pts.length - 1) continue;
-      // Preserve a soft tether to original tile center only near the watermill so its wheel still kisses the stream
-      const cell = ordered[i - interiorStart];
-      const prev = pts[i - 1];
-      const nxt = pts[i + 1];
-      const smoothX = pts[i].x * 0.36 + (prev.x + nxt.x) * 0.32;
-      const smoothZ = pts[i].z * 0.36 + (prev.z + nxt.z) * 0.32;
-      if (isNearMill(cell)) {
-        const orig = gridToWorld(cell.x, cell.y);
-        next[i].x = smoothX * 0.72 + orig.x * 0.28;
-        next[i].z = smoothZ * 0.72 + orig.z * 0.28;
-      } else {
-        next[i].x = smoothX;
-        next[i].z = smoothZ;
-      }
-    }
-    for (let i = interiorStart; i <= interiorEnd; i++) {
-      pts[i].x = next[i].x;
-      pts[i].z = next[i].z;
-    }
-  }
-
+  // A slight corner offset softens turns without losing the underlying tile path.
   const curvePts = pts.map((p) => new THREE.Vector3(p.x, 0, p.z));
   const curve = new THREE.CatmullRomCurve3(curvePts, false, 'centripetal', 0.5);
   const sampleCount = Math.max(120, Math.min(260, pts.length * 10));
@@ -2686,9 +2654,7 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
 
   const exits = computeMapExits(grid);
   const { paths, junctions } = traceWaterLayout(grid);
-  const watermillCells = grid.flat().filter((tile) => tile.landmarkId === 'abandoned_watermill')
-    .map((tile) => tile.gridPos);
-  const creekRibbons = paths.map((path) => buildCreekSplineSamples(path, grid, junctions, watermillCells));
+  const creekRibbons = paths.map((path) => buildCreekSplineSamples(path, grid, junctions));
   const creekSamples = creekRibbons.flat();
   const samplesByTile = new Map<TileNode, CreekSplineSample[]>();
   for (const [i, { cells }] of paths.entries()) {
@@ -3494,31 +3460,31 @@ function buildBridgeProp(shared: HearthlightUniforms): THREE.Group {
   // Harmonized weathered driftwood & honey-birch watercolor palette (sits naturally
   // beside the sage meadow, straw thatch, and dusty teal creek!)
   const woodMat = getSharedTileMat(shared, {
-    color: '#B89B78',
+    color: '#C4AE90',
     map: getWoodTexture(),
     uvScale: [1.1, 0.85],
-    inkBias: 0.04,
-    normalScale: 0.22,
+    inkBias: 0.015,
+    normalScale: 0.12,
     roughness: 0.90,
   });
   const plankAltMat = getSharedTileMat(shared, {
-    color: '#AE8F6E',
+    color: '#BBA487',
     map: getWoodTexture(),
     uvScale: [0.9, 0.95],
-    inkBias: 0.04,
-    normalScale: 0.22,
+    inkBias: 0.015,
+    normalScale: 0.12,
     roughness: 0.92,
   });
   const darkWoodMat = getSharedTileMat(shared, {
-    color: '#8E7358',
+    color: '#A18C72',
     map: getWoodTexture(),
     uvScale: [0.85, 0.85],
-    inkBias: 0.05,
-    normalScale: 0.24,
+    inkBias: 0.02,
+    normalScale: 0.13,
     roughness: 0.90,
   });
   const ironMat = getSharedTileMat(shared, {
-    color: '#645850',
+    color: '#91877A',
     roughness: 0.62,
     metalness: 0.35,
   });
@@ -3619,6 +3585,8 @@ function buildBridgeProp(shared: HearthlightUniforms): THREE.Group {
     }
   }
 
+  // Keep the span reaching both banks while making the footbridge lighter and lower.
+  g.scale.set(1, 0.78, 0.74);
   return g;
 }
 
@@ -5374,15 +5342,18 @@ export function buildTileMesh(
         group.add(peb);
       }
 
-      if (tile.tileId !== 'bridge' && rng() > 0.35) {
+      if (tile.tileId !== 'bridge' && rng() > 0.30) {
         const side = rng() > 0.5 ? 1 : -1;
         const along = (rng() - 0.5) * 0.55;
         const lateral = side * (s.halfW + 0.14 + rng() * 0.12);
         const wx = s.x + s.tx * along + s.nx * lateral;
         const wz = s.z + s.tz * along + s.nz * lateral;
-        const bankFern = buildSprigTuft(shared, '#D4DFBC', 0.3 + rng() * 0.1, rng, false, 1, 'fern', 0.9);
-        bankFern.position.set(wx - tileWorld.x, topY + 0.008, wz - tileWorld.z);
-        group.add(bankFern);
+        const bankPlant = rng() < 0.2
+          ? buildGrassClump(shared, rng)
+          : buildSprigTuft(shared, '#D4DFBC', 0.34 + rng() * 0.14, rng, false, 2, 'fern', 0.8 + rng() * 0.3);
+        bankPlant.rotation.y = rng() * Math.PI * 2;
+        bankPlant.position.set(wx - tileWorld.x, topY + 0.008, wz - tileWorld.z);
+        group.add(bankPlant);
       }
 
       // Charming lily pads & blossoms gently bobbing inside the smooth curved channel

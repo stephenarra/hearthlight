@@ -1305,7 +1305,7 @@ export function getParchmentGrainTexture(): THREE.Texture {
         const microSoft = (periodicValueNoise(u, v, 96, 733) - 0.5) * 0.36;
 
         // Combine & center around 0.84, dipping cleanly down to ~0.64 and highlighting to 1.0
-        const combined = dimpleCentered * 0.68 + weaveCentered * 0.28 + microSoft * 0.08;
+        const combined = dimpleCentered * 0.68 + weaveCentered * 0.07 + microSoft * 0.08;
         const toothHeight =
           combined < 0
             ? 0.84 + combined * 0.21

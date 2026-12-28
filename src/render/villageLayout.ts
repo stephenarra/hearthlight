@@ -132,7 +132,7 @@ export function structureClearance(tile: TileNode | undefined): number {
 }
 
 export function bridgeDeckHeight(along: number): number {
-  return 0.12 + Math.cos(Math.min(Math.abs(along) / BRIDGE_HALF_LENGTH, 1) * Math.PI * 0.5) * 0.155;
+  return (0.12 + Math.cos(Math.min(Math.abs(along) / BRIDGE_HALF_LENGTH, 1) * Math.PI * 0.5) * 0.155) * 0.78;
 }
 
 export function getSquadStandingPoint(
