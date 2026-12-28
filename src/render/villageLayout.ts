@@ -3,6 +3,8 @@ import type { GridPos, TileNode } from '../game/types';
 
 export const BRIDGE_HALF_LENGTH = 0.54;
 export const HEARTH_PROP_OFFSET = { x: -0.12, z: -0.12 };
+export const HEARTH_TETHER_ANCHOR = { x: 0.43, y: 0.86, z: -0.16 };
+export const LANTERN_TETHER_HEIGHT = 0.71;
 
 const DIRECTIONS = [
   { x: 0, y: 1 },

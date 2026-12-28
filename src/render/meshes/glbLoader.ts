@@ -8,6 +8,13 @@ import {
   type HearthlightUniforms,
 } from '../shaders/hearthlightShader';
 
+let glbAttachVersion = 0;
+
+/** Monotonically incremented whenever a GLB replaces a fallback subtree in the scene. */
+export function getGlbAttachVersion(): number {
+  return glbAttachVersion;
+}
+
 export interface ModelManifestEntry {
   file: string;
   class: 'prop' | 'landmark' | 'unit' | 'foliage';
@@ -354,9 +361,30 @@ export async function attachGlbAsset(
   }
 
   if (opts?.fallbackGroup) {
-    opts.fallbackGroup.visible = false;
+    const fb = opts.fallbackGroup;
+    if (fb.parent) {
+      fb.parent.remove(fb);
+    } else {
+      fb.visible = false;
+    }
+    fb.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh && m.geometry && !m.userData?.sharedGeometry) {
+        m.geometry.dispose();
+      }
+      if (m.isMesh && m.material) {
+        const mats = Array.isArray(m.material) ? m.material : [m.material];
+        for (let i = 0; i < mats.length; i++) {
+          const mat = mats[i];
+          if (mat && mat.userData?.sharedMaterial === false) {
+            mat.dispose();
+          }
+        }
+      }
+    });
   }
   targetGroup.add(root);
+  glbAttachVersion++;
 
   const materials = Array.from(matCache.values());
   const handle: AttachedGlbHandle = {

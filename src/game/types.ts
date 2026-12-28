@@ -69,7 +69,7 @@ export type NightWeather = 'clear' | 'fog' | 'murmuration' | 'boss_night';
 
 export type SeasonTheme = 'autumn' | 'frost' | 'spring';
 
-export type MapArchetype = 'winding_creek' | 'forked_delta' | 'highland_ridge' | 'twin_ponds';
+export type MapArchetype = 'winding_creek' | 'forked_delta' | 'highland_ridge';
 
 export type SynergyKind =
   | 'irrigated_berry'

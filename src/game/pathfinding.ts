@@ -119,6 +119,15 @@ function getStepCost(
   return baseCost;
 }
 
+const GRID_CELLS = GRID_SIZE * GRID_SIZE;
+const astarG = new Float64Array(GRID_CELLS);
+const astarF = new Float64Array(GRID_CELLS);
+const astarCameFrom = new Int16Array(GRID_CELLS);
+const astarClosed = new Int32Array(GRID_CELLS);
+const astarOpen = new Int32Array(GRID_CELLS);
+const astarOpenList: number[] = [];
+let astarStamp = 0;
+
 function runAStar(
   grid: TileNode[][],
   start: GridPos,
@@ -128,82 +137,106 @@ function runAStar(
   avoidOccupied?: Set<string>,
 ): GridPos[] {
   const heuristicWeight = mode === 'otter' ? 0.65 : 1.0;
-  const startKey = tileKey(start.x, start.y);
-  const goalKey = tileKey(goal.x, goal.y);
+  const startId = start.y * GRID_SIZE + start.x;
+  const goalId = goal.y * GRID_SIZE + goal.x;
+  const gx = goal.x;
+  const gy = goal.y;
 
-  const open: GridPos[] = [{ x: start.x, y: start.y }];
-  const openSet = new Set<string>([startKey]);
-  const closedSet = new Set<string>();
-  const cameFrom = new Map<string, GridPos>();
-  const gScore = new Map<string, number>([[startKey, 0]]);
-  const fScore = new Map<string, number>([[startKey, manhattan(start, goal) * heuristicWeight]]);
+  // Bump generation stamp to avoid clearing typed arrays every call
+  astarStamp = (astarStamp + 1) | 0;
+  if (astarStamp <= 0) {
+    astarStamp = 1;
+    astarClosed.fill(0);
+    astarOpen.fill(0);
+  }
+  const stamp = astarStamp;
 
-  while (open.length > 0) {
+  astarOpenList.length = 0;
+  astarOpenList.push(startId);
+  astarOpen[startId] = stamp;
+  astarG[startId] = 0;
+  astarF[startId] = (Math.abs(start.x - gx) + Math.abs(start.y - gy)) * heuristicWeight;
+  astarCameFrom[startId] = -1;
+
+  while (astarOpenList.length > 0) {
     // Deterministic lowest-f tie-breaking: f -> h -> y -> x.
     let bestIdx = 0;
-    let bestPos = open[0];
-    let bestKey = tileKey(bestPos.x, bestPos.y);
-    let bestF = fScore.get(bestKey) ?? Infinity;
-    let bestH = manhattan(bestPos, goal) * heuristicWeight;
+    let bestId = astarOpenList[0];
+    let bestX = bestId % GRID_SIZE;
+    let bestY = (bestId - bestX) / GRID_SIZE;
+    let bestF = astarF[bestId];
+    let bestH = (Math.abs(bestX - gx) + Math.abs(bestY - gy)) * heuristicWeight;
 
-    for (let i = 1; i < open.length; i++) {
-      const p = open[i];
-      const k = tileKey(p.x, p.y);
-      const f = fScore.get(k) ?? Infinity;
-      const h = manhattan(p, goal) * heuristicWeight;
+    for (let i = 1; i < astarOpenList.length; i++) {
+      const id = astarOpenList[i];
+      const f = astarF[id];
+      if (f > bestF + 1e-9) continue;
+      const x = id % GRID_SIZE;
+      const y = (id - x) / GRID_SIZE;
+      const h = (Math.abs(x - gx) + Math.abs(y - gy)) * heuristicWeight;
       if (
         f < bestF - 1e-9 ||
         (Math.abs(f - bestF) <= 1e-9 &&
           (h < bestH - 1e-9 ||
             (Math.abs(h - bestH) <= 1e-9 &&
-              (p.y < bestPos.y || (p.y === bestPos.y && p.x < bestPos.x)))))
+              (y < bestY || (y === bestY && x < bestX)))))
       ) {
         bestIdx = i;
-        bestPos = p;
-        bestKey = k;
+        bestId = id;
+        bestX = x;
+        bestY = y;
         bestF = f;
         bestH = h;
       }
     }
 
-    if (bestKey === goalKey) {
+    if (bestId === goalId) {
       const path: GridPos[] = [];
-      let cur: GridPos | undefined = bestPos;
-      while (cur) {
-        path.push({ x: cur.x, y: cur.y });
-        cur = cameFrom.get(tileKey(cur.x, cur.y));
+      let cur = bestId;
+      while (cur !== -1) {
+        const cx = cur % GRID_SIZE;
+        const cy = (cur - cx) / GRID_SIZE;
+        path.push({ x: cx, y: cy });
+        cur = astarCameFrom[cur];
       }
       path.reverse();
       return path;
     }
 
-    open.splice(bestIdx, 1);
-    openSet.delete(bestKey);
-    closedSet.add(bestKey);
+    // Swap-pop removal (order in openList does not affect deterministic selection)
+    const lastIdx = astarOpenList.length - 1;
+    if (bestIdx !== lastIdx) {
+      astarOpenList[bestIdx] = astarOpenList[lastIdx];
+    }
+    astarOpenList.length = lastIdx;
+    astarOpen[bestId] = 0;
+    astarClosed[bestId] = stamp;
 
-    const curG = gScore.get(bestKey) ?? Infinity;
+    const curG = astarG[bestId];
 
-    for (const dir of CARDINAL_DIRS) {
-      const nx = bestPos.x + dir.x;
-      const ny = bestPos.y + dir.y;
-      if (!isInBounds(nx, ny)) continue;
+    for (let d = 0; d < 4; d++) {
+      const dir = CARDINAL_DIRS[d];
+      const nx = bestX + dir.x;
+      const ny = bestY + dir.y;
+      if (nx < 0 || ny < 0 || nx >= GRID_SIZE || ny >= GRID_SIZE) continue;
 
-      const nKey = tileKey(nx, ny);
-      if (closedSet.has(nKey)) continue;
+      const nId = ny * GRID_SIZE + nx;
+      if (astarClosed[nId] === stamp) continue;
 
-      const isGoal = nx === goal.x && ny === goal.y;
+      const isGoal = nId === goalId;
       const stepCost = getStepCost(grid[ny][nx], mode, isGoal, allowUnplaced, avoidOccupied);
       if (!Number.isFinite(stepCost)) continue;
 
       const tentativeG = curG + stepCost;
-      const prevG = gScore.get(nKey) ?? Infinity;
+      const inOpen = astarOpen[nId] === stamp;
+      const prevG = inOpen ? astarG[nId] : Infinity;
       if (tentativeG < prevG - 1e-9) {
-        cameFrom.set(nKey, bestPos);
-        gScore.set(nKey, tentativeG);
-        fScore.set(nKey, tentativeG + manhattan({ x: nx, y: ny }, goal) * heuristicWeight);
-        if (!openSet.has(nKey)) {
-          open.push({ x: nx, y: ny });
-          openSet.add(nKey);
+        astarCameFrom[nId] = bestId;
+        astarG[nId] = tentativeG;
+        astarF[nId] = tentativeG + (Math.abs(nx - gx) + Math.abs(ny - gy)) * heuristicWeight;
+        if (!inOpen) {
+          astarOpenList.push(nId);
+          astarOpen[nId] = stamp;
         }
       }
     }

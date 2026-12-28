@@ -137,6 +137,7 @@ export function App() {
   const [bestStats, setBestStats] = useState<BestStats>(() => loadBestStats());
   const [liveMessage, setLiveMessage] = useState<string>('');
   const [journalOpen, setJournalOpen] = useState<boolean>(false);
+  const [hasTabbed, setHasTabbed] = useState(false);
   const [isDailyRun, setIsDailyRun] = useState<boolean>(false);
   const [persistedDiscovered, setPersistedDiscovered] = useState<string[]>(() => loadDiscoveredIds());
 
@@ -184,6 +185,10 @@ export function App() {
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat) return;
+      if (e.key === 'Tab') {
+        setHasTabbed(true);
+        return;
+      }
 
       const target = e.target as HTMLElement | null;
       const inEditable =
@@ -621,7 +626,7 @@ export function App() {
   }, [isNight]);
 
   return (
-    <div className="app-root">
+    <div className={`app-root${hasTabbed ? ' has-tabbed' : ''}`}>
       {/* Shared subtle Beatrix Potter stationery SVG filters */}
       <svg
         aria-hidden="true"
@@ -662,23 +667,69 @@ export function App() {
               yChannelSelector="G"
             />
           </filter>
-          <filter id="hl-wash-bleed" x="-12%" y="-12%" width="124%" height="124%">
+          <filter id="hl-wash-bleed" x="-35%" y="-35%" width="170%" height="170%">
             <feTurbulence
               type="fractalNoise"
-              baseFrequency="0.024"
-              numOctaves="3"
-              seed="5"
-              result="noise"
+              baseFrequency="0.011 0.016"
+              numOctaves="4"
+              seed="14"
+              result="macroNoise"
             />
+            <feTurbulence
+              type="fractalNoise"
+              baseFrequency="0.036"
+              numOctaves="3"
+              seed="27"
+              result="cloudNoise"
+            />
+            {/* Wild low-frequency warp breaks up any underlying ellipse into natural wet blooms */}
             <feDisplacementMap
               in="SourceGraphic"
-              in2="noise"
-              scale="8"
+              in2="macroNoise"
+              scale="46"
+              xChannelSelector="R"
+              yChannelSelector="G"
+              result="warped"
+            />
+            <feDisplacementMap
+              in="warped"
+              in2="cloudNoise"
+              scale="12"
               xChannelSelector="R"
               yChannelSelector="G"
               result="disp"
             />
-            <feGaussianBlur in="disp" stdDeviation="2.5" />
+            {/* Modulate interior alpha with cloudy wet-paper density so it never reads as flat opacity */}
+            <feColorMatrix
+              in="cloudNoise"
+              type="matrix"
+              values="0 0 0 0 1
+                      0 0 0 0 1
+                      0 0 0 0 1
+                      0.95 0 0 0 0.42"
+              result="cloudMask"
+            />
+            <feComposite in="disp" in2="cloudMask" operator="in" result="cloudyWash" />
+            <feGaussianBlur in="cloudyWash" stdDeviation="4.2" result="softWash" />
+            {/* Whisper-soft broken capillary tea-stain pooling (only appears in organic patches) */}
+            <feGaussianBlur in="disp" stdDeviation="1.6" result="midSoft" />
+            <feMorphology in="midSoft" operator="erode" radius="4" result="inner" />
+            <feComposite in="midSoft" in2="inner" operator="out" result="edgeRing" />
+            <feComposite in="edgeRing" in2="cloudMask" operator="in" result="brokenEdge" />
+            <feColorMatrix
+              in="brokenEdge"
+              type="matrix"
+              values="0.58 0 0 0 0
+                      0 0.54 0 0 0
+                      0 0 0.46 0 0
+                      0 0 0 0.14 0"
+              result="faintRim"
+            />
+            <feGaussianBlur in="faintRim" stdDeviation="2.2" result="softRim" />
+            <feMerge>
+              <feMergeNode in="softWash" />
+              <feMergeNode in="softRim" />
+            </feMerge>
           </filter>
         </defs>
       </svg>
@@ -689,12 +740,11 @@ export function App() {
         role="application"
         aria-label="The Unfaded Wood 3D Woodland Diorama"
       />
-      <div className="paper-grain-overlay" aria-hidden="true" />
+      <div className={`paper-grain-overlay${isNight ? ' is-night' : ''}`} aria-hidden="true" />
       <div
         className={`vignette-overlay${isNight ? ' is-night' : ''}${isSlowMo ? ' is-slowmo' : ''}`}
         aria-hidden="true"
       />
-      <div className="paper-grain-ui" aria-hidden="true" />
 
       <div className="sr-only" aria-live="polite" aria-atomic="true">
         {liveMessage}

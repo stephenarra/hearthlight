@@ -320,22 +320,59 @@ float coldPressTooth(vec2 px) {
 }
 
 void main() {
+  // Subtle capillary fiber-wicking: shift scene lookup by a tiny fraction of a pixel
+  // along the cold-press cotton tooth so painted edges gently soak into the paper grain.
+  float tCenter = coldPressTooth(gl_FragCoord.xy);
+  float tRight  = coldPressTooth(gl_FragCoord.xy + vec2(2.2, 0.0));
+  float tUp     = coldPressTooth(gl_FragCoord.xy + vec2(0.0, 2.2));
+  vec2 wickGrad = vec2(tRight - tCenter, tUp - tCenter);
+  float wickPx = mix(1.05, 0.72, uNightFactor);
+  vec2 wickUv = clamp(vUv + wickGrad * uTexelSize * wickPx, 0.0, 1.0);
+
   // Whisper-subtle edge chromatic aberration so dip-pen ink contours stay crisp
   vec2 centered = vUv - 0.5;
   float edgeAmt = dot(centered, centered) * 2.0;
   vec2 caOffset = centered * edgeAmt * 0.00055;
-  vec3 baseCol;
-  baseCol.r = texture2D(uScene, clamp(vUv + caOffset, 0.0, 1.0)).r;
-  baseCol.g = texture2D(uScene, vUv).g;
-  baseCol.b = texture2D(uScene, clamp(vUv - caOffset, 0.0, 1.0)).b;
+  vec3 rawCol;
+  rawCol.r = texture2D(uScene, clamp(vUv + caOffset, 0.0, 1.0)).r;
+  rawCol.g = texture2D(uScene, vUv).g;
+  rawCol.b = texture2D(uScene, clamp(vUv - caOffset, 0.0, 1.0)).b;
+  vec3 wickedCol = texture2D(uScene, wickUv).rgb;
+  vec3 baseCol = mix(rawCol, wickedCol, mix(0.46, 0.32, uNightFactor));
 
-  // RCAS-style unsharp mask so hand-inked contours & brushwork stay crisp on phones
+  // Cross-neighborhood samples for both gentle crispness & watercolor capillary edge pooling
   vec3 n = texture2D(uScene, vUv + vec2(0.0,  uTexelSize.y)).rgb;
   vec3 s = texture2D(uScene, vUv + vec2(0.0, -uTexelSize.y)).rgb;
   vec3 e = texture2D(uScene, vUv + vec2( uTexelSize.x, 0.0)).rgb;
   vec3 w = texture2D(uScene, vUv + vec2(-uTexelSize.x, 0.0)).rgb;
   vec3 blurCross = (n + s + e + w) * 0.25;
-  baseCol = max(vec3(0.0), baseCol + (baseCol - blurCross) * 0.28);
+  baseCol = max(vec3(0.0), baseCol + (baseCol - blurCross) * 0.14);
+
+  // Subtle pigment edge-pooling (capillary drying rim along translucent brush & shape boundaries)
+  float cLum = dot(baseCol, vec3(0.2126, 0.7152, 0.0722));
+  float nLum = dot(n, vec3(0.2126, 0.7152, 0.0722));
+  float sLum = dot(s, vec3(0.2126, 0.7152, 0.0722));
+  float eLum = dot(e, vec3(0.2126, 0.7152, 0.0722));
+  float wLum = dot(w, vec3(0.2126, 0.7152, 0.0722));
+  float avgLum = (nLum + sLum + eLum + wLum) * 0.25;
+  // Detect soft transition lips where darker pigment sits right beside brighter paper
+  float edgeDrop = clamp((avgLum - cLum) * 5.2, 0.0, 1.0);
+  float edgeSpread = clamp(
+    (abs(nLum - sLum) + abs(eLum - wLum)) * 2.2,
+    0.0,
+    1.0
+  );
+  // Protect bright emissive flames & dark solid ink lines from over-darkening
+  float midtoneMask = smoothstep(0.04, 0.22, cLum) * (1.0 - smoothstep(0.75, 1.35, cLum));
+  float maxC = max(baseCol.r, max(baseCol.g, baseCol.b));
+  float minC = min(baseCol.r, min(baseCol.g, baseCol.b));
+  float chromaMask = smoothstep(0.04, 0.30, maxC - minC);
+  float poolAmt = (edgeDrop * 0.65 + edgeSpread * 0.35) * midtoneMask * mix(0.35, 1.0, chromaMask);
+  poolAmt *= mix(0.24, 0.14, uNightFactor);
+  // Beer-Lambert density multiplier: richer & slightly darker pigment at drying edges
+  vec3 pooled = baseCol * baseCol;
+  float poolMix = clamp(poolAmt, 0.0, 0.28);
+  baseCol = mix(baseCol, max(pooled * 1.15, baseCol * 0.68), poolMix);
 
   // Warm grounded SSAO contact shadows (protected off bright lantern flames)
   float ao = texture2D(uAo, vUv).r;
@@ -385,10 +422,10 @@ void main() {
     highW * mix(0.26, 0.34, uNightFactor)
   );
 
-  // Soft storybook contrast & natural pigment saturation (never neon/plastic!)
-  mapped = mix(mapped, mapped * mapped * (3.0 - 2.0 * mapped), mix(0.11, 0.16, uNightFactor));
+  // Soft storybook contrast & rich natural pigment saturation (never neon/plastic!)
+  mapped = mix(mapped, mapped * mapped * (3.0 - 2.0 * mapped), mix(0.10, 0.14, uNightFactor));
   float sat = dot(mapped, vec3(0.2126, 0.7152, 0.0722));
-  mapped = mix(vec3(sat), mapped, mix(0.96, 0.94, uNightFactor));
+  mapped = mix(vec3(sat), mapped, mix(1.04, 0.98, uNightFactor));
 
   // Gentle parchment/storybook edge vignette framing the diorama clearing
   float vig = smoothstep(1.16, 0.36, length(centered * vec2(1.14, 1.04)));
@@ -398,11 +435,12 @@ void main() {
   // Encode Linear HDR -> sRGB
   vec3 srgb = linearToSRGB(clamp(mapped, 0.0, 1.0));
 
-  // Restore unmistakable cold-press watercolor paper tooth & subtle warm cotton dimples
+  // Restore unmistakable cold-press watercolor paper tooth & pigment granulation in midtones
   // AFTER TAA, AO blur, and tone mapping so nothing can ever smooth it away!
-  float tooth = coldPressTooth(gl_FragCoord.xy);
-  float toothAmp = mix(0.061, 0.055, uNightFactor);
-  vec3 paperDimple = mix(vec3(1.0), vec3(0.96, 0.93, 0.88), clamp(-tooth * 1.55, 0.0, 1.0) * (1.0 - uNightFactor));
+  float tooth = tCenter;
+  float midGran = smoothstep(0.08, 0.42, mLuma) * (1.0 - smoothstep(0.76, 0.97, mLuma));
+  float toothAmp = mix(0.068 + midGran * 0.038, 0.060 + midGran * 0.025, uNightFactor);
+  vec3 paperDimple = mix(vec3(1.0), vec3(0.94, 0.91, 0.85), clamp(-tooth * 1.65, 0.0, 1.0) * (1.0 - uNightFactor));
   srgb = srgb * paperDimple * (1.0 + tooth * toothAmp);
 
   // Tiny triangular dither prevents 8-bit OLED banding on soft washes
@@ -631,6 +669,21 @@ export class PostProcessPipeline {
     this.hasPrevVP = false;
   }
 
+  public readonly lastPassStats = {
+    enabled: false,
+    sceneMs: 0,
+    sceneCalls: 0,
+    sceneTriangles: 0,
+    ssaoMs: 0,
+    bloomMs: 0,
+    motionMs: 0,
+    taaMs: 0,
+    compositeMs: 0,
+    motionSkipped: false,
+  };
+  private motionSkippedCount = 0;
+  private totalFramesCount = 0;
+
   public resetHistory(): void {
     this.hasHistory = false;
     this.hasPrevVP = false;
@@ -666,10 +719,19 @@ export class PostProcessPipeline {
     camera.projectionMatrix.elements[8] += (jx * 2.0) / this.width;
     camera.projectionMatrix.elements[9] += (jy * 2.0) / this.height;
 
+    const stats = this.lastPassStats;
+    const t0 = stats.enabled ? performance.now() : 0;
+
     // 1. Render main scene into HDR HalfFloat target + DepthTexture
     this.renderer.setRenderTarget(this.sceneRT);
     this.renderer.clear();
     this.renderer.render(scene, camera);
+
+    if (stats.enabled) {
+      stats.sceneCalls = this.renderer.info.render.calls;
+      stats.sceneTriangles = this.renderer.info.render.triangles;
+    }
+    const t1 = stats.enabled ? performance.now() : 0;
 
     // Restore unjittered projection matrix immediately so raycasting stays exact
     camera.projectionMatrix.elements[8] = origM8;
@@ -693,6 +755,7 @@ export class PostProcessPipeline {
       this.blurMat.uniforms.uDirection.value.set(0.6, 0.6);
       this.renderPass(this.blurMat, this.aoBlurRT);
     }
+    const t2 = stats.enabled ? performance.now() : 0;
 
     // 3. Multi-level HDR Bloom pyramid (tight soft-knee hugs only flames & lantern glass)
     this.bloomBrightMat.uniforms.uThreshold.value = THREE.MathUtils.lerp(1.08, 1.00, nightFactor);
@@ -712,15 +775,31 @@ export class PostProcessPipeline {
       this.renderPass(this.blurMat, rtB);
       prevTex = rtB.texture;
     }
+    const t3 = stats.enabled ? performance.now() : 0;
 
-    // 4. Velocity-based Motion Blur (desktop only; saves a full-res HDR pass on mobile)
+    // 4. Velocity-based Motion Blur (desktop only; skip when camera is stationary)
+    this.totalFramesCount++;
     let taaInputTex: THREE.Texture = this.sceneRT.texture;
+    let cameraMoved = false;
     if (!this.isMobile) {
-      this.motionBlurMat.uniforms.uInvCurrVP.value = this.invCurrVP;
-      this.motionBlurMat.uniforms.uPrevVP.value = this.prevVP;
-      this.renderPass(this.motionBlurMat, this.motionRT);
-      taaInputTex = this.motionRT.texture;
+      const ce = this.currVP.elements;
+      const pe = this.prevVP.elements;
+      for (let i = 0; i < 16; i++) {
+        if (Math.abs(ce[i] - pe[i]) > 1e-4) {
+          cameraMoved = true;
+          break;
+        }
+      }
+      if (cameraMoved) {
+        this.motionBlurMat.uniforms.uInvCurrVP.value = this.invCurrVP;
+        this.motionBlurMat.uniforms.uPrevVP.value = this.prevVP;
+        this.renderPass(this.motionBlurMat, this.motionRT);
+        taaInputTex = this.motionRT.texture;
+      } else {
+        this.motionSkippedCount++;
+      }
     }
+    const t4 = stats.enabled ? performance.now() : 0;
 
     // 5. Temporal Anti-Aliasing (ping-pong history)
     const readIdx = this.taaIndex;
@@ -733,6 +812,7 @@ export class PostProcessPipeline {
     this.renderPass(this.taaMat, this.taaRTs[writeIdx]);
     this.taaIndex = writeIdx;
     this.hasHistory = true;
+    const t5 = stats.enabled ? performance.now() : 0;
 
     // 6. Final Watercolor-Cinematic Composite -> Screen
     this.compositeMat.uniforms.uScene.value = this.taaRTs[writeIdx].texture;
@@ -743,6 +823,17 @@ export class PostProcessPipeline {
     this.compositeMat.uniforms.uAoStrength.value = THREE.MathUtils.lerp(0.62, 0.48, nightFactor);
     this.compositeMat.uniforms.uTime.value = time;
     this.renderPass(this.compositeMat, null);
+    const t6 = stats.enabled ? performance.now() : 0;
+
+    if (stats.enabled) {
+      stats.sceneMs = t1 - t0;
+      stats.ssaoMs = t2 - t1;
+      stats.bloomMs = t3 - t2;
+      stats.motionMs = t4 - t3;
+      stats.taaMs = t5 - t4;
+      stats.compositeMs = t6 - t5;
+      stats.motionSkipped = !cameraMoved && !this.isMobile;
+    }
 
     // Advance previous matrix for next frame
     this.prevVP.copy(this.currVP);

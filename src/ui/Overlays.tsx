@@ -33,57 +33,6 @@ export interface OverlaysProps {
   onTogglePact?: (pactId: PactId) => void;
 }
 
-/** Delicate Beatrix Potter hand-inked botanical divider rule */
-const StationeryFlourish: React.FC<{ width?: number; opacity?: number }> = ({
-  width = 164,
-  opacity = 0.42,
-}) => (
-  <svg
-    aria-hidden="true"
-    width={width}
-    height="14"
-    viewBox="0 0 164 14"
-    fill="none"
-    style={{
-      display: 'block',
-      margin: '0 auto',
-      opacity,
-      filter: 'url(#hl-ink-wobble)',
-    }}
-  >
-    <path
-      d="M4 7 C28 6.4, 52 7.4, 72 7"
-      stroke="#4b3425"
-      strokeWidth="1"
-      strokeLinecap="round"
-    />
-    <path
-      d="M92 7 C112 6.6, 136 7.5, 160 7"
-      stroke="#4b3425"
-      strokeWidth="1"
-      strokeLinecap="round"
-    />
-    <path
-      d="M82 2.2 C85.2 4.8, 85.2 9.2, 82 11.8 C78.8 9.2, 78.8 4.8, 82 2.2 Z"
-      stroke="#4b3425"
-      strokeWidth="1"
-      fill="rgba(134, 166, 118, 0.28)"
-    />
-    <path
-      d="M75.5 7 C77.5 4.8, 79 5.5, 80.2 7"
-      stroke="#4b3425"
-      strokeWidth="0.9"
-      strokeLinecap="round"
-    />
-    <path
-      d="M88.5 7 C86.5 4.8, 85 5.5, 83.8 7"
-      stroke="#4b3425"
-      strokeWidth="0.9"
-      strokeLinecap="round"
-    />
-  </svg>
-);
-
 function useModalFocusTrap(active: boolean, containerRef: React.RefObject<HTMLDivElement | null>): void {
   useEffect(() => {
     if (!active) return;
@@ -320,7 +269,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
                     ? ` and ${snapshot.activePacts.length} challenge${snapshot.activePacts.length === 1 ? '' : 's'}`
                     : ''
                 }`}
-                className="storybook-btn storybook-btn--bell hl-play-btn hl-overlay-btn hl-title-play-btn"
+                className="storybook-btn storybook-btn--bell hl-overlay-btn hl-title-play-btn"
               >
                 {snapshot.activePacts.length > 0
                   ? `Start · +${snapshot.activePacts.length} Challenge${snapshot.activePacts.length === 1 ? '' : 's'}`
@@ -345,7 +294,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
             <span className="hl-title-rule is-right" />
           </div>
           <h1 className="hl-title-wordmark">
-            <span className="hl-title-wordmark-the">THE</span> UNFADED WOOD
+            <span className="hl-title-wordmark-the">The</span>{' '}Unfaded Wood
           </h1>
           <p className="hl-title-tagline">
             Light the lanterns. Hold the night.
@@ -360,7 +309,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
               data-primary-action="true"
               onClick={() => (hasWon ? setTitleStep('charter') : onStartGame())}
               aria-label="Play The Unfaded Wood"
-              className="storybook-btn storybook-btn--bell hl-play-btn hl-overlay-btn hl-title-play-btn"
+              className="storybook-btn storybook-btn--bell hl-overlay-btn hl-title-play-btn"
             >
               Play
             </button>
@@ -440,7 +389,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
                 Morning of Day {nextDay}
               </h2>
             </div>
-            <StationeryFlourish width={180} opacity={0.4} />
+            <span className="hl-page-flourish" aria-hidden="true" />
           </div>
 
           {report ? (
@@ -731,9 +680,9 @@ export const Overlays: React.FC<OverlaysProps> = ({
             <span
               style={{
                 fontFamily: 'var(--font-display)',
-                fontSize: 10.5,
+                fontSize: 12,
                 fontWeight: 700,
-                letterSpacing: '0.12em',
+                letterSpacing: '0.1em',
                 textTransform: 'uppercase',
                 padding: '2px 8px',
                 borderTop: '1px solid rgba(73, 114, 101, 0.45)',
@@ -760,7 +709,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
             <p style={{ fontFamily: 'var(--font-hand)', fontSize: 19, color: '#578275', lineHeight: 1.2, margin: 0 }}>
               {victoryMeta.subtitle}
             </p>
-            <StationeryFlourish width={168} opacity={0.44} />
+            <span className="hl-page-flourish" aria-hidden="true" />
 
             <div style={{ width: '100%', textAlign: 'left', marginTop: 2 }}>
               <div className="hl-ledger-row">
@@ -902,7 +851,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
           >
             The Hearth Flickered Out
           </h2>
-          <StationeryFlourish width={156} opacity={0.34} />
+          <span className="hl-page-flourish" aria-hidden="true" />
 
           <div style={{ width: '100%', textAlign: 'left' }}>
             <div className="hl-ledger-row">

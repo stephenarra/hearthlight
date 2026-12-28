@@ -93,51 +93,60 @@ export function recomputeNetwork(
     }
   }
 
-  // 2. Build relay adjacency within tetherRange (with float epsilon).
-  const adj = new Map<string, TileNode[]>();
-  for (const node of relayNodes) {
-    adj.set(tileKey(node.gridPos.x, node.gridPos.y), []);
+  // 2. Build relay adjacency within tetherRange (integer-indexed, squared-dist filter).
+  const relayCount = relayNodes.length;
+  const adj: number[][] = new Array(relayCount);
+  const relayIdxByCell = new Int16Array(GRID_SIZE * GRID_SIZE);
+  relayIdxByCell.fill(-1);
+  for (let i = 0; i < relayCount; i++) {
+    adj[i] = [];
+    const p = relayNodes[i].gridPos;
+    relayIdxByCell[p.y * GRID_SIZE + p.x] = i;
   }
   const maxTetherDist = tetherRange + TETHER_EPS;
-  for (let i = 0; i < relayNodes.length; i++) {
-    const a = relayNodes[i];
-    const keyA = tileKey(a.gridPos.x, a.gridPos.y);
-    for (let j = i + 1; j < relayNodes.length; j++) {
-      const b = relayNodes[j];
-      if (gridDist(a.gridPos, b.gridPos) <= maxTetherDist) {
-        const keyB = tileKey(b.gridPos.x, b.gridPos.y);
-        adj.get(keyA)!.push(b);
-        adj.get(keyB)!.push(a);
+  const maxTetherDistSq = maxTetherDist * maxTetherDist;
+  for (let i = 0; i < relayCount; i++) {
+    const ap = relayNodes[i].gridPos;
+    for (let j = i + 1; j < relayCount; j++) {
+      const bp = relayNodes[j].gridPos;
+      const dx = ap.x - bp.x;
+      const dy = ap.y - bp.y;
+      if (dx * dx + dy * dy <= maxTetherDistSq) {
+        adj[i].push(j);
+        adj[j].push(i);
       }
     }
   }
 
-  // 3. BFS starting from HEARTH_POS.
+  // 3. BFS starting from HEARTH_POS using index cursor (no shift, no string keys).
   const connectedNodes: GridPos[] = [];
   const connectedRelayTiles: TileNode[] = [];
-  const visited = new Set<string>();
+  const connectedRelayIndices: number[] = [];
+  const visited = new Uint8Array(relayCount);
 
-  const hearthTile = isInBounds(HEARTH_POS.x, HEARTH_POS.y)
-    ? grid[HEARTH_POS.y][HEARTH_POS.x]
-    : null;
+  const hearthIdx = isInBounds(HEARTH_POS.x, HEARTH_POS.y)
+    ? relayIdxByCell[HEARTH_POS.y * GRID_SIZE + HEARTH_POS.x]
+    : -1;
 
-  if (hearthTile && isLightSourceNode(hearthTile)) {
-    const startKey = tileKey(hearthTile.gridPos.x, hearthTile.gridPos.y);
-    visited.add(startKey);
-    const queue: TileNode[] = [hearthTile];
+  if (hearthIdx !== -1) {
+    visited[hearthIdx] = 1;
+    const queue: number[] = [hearthIdx];
+    let head = 0;
 
-    while (queue.length > 0) {
-      const cur = queue.shift()!;
+    while (head < queue.length) {
+      const curIdx = queue[head++];
+      const cur = relayNodes[curIdx];
       cur.isConnectedToHearth = true;
       connectedRelayTiles.push(cur);
+      connectedRelayIndices.push(curIdx);
       connectedNodes.push({ x: cur.gridPos.x, y: cur.gridPos.y });
 
-      const neighbors = adj.get(tileKey(cur.gridPos.x, cur.gridPos.y)) ?? [];
-      for (const next of neighbors) {
-        const nextKey = tileKey(next.gridPos.x, next.gridPos.y);
-        if (!visited.has(nextKey)) {
-          visited.add(nextKey);
-          queue.push(next);
+      const neighbors = adj[curIdx];
+      for (let ni = 0; ni < neighbors.length; ni++) {
+        const nextIdx = neighbors[ni];
+        if (!visited[nextIdx]) {
+          visited[nextIdx] = 1;
+          queue.push(nextIdx);
         }
       }
     }
@@ -145,12 +154,14 @@ export function recomputeNetwork(
 
   // 4. Populate tetheredNeighbors and active tether edge map between connected relays.
   const activeEdges = new Map<string, { from: GridPos; to: GridPos }>();
-  for (let i = 0; i < connectedRelayTiles.length; i++) {
-    const a = connectedRelayTiles[i];
-    const neighbors = adj.get(tileKey(a.gridPos.x, a.gridPos.y)) ?? [];
-    for (const b of neighbors) {
-      const keyB = tileKey(b.gridPos.x, b.gridPos.y);
-      if (!visited.has(keyB)) continue;
+  for (let i = 0; i < connectedRelayIndices.length; i++) {
+    const aIdx = connectedRelayIndices[i];
+    const a = relayNodes[aIdx];
+    const neighbors = adj[aIdx];
+    for (let ni = 0; ni < neighbors.length; ni++) {
+      const bIdx = neighbors[ni];
+      if (!visited[bIdx]) continue;
+      const b = relayNodes[bIdx];
       a.tetheredNeighbors.push({ x: b.gridPos.x, y: b.gridPos.y });
       const id = tetherId(a.gridPos, b.gridPos);
       if (!activeEdges.has(id)) {
@@ -162,17 +173,29 @@ export function recomputeNetwork(
 
   // 5. Mark passive tiles within any connected relay node's light radius as lit.
   //    Relay nodes (hearth/lantern_post) and snuffed lanterns strictly follow BFS connectivity.
+  const connectedCount = connectedRelayTiles.length;
+  const relayX = new Float64Array(connectedCount);
+  const relayY = new Float64Array(connectedCount);
+  const relayRadSq = new Float64Array(connectedCount);
+  for (let i = 0; i < connectedCount; i++) {
+    const relay = connectedRelayTiles[i];
+    relayX[i] = relay.gridPos.x;
+    relayY[i] = relay.gridPos.y;
+    const r = relay.baseLightRadius * lightRadiusMultiplier + TILE_LIGHT_EPS;
+    relayRadSq[i] = r * r;
+  }
+
   for (let y = 0; y < GRID_SIZE; y++) {
+    const row = grid[y];
     for (let x = 0; x < GRID_SIZE; x++) {
-      const tile = grid[y][x];
+      const tile = row[x];
       if (tile.isConnectedToHearth || tile.isSnuffed || tile.tileId === 'lantern_post') {
         continue;
       }
-      for (const relay of connectedRelayTiles) {
-        if (
-          gridDist(tile.gridPos, relay.gridPos) <=
-          relay.baseLightRadius * lightRadiusMultiplier + TILE_LIGHT_EPS
-        ) {
+      for (let i = 0; i < connectedCount; i++) {
+        const dx = x - relayX[i];
+        const dy = y - relayY[i];
+        if (dx * dx + dy * dy <= relayRadSq[i]) {
           tile.isConnectedToHearth = true;
           break;
         }
@@ -445,14 +468,22 @@ export function previewPlacementLinks(
   }
 
   const maxTetherDist = tetherRange + TETHER_EPS;
+  const maxTetherDistSq = maxTetherDist * maxTetherDist;
+  const px = pos.x;
+  const py = pos.y;
   const neighborPositions: GridPos[] = [];
 
   for (let y = 0; y < GRID_SIZE; y++) {
+    const dy = py - y;
+    const dySq = dy * dy;
+    if (dySq > maxTetherDistSq) continue;
+    const row = grid[y];
     for (let x = 0; x < GRID_SIZE; x++) {
-      const tile = grid[y][x];
+      const tile = row[x];
       if (!tile.isConnectedToHearth || !isLightSourceNode(tile)) continue;
-      if (tile.gridPos.x === pos.x && tile.gridPos.y === pos.y) continue;
-      if (gridDist(pos, tile.gridPos) <= maxTetherDist) {
+      if (x === px && y === py) continue;
+      const dx = px - x;
+      if (dx * dx + dySq <= maxTetherDistSq) {
         neighborPositions.push({ x, y });
       }
     }
@@ -460,9 +491,14 @@ export function previewPlacementLinks(
 
   const wouldLightLandmarks: string[] = [];
   if (neighborPositions.length > 0) {
-    for (const lm of landmarks) {
+    const lmRad = LANTERN_LIGHT_RADIUS + LANDMARK_LIGHT_EPS;
+    const lmRadSq = lmRad * lmRad;
+    for (let i = 0; i < landmarks.length; i++) {
+      const lm = landmarks[i];
       if (lm.isLit) continue;
-      if (gridDist(pos, lm.gridPos) <= LANTERN_LIGHT_RADIUS + LANDMARK_LIGHT_EPS) {
+      const dx = px - lm.gridPos.x;
+      const dy = py - lm.gridPos.y;
+      if (dx * dx + dy * dy <= lmRadSq) {
         wouldLightLandmarks.push(lm.name);
       }
     }

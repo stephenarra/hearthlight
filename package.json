@@ -13,7 +13,9 @@
     "balance": "BALANCE=1 vitest run src/game/balance.test.ts",
     "metrics": "METRICS=1 vitest run src/game/designMetrics.test.ts",
     "metrics:strict": "METRICS=1 METRICS_STRICT=1 vitest run src/game/designMetrics.test.ts",
-    "audit": "AUDIT=1 vitest run src/game/layerAudit.test.ts"
+    "audit": "AUDIT=1 vitest run src/game/layerAudit.test.ts",
+    "perf": "PERF=1 vitest run src/game/perf.test.ts",
+    "perf:browser": "node scripts/perf-browser.mjs"
   },
   "dependencies": {
     "react": "^18.3.1",

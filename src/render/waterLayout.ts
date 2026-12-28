@@ -1,18 +1,10 @@
-import { CARDINAL_DIRS, GRID_SIZE, TILE_SIZE, gridToWorld } from '../game/constants';
+import { CARDINAL_DIRS, GRID_SIZE } from '../game/constants';
 import type { GridPos, TileNode } from '../game/types';
 
 export interface CreekPath {
   cells: GridPos[];
   extendStart: boolean;
   extendEnd: boolean;
-}
-
-interface Pond {
-  cells: GridPos[];
-  x: number;
-  z: number;
-  radiusX: number;
-  radiusZ: number;
 }
 
 const key = ({ x, y }: GridPos) => y * GRID_SIZE + x;
@@ -39,7 +31,6 @@ export function traceWaterLayout(grid: TileNode[][]) {
   }
 
   const paths: CreekPath[] = [];
-  const ponds: Pond[] = [];
   const junctions = new Set<GridPos>();
   const unassigned = new Set(cells.values());
   for (const first of unassigned) {
@@ -49,25 +40,6 @@ export function traceWaterLayout(grid: TileNode[][]) {
       for (const next of neighbors.get(cell)!) {
         if (unassigned.delete(next)) component.push(next);
       }
-    }
-
-    const xs = component.map(({ x }) => x);
-    const ys = component.map(({ y }) => y);
-    const minX = Math.min(...xs);
-    const maxX = Math.max(...xs);
-    const minY = Math.min(...ys);
-    const maxY = Math.max(...ys);
-    const width = maxX - minX + 1;
-    const height = maxY - minY + 1;
-    // The compact inland pools occupy filled rectangles of creek tiles.
-    if (width > 1 && height > 1 && width * height === component.length && !component.some(isBorder)) {
-      ponds.push({
-        cells: component,
-        ...gridToWorld((minX + maxX) / 2, (minY + maxY) / 2),
-        radiusX: width * TILE_SIZE * 0.5,
-        radiusZ: height * TILE_SIZE * 0.5,
-      });
-      continue;
     }
 
     const endpoints = component.filter((cell) => neighbors.get(cell)!.length <= 1);
@@ -97,5 +69,5 @@ export function traceWaterLayout(grid: TileNode[][]) {
       start = branch;
     }
   }
-  return { paths, ponds, junctions };
+  return { paths, junctions };
 }
