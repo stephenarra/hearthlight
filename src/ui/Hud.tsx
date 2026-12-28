@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { BOON_SPECS, SEASON_THEMES, SQUAD_SPECS, TILE_SPECS } from '../game/constants';
 import type { BoonId, EnemyKind, HudSnapshot, SeasonTheme, SquadSpecies, SquadState } from '../game/types';
 import { TILE_CARD_COPY, TileCardEffects } from './cardCopy';
@@ -29,6 +29,7 @@ import {
 
 export interface HudProps {
   snapshot: HudSnapshot;
+  boardRef: React.RefObject<HTMLDivElement>;
   isDailyRun?: boolean;
   onSelectCard: (uid: string | null) => void;
   onReroll: () => void;
@@ -717,10 +718,10 @@ const TopRightCluster = React.memo<TopRightProps>(({
                   <div className="hl-folio-controls-title">
                     Controls
                   </div>
-                  <div className="hl-controls-row"><span>Animals</span><span className="hl-kbd">1–4</span></div>
+                  <div className="hl-controls-row"><span>Animals</span><span className="hl-kbd">1–2</span></div>
                   <div className="hl-controls-row"><span>Bell / Power / Slow</span><span className="hl-kbd">Space</span></div>
                   <div className="hl-controls-row"><span>Pause · Mute · Reset View</span><span className="hl-kbd">P · M · R</span></div>
-                  <div className="hl-controls-row"><span>Pan · Zoom</span><span className="hl-kbd">WASD · Scroll</span></div>
+                  <div className="hl-controls-row"><span>Pan · Zoom</span><span className="hl-kbd">Drag / WASD · Scroll</span></div>
                   <div className="hl-controls-row"><span>Cancel</span><span className="hl-kbd">Esc / Right-click</span></div>
                 </div>
               </div>
@@ -741,7 +742,7 @@ const TopRightCluster = React.memo<TopRightProps>(({
                 setShowForecastInfo((v) => !v);
               }}
               aria-expanded={showForecastInfo}
-              aria-label={`Incoming Dusk wave forecast. ${waveFlavorText}`}
+              aria-label={`Incoming Dusk wave: ${incomingCounts.weasel} Weasels, ${incomingCounts.stoat} Stoats, ${incomingCounts.crow} Crows${incomingCounts.stoat_boss + incomingCounts.briarback_boss > 0 ? `, ${incomingCounts.stoat_boss + incomingCounts.briarback_boss} bosses` : ''}. ${waveFlavorText}`}
               title={waveFlavorText}
             >
               <span className="hl-hide-mobile" style={{ fontFamily: 'var(--font-hand)', fontSize: 16.5, color: 'var(--ink-soft)' }}>
@@ -778,7 +779,7 @@ const TopRightCluster = React.memo<TopRightProps>(({
               {incomingCounts.crow > 0 && (
                 <span className="hl-scout-chip" title="Crow Flyers — fly to Berry Patches">
                   <CrowIcon size={14} />
-                  <span>{incomingCounts.crow}</span>
+                  <span>{incomingCounts.crow} {incomingCounts.crow === 1 ? 'Crow' : 'Crows'}</span>
                 </span>
               )}
               {incomingCounts.stoat_boss > 0 && (
@@ -806,6 +807,13 @@ const TopRightCluster = React.memo<TopRightProps>(({
                 )}
                 <div style={{ fontSize: 12.5, lineHeight: 1.3, color: 'var(--ink-body)' }}>
                   {waveFlavorText}
+                </div>
+                <div style={{ fontSize: 12.5, lineHeight: 1.35, color: 'var(--ink-body)', marginTop: 6 }}>
+                  Tonight: {incomingCounts.weasel} Weasels, {incomingCounts.stoat} Stoats, {incomingCounts.crow} Crows.
+                  {incomingCounts.stoat_boss + incomingCounts.briarback_boss > 0 && ` Plus ${incomingCounts.stoat_boss + incomingCounts.briarback_boss} ${incomingCounts.stoat_boss + incomingCounts.briarback_boss === 1 ? 'boss' : 'bosses'}.`}
+                </div>
+                <div style={{ fontSize: 12.5, lineHeight: 1.35, color: 'var(--ink-brown)', marginTop: 4 }}>
+                  Both hit ground and air. Use Acorn Towers for ground, Beehives for air.
                 </div>
               </div>
             )}
@@ -976,7 +984,7 @@ const SquadStrip = React.memo<SquadStripProps>(({
   return (
     <div className="hl-dock-left">
       {isDay && selectedSquad && (
-        <div className="parchment-panel hl-interactive hl-day-squad-bar">
+        <div className="parchment-panel hl-interactive hl-day-squad-bar hl-show-mobile">
           <span className="hl-tnum" style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 12.5 }}>
             {selectedSquad.name} Lv.{selectedSquad.level}
           </span>
@@ -1016,138 +1024,155 @@ const SquadStrip = React.memo<SquadStripProps>(({
       )}
       <div className="hl-squad-dock-row">
         <div className="hl-squad-tray-wrap">
-          <div className="hl-squad-tray hl-squad-wash hl-interactive">
+          <div className="hl-squad-tray hl-interactive">
       {squads.map((squad, idx) => {
         const isSelected = squad.id === selectedSquadId;
         const hpPct = Math.max(0, Math.min(100, (squad.hp / Math.max(1, squad.maxHp)) * 100));
         const status = formatSquadStatus(squad);
+        const cardUpgradeCost = squadUpgradeCosts?.[squad.id] ?? upgradeCost;
+        const canUpgrade = berries >= cardUpgradeCost;
         return (
-          <button
+          <div
             key={squad.id}
-            type="button"
-            className={`hl-squad-card hl-interactive${isSelected ? ' is-selected' : ''}${squad.isKnockedOut ? ' is-ko' : ''}`}
-            onClick={(e) => {
-              blurIfPointer(e);
-              onSelectSquad(isSelected ? null : squad.id);
-            }}
-            aria-label={`${squad.name} squad (hotkey ${idx + 1}), level ${squad.level}, ${Math.ceil(squad.hp)} of ${squad.maxHp} HP, ${status.text}`}
-            aria-pressed={isSelected}
-            title={`[${idx + 1}] ${squad.name} (${SQUAD_SPECS[squad.species].role}) — ${SQUAD_SPECS[squad.species].trait}${
-              squad.isKnockedOut
-                ? ' · Resting — wakes at Dawn.'
-                : squad.hp < squad.maxHp
-                  ? ' · Heals at a Campfire or lit Blackberry Bush.'
-                  : ''
-            }`}
+            data-species={squad.species}
+            className={`hl-squad-card hl-squad-card--${squad.species} hl-interactive${isSelected ? ' is-selected' : ''}${squad.isKnockedOut ? ' is-ko' : ''}`}
           >
-            <span className="hl-hotkey-badge" aria-hidden="true">
-              {idx + 1}
-            </span>
-
-            <div
-              className="hl-squad-levels"
-              style={{
-                position: 'absolute',
-                top: -5,
-                right: 4,
-                display: 'flex',
-                gap: 2,
+            <button
+              type="button"
+              className="hl-squad-card-select"
+              onClick={(e) => {
+                blurIfPointer(e);
+                onSelectSquad(isSelected ? null : squad.id);
               }}
-              aria-hidden="true"
+              aria-label={`${squad.name} squad (hotkey ${idx + 1}), level ${squad.level}, ${Math.ceil(squad.hp)} of ${squad.maxHp} HP${isDay ? '' : `, ${status.text}`}`}
+              aria-pressed={isSelected}
+              title={`[${idx + 1}] ${squad.name} (${SQUAD_SPECS[squad.species].role}) — ${SQUAD_SPECS[squad.species].trait}${
+                squad.isKnockedOut
+                  ? ' · Resting — wakes at Dawn.'
+                  : squad.hp < squad.maxHp
+                    ? ' · Heals at a Campfire or lit Blackberry Bush.'
+                    : isDay
+                      ? ' · Click to select & move on the map.'
+                      : ''
+              }`}
             >
-              {Array.from({ length: Math.min(5, squad.level) }).map((_, i) => (
-                <span
-                  key={i}
-                  style={{
-                    width: 5.5,
-                    height: 5.5,
-                    borderRadius: '50%',
-                    background: '#e5a949',
-                    border: '1px solid rgba(92, 54, 18, 0.55)',
-                  }}
+              <div className="hl-squad-top-row" aria-hidden="true">
+                <span className="hl-hotkey-badge">{idx + 1}</span>
+                <div className="hl-squad-levels">
+                  {Array.from({ length: Math.min(5, squad.level) }).map((_, i) => (
+                    <span key={i} className="hl-squad-level-pip" />
+                  ))}
+                </div>
+              </div>
+
+              <div className="hl-squad-portrait-frame">
+                <SquadPortrait
+                  species={squad.species}
+                  knockedOut={squad.isKnockedOut}
+                  active={isSelected}
+                  size={48}
                 />
-              ))}
-            </div>
+              </div>
 
-            <span className="hl-squad-role">
-              {ROLE_TAGS[squad.species]}
-            </span>
-
-            <SquadPortrait
-              species={squad.species}
-              knockedOut={squad.isKnockedOut}
-              active={isSelected}
-              size={44}
-            />
-
-            {/* Mobile-only circular HP ring & ability status dot */}
-            <svg
-              className="hl-squad-mobile-ring"
-              viewBox="0 0 52 52"
-              aria-hidden="true"
-            >
-              <circle
-                cx="26"
-                cy="26"
-                r="23.5"
-                fill="none"
-                stroke="rgba(52, 36, 27, 0.22)"
-                strokeWidth="3.2"
-              />
-              {!squad.isKnockedOut && (
+              {/* Mobile-only circular HP ring & ability status dot */}
+              <svg
+                className="hl-squad-mobile-ring"
+                viewBox="0 0 52 52"
+                aria-hidden="true"
+              >
                 <circle
                   cx="26"
                   cy="26"
                   r="23.5"
                   fill="none"
-                  stroke={
-                    hpPct > 55
-                      ? '#6e8f48'
-                      : hpPct > 28
-                        ? '#e3a13b'
-                        : '#b84244'
-                  }
+                  stroke="rgba(52, 36, 27, 0.22)"
                   strokeWidth="3.2"
-                  strokeLinecap="round"
-                  strokeDasharray={`${2 * Math.PI * 23.5}`}
-                  strokeDashoffset={`${2 * Math.PI * 23.5 * (1 - hpPct / 100)}`}
-                  transform="rotate(-90 26 26)"
                 />
-              )}
-            </svg>
-            <span
-              className="hl-squad-mobile-dot"
-              style={{ background: status.bg }}
-              aria-hidden="true"
-            />
-            {squad.level > 1 && (
-              <span className="hl-squad-mobile-lvl hl-tnum" aria-hidden="true">
-                {squad.level}
-              </span>
-            )}
-
-            <span className="hl-squad-name">
-              {squad.name}
-            </span>
-
-            <div className="hl-squad-meta" style={{ width: '100%', marginTop: 3 }}>
-              <BrushMeter
-                pct={squad.isKnockedOut ? 0 : hpPct}
-                width={66}
-                height={6}
-                color={hpPct > 55 ? '#6e8f48' : hpPct > 28 ? '#df9f42' : '#b84244'}
+                {!squad.isKnockedOut && (
+                  <circle
+                    cx="26"
+                    cy="26"
+                    r="23.5"
+                    fill="none"
+                    stroke={
+                      hpPct > 55
+                        ? '#6e8f48'
+                        : hpPct > 28
+                          ? '#e3a13b'
+                          : '#b84244'
+                    }
+                    strokeWidth="3.2"
+                    strokeLinecap="round"
+                    strokeDasharray={`${2 * Math.PI * 23.5}`}
+                    strokeDashoffset={`${2 * Math.PI * 23.5 * (1 - hpPct / 100)}`}
+                    transform="rotate(-90 26 26)"
+                  />
+                )}
+              </svg>
+              <span
+                className="hl-squad-mobile-dot"
+                style={{ background: status.bg }}
+                aria-hidden="true"
               />
-            </div>
+              {squad.level > 1 && (
+                <span className="hl-squad-mobile-lvl hl-tnum" aria-hidden="true">
+                  {squad.level}
+                </span>
+              )}
 
-            <span
-              className={`hl-squad-status ${status.cls}`}
-              style={{
-                color: status.color,
-              }}
-            >
-              {status.text}
-            </span>
-          </button>
+              <span className="hl-squad-name">
+                {squad.name}
+              </span>
+              <span className="hl-squad-role">
+                {ROLE_TAGS[squad.species]}
+              </span>
+            </button>
+
+            <div className="hl-squad-footer">
+              {isDay ? (
+                <button
+                  type="button"
+                  className={`hl-squad-upgrade-btn hl-tnum${canUpgrade ? ' can-afford' : ''}`}
+                  disabled={!canUpgrade}
+                  onClick={(e) => {
+                    blurIfPointer(e);
+                    onUpgradeSquad(squad.id);
+                  }}
+                  aria-label={`Upgrade ${squad.name} from Lv.${squad.level} for ${cardUpgradeCost} berries`}
+                  title={
+                    canUpgrade
+                      ? `Upgrade ${squad.name} to Lv.${squad.level + 1} (${cardUpgradeCost} berries)`
+                      : `Need ${cardUpgradeCost} berries to upgrade ${squad.name}`
+                  }
+                >
+                  <span className="hl-squad-upgrade-lvl">Lv.{squad.level}</span>
+                  <span className="hl-squad-upgrade-cost">
+                    <span aria-hidden="true">↑</span>
+                    <BerryIcon size={10} />
+                    <span>{cardUpgradeCost}</span>
+                  </span>
+                </button>
+              ) : (
+                <div className="hl-squad-night-meta">
+                  <div className="hl-squad-meta">
+                    <BrushMeter
+                      pct={squad.isKnockedOut ? 0 : hpPct}
+                      width={74}
+                      height={6}
+                      color={hpPct > 55 ? '#88b35e' : hpPct > 28 ? '#e5a949' : '#d45d5f'}
+                      trackColor="rgba(250, 232, 198, 0.2)"
+                    />
+                  </div>
+                  <span
+                    className={`hl-squad-status ${status.cls}`}
+                    style={{ color: status.color }}
+                  >
+                    {status.text}
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
         );
       })}
           </div>
@@ -1365,6 +1390,7 @@ const BottomCenterDeck = React.memo<BottomCenterProps>(({
             <div className="hl-hand-row">
               <div className="hl-cards-fan">
                 {snapshot.hand.map((card, idx) => {
+                  const tileCopy = TILE_CARD_COPY[card.tileId];
                   const isSelected = card.uid === snapshot.selectedCardUid;
                   const canAfford = snapshot.berries >= card.cost;
                   const disabled =
@@ -1401,7 +1427,11 @@ const BottomCenterDeck = React.memo<BottomCenterProps>(({
                         </span>
                       ) : null}
 
-                      <div className={`hl-card-frame hl-card-frame--${TILE_CARD_COPY[card.tileId].typeClass}`}>
+                      <div className={`hl-card-frame hl-card-frame--${tileCopy.typeClass}`}>
+                        <span className={`hl-tile-badge hl-tile-type--${tileCopy.typeClass}`}>
+                          {tileCopy.typeLabel}
+                        </span>
+
                         <div className="hl-card-art-window">
                           <TileCardArt tileId={card.tileId} size={78} className="hl-card-art-svg" />
                         </div>
@@ -1413,13 +1443,6 @@ const BottomCenterDeck = React.memo<BottomCenterProps>(({
                         <div className="hl-card-text-box">
                           <TileCardEffects tileId={card.tileId} className="hl-tile-desc" />
                         </div>
-
-                        <span className={`hl-tile-type hl-tile-type--${TILE_CARD_COPY[card.tileId].typeClass}`}>
-                          {TILE_CARD_COPY[card.tileId].typeLabel}
-                        </span>
-                        <span className={`hl-tile-mobile-tag hl-tile-mobile-tag--${TILE_CARD_COPY[card.tileId].typeClass}`} aria-hidden="true">
-                          {TILE_CARD_COPY[card.tileId].mobileTag}
-                        </span>
                       </div>
                     </button>
                   );
@@ -1709,7 +1732,7 @@ const BottomCenterDeck = React.memo<BottomCenterProps>(({
 
       {isNight && !selectedSquad && (
         <div className="hl-night-whisper">
-          <span className="hl-only-pointer">Select an animal (1–4) to slow time</span>
+          <span className="hl-only-pointer">Select an animal (1–2) to slow time</span>
           <span className="hl-only-touch">Tap an animal to slow time</span>
         </div>
       )}
@@ -1717,185 +1740,288 @@ const BottomCenterDeck = React.memo<BottomCenterProps>(({
   );
 });
 
-interface HoverTooltipProps {
-  isDay: boolean;
-  selectedCardUid: string | null;
-  hoveredTile: HudSnapshot['hoveredTile'];
+type PlacementFeedback = { tone: string; label: string; detail?: string };
+
+function getPlacementFeedback(info: NonNullable<HudSnapshot['hoveredTileInfo']>): PlacementFeedback {
+  if (!info.canPlaceSelectedCard) {
+    return { tone: 'is-invalid', label: `✗ ${info.placeReason ?? 'Invalid tile'}` };
+  }
+
+  const links = info.wouldLightLandmarks ?? [];
+  const lightDetail = links.length
+    ? `✦ Lights ${links[0]}${links.length > 1 ? ` +${links.length - 1}` : ''}`
+    : undefined;
+  const detail = [lightDetail, info.synergies?.[0]?.label].filter(Boolean).join(' · ') || undefined;
+  return {
+    tone: info.willAutoBridge ? 'is-bridge' : 'is-valid',
+    label: info.placeReason ?? '✓ Good spot!',
+    detail,
+  };
+}
+
+function positionPlacementTag(tag: HTMLDivElement, x: number, y: number): void {
+  const margin = 12;
+  const gap = 12;
+  const width = tag.offsetWidth;
+  const height = tag.offsetHeight;
+  const right = x + gap + width <= window.innerWidth - margin;
+  const above = y - height - gap >= margin;
+  const left = Math.max(margin, Math.min(right ? x + gap : x - width - gap, window.innerWidth - width - margin));
+  const top = Math.max(margin, Math.min(above ? y - height - gap : y + gap, window.innerHeight - height - margin));
+  tag.style.transform = `translate3d(${left}px, ${top}px, 0)`;
+  tag.classList.add('is-visible');
+}
+
+const CursorPlacementTag: React.FC<{
+  boardRef: HudProps['boardRef'];
+  feedback: PlacementFeedback | null;
+}> = ({ boardRef, feedback }) => {
+  const tagRef = useRef<HTMLDivElement>(null);
+  const pointerRef = useRef<{ x: number; y: number } | null>(null);
+
+  useLayoutEffect(() => {
+    const board = boardRef.current;
+    if (!board) return;
+    const clear = () => {
+      pointerRef.current = null;
+      tagRef.current?.classList.remove('is-visible');
+    };
+    const move = (event: PointerEvent) => {
+      if (event.pointerType === 'touch' || event.buttons !== 0) {
+        clear();
+        return;
+      }
+      const { clientX: x, clientY: y } = event;
+      pointerRef.current = { x, y };
+      if (tagRef.current) positionPlacementTag(tagRef.current, x, y);
+    };
+    const down = (event: PointerEvent) => {
+      if (event.pointerType === 'touch' || event.button !== 0) clear();
+    };
+    board.addEventListener('pointermove', move, { passive: true });
+    board.addEventListener('pointerleave', clear);
+    board.addEventListener('pointerdown', down);
+    board.addEventListener('pointercancel', clear);
+    window.addEventListener('blur', clear);
+    return () => {
+      board.removeEventListener('pointermove', move);
+      board.removeEventListener('pointerleave', clear);
+      board.removeEventListener('pointerdown', down);
+      board.removeEventListener('pointercancel', clear);
+      window.removeEventListener('blur', clear);
+    };
+  }, [boardRef]);
+
+  useLayoutEffect(() => {
+    const pointer = pointerRef.current;
+    if (tagRef.current && pointer) positionPlacementTag(tagRef.current, pointer.x, pointer.y);
+  }, [feedback]);
+
+  if (!feedback) return null;
+  return (
+    <div ref={tagRef} className={`hl-cursor-tag ${feedback.tone}`} aria-hidden="true">
+      <span>{feedback.label}</span>
+      {feedback.detail && <span className="hl-cursor-tag-link">{feedback.detail}</span>}
+    </div>
+  );
+};
+
+interface FieldNoteProps {
+  selectedSquad: SquadState | null;
+  isArmedAbility: boolean;
+  hasHealingCreek: boolean;
+  placement: PlacementFeedback | null;
   hoveredTileInfo: HudSnapshot['hoveredTileInfo'];
   hoveredLandmark: HudSnapshot['landmarks'][number] | null;
   onDismissHover?: () => void;
 }
 
-const HoverTooltip = React.memo<HoverTooltipProps>(({
-  isDay,
-  selectedCardUid,
-  hoveredTile,
+const FieldNote = React.memo<FieldNoteProps>(({
+  selectedSquad,
+  isArmedAbility,
+  hasHealingCreek,
+  placement,
   hoveredTileInfo,
   hoveredLandmark,
   onDismissHover,
 }) => (
-    <div className="hl-dock-right">
-      {hoveredTileInfo && hoveredTile && (() => {
-        const info = hoveredTileInfo;
-        const tileName = TILE_SPECS[info.tileId]?.name ?? info.tileId;
-        const statusLabel = info.isSnuffed
-          ? 'SNUFFED'
-          : info.isConnected
-            ? 'LIT'
-            : 'UNLIT';
-        const statusBg = info.isSnuffed
-          ? '#D96B2E'
-          : info.isConnected
-            ? '#E8A838'
-            : '#9B8A76';
-        const showHp = info.maxHp > 0 && info.maxHp < 900;
-        const hpPct = showHp ? Math.max(0, Math.min(100, (info.hp / info.maxHp) * 100)) : 100;
-        const hasNamedLinks = Boolean(info.wouldLightLandmarks && info.wouldLightLandmarks.length > 0);
-        const visibleSynergies = info.synergies?.filter(
-          (syn) => !(hasNamedLinks && syn.id === 'lantern_chain'),
-        );
+  <div className="hl-dock-right">
+    {!hoveredTileInfo && selectedSquad && (
+      <div className="parchment-panel hl-hover-card hl-squad-field-note">
+        <div className="hl-field-note-heading">
+          <strong>{selectedSquad.name}</strong>
+          <span className="hl-tnum">Lv.{selectedSquad.level} · {SQUAD_SPECS[selectedSquad.species].role}</span>
+        </div>
+        <div className="hl-field-note-trait">{SQUAD_SPECS[selectedSquad.species].trait}</div>
+      </div>
+    )}
 
-        return (
-          <div className="parchment-panel hl-hover-card hl-interactive">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-              <span style={{ fontFamily: 'var(--font-display)', fontSize: 13.5, fontWeight: 800 }}>
-                {tileName}
-              </span>
-              {onDismissHover && (
-                <button
-                  type="button"
-                  className="storybook-btn hl-show-mobile hl-inline-close-btn"
-                  onClick={(e) => {
-                    blurIfPointer(e);
-                    onDismissHover();
-                  }}
-                  aria-label="Dismiss tile details"
-                >
-                  ✕
-                </button>
+    {hoveredTileInfo && (() => {
+      const info = hoveredTileInfo;
+      const tileName = TILE_SPECS[info.tileId]?.name ?? info.tileId;
+      const statusLabel = info.isSnuffed
+        ? 'SNUFFED'
+        : info.isConnected
+          ? 'LIT'
+          : 'UNLIT';
+      const statusBg = info.isSnuffed
+        ? '#D96B2E'
+        : info.isConnected
+          ? '#E8A838'
+          : '#9B8A76';
+      const showHp = info.maxHp > 0 && info.maxHp < 900;
+      const hpPct = showHp ? Math.max(0, Math.min(100, (info.hp / info.maxHp) * 100)) : 100;
+      let squadTileNote: string | null = null;
+      if (selectedSquad) {
+        if (isArmedAbility && selectedSquad.species === 'hare' && info.tileId === 'lantern_post' && info.isSnuffed) {
+          squadTileNote = 'Lantern Dash relights this lantern';
+        } else if (!isArmedAbility && info.tileId === 'cottage') {
+          squadTileNote = `${selectedSquad.name} can’t move onto a cottage`;
+        } else if (info.terrain === 'creek') {
+          const notes: string[] = [];
+          if (info.tileId !== 'bridge') {
+            if (selectedSquad.creekSpeedMultiplier > 1) notes.push(`${selectedSquad.name} swim faster here`);
+            if (selectedSquad.creekSpeedMultiplier < 1) notes.push(`Slows ${selectedSquad.name}`);
+          }
+          if (selectedSquad.species === 'otter' && hasHealingCreek) notes.push('Otters recover HP here at night');
+          squadTileNote = notes.join(' · ') || null;
+        }
+      }
+
+      return (
+        <div className="parchment-panel hl-hover-card">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+            <span style={{ fontFamily: 'var(--font-display)', fontSize: 13.5, fontWeight: 800 }}>
+              {tileName}
+            </span>
+            {onDismissHover && (
+              <button
+                type="button"
+                className="storybook-btn hl-field-note-dismiss hl-inline-close-btn hl-interactive"
+                onClick={(e) => {
+                  blurIfPointer(e);
+                  onDismissHover();
+                }}
+                aria-label="Dismiss tile details"
+              >
+                ✕
+              </button>
+            )}
+          </div>
+
+          {placement && (
+            <div className="hl-field-placement">
+              <div className={`hl-hover-validity ${placement.tone}`}>{placement.label}</div>
+              {placement.detail && (info.wouldLightLandmarks?.length ?? 0) <= 1 && (
+                <span className="hl-synergy-pill">{placement.detail}</span>
               )}
             </div>
+          )}
 
-            {isDay && selectedCardUid && (
-              <div
-                className={`hl-hover-validity${
-                  info.canPlaceSelectedCard
-                    ? info.willAutoBridge
-                      ? ' is-bridge'
-                      : ' is-valid'
-                    : ' is-invalid'
-                }`}
-              >
-                {info.canPlaceSelectedCard
-                  ? info.willAutoBridge
-                    ? 'Builds a Bridge!'
-                    : '✓ Good spot!'
-                  : `✗ ${info.placeReason ?? 'Invalid tile'}`}
-              </div>
-            )}
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: 9, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 9, flexWrap: 'wrap' }}>
+            <span
+              className={`hl-hover-status ${info.isSnuffed ? 'is-snuffed' : info.isConnected ? 'is-lit' : 'is-unlit'}`}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
+                fontFamily: 'var(--font-hand)',
+                fontSize: 15,
+                fontWeight: 700,
+                color: info.isSnuffed ? '#a64a1c' : info.isConnected ? '#9a6418' : '#6c5d50',
+              }}
+            >
               <span
-                className={`hl-hover-status ${info.isSnuffed ? 'is-snuffed' : info.isConnected ? 'is-lit' : 'is-unlit'}`}
+                aria-hidden="true"
                 style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 4,
+                  width: 7,
+                  height: 7,
+                  borderRadius: '50%',
+                  background: statusBg,
+                }}
+              />
+              {statusLabel === 'SNUFFED' ? 'Out' : statusLabel === 'LIT' ? 'Lit' : 'Unlit'}
+            </span>
+            {info.terrain === 'creek' && (
+              <span
+                className="hl-hover-creek"
+                style={{
                   fontFamily: 'var(--font-hand)',
                   fontSize: 15,
                   fontWeight: 700,
-                  color: info.isSnuffed ? '#a64a1c' : info.isConnected ? '#9a6418' : '#6c5d50',
+                  color: '#346978',
                 }}
               >
-                <span
-                  aria-hidden="true"
-                  style={{
-                    width: 7,
-                    height: 7,
-                    borderRadius: '50%',
-                    background: statusBg,
-                  }}
-                />
-                {statusLabel === 'SNUFFED' ? 'Out' : statusLabel === 'LIT' ? 'Lit' : 'Unlit'}
+                · Creek
               </span>
-              {info.terrain === 'creek' && (
-                <span
-                  className="hl-hover-creek"
-                  style={{
-                    fontFamily: 'var(--font-hand)',
-                    fontSize: 15,
-                    fontWeight: 700,
-                    color: '#346978',
-                  }}
-                >
-                  · Creek
-                </span>
-              )}
-            </div>
-
-            {info.landmarkName && (
-              <div className={`hl-hover-landmark${info.landmarkLit ? ' is-lit' : ''}`}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontWeight: 700 }}>
-                    <LandmarkIcon landmarkId={hoveredLandmark?.landmarkId} size={13} />
-                    {info.landmarkName}
-                  </span>
-                  <span
-                    className={`hl-hover-lm-state ${info.landmarkLit ? 'is-active' : 'is-dormant'}`}
-                    style={{
-                      fontFamily: 'var(--font-hand)',
-                      fontSize: 14,
-                      fontWeight: 700,
-                      color: info.landmarkLit ? '#446b24' : '#635147',
-                    }}
-                  >
-                    {info.landmarkLit ? 'Lit' : 'Unlit'}
-                  </span>
-                </div>
-                {hoveredLandmark?.description && (
-                  <div style={{ fontSize: 12.5, opacity: 0.9, marginTop: 2, lineHeight: 1.24 }}>
-                    {hoveredLandmark.description}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {showHp && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 2 }}>
-                <span className="hl-tnum" style={{ fontSize: 12.5, fontWeight: 700, whiteSpace: 'nowrap' }}>HP {Math.ceil(info.hp)}/{info.maxHp}</span>
-                <div style={{ flex: 1 }}>
-                  <BrushMeter
-                    pct={hpPct}
-                    width={110}
-                    height={6}
-                    color={hpPct > 50 ? '#6e8f48' : hpPct > 25 ? '#df9f42' : '#b84244'}
-                  />
-                </div>
-              </div>
-            )}
-
-            {((visibleSynergies && visibleSynergies.length > 0) || hasNamedLinks) && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap', marginTop: 2 }}>
-                {visibleSynergies?.map((syn) => (
-                  <span key={syn.id} className="hl-synergy-pill">
-                    {syn.label}
-                  </span>
-                ))}
-                {info.wouldLightLandmarks?.map((lmName) => (
-                  <span key={lmName} className="hl-synergy-pill is-link">
-                    ✦ Lights: {lmName}
-                  </span>
-                ))}
-              </div>
             )}
           </div>
-        );
-      })()}
-    </div>
-  ));
+
+          {info.landmarkName && (
+            <div className={`hl-hover-landmark${info.landmarkLit ? ' is-lit' : ''}`}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontWeight: 700 }}>
+                  <LandmarkIcon landmarkId={hoveredLandmark?.landmarkId} size={13} />
+                  {info.landmarkName}
+                </span>
+                <span
+                  className={`hl-hover-lm-state ${info.landmarkLit ? 'is-active' : 'is-dormant'}`}
+                  style={{
+                    fontFamily: 'var(--font-hand)',
+                    fontSize: 14,
+                    fontWeight: 700,
+                    color: info.landmarkLit ? '#446b24' : '#635147',
+                  }}
+                >
+                  {info.landmarkLit ? 'Lit' : 'Unlit'}
+                </span>
+              </div>
+              {hoveredLandmark?.description && (
+                <div style={{ fontSize: 12.5, opacity: 0.9, marginTop: 2, lineHeight: 1.24 }}>
+                  {hoveredLandmark.description}
+                </div>
+              )}
+            </div>
+          )}
+
+          {showHp && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 2 }}>
+              <span className="hl-tnum" style={{ fontSize: 12.5, fontWeight: 700, whiteSpace: 'nowrap' }}>HP {Math.ceil(info.hp)}/{info.maxHp}</span>
+              <div style={{ flex: 1 }}>
+                <BrushMeter
+                  pct={hpPct}
+                  width={110}
+                  height={6}
+                  color={hpPct > 50 ? '#6e8f48' : hpPct > 25 ? '#df9f42' : '#b84244'}
+                />
+              </div>
+            </div>
+          )}
+
+          {placement && (info.wouldLightLandmarks?.length ?? 0) > 1 && (
+            <div className="hl-field-links">
+              {info.wouldLightLandmarks?.map((lmName) => (
+                <span key={lmName} className="hl-synergy-pill is-link">
+                  ✦ Lights: {lmName}
+                </span>
+              ))}
+            </div>
+          )}
+
+          {squadTileNote && (
+            <div className="hl-hover-squad-note">
+              {squadTileNote}
+            </div>
+          )}
+        </div>
+      );
+    })()}
+  </div>
+));
 
 export const Hud: React.FC<HudProps> = ({
   snapshot,
+  boardRef,
   isDailyRun,
   onSelectCard,
   onReroll,
@@ -1960,6 +2086,10 @@ export const Hud: React.FC<HudProps> = ({
   if (!isDay && !isNight) {
     return null;
   }
+
+  const placement = isDay && snapshot.selectedCardUid && snapshot.hoveredTileInfo
+    ? getPlacementFeedback(snapshot.hoveredTileInfo)
+    : null;
 
   const slowActive = !snapshot.isPaused && snapshot.isSlowMo;
   const autoSlowMoActive = slowActive && snapshot.selectedSquadId !== null;
@@ -2061,15 +2191,18 @@ export const Hud: React.FC<HudProps> = ({
           onRingDuskBell={onRingDuskBell}
         />
 
-        <HoverTooltip
-          isDay={isDay}
-          selectedCardUid={snapshot.selectedCardUid}
-          hoveredTile={snapshot.hoveredTile}
+        <FieldNote
+          placement={placement}
+          selectedSquad={selectedSquad}
+          isArmedAbility={Boolean(selectedSquad && snapshot.armedAbilitySquadId === selectedSquad.id)}
+          hasHealingCreek={snapshot.activeBoons.includes('river_current')}
           hoveredTileInfo={snapshot.hoveredTileInfo}
           hoveredLandmark={hoveredLandmark}
           onDismissHover={onDismissHover}
         />
       </div>
+
+      <CursorPlacementTag boardRef={boardRef} feedback={placement} />
     </div>
   );
 };

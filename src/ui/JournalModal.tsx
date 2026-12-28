@@ -24,6 +24,7 @@ import {
 
 export interface JournalModalProps {
   isOpen: boolean;
+  focusEnemy?: EnemyKind | null;
   onClose: () => void;
   discoveredIds: string[];
   activeBoons: BoonId[];
@@ -87,7 +88,7 @@ const SYNERGY_ENTRIES = [
     id: 'berry_beehive',
     name: 'Berry Beehive',
     tag: '2× Bees',
-    rule: 'Put a Beehive next to a Berry Patch for twice as many bees.',
+    rule: 'Put a Beehive next to a Berry Patch for two stings. Corners count too!',
     accent: '#C98B2E',
   },
 ];
@@ -102,12 +103,23 @@ function renderEnemyGlyph(kind: EnemyKind, size = 28) {
 
 export const JournalModal: React.FC<JournalModalProps> = ({
   isOpen,
+  focusEnemy = null,
   onClose,
   discoveredIds,
   activeBoons,
 }) => {
   const [tab, setTab] = useState<JournalTab>('squads');
   const dialogRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (isOpen && focusEnemy) setTab('raiders');
+  }, [isOpen, focusEnemy]);
+
+  useEffect(() => {
+    if (!isOpen || !focusEnemy || tab !== 'raiders') return;
+    dialogRef.current?.querySelector(`[data-enemy-kind="${focusEnemy}"]`)
+      ?.scrollIntoView({ block: 'nearest' });
+  }, [isOpen, focusEnemy, tab]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -280,11 +292,12 @@ export const JournalModal: React.FC<JournalModalProps> = ({
               {ENEMY_ORDER.map((kind) => {
                 const spec = ENEMY_SPECS[kind];
                 const isBoss = kind === 'stoat_boss' || kind === 'briarback_boss';
-                const seen = isDiscovered(kind);
+                const seen = isDiscovered(kind) || kind === focusEnemy;
                 return (
                   <article
                     key={kind}
-                    className={`hl-fg-entry${isBoss ? ' is-boss' : ''}${seen ? '' : ' is-unseen'}`}
+                    data-enemy-kind={kind}
+                    className={`hl-fg-entry${kind === focusEnemy ? ' is-forecast-focus' : ''}${isBoss ? ' is-boss' : ''}${seen ? '' : ' is-unseen'}`}
                   >
                     <div className="hl-fg-entry-icon hl-fg-icon-circle">
                       {seen ? (

@@ -17,6 +17,7 @@ import { recomputeWavePreviews } from '../game/waves';
 import type {
   CardTileKind,
   EnemyState,
+  EnemyKind,
   GamePhase,
   GridPos,
   HudSnapshot,
@@ -83,6 +84,7 @@ export interface DioramaSim {
   hand: TileCard[];
   seasonTheme?: SeasonTheme;
   getTetherRange?(): number;
+  getCardPlacement?(pos: GridPos, card: TileCard): ReturnType<typeof canPlaceTile>;
   getPreviewLinks?(
     pos: GridPos,
     tileId: CardTileKind
@@ -129,6 +131,7 @@ export class DioramaEngine {
   private callbacks: {
     onSnapshot: (snap: HudSnapshot) => void;
     onAudioEvent: (ev: SimEvent) => void;
+    onPreviewEnemy: (kind: EnemyKind) => void;
   };
 
   private renderer: THREE.WebGLRenderer;
@@ -185,6 +188,7 @@ export class DioramaEngine {
   private squadSightTarget = new THREE.Vector3();
   private squadSightHits: THREE.Intersection[] = [];
   private nextSquadSightCheck = 0;
+  private hoveredBuilding: GridPos | null = null;
   private pointerNdc = new THREE.Vector2();
   private groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.1);
   private tempBg = new THREE.Color();
@@ -240,6 +244,7 @@ export class DioramaEngine {
     callbacks: {
       onSnapshot: (snap: HudSnapshot) => void;
       onAudioEvent: (ev: SimEvent) => void;
+      onPreviewEnemy: (kind: EnemyKind) => void;
     }
   ) {
     this.container = container;
@@ -620,6 +625,13 @@ export class DioramaEngine {
     const gx = Math.max(0, Math.min(GRID_SIZE - 1, Math.round(x)));
     const gy = Math.max(0, Math.min(GRID_SIZE - 1, Math.round(y)));
     const tile = this.sim.grid[gy][gx];
+    if (tile.tileId === 'bridge') {
+      const center = gridToWorld(gx, gy);
+      const world = gridToWorld(x, y);
+      const rotation = getBridgeRotationY(gx, gy, this.sim.grid);
+      const along = (world.x - center.x) * Math.cos(rotation) - (world.z - center.z) * Math.sin(rotation);
+      return 0.03 + bridgeDeckHeight(along);
+    }
     if (tile.terrain === 'creek') return 0.03;
     const base = Math.max(0.08, tile.elevation || 0.12);
     return tile.tileId === 'cobble_path' ? base + 0.042 : base;
@@ -673,13 +685,13 @@ export class DioramaEngine {
       else restingCritters.push(standing);
       const visualX = squad.pos.x + (standing.x - w.x) / TILE_SIZE;
       const visualY = squad.pos.y + (standing.z - w.z) / TILE_SIZE;
-      const y = bridge ? 0.03 + bridgeDeckHeight(bridge.along) : this.getElevationAtContinuous(visualX, visualY);
+      const y = this.getElevationAtContinuous(visualX, visualY);
       const amount = isNew ? 1 : 1 - Math.exp(-18 * Math.min(dt, 0.1));
       vis.standingOffset.x = THREE.MathUtils.lerp(vis.standingOffset.x, standing.x - w.x, amount);
       vis.standingOffset.y = THREE.MathUtils.lerp(vis.standingOffset.y, standing.z - w.z, amount);
       vis.group.position.set(
         w.x + vis.standingOffset.x,
-        isNew ? y : THREE.MathUtils.lerp(vis.group.position.y, y, amount),
+        bridge ? y : isNew ? y : THREE.MathUtils.lerp(vis.group.position.y, y, amount),
         w.z + vis.standingOffset.y
       );
 
@@ -747,23 +759,24 @@ export class DioramaEngine {
     }
   }
 
+  private collectStructureMeshes(x: number, y: number, meshes: THREE.Mesh[]): void {
+    if (structureClearance(this.sim.grid[y]?.[x]) === 0) return;
+    const prop = this.tileCache.get(`${x},${y}`)?.visual.animRefs.hitGroup;
+    if (!prop) return;
+    prop.updateWorldMatrix(true, true);
+    prop.traverseVisible((object) => {
+      if (!(object instanceof THREE.Mesh) || object.name === 'ink_outline') return;
+      const material = object.material;
+      if (!Array.isArray(material) && material.visible && !material.transparent) meshes.push(object);
+    });
+  }
+
   private isSquadBehindScenery(visual: SquadVisual): boolean {
     const { x, y } = worldToGrid(visual.group.position.x, visual.group.position.z);
     const blockers: THREE.Mesh[] = [];
     for (let gy = Math.max(0, y - 3); gy <= Math.min(GRID_SIZE - 1, y + 3); gy++) {
       for (let gx = Math.max(0, x - 3); gx <= Math.min(GRID_SIZE - 1, x + 3); gx++) {
-        const tile = this.sim.grid[gy][gx];
-        if (structureClearance(tile) === 0) continue;
-        const prop = this.tileCache.get(`${gx},${gy}`)?.visual.animRefs.hitGroup;
-        if (!prop) continue;
-        prop.updateWorldMatrix(true, true);
-        prop.traverseVisible((object) => {
-          if (!(object instanceof THREE.Mesh) || object.name === 'ink_outline') return;
-          const material = object.material;
-          if (!Array.isArray(material) && material.visible && !material.transparent) {
-            blockers.push(object);
-          }
-        });
+        this.collectStructureMeshes(gx, gy, blockers);
       }
     }
     if (blockers.length === 0) return false;
@@ -797,7 +810,10 @@ export class DioramaEngine {
         this.unitGroup.add(vis.group);
       }
       const w = gridToWorld(enemy.pos.x, enemy.pos.y);
-      const y = this.getElevationAtContinuous(enemy.pos.x, enemy.pos.y);
+      const enemyTile = this.sim.grid[Math.max(0, Math.min(GRID_SIZE - 1, Math.round(enemy.pos.y)))][Math.max(0, Math.min(GRID_SIZE - 1, Math.round(enemy.pos.x)))];
+      const y = enemy.isFlying && enemyTile.tileId === 'bridge'
+        ? 0.03
+        : this.getElevationAtContinuous(enemy.pos.x, enemy.pos.y);
       vis.group.position.set(w.x, y, w.z);
       updateEnemyVisual(vis, enemy, time, dt);
     }
@@ -1031,17 +1047,16 @@ export class DioramaEngine {
 
     const selectedCard = this.sim.hand.find((c) => c.uid === this.sim.selectedCardUid) ?? null;
 
+    const hover = this.sim.hoveredTile;
+    const placementCheck = this.sim.phase === 'DAY_PHASE' && selectedCard && hover
+      ? this.sim.getCardPlacement?.(hover, selectedCard) ?? canPlaceTile(this.sim.grid, hover, selectedCard.tileId)
+      : null;
+
     // Live path preview when hovering a valid Cobble Path (or auto-bridge) placement
     let displayWavePlan = this.sim.wavePlan;
-    if (
-      this.sim.phase === 'DAY_PHASE' &&
-      selectedCard?.tileId === 'cobble_path' &&
-      this.sim.hoveredTile
-    ) {
-      const hover = this.sim.hoveredTile;
-      const hoverCheck = canPlaceTile(this.sim.grid, hover, selectedCard.tileId);
-      if (hoverCheck.valid) {
-        const previewKey = `${this.sim.wavePlan.day}|${hover.x},${hover.y}|${hoverCheck.willAutoBridge ? 1 : 0}`;
+    if (selectedCard?.tileId === 'cobble_path' && hover && placementCheck) {
+      if (placementCheck.valid) {
+        const previewKey = `${this.sim.wavePlan.day}|${hover.x},${hover.y}|${placementCheck.willAutoBridge ? 1 : 0}`;
         if (
           this.hoverPreviewSourcePlan !== this.sim.wavePlan ||
           this.hoverPreviewKey !== previewKey ||
@@ -1049,7 +1064,7 @@ export class DioramaEngine {
         ) {
           this.hoverPreviewSourcePlan = this.sim.wavePlan;
           this.hoverPreviewKey = previewKey;
-          const nextTileId: TileNode['tileId'] = hoverCheck.willAutoBridge
+          const nextTileId: TileNode['tileId'] = placementCheck.willAutoBridge
             ? 'bridge'
             : 'cobble_path';
           const previewGrid = this.sim.grid.map((row, y) =>
@@ -1126,17 +1141,16 @@ export class DioramaEngine {
       this.effects.updateValidTilesOverlay([], [], this.sim.grid, this.elapsedTime, false);
     }
 
-    if (this.sim.phase === 'DAY_PHASE' && selectedCard && this.sim.hoveredTile) {
-      const check = canPlaceTile(this.sim.grid, this.sim.hoveredTile, selectedCard.tileId);
+    if (selectedCard && hover && placementCheck) {
       const tetherRange = this.sim.getTetherRange ? this.sim.getTetherRange() : TETHER_RANGE;
-      const previewLinks = this.sim.getPreviewLinks
-        ? this.sim.getPreviewLinks(this.sim.hoveredTile, selectedCard.tileId)
+      const previewLinks = placementCheck.valid
+        ? this.sim.getPreviewLinks?.(hover, selectedCard.tileId)
         : undefined;
       this.effects.updatePlacementPreview(
-        this.sim.hoveredTile,
+        hover,
         selectedCard.tileId,
-        check.valid,
-        Boolean(check.willAutoBridge),
+        placementCheck.valid,
+        Boolean(placementCheck.willAutoBridge),
         this.sim.grid,
         this.elapsedTime,
         tetherRange,
@@ -1155,6 +1169,14 @@ export class DioramaEngine {
       );
     }
 
+    this.effects.updateBuildingHover(
+      hover && !selectedCard && !isArmed && !this.isPanning && !this.isPinching && this.sim.phase !== 'TITLE'
+        ? this.hoveredBuilding ?? hover
+        : null,
+      this.sim.grid,
+      this.sim.landmarks
+    );
+
     this.effects.updateAbilityArc(
       this.sim.phase,
       selectedSquad,
@@ -1163,7 +1185,7 @@ export class DioramaEngine {
       this.elapsedTime,
       isArmed
     );
-    this.effects.updatePostRing(
+    this.effects.updatePatrolRange(
       selectedSquad,
       this.sim.grid,
       Boolean(selectedSquad && !isArmed && this.sim.phase !== 'TITLE'),
@@ -1313,6 +1335,28 @@ export class DioramaEngine {
     return isInBounds(g.x, g.y) ? g : null;
   }
 
+  /** Cast the current pointer ray against nearby props, whose roofs can project over other tiles. */
+  private raycastBuilding(ground: GridPos): GridPos | null {
+    let nearest: GridPos | null = null;
+    let nearestDistance = Infinity;
+    const meshes: THREE.Mesh[] = [];
+    const hits: THREE.Intersection[] = [];
+    for (let y = Math.max(0, ground.y - 3); y <= Math.min(GRID_SIZE - 1, ground.y + 3); y++) {
+      for (let x = Math.max(0, ground.x - 3); x <= Math.min(GRID_SIZE - 1, ground.x + 3); x++) {
+        meshes.length = 0;
+        this.collectStructureMeshes(x, y, meshes);
+        if (meshes.length === 0) continue;
+        hits.length = 0;
+        this.raycaster.intersectObjects(meshes, false, hits);
+        if (hits.length > 0 && hits[0].distance < nearestDistance) {
+          nearest = { x, y };
+          nearestDistance = hits[0].distance;
+        }
+      }
+    }
+    return nearest;
+  }
+
   private raycastSquadHitBox(e: PointerEvent): string | null {
     this.updatePointerNdc(e);
     this.raycaster.setFromCamera(this.pointerNdc, this.camera);
@@ -1350,6 +1394,12 @@ export class DioramaEngine {
     const pts = Array.from(this.activePointers.values());
     if (pts.length < 2) return 0;
     return Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+  }
+
+  private raycastWavePreview(e: PointerEvent): EnemyKind | null {
+    this.updatePointerNdc(e);
+    this.raycaster.setFromCamera(this.pointerNdc, this.camera);
+    return this.effects.hitWavePreview(this.raycaster);
   }
 
   private onPointerMove = (e: PointerEvent): void => {
@@ -1398,6 +1448,17 @@ export class DioramaEngine {
       return;
     }
 
+    // A primary-button drag pans, while a small movement remains a click.
+    if (tracked && e.pointerType !== 'touch' && (e.buttons & 1) && !this.isPanning) {
+      const dx = e.clientX - this.pointerDownPos.x;
+      const dy = e.clientY - this.pointerDownPos.y;
+      this.pointerMovedDist = Math.max(this.pointerMovedDist, Math.hypot(dx, dy));
+      if (this.pointerMovedDist > 5) {
+        this.isPanning = true;
+        this.panPointerId = e.pointerId;
+      }
+    }
+
     if (this.isPanning && (this.panPointerId === null || this.panPointerId === e.pointerId)) {
       const dx = e.clientX - this.panStart.x;
       const dy = e.clientY - this.panStart.y;
@@ -1412,11 +1473,22 @@ export class DioramaEngine {
       this.pointerMovedDist,
       Math.hypot(e.clientX - this.pointerDownPos.x, e.clientY - this.pointerDownPos.y)
     );
+    this.renderer.domElement.style.cursor = this.raycastWavePreview(e) ? 'pointer' : '';
     const tile = this.raycastGridTile(e, offsetY);
+    this.hoveredBuilding = tile && !this.sim.selectedCardUid ? this.raycastBuilding(tile) : null;
     this.sim.setHoveredTile(tile);
   };
 
+  private onPointerLeave = (event: PointerEvent): void => {
+    this.hoveredBuilding = null;
+    if (event.pointerType !== 'touch' && this.sim.hoveredTile) {
+      this.sim.setHoveredTile(null);
+      this.forceSnapshot();
+    }
+  };
+
   private onPointerDown = (e: PointerEvent): void => {
+    this.hoveredBuilding = null;
     this.activePointers.set(e.pointerId, {
       x: e.clientX,
       y: e.clientY,
@@ -1445,6 +1517,16 @@ export class DioramaEngine {
         // ignore capture errors on synthetic events
       }
       return;
+    }
+
+    if (e.button === 0) {
+      this.panStart = { x: e.clientX, y: e.clientY };
+      this.panOrigin.copy(this.camPan);
+      try {
+        this.renderer.domElement.setPointerCapture(e.pointerId);
+      } catch {
+        // ignore capture errors on synthetic events
+      }
     }
 
     if (e.button === 1 || (e.button === 0 && e.shiftKey)) {
@@ -1504,6 +1586,11 @@ export class DioramaEngine {
     }
 
     if (isTouch || e.button === 0) {
+      const previewKind = this.raycastWavePreview(e);
+      if (previewKind) {
+        this.callbacks.onPreviewEnemy(previewKind);
+        return;
+      }
       // In DAY_PHASE with a selected card, prioritize tile placement (using finger offset on touch)
       if (this.sim.phase === 'DAY_PHASE' && this.sim.selectedCardUid) {
         const tile = this.raycastGridTile(e, offsetY);
@@ -1518,7 +1605,7 @@ export class DioramaEngine {
       // Otherwise raycast squad hitBoxes FIRST (with generous coarse-pointer fallback radius)
       const squadId = this.raycastSquadHitBox(e);
       if (squadId) {
-        this.sim.selectSquad(squadId);
+        this.sim.selectSquad(this.sim.selectedSquadId === squadId ? null : squadId);
         this.forceSnapshot();
         return;
       }
@@ -1584,6 +1671,7 @@ export class DioramaEngine {
   private bindEvents(): void {
     const el = this.renderer.domElement;
     el.addEventListener('pointermove', this.onPointerMove);
+    el.addEventListener('pointerleave', this.onPointerLeave);
     el.addEventListener('pointerdown', this.onPointerDown);
     el.addEventListener('pointerup', this.onPointerUp);
     el.addEventListener('pointercancel', this.onPointerCancel);
@@ -1602,6 +1690,7 @@ export class DioramaEngine {
 
     const el = this.renderer.domElement;
     el.removeEventListener('pointermove', this.onPointerMove);
+    el.removeEventListener('pointerleave', this.onPointerLeave);
     el.removeEventListener('pointerdown', this.onPointerDown);
     el.removeEventListener('pointerup', this.onPointerUp);
     el.removeEventListener('pointercancel', this.onPointerCancel);

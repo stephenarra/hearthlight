@@ -495,7 +495,7 @@ function pct(v: number): string {
 
 function formatGroupTable(title: string, rows: GroupSummary[]): string {
   const lines = [`\n=== ${title} ===`];
-  lines.push('Label              | Runs | Win%  | AvgDay | Full4@Day | AvgLit | Wins(I/H/S)');
+  lines.push('Label              | Runs | Win%  | AvgDay | Full2@Day | AvgLit | Wins(I/H/S)');
   lines.push('-------------------+------+-------+--------+-----------+--------+------------');
   for (const r of rows) {
     const label = r.label.padEnd(18);
@@ -513,7 +513,7 @@ function formatGroupTable(title: string, rows: GroupSummary[]): string {
 export function formatBalanceReport(report: BalanceReport): string {
   const header = [
     `Hearthlight Balance Report (${report.totalRuns} headless runs)`,
-    `Overall Win Rate: ${pct(report.overallWinRate)} | Avg End Day: ${report.avgEndDay.toFixed(2)} | Avg Day Full Roster (4/4): ${
+    `Overall Win Rate: ${pct(report.overallWinRate)} | Avg End Day: ${report.avgEndDay.toFixed(2)} | Avg Day Full Roster (2/2): ${
       report.avgFullRosterDay !== null ? report.avgFullRosterDay.toFixed(2) : 'n/a'
     }`,
     `Engagement: Clutch Wins (≤3 HP): ${pct(report.clutchWinRate)} | Near-Miss Losses (Day 7+): ${pct(report.nearMissLossRate)} | Agency Spread: ${pct(report.agencySpread)}`,

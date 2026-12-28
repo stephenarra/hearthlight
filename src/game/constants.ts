@@ -26,8 +26,8 @@ export const LANTERN_LIGHT_RADIUS = 2.5;
 export const BELFRY_LIGHT_RADIUS = 1.0;
 export const BEE_HIVE_LIGHT_RADIUS = 0.8;
 export const BEE_HIVE_RANGE = 2.8;
-export const BEE_HIVE_DAMAGE = 18;
-export const BEE_HIVE_CROW_MULT = 1.5;
+export const BEE_HIVE_DAMAGE = 8;
+export const BEE_HIVE_CROW_MULT = 3;
 export const BEE_HIVE_INTERVAL = 1.15;
 export const BELFRY_RANGE = 2.5;
 export const OAK_RANGE = 3.5;
@@ -40,7 +40,7 @@ export const APIARY_DAMAGE_BONUS = 0.2;
 export const APIARY_SPEED_BONUS = 0.15;
 export const FOG_LIGHT_MULTIPLIER = 0.8;
 
-export const PATROL_LEASH_RADIUS = 2.0;
+export const PATROL_LEASH_RADIUS = 1.4;
 export const COBBLE_PATH_SQUAD_SPEED_MULT = 1.3;
 export const BELFRY_DAMAGE_VALUE = 24;
 export const CREEK_SPLASH_DMG = 22;
@@ -187,7 +187,7 @@ export const TILE_SPECS: Record<TileKind, TileSpec> = {
     id: 'squirrel_belfry',
     name: 'Acorn Tower',
     category: 'tower',
-    shortDesc: 'Shoots ground and air raiders. Needs Light. Extra reach near the Hearth or Hollow Oak.',
+    shortDesc: 'Hits ground and air. Best against ground. Shoots farther near the Hearth or Hollow Oak. Needs Light.',
     maxHp: 50,
     baseLightRadius: BELFRY_LIGHT_RADIUS,
     placeable: true,
@@ -205,7 +205,7 @@ export const TILE_SPECS: Record<TileKind, TileSpec> = {
     id: 'bee_hive',
     name: 'Beehive',
     category: 'tower',
-    shortDesc: 'Stings raiders with extra damage vs. Crows. Needs Light. Place next to a Berry Patch for 2× bees.',
+    shortDesc: 'Hits ground and air. Best against air. Stings twice next to a Berry Patch; corners count. Needs Light.',
     maxHp: 45,
     baseLightRadius: BEE_HIVE_LIGHT_RADIUS,
     placeable: true,
@@ -462,8 +462,8 @@ export const SQUAD_SPECS: Record<SquadSpecies, SquadSpec> = {
     species: 'badger',
     name: 'Badgers',
     role: 'Blocker',
-    hp: 145,
-    damage: 18,
+    hp: 270,
+    damage: 33,
     attackInterval: 0.9,
     moveSpeed: 1.25,
     creekSpeedMultiplier: 0.75,
@@ -479,8 +479,8 @@ export const SQUAD_SPECS: Record<SquadSpecies, SquadSpec> = {
     species: 'hare',
     name: 'Hares',
     role: 'Fast Runner',
-    hp: 120,
-    damage: 16,
+    hp: 225,
+    damage: 29,
     attackInterval: 0.82,
     moveSpeed: 2.35,
     creekSpeedMultiplier: 0.95,
@@ -496,15 +496,15 @@ export const SQUAD_SPECS: Record<SquadSpecies, SquadSpec> = {
     species: 'otter',
     name: 'Otters',
     role: 'Swimmer',
-    hp: 95,
-    damage: 16,
+    hp: 180,
+    damage: 29,
     attackInterval: 0.88,
     moveSpeed: 1.7,
     creekSpeedMultiplier: 1.5,
     range: 0.9,
     personalLightRadius: 0,
     critterCount: 3,
-    trait: 'Swims fast & splashes foes into creeks',
+    trait: 'Swims fast & splashes raiders into creeks',
     abilityName: 'Splash Jump',
     abilityDesc: 'Jump in for big dmg & push raiders back.',
     abilityCooldown: 14,
@@ -513,8 +513,8 @@ export const SQUAD_SPECS: Record<SquadSpecies, SquadSpec> = {
     species: 'squirrel',
     name: 'Squirrels',
     role: 'Archer',
-    hp: 78,
-    damage: 13,
+    hp: 145,
+    damage: 24,
     attackInterval: 1.12,
     moveSpeed: 1.55,
     creekSpeedMultiplier: 0.85,

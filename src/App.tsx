@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AudioEngine } from './game/audio';
 import { getDailySeed } from './game/constants';
 import { GameSim } from './game/sim';
-import type { BoonId, CharterId, GamePhase, HudSnapshot, PactId, SeasonTheme, SquadSpecies } from './game/types';
+import type { BoonId, CharterId, EnemyKind, GamePhase, HudSnapshot, PactId, SeasonTheme, SquadSpecies } from './game/types';
 import { DioramaEngine } from './render/DioramaEngine';
 import { Hud } from './ui/Hud';
 import { JournalModal } from './ui/JournalModal';
@@ -137,6 +137,7 @@ export function App() {
   const [bestStats, setBestStats] = useState<BestStats>(() => loadBestStats());
   const [liveMessage, setLiveMessage] = useState<string>('');
   const [journalOpen, setJournalOpen] = useState<boolean>(false);
+  const [journalEnemy, setJournalEnemy] = useState<EnemyKind | null>(null);
   const [hasTabbed, setHasTabbed] = useState(false);
   const [isDailyRun, setIsDailyRun] = useState<boolean>(false);
   const [persistedDiscovered, setPersistedDiscovered] = useState<string[]>(() => loadDiscoveredIds());
@@ -165,6 +166,11 @@ export function App() {
     const engine = new DioramaEngine(container, sim, {
       onSnapshot: (snap) => setSnapshot(snap),
       onAudioEvent: (ev) => audio.playEvent(ev),
+      onPreviewEnemy: (kind) => {
+        audio.playUi('click');
+        setJournalEnemy(kind);
+        setJournalOpen(true);
+      },
     });
     engineRef.current = engine;
     setSnapshot(sim.getSnapshot());
@@ -213,6 +219,7 @@ export function App() {
 
       if (key === 'j' && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault();
+        if (!journalOpenRef.current) setJournalEnemy(null);
         setJournalOpen((open) => !open);
         return;
       }
@@ -454,6 +461,7 @@ export function App() {
   );
 
   const handleOpenJournal = useCallback(() => {
+    setJournalEnemy(null);
     audioRef.current?.playUi('click');
     setJournalOpen(true);
   }, []);
@@ -754,6 +762,7 @@ export function App() {
         <>
           <Hud
             snapshot={snapshot}
+            boardRef={containerRef}
             isDailyRun={isDailyRun}
             onSelectCard={handleSelectCard}
             onReroll={handleReroll}
@@ -787,6 +796,7 @@ export function App() {
           />
           <JournalModal
             isOpen={journalOpen}
+            focusEnemy={journalEnemy}
             onClose={handleCloseJournal}
             discoveredIds={mergedDiscoveredIds}
             activeBoons={snapshot.activeBoons}
