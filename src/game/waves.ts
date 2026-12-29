@@ -1,4 +1,5 @@
-import { GRID_SIZE, HEARTH_POS } from './constants';
+import { ENEMY_SPECS, GRID_SIZE, SHORT_CAMPAIGN_NIGHTS, sameTile } from './constants';
+import { findHearthPos } from './network';
 import { createRng } from './mapGen';
 import {
   findNearestBerryOrEconomy,
@@ -11,10 +12,12 @@ import type {
   GridPos,
   LandmarkNode,
   NightWeather,
+  RunModifierId,
   SpawnGroupPlan,
   TileNode,
   WaveArchetype,
   WavePlan,
+  WaveObjective,
 } from './types';
 
 interface DayWaveSpec {
@@ -134,6 +137,71 @@ function countNearbyCreekTiles(edge: EdgeSide, grid: TileNode[][]): number {
     }
   }
   return score;
+}
+
+export interface MapSpawnGate {
+  edge: EdgeSide;
+  spawnTile: GridPos;
+}
+
+function edgeCliffCount(edge: EdgeSide, grid: TileNode[][]): number {
+  let count = 0;
+  for (let depth = 1; depth <= 2; depth++) {
+    for (let i = 1; i < GRID_SIZE - 1; i++) {
+      let x = i;
+      let y = depth;
+      if (edge === 'south') { x = i; y = GRID_SIZE - 1 - depth; }
+      else if (edge === 'west') { x = depth; y = i; }
+      else if (edge === 'east') { x = GRID_SIZE - 1 - depth; y = i; }
+      if (grid[y]?.[x]?.isCliff) count += 1;
+    }
+  }
+  return count;
+}
+
+function edgeBridgeSpawn(edge: EdgeSide, grid: TileNode[][]): GridPos | null {
+  let best: GridPos | null = null;
+  let bestDist = Infinity;
+  for (let y = 0; y < GRID_SIZE; y++) {
+    for (let x = 0; x < GRID_SIZE; x++) {
+      if (grid[y][x].tileId !== 'bridge') continue;
+      const cand =
+        edge === 'north' ? { x, y: 0 } :
+        edge === 'south' ? { x, y: GRID_SIZE - 1 } :
+        edge === 'west' ? { x: 0, y } :
+        { x: GRID_SIZE - 1, y };
+      const t = grid[cand.y][cand.x];
+      if (t.terrain === 'creek' || t.landmarkId) continue;
+      const d = Math.abs(x - cand.x) + Math.abs(y - cand.y);
+      if (d <= 3 && d < bestDist) {
+        bestDist = d;
+        best = cand;
+      }
+    }
+  }
+  return best;
+}
+
+/**
+ * Returns the 2 permanent, clearly marked raider entry gates for a run's map.
+ * Prefers open edges aligned with bridges and avoids cliff-backed scenic sides.
+ */
+export function getMapSpawnGates(grid: TileNode[][], seed: number): MapSpawnGate[] {
+  const rng = createRng((seed ^ 0x47a7e51d) >>> 0);
+  const shuffled = shuffleEdges(rng);
+  const scored = shuffled.map((edge, order) => {
+    const bridgePos = edgeBridgeSpawn(edge, grid);
+    const cliffs = edgeCliffCount(edge, grid);
+    const score = (bridgePos ? 6 : 0) + countNearbyCreekTiles(edge, grid) * 0.1 - cliffs * 2.5;
+    return {
+      edge,
+      spawnTile: bridgePos ?? getEdgeSpawnTile(edge, grid, rng),
+      score,
+      order,
+    };
+  });
+  scored.sort((a, b) => b.score - a.score || a.order - b.order);
+  return scored.slice(0, 2).map(({ edge, spawnTile }) => ({ edge, spawnTile }));
 }
 
 function selectSpawnEdges(
@@ -439,8 +507,8 @@ function composeArchetypeSpec(
       };
     }
     case 'fog_bank': {
-      const weasels = base.weasels + 1;
-      const stoats = Math.max(1, base.stoats + 1);
+      const weasels = base.weasels;
+      const stoats = base.stoats;
       const crows = day >= 7 ? Math.max(2, base.crows - 2) : 0;
       return {
         edges: day >= 4 ? 2 : 1,
@@ -609,55 +677,88 @@ function getEndlessWaveSpec(day: number, seed: number): DayWaveSpec {
   }
 }
 
-function getDayWaveSpec(day: number, seed: number): DayWaveSpec {
+function getDayWaveSpec(day: number, seed: number, shortCampaign: boolean): DayWaveSpec {
   const clampedDay = Math.max(1, day);
   if (clampedDay > 10) {
     return getEndlessWaveSpec(clampedDay, seed);
   }
   const schedule = buildDirectorSchedule(seed);
   const archetype = schedule.archetypesByDay[clampedDay] ?? 'runner_pack';
+  if (shortCampaign && clampedDay === SHORT_CAMPAIGN_NIGHTS) {
+    return composeArchetypeSpec(clampedDay, 'boss_night', { ...schedule, midBossDay: SHORT_CAMPAIGN_NIGHTS });
+  }
+  if (shortCampaign && clampedDay < SHORT_CAMPAIGN_NIGHTS && archetype === 'boss_night') {
+    const fallback = schedule.archetypesByDay[clampedDay - 1] === 'creek_flank' ? 'lantern_raiders' : 'creek_flank';
+    return composeArchetypeSpec(clampedDay, fallback, schedule);
+  }
   return composeArchetypeSpec(clampedDay, archetype, schedule);
 }
 
-/**
- * Recomputes dynamic enemy `previewPaths` for every group in a WavePlan
- * based on the current grid, bridges, paths, lit lanterns, and economy tiles.
- */
+function targetPriority(kind: EnemyKind, objective?: WaveObjective) {
+  if (objective === 'hearth') return 'hearth';
+  if (objective === 'lantern' && kind === 'weasel') return 'lantern';
+  return ENEMY_SPECS[kind].priority;
+}
+
+export function findWaveTarget(
+  kind: EnemyKind,
+  from: GridPos,
+  grid: TileNode[][],
+  landmarks: LandmarkNode[],
+  objective?: WaveObjective,
+  includeDamagedPatches = false,
+): GridPos {
+  const hearthPos = findHearthPos(grid);
+  const priority = targetPriority(kind, objective);
+  if (priority === 'lantern') return findNearestLitLantern(grid, from) ?? hearthPos;
+  if (priority === 'berry') return findNearestBerryOrEconomy(grid, landmarks, from, includeDamagedPatches) ?? hearthPos;
+  return hearthPos;
+}
+
+const enemyKinds = Object.keys(ENEMY_SPECS) as EnemyKind[];
+
+export function getWaveRoutes(plan: WavePlan, hearthPos?: GridPos) {
+  return plan.groups.flatMap(group => enemyKinds.flatMap(kind => {
+    const count = group.enemyCounts[kind] ?? 0;
+    const target = group.previewTargets[kind];
+    if (!count || !target) return [];
+    const priority = hearthPos && sameTile(target, hearthPos) ? 'hearth' : targetPriority(kind, plan.objective);
+    return [{ edge: group.edge, kind, count, priority, path: group.previewPaths[kind] ?? [] }];
+  }));
+}
+
+export function getRoutesInRange(plan: WavePlan, pos: GridPos, range: number) {
+  // Paths include the spawn and first target. Use segments so a route that
+  // passes between two tiles can still cross a defender's range.
+  return getWaveRoutes(plan).filter(({ path }) => path.some((point, i) => {
+    const next = path[i + 1];
+    if (!next) return Math.hypot(point.x - pos.x, point.y - pos.y) <= range;
+    const dx = next.x - point.x;
+    const dy = next.y - point.y;
+    const lengthSquared = dx * dx + dy * dy;
+    if (!lengthSquared) return Math.hypot(point.x - pos.x, point.y - pos.y) <= range;
+    const along = ((pos.x - point.x) * dx + (pos.y - point.y) * dy) / lengthSquared;
+    const t = Math.max(0, Math.min(1, along));
+    return Math.hypot(point.x + t * dx - pos.x, point.y + t * dy - pos.y) <= range;
+  }));
+}
+
 export function recomputeWavePreviews(
   plan: WavePlan,
   grid: TileNode[][],
   landmarks: LandmarkNode[],
 ): WavePlan {
   const groups: SpawnGroupPlan[] = plan.groups.map((group) => {
-    const previewPaths: Partial<Record<EnemyKind, GridPos[]>> = {};
-
-    if ((group.enemyCounts.weasel ?? 0) > 0) {
-      previewPaths.weasel = findPath(grid, group.spawnTile, HEARTH_POS, {
-        mode: 'enemy_ground',
-      });
-    }
-    if ((group.enemyCounts.stoat ?? 0) > 0) {
-      const target = findNearestLitLantern(grid, group.spawnTile) ?? HEARTH_POS;
-      previewPaths.stoat = findPath(grid, group.spawnTile, target, {
-        mode: 'enemy_ground',
-      });
-    }
-    if ((group.enemyCounts.stoat_boss ?? 0) > 0) {
-      const target = findNearestLitLantern(grid, group.spawnTile) ?? HEARTH_POS;
-      previewPaths.stoat_boss = findPath(grid, group.spawnTile, target, {
-        mode: 'enemy_ground',
-      });
-    }
-    if ((group.enemyCounts.briarback_boss ?? 0) > 0) {
-      previewPaths.briarback_boss = findPath(grid, group.spawnTile, HEARTH_POS, {
-        mode: 'enemy_ground',
-      });
-    }
-    if ((group.enemyCounts.crow ?? 0) > 0) {
-      const target =
-        findNearestBerryOrEconomy(grid, landmarks, group.spawnTile) ?? HEARTH_POS;
-      previewPaths.crow = findPath(grid, group.spawnTile, target, {
-        mode: 'enemy_flying',
+    const previewPaths: SpawnGroupPlan['previewPaths'] = {};
+    const previewTargets: SpawnGroupPlan['previewTargets'] = {};
+    for (const kind of enemyKinds) {
+      if (!group.enemyCounts[kind]) continue;
+      // The harvest forecast shows tonight's first target. Prior damage
+      // remains visible during planning but resets before spawns.
+      const target = findWaveTarget(kind, group.spawnTile, grid, landmarks, plan.objective, plan.objective === 'harvest');
+      previewTargets[kind] = { ...target };
+      previewPaths[kind] = findPath(grid, group.spawnTile, target, {
+        mode: ENEMY_SPECS[kind].isFlying ? 'enemy_flying' : 'enemy_ground',
       });
     }
 
@@ -666,21 +767,25 @@ export function recomputeWavePreviews(
       spawnTile: { x: group.spawnTile.x, y: group.spawnTile.y },
       enemyCounts: { ...group.enemyCounts },
       previewPaths,
+      previewTargets,
     };
   });
 
-  return {
-    day: plan.day,
-    groups,
-    totalEnemies: plan.totalEnemies,
-    flavorText: plan.flavorText,
-    weather: plan.weather,
-    nightTitle: plan.nightTitle,
-    bossKind: plan.bossKind,
-    archetype: plan.archetype,
-    forecastTag: plan.forecastTag,
-  };
+  return { ...plan, groups };
 }
+
+const waveObjectives: Partial<Record<WaveArchetype, WaveObjective>> = {
+  runner_pack: 'hearth',
+  siege: 'hearth',
+  lantern_raiders: 'lantern',
+  murmuration: 'harvest',
+};
+
+const WAVE_OBJECTIVE_TEXT: Record<WaveObjective, string> = {
+  hearth: 'The pack heads straight for the Hearth. Cover the approaches.',
+  lantern: 'Weasels join the stoats in attacking lit lanterns. Protect the posts that power your defenses.',
+  harvest: 'Crows strip the harvest from berry patches and fly off. Guard the patches from the air.',
+};
 
 /**
  * Builds the deterministic WavePlan for a given day (1–10 Wave Director & endless)
@@ -691,23 +796,35 @@ export function buildWavePlan(
   grid: TileNode[][],
   landmarks: LandmarkNode[],
   seed: number,
+  objectivesEnabled = false,
+  runModifier: RunModifierId | null = null,
+  landmarkHeatEnabled = false,
+  contestedStrongholdsEnabled = false,
+  shortCampaign = false,
 ): WavePlan {
   const rng = createRng((seed ^ Math.imul(day, 2654435761)) >>> 0);
-  const spec = getDayWaveSpec(day, seed);
+  const spec = { ...getDayWaveSpec(day, seed, shortCampaign) };
+  if (runModifier === 'crow_season') {
+    if (day <= 2) {
+      spec.crows = Math.max(1, spec.crows);
+    } else {
+      spec.crows += 2;
+    }
+  }
+  const objective = objectivesEnabled && day >= 3 ? waveObjectives[spec.archetype] : undefined;
 
-  const chosenEdges = selectSpawnEdges(
-    spec.edges,
-    grid,
-    rng,
-    Boolean(spec.preferCreekEdges),
-  );
+  const gates = getMapSpawnGates(grid, seed);
+  const gateCount = Math.min(gates.length, Math.max(1, spec.edges >= 2 ? 2 : 1));
+  const chosenGates = gateCount === 2
+    ? gates
+    : [gates[Math.floor(rng() * gates.length)]];
 
-  const weaselCounts = distributeCount(spec.weasels, chosenEdges.length);
-  const stoatCounts = distributeCount(spec.stoats, chosenEdges.length);
-  const crowCounts = distributeCount(spec.crows, chosenEdges.length);
+  const weaselCounts = distributeCount(spec.weasels, chosenGates.length);
+  const stoatCounts = distributeCount(spec.stoats, chosenGates.length);
+  const crowCounts = distributeCount(spec.crows, chosenGates.length);
 
-  const groups: SpawnGroupPlan[] = chosenEdges.map((edge, idx) => {
-    const spawnTile = getEdgeSpawnTile(edge, grid, rng);
+  const groups: SpawnGroupPlan[] = chosenGates.map((gate, idx) => {
+    const { edge, spawnTile } = gate;
     const enemyCounts: Partial<Record<EnemyKind, number>> = {};
     if (weaselCounts[idx] > 0) enemyCounts.weasel = weaselCounts[idx];
     if (stoatCounts[idx] > 0) enemyCounts.stoat = stoatCounts[idx];
@@ -718,17 +835,69 @@ export function buildWavePlan(
 
     return {
       edge,
-      spawnTile,
+      spawnTile: { ...spawnTile },
       enemyCounts,
       previewPaths: {},
+      previewTargets: {},
     };
   });
+
+  if (landmarkHeatEnabled) {
+    for (const lm of landmarks) {
+      if (!lm.isLit) continue;
+      let nearestIdx = 0;
+      let nearestDist = Infinity;
+      for (let i = 0; i < groups.length; i++) {
+        const g = groups[i].spawnTile;
+        const d = Math.hypot(lm.gridPos.x - g.x, lm.gridPos.y - g.y);
+        if (d < nearestDist) {
+          nearestDist = d;
+          nearestIdx = i;
+        }
+      }
+      const counts = groups[nearestIdx].enemyCounts;
+      if (day <= 3) {
+        counts.weasel = (counts.weasel ?? 0) + 1;
+      } else {
+        counts.stoat = (counts.stoat ?? 0) + 1;
+      }
+    }
+  }
+
+  if (contestedStrongholdsEnabled) {
+    for (const lm of landmarks) {
+      if (lm.isLit) continue;
+      if (lm.landmarkId !== 'sunken_bell_shrine' && lm.landmarkId !== 'old_apiary') continue;
+      let nearestIdx = 0;
+      let nearestDist = Infinity;
+      for (let i = 0; i < groups.length; i++) {
+        const g = groups[i].spawnTile;
+        const d = Math.hypot(lm.gridPos.x - g.x, lm.gridPos.y - g.y);
+        if (d < nearestDist) {
+          nearestDist = d;
+          nearestIdx = i;
+        }
+      }
+      const counts = groups[nearestIdx].enemyCounts;
+      if (lm.landmarkId === 'sunken_bell_shrine') {
+        counts.stoat = (counts.stoat ?? 0) + 1;
+      } else {
+        counts.crow = (counts.crow ?? 0) + 1;
+      }
+    }
+  }
+
+  const totalEnemies = groups.reduce(
+    (sum, g) => sum + Object.values(g.enemyCounts).reduce((a, b) => a + (b ?? 0), 0),
+    0,
+  );
 
   const basePlan: WavePlan = {
     day,
     groups,
-    totalEnemies: spec.weasels + spec.stoats + spec.crows + (spec.bossKind ? 1 : 0),
-    flavorText: spec.flavorText,
+    totalEnemies,
+    flavorText: objective ? WAVE_OBJECTIVE_TEXT[objective] : spec.flavorText,
+    objective,
     weather: spec.weather,
     nightTitle: spec.nightTitle,
     bossKind: spec.bossKind,
@@ -750,7 +919,7 @@ export interface QueuedSpawn {
  * Expands a WavePlan into a staggered spawn queue spanning ~14–34 seconds,
  * interleaving flanks and enemy kinds for crisp 30–60s Night battles.
  */
-export function expandWaveSpawnQueue(plan: WavePlan): QueuedSpawn[] {
+export function expandWaveSpawnQueue(plan: WavePlan, compressionPercent = 0): QueuedSpawn[] {
   const buckets: Array<{ kind: EnemyKind; edge: EdgeSide; spawnTile: GridPos }> = [];
 
   // Spawn any bosses near the start so the Night opens dramatically.
@@ -802,7 +971,7 @@ export function expandWaveSpawnQueue(plan: WavePlan): QueuedSpawn[] {
 
   const duration = Math.min(34, Math.max(14, 10 + total * 0.55));
   const startDelay = plan.day <= 2 ? 1.1 : 0.4;
-  const span = Math.max(0, duration - startDelay);
+  const span = Math.max(0, duration - startDelay) * (1 - compressionPercent / 100);
   const step = total > 1 ? span / (total - 1) : 0;
 
   return buckets.map((item, idx) => ({

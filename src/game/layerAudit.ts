@@ -20,6 +20,9 @@ const ALL_ARCHETYPES: MapArchetype[] = [
   'winding_creek',
   'forked_delta',
   'highland_ridge',
+  'corner_refuge',
+  'twin_bridges',
+  'open_clearing',
 ];
 const ALL_LANDMARKS: LandmarkKind[] = [
   'abandoned_watermill',
@@ -34,6 +37,9 @@ function findSeedsPerArchetype(targetPerArchetype: number, startSeed = 10000): R
     winding_creek: [],
     forked_delta: [],
     highland_ridge: [],
+    corner_refuge: [],
+    twin_bridges: [],
+    open_clearing: [],
   };
   let seed = startSeed;
   while (ALL_ARCHETYPES.some((a) => buckets[a].length < targetPerArchetype) && seed < startSeed + 10000) {

@@ -17,7 +17,12 @@ export class AudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private masterFilter: BiquadFilterNode | null = null;
-  private compressor: DynamicsCompressorNode | null = null;
+  private effectsGain: GainNode | null = null;
+  private combatGain: GainNode | null = null;
+  private combatDuckGain: GainNode | null = null;
+  private effectsVolume = 1;
+  private ambienceVolume = 1;
+  private combatDuckUntil = 0;
   private noiseBuffer: AudioBuffer | null = null;
 
   // Ambient bed nodes
@@ -34,9 +39,9 @@ export class AudioEngine {
     isPaused: false,
   };
 
-  private lastHitAt = 0;
-  private lastBlockAt = 0;
-  private lastFireAt = 0;
+  private lastHitAt = -Infinity;
+  private lastBlockAt = -Infinity;
+  private lastFireAt = -Infinity;
 
   public isRunning(): boolean {
     return this.ctx !== null && this.ctx.state === 'running';
@@ -97,9 +102,22 @@ export class AudioEngine {
         compressor.connect(masterGain);
         masterGain.connect(ctx.destination);
 
+        const effectsGain = ctx.createGain();
+        effectsGain.gain.value = this.effectsVolume;
+        effectsGain.connect(masterFilter);
+
+        const combatGain = ctx.createGain();
+        combatGain.gain.value = this.effectsVolume;
+        combatGain.connect(effectsGain);
+
+        const combatDuckGain = ctx.createGain();
+        combatDuckGain.connect(combatGain);
+
         this.ctx = ctx;
         this.masterFilter = masterFilter;
-        this.compressor = compressor;
+        this.effectsGain = effectsGain;
+        this.combatGain = combatGain;
+        this.combatDuckGain = combatDuckGain;
         this.masterGain = masterGain;
         this.ensureNoiseBuffer(ctx);
         this.setupAmbientBed(ctx, masterFilter);
@@ -149,7 +167,7 @@ export class AudioEngine {
 
   private tickAmbientDetail(): void {
     if (this.muted || !this.ctx || this.ctx.state !== 'running' || !this.ambientGain) return;
-    if (this.state.isPaused) return;
+    if (this.state.isPaused || this.ambienceVolume === 0) return;
     if (this.state.phase !== 'DAY_PHASE' && this.state.phase !== 'NIGHT_PHASE' && this.state.phase !== 'DAWN_PHASE') {
       return;
     }
@@ -224,7 +242,7 @@ export class AudioEngine {
     if (!this.muted && !this.state.isPaused && isPlayable) {
       targetAmbient = this.state.isSlowMo ? 0.24 : isNight ? 0.42 : 0.34;
     }
-    this.ambientGain.gain.setTargetAtTime(targetAmbient, now, 0.28);
+    this.ambientGain.gain.setTargetAtTime(targetAmbient * this.ambienceVolume, now, 0.28);
 
     // Breeze warms slightly at night
     this.breezeFilter.frequency.setTargetAtTime(isNight ? 460 : 320, now, 0.6);
@@ -240,6 +258,30 @@ export class AudioEngine {
     this.state = next;
     if (!this.ctx) return;
     this.applyStateMix();
+  }
+
+  public setVolumes(effects: number, ambience: number): void {
+    if (Number.isFinite(effects)) this.effectsVolume = Math.max(0, Math.min(1, effects));
+    if (Number.isFinite(ambience)) this.ambienceVolume = Math.max(0, Math.min(1, ambience));
+    if (!this.ctx) return;
+
+    const now = this.ctx.currentTime;
+    this.effectsGain?.gain.setTargetAtTime(this.effectsVolume, now, 0.025);
+    // At lower effects levels, repeated combat sounds recede faster than cues.
+    this.combatGain?.gain.setTargetAtTime(this.effectsVolume, now, 0.025);
+    this.applyStateMix();
+  }
+
+  private duckCombat(duration: number): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.combatDuckGain) return;
+
+    const now = ctx.currentTime;
+    this.combatDuckUntil = Math.max(this.combatDuckUntil, now + duration);
+    const gain = this.combatDuckGain.gain;
+    gain.cancelScheduledValues(now);
+    gain.setTargetAtTime(0.18, now, 0.008);
+    gain.setTargetAtTime(1, this.combatDuckUntil, 0.12);
   }
 
   public setMuted(muted: boolean): void {
@@ -268,7 +310,10 @@ export class AudioEngine {
       this.ctx = null;
       this.masterGain = null;
       this.masterFilter = null;
-      this.compressor = null;
+      this.effectsGain = null;
+      this.combatGain = null;
+      this.combatDuckGain = null;
+      this.combatDuckUntil = 0;
       this.ambientGain = null;
       this.breezeGain = null;
       this.breezeFilter = null;
@@ -283,10 +328,12 @@ export class AudioEngine {
     volume = 0.2,
     delay = 0,
     endFreq?: number,
+    mix: 'effects' | 'combat' = 'effects',
   ): void {
     if (this.muted) return;
     const ctx = this.ensureContext();
-    if (!ctx || !this.masterFilter) return;
+    const dest = mix === 'combat' ? this.combatDuckGain : this.effectsGain;
+    if (!ctx || !dest) return;
 
     const start = ctx.currentTime + delay;
     const osc = ctx.createOscillator();
@@ -303,7 +350,7 @@ export class AudioEngine {
     gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
 
     osc.connect(gain);
-    gain.connect(this.masterFilter);
+    gain.connect(dest);
 
     osc.start(start);
     osc.stop(start + duration + 0.02);
@@ -316,10 +363,12 @@ export class AudioEngine {
     delay = 0,
     filterType: BiquadFilterType = 'bandpass',
     q = 1.4,
+    mix: 'effects' | 'combat' = 'effects',
   ): void {
     if (this.muted) return;
     const ctx = this.ensureContext();
-    if (!ctx || !this.masterFilter) return;
+    const dest = mix === 'combat' ? this.combatDuckGain : this.effectsGain;
+    if (!ctx || !dest) return;
 
     const start = ctx.currentTime + delay;
     const buffer = this.ensureNoiseBuffer(ctx);
@@ -341,7 +390,7 @@ export class AudioEngine {
 
     src.connect(filter);
     filter.connect(gain);
-    gain.connect(this.masterFilter);
+    gain.connect(dest);
 
     src.start(start, offset, duration + 0.02);
     src.stop(start + duration + 0.025);
@@ -393,6 +442,7 @@ export class AudioEngine {
       }
 
       case 'TETHER_SNAPPED':
+        this.duckCombat(0.35);
         // Crisp lantern-glass clink + twangy snapping cord & pitch drop
         this.playTone(1860 * j, 0.09, 'sine', 0.06, 0, 1480 * j);
         this.playTone(460 * j, 0.14, 'triangle', 0.12, 0.008, 155 * j);
@@ -401,6 +451,7 @@ export class AudioEngine {
         break;
 
       case 'LANTERN_SNUFFED':
+        this.duckCombat(0.55);
         // Crisp glass clink + soft breathy flame-whoosh extinguish with pitch drop
         this.playTone(1580 * j, 0.1, 'sine', 0.065, 0, 920 * j);
         this.playTone(2320 * j, 0.06, 'triangle', 0.04, 0.015, 1680 * j);
@@ -417,12 +468,34 @@ export class AudioEngine {
         this.playTone(783.99, 0.65, 'sine', 0.15, 0.18);
         break;
 
+      case 'SPELL_CAST':
+        this.duckCombat(0.28);
+        if (event.spellId === 'signal_flare') {
+          this.playNoise(0.22, 1650, 0.11, 0, 'bandpass', 1.4);
+          this.playTone(523.25, 0.34, 'triangle', 0.12, 0, 1046.5);
+          this.playTone(783.99, 0.42, 'sine', 0.1, 0.06);
+        } else if (event.spellId === 'bell_shock') {
+          this.playTone(330, 0.65, 'sine', 0.18);
+          this.playTone(659.25, 0.48, 'triangle', 0.11, 0.02);
+        } else if (event.spellId === 'creek_surge') {
+          this.playNoise(0.32, 720, 0.16, 0, 'lowpass', 1.1);
+          this.playTone(220, 0.28, 'sine', 0.11, 0, 140);
+        } else {
+          this.playTone(440, 0.35, 'triangle', 0.14, 0, 660);
+          this.playTone(660, 0.4, 'sine', 0.12, 0.07);
+        }
+        break;
+
       case 'DUSK_BELL':
-        // Rich bronze bell with gentle inharmonic partials.
-        this.playTone(196, 1.8, 'sine', 0.26, 0, 194);
-        this.playTone(392, 1.3, 'triangle', 0.13, 0, 389);
-        this.playTone(587, 0.95, 'sine', 0.085, 0);
-        this.playTone(812, 0.6, 'sine', 0.045, 0);
+        this.duckCombat(0.45);
+        // A short striker impact followed by unevenly decaying metal resonances.
+        this.playNoise(0.045, 1480, 0.11, 0, 'bandpass', 2.1);
+        this.playTone(196, 1.8, 'sine', 0.24);
+        this.playTone(421, 1.35, 'sine', 0.13);
+        this.playTone(647, 0.8, 'sine', 0.075);
+        this.playTone(1013, 1.2, 'sine', 0.045);
+        this.playTone(1021, 1.05, 'sine', 0.032);
+        this.playTone(1687, 0.32, 'sine', 0.032);
         break;
 
       case 'DAWN_CHIME': {
@@ -436,21 +509,21 @@ export class AudioEngine {
       case 'PROJECTILE_FIRED':
         if (now - this.lastFireAt < 75) return;
         this.lastFireAt = now;
-        this.playTone(420 * j, 0.08, 'triangle', 0.065, 0, 620 * j);
+        this.playTone(420 * j, 0.08, 'triangle', 0.065, 0, 620 * j, 'combat');
         break;
 
       case 'ENEMY_HIT':
         if (now - this.lastHitAt < 65) return;
         this.lastHitAt = now;
         // Warmer woody triangle thump + subtle filtered noise knock
-        this.playTone((event.killed ? 280 : 195) * j, 0.08, 'triangle', 0.1, 0, 88 * j);
-        this.playNoise(0.055, (event.killed ? 980 : 640) * j, 0.065, 0, 'bandpass', 1.8);
+        this.playTone((event.killed ? 280 : 195) * j, 0.08, 'triangle', 0.1, 0, 88 * j, 'combat');
+        this.playNoise(0.055, (event.killed ? 980 : 640) * j, 0.065, 0, 'bandpass', 1.8, 'combat');
         break;
 
       case 'ENEMY_BLOCKED':
         if (now - this.lastBlockAt < 180) return;
         this.lastBlockAt = now;
-        this.playTone(135 * j, 0.12, 'triangle', 0.15, 0, 75 * j);
+        this.playTone(135 * j, 0.12, 'triangle', 0.15, 0, 75 * j, 'combat');
         break;
 
       case 'ABILITY_SHIELDWALL':
@@ -477,8 +550,14 @@ export class AudioEngine {
         break;
 
       case 'HEARTH_DAMAGED':
-        this.playTone(95 * j, 0.35, 'sawtooth', 0.12, 0, 48);
-        this.playNoise(0.22, 320, 0.14, 0, 'lowpass', 1.0);
+        this.duckCombat(0.55);
+        // Low wood impact, splinter transient, and scattered falling embers.
+        this.playNoise(0.16, 320 * j, 0.24, 0, 'bandpass', 1.1);
+        this.playTone(165 * j, 0.12, 'triangle', 0.18, 0, 85 * j);
+        this.playNoise(0.045, 1180 * j, 0.2, 0, 'bandpass', 2.5);
+        this.playNoise(0.055, 2200 * j, 0.09, 0.075, 'bandpass', 2.1);
+        this.playNoise(0.048, 1700 * j, 0.06, 0.15, 'bandpass', 2.1);
+        this.playNoise(0.072, 1250 * j, 0.035, 0.24, 'bandpass', 1.7);
         break;
 
       case 'SQUAD_SELECTED':
@@ -503,6 +582,7 @@ export class AudioEngine {
         break;
 
       case 'BOSS_SPAWNED':
+        this.duckCombat(0.7);
         // Low dread woodland horn & deep earth rumble
         this.playTone(event.kind === 'briarback_boss' ? 73.42 : 82.41, 1.45, 'sawtooth', 0.12, 0, 65.41);
         this.playTone(event.kind === 'briarback_boss' ? 110 : 123.47, 1.25, 'triangle', 0.11, 0.04, 98);

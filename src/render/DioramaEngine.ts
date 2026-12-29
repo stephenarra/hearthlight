@@ -1,21 +1,31 @@
 import * as THREE from 'three';
 import {
+  BUILDING_UPGRADE_SPECS,
   ENEMY_SPECS,
+  FOG_LIGHT_MULTIPLIER,
   GRID_SIZE,
+  GUARD_CREW_RADIUS,
   HEARTH_POS,
+  HIGH_GROUND_ELEVATION,
   MAX_LIGHTS,
   PALETTE,
   PATROL_LEASH_RADIUS,
+  SPECIAL_CARD_SPECS,
+  SPELL_CARD_SPECS,
   TETHER_RANGE,
   TILE_SIZE,
+  TILE_SPECS,
   gridToWorld,
   isInBounds,
+  sameTile,
   worldToGrid,
 } from '../game/constants';
-import { canPlaceTile } from '../game/pathfinding';
-import { recomputeWavePreviews } from '../game/waves';
+import { findHearthPos, isTileLitByPosition, previewPlacementLinks, recomputeNetwork } from '../game/network';
+import { canPlaceTile, findPath, getTileSynergies } from '../game/pathfinding';
+import { getMapSpawnGates, recomputeWavePreviews } from '../game/waves';
 import type {
   CardTileKind,
+  EdgeSide,
   EnemyState,
   EnemyKind,
   GamePhase,
@@ -23,16 +33,22 @@ import type {
   HudSnapshot,
   LandmarkNode,
   LightSource,
+  PactId,
   Projectile,
   SeasonTheme,
+  SpecialCardId,
   SimEvent,
   SquadState,
+  TemporaryLight,
   TetherEdge,
   TileCard,
   TileNode,
   WavePlan,
 } from '../game/types';
-import { EffectsManager } from './effects';
+import { createBoardMark, type BoardMark } from './boardMarks';
+import { fitBoard, getBoardBounds, getBoardViewport } from './boardView';
+import { getLedgeRim, makeWoodlandLedge } from './woodlandLedge';
+import { buildGateTrail, EffectsManager } from './effects';
 import { createHearthlightEnvMaps, type HearthlightEnvMaps } from './envMap';
 import { LIGHTMAP_WORLD_HALF, LightMapField } from './lightmap';
 import { PostProcessPipeline } from './PostProcessPipeline';
@@ -57,7 +73,9 @@ import {
   type SquadVisual,
 } from './meshes/unitMeshes';
 import {
+  addInkOutline,
   applySeasonThemeToUniforms,
+  createHearthlightMaterial,
   createSharedUniforms,
   disposeOutlineMaterials,
   type HearthlightUniforms,
@@ -79,20 +97,31 @@ export interface DioramaSim {
   timeScale: number;
   selectedCardUid: string | null;
   selectedSquadId: string | null;
+  selectedTilePos?: GridPos | null;
   armedAbilitySquadId?: string | null;
   hoveredTile: GridPos | null;
   hand: TileCard[];
   seasonTheme?: SeasonTheme;
+  tempLights?: TemporaryLight[];
+  isEnemyLit?: (enemy: EnemyState) => boolean;
+  activePacts?: PactId[];
   getTetherRange?(): number;
+  isFrontierMode?(): boolean;
   getCardPlacement?(pos: GridPos, card: TileCard): ReturnType<typeof canPlaceTile>;
+  getTowerWaveForecast?(tileId: 'squirrel_belfry' | 'bee_hive', pos: GridPos): { routes: { kind: EnemyKind }[] };
   getPreviewLinks?(
     pos: GridPos,
-    tileId: CardTileKind
+    tileId: CardTileKind,
+    specialCardId?: SpecialCardId
   ): { neighborPositions: GridPos[]; wouldLightLandmarks: string[] };
+  getWavePlanPreview?(pos: GridPos, card: TileCard): WavePlan | null;
+  castSpellAt?(pos: GridPos): boolean;
   step(realDt: number): void;
   drainEvents(): SimEvent[];
   getLightSources(): LightSource[];
   getSnapshot(): HudSnapshot;
+  selectCard?(uid: string | null): void;
+  selectTile?(pos: GridPos | null): void;
   selectSquad(id: string | null): void;
   handleTileLeftClick(pos: GridPos): boolean;
   handleTileRightClick(pos: GridPos): boolean;
@@ -100,11 +129,20 @@ export interface DioramaSim {
   setHoveredTile(pos: GridPos | null): void;
 }
 
+export interface DioramaCallbacks {
+  onSnapshot: (snap: HudSnapshot) => void;
+  onAudioEvent: (ev: SimEvent) => void;
+  onPreviewEnemy: (kind: EnemyKind) => void;
+  onBoardAction?: (pos: GridPos) => boolean;
+  onAnnounce?: (text: string) => void;
+}
+
 interface TileCacheEntry {
   key: string;
   visual: BuiltTileVisual;
   placedAtTime: number;
   baseY: number;
+  beaconGlow?: THREE.Mesh;
   smokeAnchor?: THREE.Vector3;
 }
 
@@ -118,6 +156,12 @@ const MIN_ZOOM_TOUCH = 0.56;
 const MAX_ZOOM = 1.42;
 const MAX_PAN = 2.6;
 const MAX_PAN_TOUCH = 3.2;
+const ENTRY_DURATION = 0.8;
+const ARROW_DIRECTIONS: Record<string, readonly [number, number]> = {
+  arrowup: [0, -1], arrowdown: [0, 1], arrowleft: [-1, 0], arrowright: [1, 0],
+};
+const PLAYING_PHASES: ReadonlySet<GamePhase> = new Set(['DAY_PHASE', 'NIGHT_PHASE']);
+const BOARD_TOOLS_SELECTOR = 'button, a[href], input, textarea, select, [contenteditable], [role="tab"], [role="menuitem"]';
 
 type LightMapUniforms = HearthlightUniforms & {
   uLightMap?: { value: THREE.Texture };
@@ -128,11 +172,7 @@ type LightMapUniforms = HearthlightUniforms & {
 export class DioramaEngine {
   private container: HTMLElement;
   private sim: DioramaSim;
-  private callbacks: {
-    onSnapshot: (snap: HudSnapshot) => void;
-    onAudioEvent: (ev: SimEvent) => void;
-    onPreviewEnemy: (kind: EnemyKind) => void;
-  };
+  private callbacks: DioramaCallbacks;
 
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
@@ -143,32 +183,64 @@ export class DioramaEngine {
   private shadowPass: ShadowMapPass;
   private postProcess: PostProcessPipeline;
   private isCoarsePointer: boolean;
+  private motionPreference: MediaQueryList | undefined;
+  private reducedMotion = false;
   private tempKeyLightDir = new THREE.Vector3();
 
   private dioramaBase: THREE.Group | null = null;
   private tileGroup = new THREE.Group();
   private unitGroup = new THREE.Group();
   private effects: EffectsManager;
+  private markLayer = new THREE.Group();
+  private marks = {
+    cursor: createBoardMark('cursor', 1, false),
+    lamp: createBoardMark('lamp', GRID_SIZE ** 2),
+    temporary: createBoardMark('temporary', GRID_SIZE ** 2),
+    route: createBoardMark('route', GRID_SIZE ** 2),
+    dark: createBoardMark('dark', GRID_SIZE ** 2),
+    help: createBoardMark('help', 2),
+    gate: createBoardMark('gate', 1, false),
+  };
+  private markTransform = new THREE.Object3D();
 
   private tileCache = new Map<string, TileCacheEntry>();
+  private crewRings = new Map<string, THREE.Mesh>();
+  private gateMarkersGroup = new THREE.Group();
+  private lastGateSeed: number | null = null;
   private squadVisuals = new Map<string, SquadVisual>();
   private enemyVisuals = new Map<string, CritterVisual>();
-  private currentSeed = -1;
+  private renderedGrid: DioramaSim['grid'] | null = null;
   private hearthSmokeAnchor: THREE.Vector3 | null = null;
   private cottageSmokeAnchors: THREE.Vector3[] = [];
   private lastHearthHp = 10;
   private lastSeasonTheme: SeasonTheme | null = null;
 
-  // Hitstop & micro camera shake
-  private hitstopTimer = 0;
+  // Micro camera shake & hitstop
   private shakeTimer = 0;
   private shakeDuration = 0;
   private shakeIntensity = 0;
+  private hitstopTimer = 0;
 
   // Camera controls & multi-touch state
   private camZoom = 1.0;
   private camPan = new THREE.Vector2(0, 0);
+  private boardFit: ReturnType<typeof fitBoard> | null = null;
+  private boardWidth = 1;
+  private boardHeight = 1;
+  private fitWaveDay: number | null = null;
+  private cameraPhase: GamePhase | null = null;
+  private cameraTarget = new THREE.Vector3();
+  private entryStart: number | null = null;
+  private entryPosition = new THREE.Vector3();
+  private entryTarget = new THREE.Vector3();
+  private firstTowerHelp = true;
   private keysDown = new Set<string>();
+  private interactionBlocked = false;
+  private keyboardTile: GridPos | null = null;
+  private suppressedHover: { pos: GridPos; uid: string } | null = null;
+  private touchPlacement = false;
+  private touchTarget: GridPos | null = null;
+  private touchDragged = false;
   private activePointers = new Map<number, { x: number; y: number; pointerType: string }>();
   private isPanning = false;
   private panPointerId: number | null = null;
@@ -188,6 +260,13 @@ export class DioramaEngine {
   private squadSightTarget = new THREE.Vector3();
   private squadSightHits: THREE.Intersection[] = [];
   private nextSquadSightCheck = 0;
+  private revealedSquadId: string | null = null;
+  private fadedRoof: {
+    mesh: THREE.Mesh;
+    material: THREE.Material;
+    wasCastingShadow: boolean;
+    details: THREE.Object3D[];
+  } | null = null;
   private hoveredBuilding: GridPos | null = null;
   private pointerNdc = new THREE.Vector2();
   private groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.1);
@@ -228,11 +307,21 @@ export class DioramaEngine {
   private hoverPreviewKey = '';
   private hoverPreviewSourcePlan: WavePlan | null = null;
   private hoverPreviewPlan: WavePlan | null = null;
+  private focusedLane: EdgeSide | null = null;
+  private focusedPlanSource: WavePlan | null = null;
+  private focusedPlan: WavePlan | null = null;
   private worldRevision = 0;
   private lastGlbAttachVersion = -1;
   private validTilesCacheKey = '';
   private cachedValidTiles: GridPos[] = [];
   private cachedLinkTiles: GridPos[] = [];
+  private cachedLampTiles: GridPos[] = [];
+  private cachedRouteTiles: GridPos[] = [];
+  private cachedOpeningSite: GridPos | null = null;
+  private forecastGrid: TileNode[][] | null = null;
+  private forecastLandmarks: LandmarkNode[] | null = null;
+  private forecastKey = '';
+  private overlayWavePlan: WavePlan | null = null;
   private landmarkLookup = new Map<number, LandmarkNode>();
   private disposed = false;
   private contextLost = false;
@@ -241,11 +330,7 @@ export class DioramaEngine {
   constructor(
     container: HTMLElement,
     sim: DioramaSim,
-    callbacks: {
-      onSnapshot: (snap: HudSnapshot) => void;
-      onAudioEvent: (ev: SimEvent) => void;
-      onPreviewEnemy: (kind: EnemyKind) => void;
-    }
+    callbacks: DioramaCallbacks
   ) {
     this.container = container;
     this.sim = sim;
@@ -253,6 +338,8 @@ export class DioramaEngine {
 
     this.isCoarsePointer =
       typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches);
+    this.motionPreference = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    this.reducedMotion = Boolean(this.motionPreference?.matches);
     const maxDpr = this.isCoarsePointer ? 1.5 : 2.0;
 
     this.renderer = new THREE.WebGLRenderer({
@@ -268,6 +355,8 @@ export class DioramaEngine {
     this.renderer.domElement.style.height = '100%';
     this.renderer.domElement.style.touchAction = 'none';
     this.renderer.domElement.style.cursor = 'pointer';
+    this.renderer.domElement.tabIndex = 0;
+    this.renderer.domElement.setAttribute('aria-label', 'Woodland map. Use the arrow keys to choose a tile, Enter to act, and Escape to cancel.');
     this.container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
@@ -277,7 +366,6 @@ export class DioramaEngine {
     const height = Math.max(1, container.clientHeight);
     this.camera = new THREE.PerspectiveCamera(26, width / height, 0.5, 140);
     this.renderer.setSize(width, height, false);
-    this.updateCameraTransform(0);
 
     this.sharedUniforms = createSharedUniforms();
     this.envMaps = createHearthlightEnvMaps();
@@ -316,9 +404,12 @@ export class DioramaEngine {
 
     this.tileGroup.name = 'tile_layer';
     this.unitGroup.name = 'unit_layer';
-    this.scene.add(this.tileGroup, this.unitGroup, this.effects.group);
+    this.markLayer.add(...Object.values(this.marks));
+    this.effects.group.add(this.markLayer);
+    this.scene.add(this.tileGroup, this.gateMarkersGroup, this.unitGroup, this.effects.group);
 
     this.rebuildWorld();
+    this.updateCameraTransform(0);
     this.bindEvents();
 
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
@@ -414,27 +505,59 @@ export class DioramaEngine {
   public resetCamera(): void {
     this.camZoom = 1.0;
     this.camPan.set(0, 0);
+    this.entryStart = null;
   }
 
   public forceSnapshot(): void {
     this.callbacks.onSnapshot(this.sim.getSnapshot());
   }
 
+  public setFocusedLane(edge: EdgeSide | null): void {
+    if (this.focusedLane === edge) return;
+    this.focusedLane = edge;
+    this.focusedPlanSource = null;
+    this.focusedPlan = null;
+  }
+
+  public setInteractionBlocked(blocked: boolean): void {
+    if (this.interactionBlocked === blocked) return;
+    this.interactionBlocked = blocked;
+    this.renderer.domElement.tabIndex = blocked ? -1 : 0;
+    if (blocked) this.clearBoardInput();
+  }
+
+  public refreshWorld(): void {
+    this.clearBoardInput(false);
+    this.setFocusedLane(null);
+    this.entryStart = null;
+    this.rebuildWorld();
+    this.forceSnapshot();
+  }
+
   private getBaseCameraDistance(): number {
+    if (this.sim.phase !== 'TITLE' && this.boardFit) return this.boardFit.distance;
     const aspect = Math.max(0.42, this.camera.aspect);
     if (aspect < 0.85) {
-      // Frame the 10x10 island comfortably across narrow portrait phone viewports
       const desiredWidth = 9.2;
       const tanHalfFov = Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5));
       return Math.min(52, Math.max(30, desiredWidth / (2 * tanHalfFov * aspect)));
     }
-    // Widescreen 16:9 uses ~33.2 so the entire 10x10 island breathes cleanly above the card dock
     const scale = aspect < 1.55 ? 1.55 / aspect : 1.0;
     return Math.min(48, 33.2 * scale);
   }
 
+  private updateBoardFit(width: number, height: number): void {
+    this.boardWidth = width;
+    this.boardHeight = height;
+    const portraitBlend = THREE.MathUtils.clamp((0.85 - this.camera.aspect) / 0.35, 0, 1);
+    this.tempOffsetDir.copy(ISO_OFFSET_DIR).lerp(PORTRAIT_OFFSET_DIR, portraitBlend).normalize();
+    const points = getBoardBounds(this.sim.landmarks, getMapSpawnGates(this.sim.grid, this.sim.seed), this.sim.wavePlan);
+    this.boardFit = fitBoard(points, this.tempOffsetDir, this.camera.fov, width, height, getBoardViewport(width, height));
+    this.fitWaveDay = this.sim.wavePlan.day;
+  }
+
   private triggerShake(intensity: number, duration: number): void {
-    if (duration <= 0 || intensity <= 0) return;
+    if (this.reducedMotion || duration <= 0 || intensity <= 0) return;
     if (intensity >= this.shakeIntensity || this.shakeTimer <= 0) {
       this.shakeIntensity = intensity;
       this.shakeDuration = duration;
@@ -443,10 +566,20 @@ export class DioramaEngine {
   }
 
   private updateCameraTransform(time: number): void {
+    const isTitle = this.sim.phase === 'TITLE';
+    if (this.cameraPhase === 'TITLE' && this.sim.phase === 'DAY_PHASE') {
+      this.resetCamera();
+      if (!this.reducedMotion) {
+        this.entryStart = time;
+        this.entryPosition.copy(this.camera.position);
+        this.entryTarget.copy(this.cameraTarget);
+      }
+    }
+    this.cameraPhase = this.sim.phase;
     const dist = this.getBaseCameraDistance() * this.camZoom;
     let swayX = 0;
     let swayZ = 0;
-    if (this.sim.phase === 'TITLE') {
+    if (isTitle && !this.reducedMotion) {
       swayX = Math.sin(time * 0.24) * 1.4;
       swayZ = Math.cos(time * 0.19) * 0.7;
     }
@@ -462,22 +595,30 @@ export class DioramaEngine {
       shakeZ = Math.sin(time * 73.0 + 1.2) * amp;
     }
 
-    const portraitBlend =
-      this.camera.aspect < 0.85
-        ? Math.min(1, (0.85 - this.camera.aspect) / 0.35)
-        : 0;
-    this.tempOffsetDir.copy(ISO_OFFSET_DIR).lerp(PORTRAIT_OFFSET_DIR, portraitBlend).normalize();
-
-    const targetX = DEFAULT_TARGET.x + this.camPan.x + shakeX + portraitBlend * 0.18;
-    const targetY = DEFAULT_TARGET.y + shakeY;
-    // Shift target slightly +Z on portrait so the Hearth sits cleanly above the compact card tray
-    const targetZ = DEFAULT_TARGET.z + this.camPan.y + shakeZ + portraitBlend * 0.72;
+    this.cameraTarget.copy(!isTitle && this.boardFit ? this.boardFit.target : DEFAULT_TARGET);
+    this.cameraTarget.x += this.camPan.x + shakeX;
+    this.cameraTarget.y += shakeY;
+    this.cameraTarget.z += this.camPan.y + shakeZ;
     this.camera.position.set(
-      targetX + this.tempOffsetDir.x * dist + swayX,
-      targetY + this.tempOffsetDir.y * dist,
-      targetZ + this.tempOffsetDir.z * dist + swayZ
+      this.cameraTarget.x + this.tempOffsetDir.x * dist + swayX,
+      this.cameraTarget.y + this.tempOffsetDir.y * dist,
+      this.cameraTarget.z + this.tempOffsetDir.z * dist + swayZ
     );
-    this.camera.lookAt(targetX, targetY, targetZ);
+    let entryProgress = 1;
+    if (!isTitle && this.entryStart !== null) {
+      const t = Math.min(1, (time - this.entryStart) / ENTRY_DURATION);
+      entryProgress = 1 - (1 - t) ** 3;
+      this.camera.position.lerp(this.entryPosition, 1 - entryProgress);
+      this.cameraTarget.lerp(this.entryTarget, 1 - entryProgress);
+      if (t === 1) this.entryStart = null;
+    }
+    const { boardWidth: width, boardHeight: height } = this;
+    const shift = isTitle ? 0 : (this.boardFit?.viewShiftY ?? 0) * entryProgress;
+    if (shift !== (this.camera.view?.offsetY ?? 0) || width !== this.camera.view?.width || height !== this.camera.view?.height) {
+      this.camera.setViewOffset(width, height, 0, shift, width, height);
+    }
+    this.camera.lookAt(this.cameraTarget);
+    this.camera.updateMatrixWorld();
   }
 
   private handleResize(): void {
@@ -485,7 +626,8 @@ export class DioramaEngine {
     const width = Math.max(1, this.container.clientWidth);
     const height = Math.max(1, this.container.clientHeight);
     this.camera.aspect = width / height;
-    this.camera.updateProjectionMatrix();
+    this.updateBoardFit(width, height);
+    this.updateCameraTransform(this.elapsedTime);
     const maxDpr = this.isCoarsePointer ? 1.5 : 2.0;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
     this.renderer.setSize(width, height, false);
@@ -494,8 +636,36 @@ export class DioramaEngine {
   }
 
   private rebuildWorld(): void {
-    this.currentSeed = this.sim.seed;
+    const alreadyRendered = this.renderedGrid !== null;
+    this.restoreRoof();
+    this.renderedGrid = this.sim.grid;
     this.nextSquadSightCheck = 0;
+    this.revealedSquadId = null;
+    this.validTilesCacheKey = '';
+    this.forecastKey = '';
+    this.hoverPreviewKey = '';
+    this.hoverPreviewPlan = null;
+    this.hoverPreviewSourcePlan = null;
+    this.focusedPlanSource = null;
+    this.overlayWavePlan = null;
+    this.lastGateSeed = null;
+    this.firstTowerHelp = !this.sim.grid.some((row) => row.some((tile) => TILE_SPECS[tile.tileId].category === 'tower'));
+    this.lastHearthHp = this.sim.getSnapshot().hearthHp;
+    this.shakeTimer = 0;
+    if (alreadyRendered) {
+      this.effects.group.remove(this.markLayer);
+      this.scene.remove(this.effects.group);
+      this.effects.dispose();
+      this.effects = new EffectsManager();
+      this.effects.group.add(this.markLayer);
+      this.scene.add(this.effects.group);
+      this.lightMap.dispose();
+      this.lightMap = new LightMapField();
+      const lmUniforms = this.sharedUniforms as LightMapUniforms;
+      if (lmUniforms.uLightMap) lmUniforms.uLightMap.value = this.lightMap.texture;
+      this.postProcess.resetHistory();
+    }
+    this.updateBoardFit(Math.max(1, this.container.clientWidth), Math.max(1, this.container.clientHeight));
 
     // Clear base
     if (this.dioramaBase) {
@@ -510,6 +680,11 @@ export class DioramaEngine {
       disposeObject3D(entry.visual.group);
     }
     this.tileCache.clear();
+    for (const ring of this.crewRings.values()) {
+      this.tileGroup.remove(ring);
+      disposeObject3D(ring);
+    }
+    this.crewRings.clear();
 
     // Clear units
     for (const vis of this.squadVisuals.values()) {
@@ -546,6 +721,240 @@ export class DioramaEngine {
     return this.landmarkLookup.get(y * GRID_SIZE + x);
   }
 
+  private addCliff(group: THREE.Group, tile: TileNode): void {
+    const { x, y } = tile.gridPos;
+    const v = tile.variant;
+    const top = Math.max(0.12, tile.elevation) + 0.42 + v * 0.22;
+    const rock = createHearthlightMaterial(this.sharedUniforms, {
+      color: v > 0.5 ? 0x9d8c7b : 0x847e76, unlitTint: 0xe1d8c9, roughness: 0.94, inkBias: 0.15,
+    });
+    const moss = createHearthlightMaterial(this.sharedUniforms, {
+      color: 0x758352, unlitTint: 0xe2d8c6, roughness: 0.94, inkBias: 0.09,
+    });
+    const rims = [
+      getLedgeRim(v, 0.58, 0.055, 0.18),
+      getLedgeRim(v, 0.52, top * 0.45, 0.24),
+      getLedgeRim(v, 0.45, top - 0.09, 0.15),
+    ];
+    // Stretch shared shoulders toward their neighbors so a ridge reads as one rock shelf.
+    for (const rim of rims) {
+      for (const point of rim) {
+        const dx = Math.abs(point.x) > Math.abs(point.z) ? Math.sign(point.x) : 0;
+        const dz = dx === 0 ? Math.sign(point.z) : 0;
+        if (this.sim.grid[y + dz]?.[x + dx]?.isCliff) {
+          point.x += dx * 0.12;
+          point.z += dz * 0.12;
+        }
+      }
+    }
+    const crag = new THREE.Mesh(makeWoodlandLedge(rims), rock);
+    crag.castShadow = crag.receiveShadow = true;
+    addInkOutline(crag, 0.011);
+    group.add(crag);
+    const capRim = rims[2].map((point, i) => point.clone()
+      .add(new THREE.Vector3(0, 0.055 + Math.sin(i * 2 + v) * 0.035, 0))
+      .multiply(new THREE.Vector3(0.91, 1, 0.91)));
+    const cap = new THREE.Mesh(makeWoodlandLedge([rims[2], capRim]), moss);
+    cap.receiveShadow = true;
+    addInkOutline(cap, 0.008);
+    group.add(cap);
+
+    const strokes: THREE.Vector3[] = [];
+    for (let i = 0; i < rims[0].length; i++) {
+      const next = (i + 1) % rims[0].length;
+      const lower = rims[1][i].clone().lerp(rims[1][next], 0.16);
+      const upper = rims[2][i].clone().lerp(rims[2][next], 0.35);
+      lower.multiply(new THREE.Vector3(1.022, 1, 1.022));
+      upper.multiply(new THREE.Vector3(1.022, 1, 1.022));
+      strokes.push(lower, upper);
+      if ((i + x + y) % 2 === 0) {
+        const nick = lower.clone().lerp(upper, 0.48);
+        const corner = rims[1][i].clone().lerp(rims[0][i], 0.42);
+        corner.multiply(new THREE.Vector3(1.022, 1, 1.022));
+        strokes.push(nick, lower, lower, corner);
+      }
+    }
+    group.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(strokes), new THREE.LineBasicMaterial({
+      color: 0x605346, transparent: true, opacity: 0.55, depthWrite: false,
+    })));
+
+    if (v > 0.42) {
+      const bark = createHearthlightMaterial(this.sharedUniforms, { color: 0x715345, unlitTint: 0xc5b7a5 });
+      const leaves = createHearthlightMaterial(this.sharedUniforms, {
+        color: 0x517250, unlitTint: 0xc6cabc, isFoliage: true, inkBias: 0.12,
+      });
+      const sapling = new THREE.Group();
+      sapling.position.set((v - 0.52) * 0.39, top - 0.04, (v * 3 % 1 - 0.5) * 0.30);
+      sapling.rotation.z = (v - 0.68) * 0.42;
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.024, 0.24, 5), bark);
+      trunk.position.y = 0.12;
+      sapling.add(trunk);
+      for (let i = 0; i < 3; i++) {
+        const bough = new THREE.Mesh(new THREE.ConeGeometry(0.155 - i * 0.027, 0.19, 7), leaves);
+        bough.position.set(i * 0.012, 0.17 + i * 0.075, 0);
+        bough.rotation.y = v + i * 0.4;
+        bough.castShadow = true;
+        addInkOutline(bough, 0.008);
+        sapling.add(bough);
+      }
+      group.add(sapling);
+    }
+  }
+
+  private addUpgradeSilhouette(tile: TileNode, group: THREE.Object3D): THREE.Mesh | undefined {
+    const wood = createHearthlightMaterial(this.sharedUniforms, {
+      color: 0x846346, unlitTint: 0xbba893, roughness: 0.88, inkBias: 0.12,
+    });
+    const add = (geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number) => {
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.position.set(x, y, z);
+      mesh.castShadow = mesh.receiveShadow = true;
+      addInkOutline(mesh, 0.009);
+      group.add(mesh);
+      return mesh;
+    };
+    const topY = Math.max(0.08, tile.elevation || 0.12);
+    let beacon: THREE.Mesh | undefined;
+
+    // Special Card silhouettes (distinct per card id, designed to stack cleanly with Tier 2)
+    if (tile.specialCardId === 'beacon_lantern') {
+      const brass = createHearthlightMaterial(this.sharedUniforms, {
+        color: 0xc29342, unlitTint: 0xc8b28d, roughness: 0.45, metalness: 0.35, inkBias: 0.12,
+      });
+      add(new THREE.CylinderGeometry(0.036, 0.044, 0.38, 7), brass, 0, 0.86, 0);
+      add(new THREE.CylinderGeometry(0.122, 0.086, 0.055, 8), brass, 0, 0.94, 0);
+      add(new THREE.ConeGeometry(0.155, 0.14, 8), brass, 0, 1.21, 0);
+      const glass = createHearthlightMaterial(this.sharedUniforms, {
+        color: 0xf0c97e, unlitTint: 0xc9b9a2, roughness: 0.32, inkBias: 0.1,
+      });
+      add(new THREE.SphereGeometry(0.105, 10, 8), glass, 0, 1.06, 0);
+      const glow = createHearthlightMaterial(this.sharedUniforms, {
+        color: 0xffe49c, emissive: PALETTE.amberGlow, emissiveStrength: 0.72, alwaysLit: true,
+      });
+      beacon = add(new THREE.SphereGeometry(0.108, 10, 8), glow, 0, 1.06, 0);
+      beacon.castShadow = false;
+    } else if (tile.specialCardId === 'watchfire_post') {
+      const iron = createHearthlightMaterial(this.sharedUniforms, {
+        color: 0x453d3b, unlitTint: 0x857a75, roughness: 0.76, metalness: 0.45, inkBias: 0.16,
+      });
+      add(new THREE.CylinderGeometry(0.04, 0.046, 0.20, 7), iron, 0, 0.74, 0);
+      const bowl = add(new THREE.CylinderGeometry(0.185, 0.105, 0.12, 8), iron, 0, 0.84, 0);
+      bowl.rotation.y = 0.2;
+      const rim = add(new THREE.TorusGeometry(0.185, 0.02, 6, 12), iron, 0, 0.90, 0);
+      rim.rotation.x = Math.PI / 2;
+      const flameMat = createHearthlightMaterial(this.sharedUniforms, {
+        color: 0xff6e2b, emissive: '#ff7a2f', emissiveStrength: 0.88, alwaysLit: true,
+      });
+      const flameRing = add(new THREE.TorusGeometry(0.125, 0.036, 7, 10), flameMat, 0, 0.92, 0);
+      flameRing.rotation.x = Math.PI / 2;
+      flameRing.castShadow = false;
+      const core = add(new THREE.ConeGeometry(0.095, 0.19, 7), flameMat, 0, 1.02, 0);
+      core.castShadow = false;
+      beacon = flameRing;
+    } else if (tile.specialCardId === 'lookout_belfry') {
+      add(new THREE.CylinderGeometry(0.016, 0.022, 0.44, 6), wood, 0.02, 1.21, 0);
+      const shape = new THREE.Shape();
+      shape.moveTo(0, 0);
+      shape.quadraticCurveTo(0.21, 0.045, 0.42, -0.025);
+      shape.lineTo(0.31, -0.082);
+      shape.lineTo(0.41, -0.148);
+      shape.quadraticCurveTo(0.19, -0.108, 0, -0.132);
+      shape.closePath();
+      const cloth = createHearthlightMaterial(this.sharedUniforms, {
+        color: 0x9e342f, unlitTint: 0xc29e93, doubleSided: true, inkBias: 0.1,
+      });
+      const flag = add(new THREE.ShapeGeometry(shape), cloth, 0.02, 1.40, 0);
+      flag.rotation.y = -0.45;
+    } else if (tile.specialCardId === 'briar_hive') {
+      const plum = createHearthlightMaterial(this.sharedUniforms, {
+        color: 0x6e3b7e, unlitTint: 0x9c82a3, roughness: 0.85, inkBias: 0.14,
+      });
+      const thorn = createHearthlightMaterial(this.sharedUniforms, {
+        color: 0x3b2a3f, unlitTint: 0x7d6e82, roughness: 0.88, inkBias: 0.16,
+      });
+      const band = add(new THREE.TorusGeometry(0.215, 0.028, 6, 12), plum, 0, 0.30, 0);
+      band.rotation.x = Math.PI / 2;
+      const collar = add(new THREE.TorusGeometry(0.195, 0.016, 5, 10), thorn, 0, 0.37, 0);
+      collar.rotation.x = Math.PI / 2;
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        const spike = add(new THREE.ConeGeometry(0.022, 0.085, 5), thorn, Math.cos(a) * 0.225, 0.37, Math.sin(a) * 0.225);
+        spike.rotation.z = -Math.PI / 2;
+        spike.rotation.y = -a;
+      }
+    } else if (tile.specialCardId === 'riverside_patch') {
+      const teal = createHearthlightMaterial(this.sharedUniforms, {
+        color: 0x4b99a3, unlitTint: 0x8fb0b5, roughness: 0.42, inkBias: 0.1,
+      });
+      const trough = new THREE.Group();
+      trough.position.set(-0.08, topY + 0.05, -0.24);
+      trough.rotation.y = 0.22;
+      const outer = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.11, 0.18), wood);
+      outer.position.y = 0.055;
+      outer.castShadow = outer.receiveShadow = true;
+      addInkOutline(outer, 0.008);
+      trough.add(outer);
+      const water = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.025, 0.12), teal);
+      water.position.y = 0.105;
+      trough.add(water);
+      for (const x of [-0.23, 0.23]) {
+        const reed = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.015, 0.32, 5), teal);
+        reed.position.set(x, 0.20, -0.05);
+        reed.rotation.z = x * 0.3;
+        trough.add(reed);
+      }
+      group.add(trough);
+    } else if (tile.specialCardId === 'bramble_patch') {
+      const vine = createHearthlightMaterial(this.sharedUniforms, {
+        color: 0x3b5c42, unlitTint: 0x7b8c7e, roughness: 0.9, inkBias: 0.14,
+      });
+      const bud = createHearthlightMaterial(this.sharedUniforms, {
+        color: 0xb83c42, unlitTint: 0xb88b8d, roughness: 0.65, inkBias: 0.08,
+      });
+      for (const ry of [0.35, -0.35]) {
+        const arch = add(new THREE.TorusGeometry(0.28, 0.022, 5, 12, Math.PI), vine, 0, topY + 0.08, -0.02);
+        arch.rotation.y = ry;
+      }
+      for (let i = 0; i < 6; i++) {
+        const t = 0.18 + (i / 5) * 0.64;
+        const a = t * Math.PI;
+        const side = i % 2 === 0 ? 1 : -1;
+        const r = 0.285;
+        add(new THREE.SphereGeometry(0.026, 6, 5), bud, Math.cos(a) * r, topY + 0.08 + Math.sin(a) * r, side * 0.08);
+      }
+    }
+
+    // Tier 2 vertical upgrade language (shared crisp gold trim + raised crown, stacks with Special Cards)
+    if (tile.tier === 2) {
+      const gold = createHearthlightMaterial(this.sharedUniforms, {
+        color: 0xebba4f, unlitTint: 0xcab98c, roughness: 0.38, metalness: 0.45, inkBias: 0.08,
+      });
+      const baseRing = add(new THREE.TorusGeometry(0.32, 0.017, 5, 16), gold, 0, topY + 0.028, 0);
+      baseRing.rotation.x = Math.PI / 2;
+      baseRing.castShadow = false;
+
+      if (tile.tileId === 'lantern_post') {
+        const crown = add(new THREE.TorusGeometry(0.115, 0.017, 5, 12), gold, 0, 0.66, 0);
+        crown.rotation.x = Math.PI / 2;
+      } else if (tile.tileId === 'squirrel_belfry') {
+        const eaves = add(new THREE.TorusGeometry(0.175, 0.018, 5, 12), gold, 0, 0.96, 0);
+        eaves.rotation.x = Math.PI / 2;
+      } else if (tile.tileId === 'bee_hive') {
+        const crown = add(new THREE.TorusGeometry(0.155, 0.016, 5, 12), gold, 0, 0.45, 0);
+        crown.rotation.x = Math.PI / 2;
+        const finial = add(new THREE.SphereGeometry(0.032, 7, 6), gold, 0, 0.56, 0);
+        finial.castShadow = false;
+      } else if (tile.tileId === 'berry_patch') {
+        for (const [cx, cz] of [[-0.27, -0.27], [0.27, -0.27], [-0.27, 0.27], [0.27, 0.27]]) {
+          const cap = add(new THREE.CylinderGeometry(0.024, 0.018, 0.14, 6), gold, cx, topY + 0.07, cz);
+          cap.castShadow = false;
+        }
+      }
+    }
+
+    return beacon;
+  }
+
   private syncTiles(time: number): void {
     const grid = this.sim.grid;
     let geometryChanged = false;
@@ -556,13 +965,14 @@ export class DioramaEngine {
         const lm = this.getLandmarkAt(x, y);
         const bridgeRotKey =
           tile.tileId === 'bridge' ? Math.round(getBridgeRotationY(x, y, grid) * 100) : 0;
-        const key = `${tile.tileId}|${tile.placed ? 1 : 0}|${tile.landmarkId ?? ''}|${bridgeRotKey}`;
+        const key = `${tile.tileId}|${tile.placed ? 1 : 0}|${tile.landmarkId ?? ''}|${tile.specialCardId ?? ''}|${tile.isCliff ? 1 : 0}|${tile.tier ?? 1}|${bridgeRotKey}`;
         const cacheId = `${x},${y}`;
         let entry = this.tileCache.get(cacheId);
 
         if (!entry || entry.key !== key) {
           geometryChanged = true;
           if (entry) {
+            if (this.fadedRoof && entry.visual.group.getObjectById(this.fadedRoof.mesh.id)) this.restoreRoof();
             this.tileGroup.remove(entry.visual.group);
             disposeObject3D(entry.visual.group);
             const smokeAnchor = entry.smokeAnchor;
@@ -571,6 +981,21 @@ export class DioramaEngine {
             }
           }
           const visual = buildTileMesh(this.sharedUniforms, tile, lm, grid);
+          if (tile.isCliff) this.addCliff(visual.group, tile);
+          const beaconGlow = tile.tier === 2 || tile.specialCardId
+            ? this.addUpgradeSilhouette(tile, visual.animRefs.hitGroup ?? visual.group)
+            : undefined;
+          // Keep empty meadow calm like a watercolor painting — matching spots illuminate when a card is selected.
+          if (tile.tier === 2) {
+            const marker = new THREE.Mesh(
+              new THREE.RingGeometry(0.10, 0.16, 16),
+              new THREE.MeshBasicMaterial({ color: 0xf0be59, side: THREE.DoubleSide, depthWrite: false }),
+            );
+            marker.rotation.x = -Math.PI / 2;
+            marker.position.set(0.30, Math.max(0.08, tile.elevation || 0.12) + 0.035, 0.30);
+            marker.renderOrder = 2;
+            visual.group.add(marker);
+          }
           const world = gridToWorld(x, y);
           visual.group.position.set(world.x, 0, world.z);
           this.tileGroup.add(visual.group);
@@ -580,6 +1005,7 @@ export class DioramaEngine {
             visual,
             placedAtTime: tile.placedAtTime,
             baseY: 0,
+            beaconGlow,
           };
           this.tileCache.set(cacheId, entry);
 
@@ -598,7 +1024,7 @@ export class DioramaEngine {
 
         // Elastic drop-in bounce on newly placed tiles
         const age = this.sim.simTime - tile.placedAtTime;
-        if (tile.placedAtTime > 0 && age >= 0 && age < 0.45) {
+        if (!this.reducedMotion && tile.placedAtTime > 0 && age >= 0 && age < 0.45) {
           const t = age / 0.45;
           const easeOutBack = 1 + 2.1 * Math.pow(t - 1, 3) + 1.1 * Math.pow(t - 1, 2);
           entry.visual.group.position.y = (1 - Math.min(1, t * 1.4)) * 0.65;
@@ -609,12 +1035,195 @@ export class DioramaEngine {
         }
 
         updateTileVisualState(entry.visual, tile, lm, time, this.sim.nightFactor);
+        if (entry.beaconGlow) entry.beaconGlow.visible = tile.isConnectedToHearth && !tile.isSnuffed;
+
+        // Gentle golden halo beneath manned/guarded tiles, or red/amber warning ring beneath broken patches & snuffed lanterns during Day Phase
+        const isBrokenWarning =
+          this.sim.phase === 'DAY_PHASE' &&
+          ((tile.tileId === 'berry_patch' && tile.wasDamagedThisNight) ||
+            (tile.tileId === 'lantern_post' && tile.isSnuffed));
+        const crewable =
+          (tile.tileId === 'squirrel_belfry' || tile.tileId === 'bee_hive' || tile.tileId === 'berry_patch') &&
+          tile.isConnectedToHearth && !tile.isSnuffed;
+        const isCrewed = crewable && this.sim.squads.some(
+          (s) => !s.isKnockedOut && Math.hypot(s.pos.x - x, s.pos.y - y) <= GUARD_CREW_RADIUS,
+        );
+        let crewRing = this.crewRings.get(cacheId);
+        if (isBrokenWarning || isCrewed) {
+          if (!crewRing) {
+            crewRing = new THREE.Mesh(
+              new THREE.RingGeometry(0.39, 0.46, 24),
+              new THREE.MeshBasicMaterial({
+                color: 0xf4c25e,
+                transparent: true,
+                opacity: 0.65,
+                side: THREE.DoubleSide,
+                depthWrite: false,
+              }),
+            );
+            crewRing.rotation.x = -Math.PI / 2;
+            const world = gridToWorld(x, y);
+            crewRing.position.set(world.x, Math.max(0.08, tile.elevation || 0.12) + 0.028, world.z);
+            crewRing.renderOrder = 3;
+            this.tileGroup.add(crewRing);
+            this.crewRings.set(cacheId, crewRing);
+          }
+          crewRing.visible = true;
+          crewRing.position.y = Math.max(0.08, tile.elevation || 0.12) + 0.028;
+          const pulse = isBrokenWarning
+            ? 0.94 + Math.sin(time * 5.2 + x + y) * 0.07
+            : 0.96 + Math.sin(time * 3.8 + x + y) * 0.04;
+          crewRing.scale.setScalar(this.reducedMotion ? 1 : pulse);
+          (crewRing.material as THREE.MeshBasicMaterial).color.setHex(
+            isBrokenWarning ? 0xd94c3d : tile.tileId === 'berry_patch' ? 0x8bbf68 : 0xf4c25e,
+          );
+          (crewRing.material as THREE.MeshBasicMaterial).opacity = this.reducedMotion ? 0.68 : isBrokenWarning
+            ? 0.58 + Math.sin(time * 5.2 + x + y) * 0.24
+            : 0.45 + Math.sin(time * 3.8 + x + y) * 0.18;
+        } else if (crewRing) {
+          crewRing.visible = false;
+        }
         const { cottageProp, cottageSmokeAnchor } = entry.visual.animRefs;
         if (entry.smokeAnchor && cottageProp && cottageSmokeAnchor) {
           cottageProp.localToWorld(entry.smokeAnchor.copy(cottageSmokeAnchor));
         }
       }
     }
+    if (this.lastGateSeed !== this.sim.seed) {
+      this.lastGateSeed = this.sim.seed;
+      while (this.gateMarkersGroup.children.length > 0) {
+        const child = this.gateMarkersGroup.children[0];
+        this.gateMarkersGroup.remove(child);
+        disposeObject3D(child);
+      }
+      const postMat = createHearthlightMaterial(this.sharedUniforms, {
+        color: 0x4b382e,
+        unlitTint: 0x6f5e54,
+        roughness: 0.92,
+        inkBias: 0.18,
+      });
+      const bannerMat = createHearthlightMaterial(this.sharedUniforms, {
+        color: 0xb8423a,
+        unlitTint: 0x9c4e48,
+        roughness: 0.85,
+        doubleSided: true,
+        inkBias: 0.16,
+      });
+      const gates = getMapSpawnGates(grid, this.sim.seed);
+      for (const gate of gates) {
+        const { x, y } = gate.spawnTile;
+        const t = grid[y]?.[x];
+        if (!t) continue;
+        const w = gridToWorld(x, y);
+        const g = new THREE.Group();
+        const outDir =
+          gate.edge === 'north' ? { dx: 0, dz: -1, rotY: 0 } :
+          gate.edge === 'south' ? { dx: 0, dz: 1, rotY: Math.PI } :
+          gate.edge === 'west' ? { dx: -1, dz: 0, rotY: Math.PI / 2 } :
+          { dx: 1, dz: 0, rotY: -Math.PI / 2 };
+        g.position.set(w.x + outDir.dx * 0.36, Math.max(0.08, t.elevation || 0.12), w.z + outDir.dz * 0.36);
+        g.rotation.y = outDir.rotY;
+
+        for (const sx of [-0.30, 0.30]) {
+          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.06, 0.56, 6), postMat);
+          post.position.set(sx, 0.28, 0);
+          post.rotation.z = sx < 0 ? 0.08 : -0.08;
+          post.castShadow = true;
+          addInkOutline(post, 0.014);
+          g.add(post);
+
+          const pennant = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.24, 3), bannerMat);
+          pennant.position.set(sx + (sx < 0 ? 0.08 : -0.08), 0.44, 0.02);
+          pennant.rotation.z = sx < 0 ? -Math.PI / 2 + 0.35 : Math.PI / 2 - 0.35;
+          addInkOutline(pennant, 0.012);
+          g.add(pennant);
+        }
+        const lintel = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.065, 0.065), postMat);
+        lintel.position.set(0, 0.52, 0);
+        lintel.rotation.z = 0.04;
+        lintel.castShadow = true;
+        addInkOutline(lintel, 0.013);
+        g.add(lintel);
+
+        this.gateMarkersGroup.add(g);
+
+        // Soft feathered watercolor trail from each permanent gate toward the Hearth
+        const roadPath = findPath(grid, gate.spawnTile, findHearthPos(grid), { mode: 'enemy_ground', allowUnplaced: true });
+        this.gateMarkersGroup.add(buildGateTrail(grid, roadPath));
+      }
+
+      // Natural watercolor terrain cues (readable from frame 1 without placeholder boxes)
+      const ridgeEdgeMat = createHearthlightMaterial(this.sharedUniforms, {
+        color: 0x998e79,
+        unlitTint: 0xd8d0c2,
+        roughness: 0.94,
+        inkBias: 0.14,
+      });
+      const ridgeGrassMat = createHearthlightMaterial(this.sharedUniforms, {
+        color: 0x8ea35a,
+        unlitTint: 0xe3dccb,
+        roughness: 0.90,
+        inkBias: 0.10,
+      });
+      const reedMat = createHearthlightMaterial(this.sharedUniforms, {
+        color: 0x5d8d78,
+        unlitTint: 0xc8cdc0,
+        isFoliage: true,
+        inkBias: 0.10,
+      });
+      const blossomMat = createHearthlightMaterial(this.sharedUniforms, {
+        color: 0xf0e6c8,
+        unlitTint: 0xe6dfd0,
+        roughness: 0.85,
+        inkBias: 0.06,
+      });
+      for (let ty = 0; ty < GRID_SIZE; ty++) {
+        for (let tx = 0; tx < GRID_SIZE; tx++) {
+          const tile = grid[ty][tx];
+          if (tile.terrain === 'creek' || tile.isCliff || tile.landmarkId) continue;
+          const tw = gridToWorld(tx, ty);
+          const baseY = Math.max(0.08, tile.elevation || 0.12);
+
+          // 1) Crisp grassy ridge terrace lip on elevated high-ground tiles (extra range)
+          if (tile.elevation >= HIGH_GROUND_ELEVATION) {
+            const lowRim = getLedgeRim(tile.variant, 0.57, -0.11, 0.13);
+            const highRim = getLedgeRim(tile.variant, 0.50, -0.019, 0.055);
+            const lip = new THREE.Mesh(makeWoodlandLedge([lowRim, highRim]), ridgeEdgeMat);
+            lip.position.set(tw.x, baseY, tw.z);
+            lip.receiveShadow = true;
+            addInkOutline(lip, 0.011);
+            this.gateMarkersGroup.add(lip);
+
+            const grassRim = highRim.map((point) => new THREE.Vector3(point.x * 0.94, 0.007, point.z * 0.94));
+            const cap = new THREE.Mesh(makeWoodlandLedge([highRim, grassRim]), ridgeGrassMat);
+            cap.position.set(tw.x, baseY, tw.z);
+            cap.receiveShadow = true;
+            this.gateMarkersGroup.add(cap);
+          }
+
+          // 2) Subtle reeds & pale blossoms on fertile creek-side banks (+1 berry bonus)
+          const waterDir = ([[1, 0], [-1, 0], [0, 1], [0, -1]] as const).find(([dx, dy]) => {
+            const nt = grid[ty + dy]?.[tx + dx];
+            return nt && (nt.terrain === 'creek' || nt.tileId === 'bridge');
+          });
+          if (waterDir && tile.tileId === 'empty') {
+            const [wx, wy] = waterDir;
+            const perpX = -wy;
+            const perpZ = wx;
+            for (const s of [-0.22, 0.18]) {
+              const reed = new THREE.Mesh(new THREE.ConeGeometry(0.028, 0.13, 5), reedMat);
+              reed.position.set(tw.x + wx * 0.36 + perpX * s, baseY + 0.06, tw.z + wy * 0.36 + perpZ * s);
+              reed.rotation.z = s * 0.45;
+              this.gateMarkersGroup.add(reed);
+            }
+            const flower = new THREE.Mesh(new THREE.SphereGeometry(0.032, 6, 5), blossomMat);
+            flower.position.set(tw.x + wx * 0.32 - perpX * 0.04, baseY + 0.04, tw.z + wy * 0.32 - perpZ * 0.04);
+            this.gateMarkersGroup.add(flower);
+          }
+        }
+      }
+    }
+
     if (geometryChanged) {
       this.shadowPass.invalidateCache();
       this.worldRevision++;
@@ -737,7 +1346,23 @@ export class DioramaEngine {
 
   /** Reserve the rally mark for squads whose critters are hidden by scenery. */
   private updateSquadRallyMarks(time: number, dt: number): void {
-    const sample = time >= this.nextSquadSightCheck;
+    const selectedId = this.sim.selectedSquadId;
+    const changed = selectedId !== this.revealedSquadId;
+    this.revealedSquadId = selectedId;
+    if (changed) {
+      this.restoreRoof();
+      const visual = selectedId ? this.squadVisuals.get(selectedId) : null;
+      if (visual && this.camZoom < 1) {
+        const projected = this.squadSightTarget.copy(visual.group.position).project(this.camera);
+        const { top, bottom } = getBoardViewport(this.boardWidth, this.boardHeight);
+        const screenY = (1 - projected.y) * 0.5 * this.boardHeight;
+        if (Math.abs(projected.x) > 0.93 || screenY < top || screenY > this.boardHeight - bottom) {
+          this.resetCamera();
+          this.updateCameraTransform(time);
+        }
+      }
+    }
+    const sample = changed || time >= this.nextSquadSightCheck;
     if (sample) this.nextSquadSightCheck = time + 0.1;
 
     for (const squad of this.sim.squads) {
@@ -751,12 +1376,45 @@ export class DioramaEngine {
       }
 
       if (sample) {
-        mark.userData.behindScenery = this.isSquadBehindScenery(visual);
+        const { hidden, roof } = this.getSquadOcclusion(visual);
+        mark.userData.behindScenery = hidden;
+        if (squad.id === selectedId) this.revealThroughRoof(hidden ? roof : null);
       }
-      const opacity = mark.userData.behindScenery ? 0.9 : 0;
-      mark.material.opacity = THREE.MathUtils.damp(mark.material.opacity, opacity, 17, dt);
+      const opacity = squad.id === selectedId || mark.userData.behindScenery ? 0.9 : 0;
+      mark.material.opacity = this.reducedMotion ? opacity : THREE.MathUtils.damp(mark.material.opacity, opacity, 17, dt);
       mark.visible = mark.material.opacity > 0.035;
     }
+  }
+
+  private restoreRoof(): void {
+    if (!this.fadedRoof) return;
+    const { mesh, material, wasCastingShadow, details } = this.fadedRoof;
+    (mesh.material as THREE.Material).dispose();
+    mesh.material = material;
+    mesh.castShadow = wasCastingShadow;
+    for (const detail of details) detail.visible = true;
+    this.fadedRoof = null;
+    this.shadowPass.invalidateCache();
+  }
+
+  private revealThroughRoof(mesh: THREE.Mesh | null): void {
+    if (mesh === this.fadedRoof?.mesh) return;
+    this.restoreRoof();
+    if (!mesh || Array.isArray(mesh.material)) return;
+    const original = mesh.material;
+    const faded = original.clone();
+    faded.transparent = true;
+    faded.depthWrite = false;
+    faded.opacity = 0.28;
+    if (original instanceof THREE.ShaderMaterial && faded instanceof THREE.ShaderMaterial) {
+      faded.uniforms = { ...original.uniforms, uAlpha: { value: 0.28 } };
+    }
+    const details = mesh.children.filter((child) => child.visible && /^ink_/.test(child.name));
+    for (const detail of details) detail.visible = false;
+    this.fadedRoof = { mesh, material: original, details, wasCastingShadow: mesh.castShadow };
+    mesh.material = faded;
+    mesh.castShadow = false;
+    this.shadowPass.invalidateCache();
   }
 
   private collectStructureMeshes(x: number, y: number, meshes: THREE.Mesh[]): void {
@@ -766,12 +1424,12 @@ export class DioramaEngine {
     prop.updateWorldMatrix(true, true);
     prop.traverseVisible((object) => {
       if (!(object instanceof THREE.Mesh) || object.name === 'ink_outline') return;
-      const material = object.material;
+      const material = this.fadedRoof?.mesh === object ? this.fadedRoof.material : object.material;
       if (!Array.isArray(material) && material.visible && !material.transparent) meshes.push(object);
     });
   }
 
-  private isSquadBehindScenery(visual: SquadVisual): boolean {
+  private getSquadOcclusion(visual: SquadVisual): { hidden: boolean; roof: THREE.Mesh | null } {
     const { x, y } = worldToGrid(visual.group.position.x, visual.group.position.z);
     const blockers: THREE.Mesh[] = [];
     for (let gy = Math.max(0, y - 3); gy <= Math.min(GRID_SIZE - 1, y + 3); gy++) {
@@ -779,12 +1437,13 @@ export class DioramaEngine {
         this.collectStructureMeshes(gx, gy, blockers);
       }
     }
-    if (blockers.length === 0) return false;
+    if (blockers.length === 0) return { hidden: false, roof: null };
 
     const raycaster = this.squadSightRay;
     const direction = this.squadSightTarget;
     const hits = this.squadSightHits;
     let hidden = 0;
+    let roof: THREE.Mesh | null = null;
     for (const critter of visual.critterNodes) {
       // Aim between the shoulders and head so a fence obscuring only their
       // feet doesn't put a marker over an otherwise readable squad.
@@ -794,9 +1453,20 @@ export class DioramaEngine {
       raycaster.set(this.camera.position, direction.normalize());
       hits.length = 0;
       raycaster.intersectObjects(blockers, false, hits);
-      if (hits.length > 0) hidden++;
+      if (hits.length > 0) {
+        hidden++;
+        const hit = hits[0];
+        const mesh = hit.object as THREE.Mesh;
+        if (!roof && (mesh.name.toLowerCase().includes('roof') || this.isRoofSurface(hit, visual))) roof = mesh;
+      }
     }
-    return hidden > visual.critterNodes.length / 2;
+    return { hidden: hidden > visual.critterNodes.length / 2, roof };
+  }
+
+  private isRoofSurface(hit: THREE.Intersection, visual: SquadVisual): boolean {
+    if (!hit.face || hit.point.y < visual.group.position.y + 0.45) return false;
+    const normal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
+    return normal.y > 0.43;
   }
 
   private syncEnemies(time: number, dt: number): void {
@@ -815,7 +1485,8 @@ export class DioramaEngine {
         ? 0.03
         : this.getElevationAtContinuous(enemy.pos.x, enemy.pos.y);
       vis.group.position.set(w.x, y, w.z);
-      updateEnemyVisual(vis, enemy, time, dt);
+      const isInLight = this.sim.isEnemyLit ? this.sim.isEnemyLit(enemy) : true;
+      updateEnemyVisual(vis, enemy, time, dt, isInLight);
     }
 
     for (const [id, vis] of this.enemyVisuals.entries()) {
@@ -859,6 +1530,8 @@ export class DioramaEngine {
         }
         case 'LANTERN_SNUFFED': {
           const w = gridToWorld(ev.gridPos.x, ev.gridPos.y);
+          this.effects.spawnBloomRing(ev.gridPos, 2.2, PALETTE.amberGlow);
+          this.effects.spawnHitSparks({ x: w.x, y: 0.72, z: w.z }, PALETTE.amberWarm, 16, [PALETTE.amberGlow, PALETTE.amberWarm, '#FFE8B0']);
           this.effects.spawnInkSplatter({ x: w.x, y: 0.85, z: w.z }, 12);
           break;
         }
@@ -891,7 +1564,7 @@ export class DioramaEngine {
           break;
         case 'PROJECTILE_HIT': {
           const w = gridToWorld(ev.pos.x, ev.pos.y);
-          this.effects.spawnHitSparks({ x: w.x, y: 0.4, z: w.z }, ev.isVolley ? '#FFD166' : '#E5C69A', ev.isVolley ? 10 : 6);
+          this.effects.spawnAcornImpact({ x: w.x, y: 0.4, z: w.z }, ev.isVolley);
           break;
         }
         case 'ENEMY_HIT': {
@@ -900,31 +1573,38 @@ export class DioramaEngine {
           break;
         }
         case 'HEARTH_DAMAGED': {
-          const w = gridToWorld(HEARTH_POS.x, HEARTH_POS.y);
+          const hp = this.sim.getSnapshot().hearthPos ?? HEARTH_POS;
+          const w = gridToWorld(hp.x, hp.y);
           const dmg = Math.max(1, this.lastHearthHp - ev.hp);
           this.lastHearthHp = ev.hp;
+          if (ev.breach?.path && ev.breach.path.length > 1) {
+            this.effects.spawnBreach(ev.breach.path, this.sim.grid);
+          }
           this.effects.spawnHitSparks({ x: w.x, y: 0.55, z: w.z }, '#FF6B5B', 14);
           this.effects.spawnFloatingText({ x: w.x, y: 1.25, z: w.z }, `-${dmg}`, '#FF6B5B');
           break;
         }
         case 'DAWN_CHIME': {
-          const hw = gridToWorld(HEARTH_POS.x, HEARTH_POS.y);
+          const hp = this.sim.getSnapshot().hearthPos ?? HEARTH_POS;
+          const hw = gridToWorld(hp.x, hp.y);
           this.lightMap.triggerRipple(hw.x, hw.z, 8.5, 1.4);
           this.lastHearthHp = this.sim.getSnapshot().hearthHp;
           break;
         }
         case 'DUSK_BELL':
           this.lastHearthHp = this.sim.getSnapshot().hearthHp;
-          this.effects.spawnDuskBirds(HEARTH_POS);
+          this.effects.spawnDuskBirds(this.sim.getSnapshot().hearthPos ?? HEARTH_POS);
           break;
         case 'CAMERA_SHAKE':
           this.triggerShake(ev.intensity, ev.duration);
           break;
         case 'HITSTOP':
-          this.hitstopTimer = Math.max(this.hitstopTimer, Math.min(0.12, ev.duration));
+          if (!this.reducedMotion) {
+            this.hitstopTimer = Math.max(this.hitstopTimer, Math.min(0.12, ev.duration));
+          }
           break;
         case 'BERRY_ORB':
-          this.effects.spawnBerryOrb(ev.from, HEARTH_POS, ev.count);
+          this.effects.spawnBerryOrb(ev.from, this.sim.getSnapshot().hearthPos ?? HEARTH_POS, ev.count);
           break;
         case 'BELL_TOLL': {
           this.effects.spawnBellTollRing(ev.gridPos, ev.radius);
@@ -936,10 +1616,11 @@ export class DioramaEngine {
           this.effects.spawnHearthPulse(ev.radius);
           break;
         case 'APIARY_STING':
-          this.effects.spawnApiarySting(ev.from, ev.to);
+          this.effects.spawnApiarySting(ev.from, ev.to, ev.kind);
           break;
         case 'BOSS_SPAWNED': {
-          this.effects.spawnBossShockwave(ev.pos);
+          const boss = this.sim.enemies.find((enemy) => enemy.kind === ev.kind);
+          this.effects.spawnBossShockwave(ev.pos, boss?.targetTile ?? undefined);
           const bossSpec = ENEMY_SPECS[ev.kind];
           const w = gridToWorld(ev.pos.x, ev.pos.y);
           this.effects.spawnFloatingText(
@@ -950,8 +1631,34 @@ export class DioramaEngine {
           break;
         }
         case 'BOON_CHOSEN':
-          this.effects.spawnBloomRing(HEARTH_POS, 3.2, PALETTE.goldHighlight);
+          this.effects.spawnBloomRing(this.sim.getSnapshot().hearthPos ?? HEARTH_POS, 3.2, PALETTE.goldHighlight);
           break;
+        case 'SPELL_CAST': {
+          const w = gridToWorld(ev.gridPos.x, ev.gridPos.y);
+          if (ev.spellId === 'signal_flare') {
+            this.effects.spawnBloomRing(ev.gridPos, ev.radius, PALETTE.amberGlow);
+            this.effects.spawnHitSparks({ x: w.x, y: 0.65, z: w.z }, PALETTE.amberGlow, 16, [
+              PALETTE.amberGlow,
+              '#FFE8B0',
+              PALETTE.amberWarm,
+            ]);
+            this.lightMap.triggerRipple(w.x, w.z, ev.radius, 1.05);
+            this.effects.spawnFloatingText({ x: w.x, y: 1.15, z: w.z }, 'Flare!', PALETTE.amberGlow);
+          } else if (ev.spellId === 'bell_shock') {
+            this.effects.spawnBloomRing(ev.gridPos, ev.radius, '#E8C56E');
+            this.triggerShake(0.14, 0.24);
+            this.effects.spawnFloatingText({ x: w.x, y: 1.15, z: w.z }, 'Shock!', '#E8C56E');
+          } else if (ev.spellId === 'creek_surge') {
+            this.effects.spawnSplashRing(ev.gridPos);
+            this.effects.spawnBloomRing(ev.gridPos, ev.radius, PALETTE.creekLit);
+            this.effects.spawnFloatingText({ x: w.x, y: 1.15, z: w.z }, 'Surge!', PALETTE.creekLit);
+          } else if (ev.spellId === 'kindle') {
+            this.effects.spawnRelightBurst(ev.gridPos);
+            this.effects.spawnBloomRing(ev.gridPos, ev.radius, PALETTE.amberWarm);
+            this.effects.spawnFloatingText({ x: w.x, y: 1.15, z: w.z }, 'Kindled!', PALETTE.amberWarm);
+          }
+          break;
+        }
         case 'FLOATING_TEXT': {
           const w = gridToWorld(ev.pos.x, ev.pos.y);
           this.effects.spawnFloatingText({ x: w.x, y: 1.05, z: w.z }, ev.text, ev.color);
@@ -983,8 +1690,8 @@ export class DioramaEngine {
     this.camPan.x = Math.max(-maxPan, Math.min(maxPan, this.camPan.x));
     this.camPan.y = Math.max(-maxPan, Math.min(maxPan, this.camPan.y));
 
-    // Check seed change (new game / restart)
-    if (this.sim.seed !== this.currentSeed) {
+    // A replay creates a fresh grid even when the map seed stays the same.
+    if (this.sim.grid !== this.renderedGrid) {
       this.rebuildWorld();
     }
 
@@ -1046,10 +1753,11 @@ export class DioramaEngine {
     const tAfterSync = perf ? performance.now() : 0;
 
     const selectedCard = this.sim.hand.find((c) => c.uid === this.sim.selectedCardUid) ?? null;
+    const activeSpell = this.sim.phase === 'NIGHT_PHASE' && selectedCard?.spellCardId ? selectedCard : null;
 
     const hover = this.sim.hoveredTile;
     const placementCheck = this.sim.phase === 'DAY_PHASE' && selectedCard && hover
-      ? this.sim.getCardPlacement?.(hover, selectedCard) ?? canPlaceTile(this.sim.grid, hover, selectedCard.tileId)
+      ? this.sim.getCardPlacement?.(hover, selectedCard) ?? canPlaceTile(this.sim.grid, hover, selectedCard.tileId, Boolean(this.sim.isFrontierMode?.()))
       : null;
 
     // Live path preview when hovering a valid Cobble Path (or auto-bridge) placement
@@ -1064,21 +1772,26 @@ export class DioramaEngine {
         ) {
           this.hoverPreviewSourcePlan = this.sim.wavePlan;
           this.hoverPreviewKey = previewKey;
-          const nextTileId: TileNode['tileId'] = placementCheck.willAutoBridge
-            ? 'bridge'
-            : 'cobble_path';
-          const previewGrid = this.sim.grid.map((row, y) =>
-            y === hover.y
-              ? row.map((cell, x) =>
-                  x === hover.x ? { ...cell, tileId: nextTileId, placed: true } : cell
-                )
-              : row
-          );
-          this.hoverPreviewPlan = recomputeWavePreviews(
-            this.sim.wavePlan,
-            previewGrid,
-            this.sim.landmarks
-          );
+          const customPreview = this.sim.getWavePlanPreview?.(hover, selectedCard);
+          if (customPreview) {
+            this.hoverPreviewPlan = customPreview;
+          } else {
+            const nextTileId: TileNode['tileId'] = placementCheck.willAutoBridge
+              ? 'bridge'
+              : 'cobble_path';
+            const previewGrid = this.sim.grid.map((row, y) =>
+              y === hover.y
+                ? row.map((cell, x) =>
+                    x === hover.x ? { ...cell, tileId: nextTileId, placed: true } : cell
+                  )
+                : row
+            );
+            this.hoverPreviewPlan = recomputeWavePreviews(
+              this.sim.wavePlan,
+              previewGrid,
+              this.sim.landmarks
+            );
+          }
         }
         displayWavePlan = this.hoverPreviewPlan;
       } else {
@@ -1092,29 +1805,72 @@ export class DioramaEngine {
 
     // Effects layers
     this.effects.updateTethers(this.sim.tethers, this.sim.grid, this.sim.simTime, this.sim.nightFactor);
+    this.effects.updateRichSoil(this.sim.grid, this.elapsedTime);
+    this.effects.updateDarkStrongholds(
+      this.sim.landmarks,
+      this.sim.grid,
+      this.elapsedTime,
+      this.sim.landmarks.some((l) => Boolean(l.darkEffect))
+    );
     this.effects.updateWavePreviews(
       displayWavePlan,
       this.sim.grid,
       this.sim.phase === 'DAY_PHASE',
-      this.elapsedTime
+      this.elapsedTime,
+      Boolean(this.sim.getWavePlanPreview)
     );
 
     const selectedSquad = this.sim.squads.find((s) => s.id === this.sim.selectedSquadId) ?? null;
     const isArmed = Boolean(selectedSquad && this.sim.armedAbilitySquadId === selectedSquad.id);
     if (this.sim.phase === 'DAY_PHASE' && selectedCard) {
-      const overlayKey = `${this.worldRevision}|${selectedCard.uid}|${selectedCard.tileId}|${this.sim.tethers.length}|${this.sim.wavePlan.day}`;
+      const frontier = Boolean(this.sim.isFrontierMode?.());
+      const overlayKey = `${this.worldRevision}|${selectedCard.uid}|${selectedCard.tileId}|${this.sim.tethers.length}|${this.sim.wavePlan.day}|${frontier ? 1 : 0}`;
       if (overlayKey !== this.validTilesCacheKey) {
         this.validTilesCacheKey = overlayKey;
         this.cachedValidTiles.length = 0;
         this.cachedLinkTiles.length = 0;
+        const isTrailcraft = Boolean(this.sim.getWavePlanPreview);
         for (let gy = 0; gy < GRID_SIZE; gy++) {
           for (let gx = 0; gx < GRID_SIZE; gx++) {
             const p = { x: gx, y: gy };
-            const check = canPlaceTile(this.sim.grid, p, selectedCard.tileId);
+            const check = this.sim.getCardPlacement
+              ? this.sim.getCardPlacement(p, selectedCard)
+              : canPlaceTile(this.sim.grid, p, selectedCard.tileId, frontier);
             if (!check.valid) continue;
             const tile = this.sim.grid[gy][gx];
+            if (isTrailcraft && selectedCard.tileId === 'cobble_path') {
+              // Trailcraft trail extension tips are often in unlit ink — always highlight them boldly.
+              this.cachedValidTiles.push(p);
+              this.cachedLinkTiles.push(p);
+              continue;
+            }
+            if (frontier || isTrailcraft) {
+              this.cachedValidTiles.push(p);
+              if (selectedCard.tileId === 'squirrel_belfry' || selectedCard.tileId === 'bee_hive') {
+                const forecast = this.sim.getTowerWaveForecast?.(selectedCard.tileId, p);
+                if (forecast?.routes.length && tile.isConnectedToHearth) this.cachedLinkTiles.push(p);
+              } else if (selectedCard.tileId === 'lantern_post') {
+                const links = this.sim.getPreviewLinks?.(p, selectedCard.tileId, selectedCard.specialCardId);
+                if (
+                  links?.wouldLightLandmarks.length ||
+                  (isTrailcraft && (links?.neighborPositions.length ?? 0) >= 2)
+                ) {
+                  this.cachedLinkTiles.push(p);
+                }
+              } else if (selectedCard.tileId === 'berry_patch') {
+                const syns = getTileSynergies(this.sim.grid, this.sim.landmarks, p, selectedCard.tileId);
+                if (syns.length > 0 && tile.isConnectedToHearth) this.cachedLinkTiles.push(p);
+              }
+              continue;
+            }
+            if ((selectedCard.tileId === 'squirrel_belfry' || selectedCard.tileId === 'bee_hive') && tile.isConnectedToHearth) {
+              const forecast = this.sim.getTowerWaveForecast?.(selectedCard.tileId, p);
+              this.cachedValidTiles.push(p);
+              if (forecast?.routes.length) this.cachedLinkTiles.push(p);
+              continue;
+            }
             const links = this.sim.getPreviewLinks
-              ? this.sim.getPreviewLinks(p, selectedCard.tileId)
+              ? this.sim.getPreviewLinks(p, selectedCard.tileId, selectedCard.specialCardId)
               : { neighborPositions: [], wouldLightLandmarks: [] };
             const isTactical =
               selectedCard.tileId === 'lantern_post'
@@ -1141,10 +1897,17 @@ export class DioramaEngine {
       this.effects.updateValidTilesOverlay([], [], this.sim.grid, this.elapsedTime, false);
     }
 
-    if (selectedCard && hover && placementCheck) {
+    if (activeSpell && activeSpell.spellCardId && hover) {
+      const spec = SPELL_CARD_SPECS[activeSpell.spellCardId];
+      this.effects.updateSpellPreview(hover, spec.radius, spec.accent, this.sim.grid, this.elapsedTime);
+    } else {
+      this.effects.updateSpellPreview(null, 0, '#F0B64B', this.sim.grid, this.elapsedTime);
+    }
+
+    if (selectedCard && !selectedCard.spellCardId && hover && placementCheck) {
       const tetherRange = this.sim.getTetherRange ? this.sim.getTetherRange() : TETHER_RANGE;
       const previewLinks = placementCheck.valid
-        ? this.sim.getPreviewLinks?.(hover, selectedCard.tileId)
+        ? this.sim.getPreviewLinks?.(hover, selectedCard.tileId, selectedCard.specialCardId)
         : undefined;
       this.effects.updatePlacementPreview(
         hover,
@@ -1155,14 +1918,15 @@ export class DioramaEngine {
         this.elapsedTime,
         tetherRange,
         previewLinks,
-        this.sim.landmarks
+        this.sim.landmarks,
+        selectedCard.specialCardId === 'beacon_lantern' ? 3.2 : undefined
       );
       this.effects.updateMoveHover(null, false, this.sim.grid, this.elapsedTime);
     } else {
       this.effects.updatePlacementPreview(null, null, false, false, this.sim.grid, this.elapsedTime);
       this.effects.updateMoveHover(
         this.sim.hoveredTile,
-        Boolean(this.sim.selectedSquadId && this.sim.phase !== 'TITLE'),
+        Boolean(!activeSpell && this.sim.selectedSquadId && this.sim.phase !== 'TITLE'),
         this.sim.grid,
         this.elapsedTime,
         this.sim.phase === 'NIGHT_PHASE' && isArmed
@@ -1280,6 +2044,7 @@ export class DioramaEngine {
         ev.type === 'DUSK_BELL' ||
         ev.type === 'BOON_CHOSEN' ||
         ev.type === 'FEAST_OFFERED' ||
+        ev.type === 'SPELL_CAST' ||
         ev.type === 'BOSS_SPAWNED'
     );
 
@@ -1306,10 +2071,45 @@ export class DioramaEngine {
     this.pointerNdc.y = -((e.clientY + offsetY - rect.top) / rect.height) * 2 + 1;
   }
 
-  private getPointerCardOffsetY(_e: PointerEvent): number {
-    // Keep touch raycasts 1:1 with the tapped tile so card placement and inspection
-    // always hit exactly where the player touches.
-    return 0;
+  private mapInputBlocked(): boolean {
+    if (this.interactionBlocked) return true;
+    return Array.from(document.querySelectorAll<HTMLElement>('dialog[open], [role="dialog"], [role="alertdialog"]'))
+      .some((dialog) => dialog.getAttribute('aria-hidden') !== 'true' && dialog.getClientRects().length > 0);
+  }
+
+  private clearBoardInput(snapshot = true): void {
+    this.keysDown.clear();
+    const pointers = Array.from(this.activePointers.keys());
+    this.activePointers.clear();
+    for (const id of pointers) {
+      if (this.renderer.domElement.hasPointerCapture(id)) this.renderer.domElement.releasePointerCapture(id);
+    }
+    this.isPanning = this.isPinching = this.hadMultiTouch = false;
+    this.panPointerId = null;
+    this.keyboardTile = null;
+    this.suppressedHover = null;
+    this.clearTouchPreview();
+    if (snapshot) this.forceSnapshot();
+  }
+
+  private clearTouchPreview(): void {
+    this.touchPlacement = this.touchDragged = false;
+    this.touchTarget = null;
+    this.hoveredBuilding = null;
+    this.sim.setHoveredTile(null);
+  }
+
+  private previewTouchPlacement(e: PointerEvent): void {
+    const distance = Math.hypot(e.clientX - this.pointerDownPos.x, e.clientY - this.pointerDownPos.y);
+    if (distance > 10) this.touchDragged = true;
+    const offset = -Math.min(30, Math.max(0, distance - 10) * 1.4);
+    // A captured finger can leave the canvas or cross over the HUD.
+    const overBoard = document.elementFromPoint(e.clientX, e.clientY) === this.renderer.domElement;
+    const tile = overBoard && !(this.touchDragged && distance <= 8) ? this.raycastGridTile(e, offset) : null;
+    if (tile === this.touchTarget || (tile && this.touchTarget && sameTile(tile, this.touchTarget))) return;
+    this.touchTarget = tile;
+    this.sim.setHoveredTile(tile);
+    this.forceSnapshot();
   }
 
   private raycastGridTile(e: PointerEvent, offsetY = 0): GridPos | null {
@@ -1403,6 +2203,7 @@ export class DioramaEngine {
   }
 
   private onPointerMove = (e: PointerEvent): void => {
+    if (this.mapInputBlocked()) return;
     const tracked = this.activePointers.get(e.pointerId);
     if (tracked) {
       tracked.x = e.clientX;
@@ -1420,12 +2221,16 @@ export class DioramaEngine {
       return;
     }
 
-    const offsetY = this.getPointerCardOffsetY(e);
     const maxPan = this.isCoarsePointer ? MAX_PAN_TOUCH : MAX_PAN;
     const distScale = Math.max(1, this.getBaseCameraDistance() / 33.2);
 
     // Touch single-finger drag panning (>10px threshold) vs tap
     if (e.pointerType === 'touch' && tracked && this.activePointers.size === 1) {
+      if (this.hadMultiTouch) return;
+      if (this.touchPlacement) {
+        this.previewTouchPlacement(e);
+        return;
+      }
       const dx = e.clientX - this.pointerDownPos.x;
       const dy = e.clientY - this.pointerDownPos.y;
       const dist = Math.hypot(dx, dy);
@@ -1469,26 +2274,29 @@ export class DioramaEngine {
       return;
     }
 
-    this.pointerMovedDist = Math.max(
-      this.pointerMovedDist,
-      Math.hypot(e.clientX - this.pointerDownPos.x, e.clientY - this.pointerDownPos.y)
-    );
-    this.renderer.domElement.style.cursor = this.raycastWavePreview(e) ? 'pointer' : '';
-    const tile = this.raycastGridTile(e, offsetY);
+    if (e.pointerType === 'touch' || !PLAYING_PHASES.has(this.sim.phase)) return;
+    this.keyboardTile = null;
+    this.renderer.domElement.style.cursor = !this.sim.selectedCardUid && this.raycastWavePreview(e) ? 'pointer' : '';
+    const tile = this.raycastGridTile(e);
+    if (tile && this.suppressedHover?.uid === this.sim.selectedCardUid && sameTile(tile, this.suppressedHover.pos)) return;
+    this.suppressedHover = null;
     this.hoveredBuilding = tile && !this.sim.selectedCardUid ? this.raycastBuilding(tile) : null;
     this.sim.setHoveredTile(tile);
   };
 
   private onPointerLeave = (event: PointerEvent): void => {
     this.hoveredBuilding = null;
-    if (event.pointerType !== 'touch' && this.sim.hoveredTile) {
+    if (event.pointerType !== 'touch' && !this.keyboardTile && this.sim.hoveredTile) {
       this.sim.setHoveredTile(null);
       this.forceSnapshot();
     }
   };
 
   private onPointerDown = (e: PointerEvent): void => {
+    if (this.mapInputBlocked()) return;
     this.hoveredBuilding = null;
+    this.keyboardTile = null;
+    this.entryStart = null;
     this.activePointers.set(e.pointerId, {
       x: e.clientX,
       y: e.clientY,
@@ -1500,6 +2308,8 @@ export class DioramaEngine {
       this.hadMultiTouch = true;
       this.isPanning = false;
       this.panPointerId = null;
+      this.clearTouchPreview();
+      this.forceSnapshot();
       this.pinchStartDist = this.getTwoPointerDistance();
       this.pinchStartZoom = this.camZoom;
       return;
@@ -1516,10 +2326,15 @@ export class DioramaEngine {
       } catch {
         // ignore capture errors on synthetic events
       }
+      this.touchPlacement = this.sim.phase === 'DAY_PHASE' && this.sim.selectedCardUid !== null;
+      this.touchDragged = false;
+      this.touchTarget = null;
+      if (this.touchPlacement) this.previewTouchPlacement(e);
       return;
     }
 
     if (e.button === 0) {
+      if (PLAYING_PHASES.has(this.sim.phase)) this.renderer.domElement.focus({ preventScroll: true });
       this.panStart = { x: e.clientX, y: e.clientY };
       this.panOrigin.copy(this.camPan);
       try {
@@ -1542,87 +2357,201 @@ export class DioramaEngine {
     }
   };
 
-  private onPointerUp = (e: PointerEvent): void => {
-    const isTouch = e.pointerType === 'touch';
-    const tapThreshold = isTouch ? 10 : 5;
-    const offsetY = this.getPointerCardOffsetY(e);
-
-    this.activePointers.delete(e.pointerId);
-    try {
-      this.renderer.domElement.releasePointerCapture(e.pointerId);
-    } catch {
-      // ignore if already released
+  private getTileName(pos: GridPos): string {
+    const tile = this.sim.grid[pos.y][pos.x];
+    const landmark = this.getLandmarkAt(pos.x, pos.y);
+    if (landmark) return landmark.name;
+    if (tile.tileId === 'empty') {
+      if (tile.isCliff) return 'Cliff';
+      if (tile.terrain === 'creek') return 'Creek';
+      if (tile.elevation >= HIGH_GROUND_ELEVATION) return 'High ground';
+      return 'Meadow';
     }
+    if (tile.specialCardId) {
+      const specialName = SPECIAL_CARD_SPECS[tile.specialCardId].name;
+      return tile.tier === 2 ? `${specialName} · Tier 2` : specialName;
+    }
+    const upgrade = tile.tier === 2 && tile.tileId !== 'cobble_path'
+      ? BUILDING_UPGRADE_SPECS[tile.tileId as keyof typeof BUILDING_UPGRADE_SPECS]?.name
+      : undefined;
+    return upgrade ?? TILE_SPECS[tile.tileId].name;
+  }
 
-    if (this.isPinching || this.hadMultiTouch) {
-      if (this.activePointers.size < 2) {
-        this.isPinching = false;
-      }
-      if (this.activePointers.size === 0) {
-        this.hadMultiTouch = false;
-        this.isPanning = false;
-        this.panPointerId = null;
-      }
+  private getTilePower(pos: GridPos): string {
+    const tile = this.sim.grid[pos.y][pos.x];
+    if (tile.isSnuffed) return 'Light out';
+    if (tile.isConnectedToHearth) return 'Lit';
+    if (isTileLitByPosition(this.sim.grid, pos, this.sim.squads)) return 'Temporarily lit by a squad';
+    return 'Unlit';
+  }
+
+  private getSelectedCard(): TileCard | undefined {
+    return this.sim.hand.find((card) => card.uid === this.sim.selectedCardUid);
+  }
+
+  private getActiveSpellCard(): TileCard | undefined {
+    if (this.sim.phase !== 'NIGHT_PHASE') return undefined;
+    const card = this.getSelectedCard();
+    return card?.spellCardId ? card : undefined;
+  }
+
+  private checkPlacement(pos: GridPos, card: TileCard): ReturnType<typeof canPlaceTile> {
+    return this.sim.getCardPlacement?.(pos, card)
+      ?? canPlaceTile(this.sim.grid, pos, card.tileId, Boolean(this.sim.isFrontierMode?.()));
+  }
+
+  private selectBuildingAt(pos: GridPos): boolean {
+    if (this.sim.phase !== 'DAY_PHASE' || this.sim.selectedSquadId || !this.sim.isFrontierMode?.() || !this.sim.selectTile) return false;
+    const tile = this.sim.grid[pos.y][pos.x];
+    if (!tile.landmarkId && !TILE_SPECS[tile.tileId].placeable) return false;
+    if (tile.tileId === 'cobble_path') return false;
+    const previous = this.sim.selectedTilePos;
+    this.sim.selectTile(previous && sameTile(previous, pos) ? null : pos);
+    return Boolean(previous && sameTile(previous, pos) || this.sim.selectedTilePos);
+  }
+
+  private actOnBoard(pos: GridPos, pointerSquadId: string | null, input: 'mouse' | 'touch' | 'keyboard'): void {
+    if (this.callbacks.onBoardAction?.(pos)) {
+      this.sim.setHoveredTile(null);
+      this.forceSnapshot();
       return;
     }
-
-    if (this.isPanning && this.panPointerId === e.pointerId) {
-      this.isPanning = false;
-      this.panPointerId = null;
-      if (this.pointerMovedDist > tapThreshold) return;
-    }
-
-    if (this.pointerMovedDist > tapThreshold) return;
-
-    if (!isTouch && e.button === 2) {
-      const tile = this.raycastGridTile(e);
-      if (tile) {
-        this.sim.handleTileRightClick(tile);
+    this.sim.setHoveredTile(pos);
+    const spellCard = this.getActiveSpellCard();
+    if (spellCard?.spellCardId) {
+      const cast = this.sim.castSpellAt?.(pos) ?? false;
+      if (cast) {
+        this.sim.setHoveredTile(null);
+        this.callbacks.onAnnounce?.(`Cast ${spellCard.name}.`);
       } else {
-        this.sim.handleEscape();
+        this.callbacks.onAnnounce?.(`Could not cast ${spellCard.name} here.`);
       }
       this.forceSnapshot();
       return;
     }
-
-    if (isTouch || e.button === 0) {
-      const previewKind = this.raycastWavePreview(e);
-      if (previewKind) {
-        this.callbacks.onPreviewEnemy(previewKind);
-        return;
-      }
-      // In DAY_PHASE with a selected card, prioritize tile placement (using finger offset on touch)
-      if (this.sim.phase === 'DAY_PHASE' && this.sim.selectedCardUid) {
-        const tile = this.raycastGridTile(e, offsetY);
-        if (tile) {
-          this.sim.setHoveredTile(tile);
-          this.sim.handleTileLeftClick(tile);
-          this.forceSnapshot();
-          return;
-        }
-      }
-
-      // Otherwise raycast squad hitBoxes FIRST (with generous coarse-pointer fallback radius)
-      const squadId = this.raycastSquadHitBox(e);
-      if (squadId) {
-        this.sim.selectSquad(this.sim.selectedSquadId === squadId ? null : squadId);
-        this.forceSnapshot();
-        return;
-      }
-
-      const tile = this.raycastGridTile(e, offsetY);
-      this.sim.setHoveredTile(tile);
-      if (tile) {
-        this.sim.handleTileLeftClick(tile);
+    const card = this.sim.phase === 'DAY_PHASE' ? this.getSelectedCard() : undefined;
+    const announce = this.callbacks.onAnnounce;
+    if (card) {
+      const check = this.checkPlacement(pos, card);
+      const wasSnuffed = this.sim.grid[pos.y][pos.x].isSnuffed;
+      if (this.sim.handleTileLeftClick(pos)) {
+        if (input === 'touch') this.sim.selectCard?.(null);
+        this.sim.setHoveredTile(null);
+        this.suppressedHover = { pos, uid: card.uid };
+        const name = this.getTileName(pos);
+        const power = this.getTilePower(pos);
+        const action = wasSnuffed ? 'Relit' : 'Built';
+        const { x, z } = gridToWorld(pos.x, pos.y);
+        const ground = this.getElevationAtContinuous(pos.x, pos.y);
+        this.effects.spawnFloatingText({ x, y: ground + 1.24, z }, `${name} · ${power}`, '#fff0c9');
+        announce?.(`${action} ${name}. ${power}.`);
       } else {
-        this.sim.handleEscape();
+        announce?.(check.reason ?? `Could not place ${card.name} here.`);
       }
+    } else {
+      const previousSquad = this.sim.selectedSquadId;
+      const squad = this.sim.squads.find((candidate) => candidate.id === previousSquad);
+      const wasAiming = Boolean(this.sim.armedAbilitySquadId);
+      let result = '';
+      if (this.selectBuildingAt(pos)) {
+        result = this.sim.selectedTilePos ? `Selected ${this.getTileName(pos)}.` : 'Building deselected.';
+      } else if (pointerSquadId && !wasAiming) {
+        this.sim.selectSquad(previousSquad === pointerSquadId ? null : pointerSquadId);
+      } else {
+        const acted = this.sim.handleTileLeftClick(pos);
+        if (acted && wasAiming) result = this.sim.armedAbilitySquadId ? 'Power cannot target this tile.' : `${squad?.name ?? 'Squad'} used its power.`;
+        else if (acted && squad && previousSquad === this.sim.selectedSquadId) result = `${squad.name} moving to ${this.getTileName(pos)}.`;
+        else if (!acted && squad) result = `${squad.name} cannot reach this tile.`;
+      }
+      if (previousSquad !== this.sim.selectedSquadId) {
+        const selected = this.sim.squads.find((candidate) => candidate.id === this.sim.selectedSquadId);
+        result = selected ? `Selected ${selected.name}.` : 'Squad deselected.';
+      }
+      if (result) announce?.(result);
+      else if (input === 'keyboard') announce?.(`${this.getTileName(pos)}. ${this.getTilePower(pos)}. No action here.`);
+    }
+    this.forceSnapshot();
+  }
+
+  private onPointerUp = (e: PointerEvent): void => {
+    const tracked = this.activePointers.delete(e.pointerId);
+    if (this.renderer.domElement.hasPointerCapture(e.pointerId)) {
+      this.renderer.domElement.releasePointerCapture(e.pointerId);
+    }
+    if (!tracked || this.mapInputBlocked()) {
+      if (tracked) this.clearBoardInput();
+      return;
+    }
+
+    if (this.isPinching || this.hadMultiTouch) {
+      if (this.activePointers.size < 2) this.isPinching = false;
+      if (this.activePointers.size === 0) this.hadMultiTouch = false;
+      return;
+    }
+    if (this.isPanning && this.panPointerId === e.pointerId) {
+      this.isPanning = false;
+      this.panPointerId = null;
+      return;
+    }
+    if (!PLAYING_PHASES.has(this.sim.phase)) return;
+
+    const isTouch = e.pointerType === 'touch';
+    if (isTouch && this.touchPlacement) {
+      this.previewTouchPlacement(e);
+      const tile = this.touchTarget;
+      this.touchPlacement = this.touchDragged = false;
+      this.touchTarget = null;
+      if (tile && this.sim.selectedCardUid) this.actOnBoard(tile, null, 'touch');
+      else {
+        this.sim.setHoveredTile(null);
+        this.forceSnapshot();
+      }
+      return;
+    }
+    if (this.pointerMovedDist > (isTouch ? 10 : 5)) return;
+
+    if (!isTouch && e.button === 2) {
+      const tile = this.raycastGridTile(e);
+      if (tile) this.sim.handleTileRightClick(tile);
+      else this.sim.handleEscape();
+      this.sim.setHoveredTile(null);
+      this.forceSnapshot();
+      return;
+    }
+    if (!isTouch && e.button !== 0) return;
+    if (document.elementFromPoint(e.clientX, e.clientY) !== this.renderer.domElement) return;
+
+    const aiming = this.sim.selectedCardUid || this.sim.armedAbilitySquadId;
+    const previewKind = !aiming ? this.raycastWavePreview(e) : null;
+    if (previewKind) {
+      this.callbacks.onPreviewEnemy(previewKind);
+      return;
+    }
+    const ground = this.raycastGridTile(e);
+    const building = ground && !aiming ? this.raycastBuilding(ground) : null;
+    const squadId = !aiming ? this.raycastSquadHitBox(e) : null;
+    const squadTile = this.sim.squads.find((squad) => squad.id === squadId)?.currentTile;
+    // Building footprints and roofs win over generous squad hit areas during planning.
+    const inspectable = (pos: GridPos | null): pos is GridPos => {
+      if (!pos || this.sim.phase !== 'DAY_PHASE' || this.sim.selectedSquadId) return false;
+      const tile = this.sim.grid[pos.y][pos.x];
+      return Boolean(tile.landmarkId || (TILE_SPECS[tile.tileId].placeable && tile.tileId !== 'cobble_path'));
+    };
+    const inspect = inspectable(building) ? building : inspectable(ground) ? ground : null;
+    const tile = inspect ?? squadTile ?? building ?? ground;
+    if (tile) this.actOnBoard(tile, inspect ? null : squadId, isTouch ? 'touch' : 'mouse');
+    else if (!aiming) {
+      this.sim.handleEscape();
       this.forceSnapshot();
     }
   };
 
   private onPointerCancel = (e: PointerEvent): void => {
     this.activePointers.delete(e.pointerId);
+    if (e.pointerType === 'touch' && this.touchPlacement) {
+      this.clearTouchPreview();
+      this.forceSnapshot();
+    }
     if (this.panPointerId === e.pointerId) {
       this.isPanning = false;
       this.panPointerId = null;
@@ -1636,7 +2565,9 @@ export class DioramaEngine {
   };
 
   private onWheel = (e: WheelEvent): void => {
+    if (this.mapInputBlocked()) return;
     e.preventDefault();
+    this.entryStart = null;
     const delta = e.deltaY > 0 ? 0.08 : -0.08;
     this.camZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, this.camZoom + delta));
   };
@@ -1653,19 +2584,100 @@ export class DioramaEngine {
   private onWebGLContextRestored = (): void => {
     this.contextLost = false;
     this.handleResize();
-    this.postProcess.resetHistory();
-    this.rebuildWorld();
+    this.refreshWorld();
   };
 
   private onKeyDown = (e: KeyboardEvent): void => {
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || this.mapInputBlocked()) return;
+    if (!PLAYING_PHASES.has(this.sim.phase)) return;
+    const target = e.target instanceof HTMLElement ? e.target : null;
+    if (target?.closest(BOARD_TOOLS_SELECTOR)) return;
     const k = e.key.toLowerCase();
-    if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
+    if (['w', 'a', 's', 'd'].includes(k)) {
+      this.entryStart = null;
       this.keysDown.add(k);
+      return;
+    }
+    const direction = ARROW_DIRECTIONS[k];
+    if (direction || (k === 'enter' && target === this.renderer.domElement)) {
+      e.preventDefault();
+      this.entryStart = null;
+      this.renderer.domElement.focus({ preventScroll: true });
+      const focused = this.keyboardTile ?? this.sim.hoveredTile ?? this.sim.selectedTilePos
+        ?? this.sim.squads.find((squad) => squad.id === this.sim.selectedSquadId)?.currentTile
+        ?? this.sim.getSnapshot().hearthPos ?? HEARTH_POS;
+      if (direction) {
+        const [dx, dy] = direction;
+        const next = { x: focused.x + dx, y: focused.y + dy };
+        this.keyboardTile = isInBounds(next.x, next.y) ? next : focused;
+        if (this.camZoom < 1 || this.camPan.lengthSq() > 0) this.keepTileInView(this.keyboardTile);
+        this.sim.setHoveredTile(this.keyboardTile);
+        this.hoveredBuilding = null;
+        this.suppressedHover = null;
+        this.forceSnapshot();
+        this.announceKeyboardTile(this.keyboardTile);
+      } else if (!e.repeat) {
+        this.keyboardTile = focused;
+        this.actOnBoard(focused, null, 'keyboard');
+      }
+    } else if (k === 'escape' && this.keyboardTile && !e.repeat) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      this.keyboardTile = null;
+      this.sim.handleEscape();
+      this.sim.setHoveredTile(null);
+      this.forceSnapshot();
+      this.callbacks.onAnnounce?.('Map action canceled.');
     }
   };
 
+  private keepTileInView(pos: GridPos): void {
+    const { x, z } = gridToWorld(pos.x, pos.y);
+    const projected = this.squadSightTarget.set(x, this.getElevationAtContinuous(pos.x, pos.y) + 0.08, z).project(this.camera);
+    const { top, bottom } = getBoardViewport(this.boardWidth, this.boardHeight);
+    const screenY = (1 - projected.y) * 0.5 * this.boardHeight;
+    if (Math.abs(projected.x) > 0.93 || screenY < top || screenY > this.boardHeight - bottom) {
+      this.resetCamera();
+      this.updateCameraTransform(this.elapsedTime);
+    }
+  }
+
+  private announceKeyboardTile(pos: GridPos): void {
+    const announce = this.callbacks.onAnnounce;
+    if (!announce) return;
+    const parts = [`Column ${pos.x + 1}, row ${pos.y + 1}`, this.getTileName(pos), this.getTilePower(pos)];
+    const squad = this.sim.squads.find((candidate) => !candidate.isKnockedOut && sameTile(candidate.currentTile, pos));
+    if (squad) parts.push(squad.name);
+    const card = this.getSelectedCard();
+    if (card) {
+      const check = this.checkPlacement(pos, card);
+      if (check.valid) {
+        parts.push(`Enter to place ${card.name}`);
+        if (this.cachedRouteTiles.some((route) => sameTile(route, pos))) parts.push('In range of tonight’s approach');
+        if (this.sim.wavePlan.weather === 'fog' && this.forecastGrid && !this.forecastGrid[pos.y][pos.x].isConnectedToHearth &&
+          (card.tileId === 'squirrel_belfry' || card.tileId === 'bee_hive')) parts.push('Outside lantern reach in fog');
+      } else {
+        parts.push(check.reason ?? 'Cannot build here');
+      }
+    } else if (this.sim.armedAbilitySquadId) {
+      parts.push('Enter to aim here');
+    } else if (this.sim.selectedSquadId) {
+      parts.push('Enter to give a move order');
+    }
+    announce(`${parts.join('. ')}.`);
+  }
+
   private onKeyUp = (e: KeyboardEvent): void => {
     this.keysDown.delete(e.key.toLowerCase());
+  };
+
+  private onWindowBlur = (): void => this.clearBoardInput();
+
+  private onMotionPreference = (event: MediaQueryListEvent): void => {
+    this.reducedMotion = event.matches;
+    this.shakeTimer = 0;
+    this.entryStart = null;
+    this.postProcess.resetHistory();
   };
 
   private bindEvents(): void {
@@ -1675,12 +2687,15 @@ export class DioramaEngine {
     el.addEventListener('pointerdown', this.onPointerDown);
     el.addEventListener('pointerup', this.onPointerUp);
     el.addEventListener('pointercancel', this.onPointerCancel);
+    el.addEventListener('lostpointercapture', this.onPointerCancel);
     el.addEventListener('wheel', this.onWheel, { passive: false });
     el.addEventListener('contextmenu', this.onContextMenu);
     el.addEventListener('webglcontextlost', this.onWebGLContextLost);
     el.addEventListener('webglcontextrestored', this.onWebGLContextRestored);
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
+    window.addEventListener('blur', this.onWindowBlur);
+    this.motionPreference?.addEventListener('change', this.onMotionPreference);
   }
 
   public dispose(): void {
@@ -1694,13 +2709,17 @@ export class DioramaEngine {
     el.removeEventListener('pointerdown', this.onPointerDown);
     el.removeEventListener('pointerup', this.onPointerUp);
     el.removeEventListener('pointercancel', this.onPointerCancel);
+    el.removeEventListener('lostpointercapture', this.onPointerCancel);
     el.removeEventListener('wheel', this.onWheel);
     el.removeEventListener('contextmenu', this.onContextMenu);
     el.removeEventListener('webglcontextlost', this.onWebGLContextLost);
     el.removeEventListener('webglcontextrestored', this.onWebGLContextRestored);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('blur', this.onWindowBlur);
+    this.motionPreference?.removeEventListener('change', this.onMotionPreference);
 
+    this.restoreRoof();
     if (this.dioramaBase) {
       disposeObject3D(this.dioramaBase);
     }
@@ -1716,7 +2735,13 @@ export class DioramaEngine {
     this.tileCache.clear();
     this.squadVisuals.clear();
     this.enemyVisuals.clear();
+    disposeObject3D(this.gateMarkersGroup);
+    for (const ring of this.crewRings.values()) disposeObject3D(ring);
+    this.crewRings.clear();
 
+    this.effects.group.remove(this.markLayer);
+    for (const mark of Object.values(this.marks)) mark.dispose();
+    disposeObject3D(this.markLayer);
     this.effects.dispose();
     this.lightMap.dispose();
     this.postProcess.dispose();

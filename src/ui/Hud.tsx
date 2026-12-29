@@ -1,6 +1,7 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { BOON_SPECS, SEASON_THEMES, SQUAD_SPECS, TILE_SPECS } from '../game/constants';
-import type { BoonId, EnemyKind, HudSnapshot, SeasonTheme, SquadSpecies, SquadState } from '../game/types';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { BOON_SPECS, BUILDING_UPGRADE_SPECS, HIGH_GROUND_SQUIRREL_RANGE_BONUS, PATROL_LEASH_RADIUS, RELOCATION_COST, RICH_SOIL_BERRY_BONUS, RUN_MODIFIER_SPECS, SPECIAL_CARD_PILLAR, SPECIAL_CARD_SPECS, SPELL_CARD_SPECS, SEASON_THEMES, SQUAD_CARD_UPGRADES, SQUAD_SPECS, TILE_SPECS, getAlternateOpeningBerries } from '../game/constants';
+import type { BoonId, EdgeSide, EnemyKind, GridPos, HudSnapshot, RunModifierId, SeasonTheme, SpecialCardId, SquadSpecies, SquadState, SquadUpgrade, TileKind } from '../game/types';
+import { getRoutesInRange, getWaveRoutes } from '../game/waves';
 import { TILE_CARD_COPY, TileCardEffects } from './cardCopy';
 import {
   AbilityIcon,
@@ -9,7 +10,6 @@ import {
   BoonIcon,
   BossCrownIcon,
   CompassDotsIcon,
-  CrowIcon,
   HearthIcon,
   JournalIcon,
   LandmarkIcon,
@@ -19,13 +19,11 @@ import {
   SeasonIcon,
   SoundOffIcon,
   SoundOnIcon,
+  SpellCardArt,
   SquadPortrait,
-  StagIcon,
-  StoatIcon,
-  TetherIcon,
   TileCardArt,
-  WeaselIcon,
 } from './icons';
+import './Hud.css';
 
 export interface HudProps {
   snapshot: HudSnapshot;
@@ -37,8 +35,11 @@ export interface HudProps {
   onRingDuskBell: () => void;
   onSelectSquad: (squadId: string | null) => void;
   onTriggerAbility: (squadId: string) => void;
-  onUpgradeSquad: (squadId: string) => void;
+  onUpgradeSquad: (squadId: string, upgrade?: SquadUpgrade) => void;
   onRepairAll: () => void;
+  onUpgradeBuilding?: (pos: GridPos) => void;
+  onRepairTile?: (pos: GridPos) => void;
+  onClearTileSelection?: () => void;
   onTogglePause: () => void;
   onSetSpeed: (speed: 'slow' | 1 | 2) => void;
   onToggleMute: () => void;
@@ -46,11 +47,32 @@ export interface HudProps {
   onSetSeasonTheme?: (theme: SeasonTheme) => void;
   onOpenJournal?: () => void;
   onRestartRun?: () => void;
+  onCompareOpening?: () => void;
   onReturnToTitle?: () => void;
   onDismissHover?: () => void;
+  canUndo?: boolean;
+  onUndo?: () => void;
+  /** Supplied when the selected building can be moved. */
+  onMoveBuilding?: () => void;
+  onToggleReserve?: (id: string) => void;
+  onMenuOpenChange?: (open: boolean) => void;
+  onFocusLane?: (edge: EdgeSide | null) => void;
+  effectsVolume?: number;
+  ambienceVolume?: number;
+  onEffectsVolume?: (volume: number) => void;
+  onAmbienceVolume?: (volume: number) => void;
 }
 
+type HudViewSnapshot = HudSnapshot & {
+  selectedTileInfo?: HudSnapshot['hoveredTileInfo'];
+};
+
 const SEASON_ORDER: SeasonTheme[] = ['autumn', 'frost', 'spring'];
+type UpgradeCard = 'training' | SquadUpgrade;
+const TRAINING_CARDS: readonly UpgradeCard[] = ['training'];
+const SPLIT_UPGRADE_CARDS: readonly UpgradeCard[] = ['armor', 'attack'];
+const NO_RESERVED_ABILITIES: readonly string[] = [];
+const TOWER_CARDS = new Set(['squirrel_belfry', 'bee_hive']);
 
 const ROLE_TAGS: Record<SquadSpecies, string> = {
   badger: 'Block',
@@ -59,10 +81,34 @@ const ROLE_TAGS: Record<SquadSpecies, string> = {
   squirrel: 'Bow',
 };
 
+function getBuildingTitle(tileId?: TileKind, specialCardId?: SpecialCardId, tier?: 1 | 2): string {
+  if (specialCardId && tier === 2) return `${SPECIAL_CARD_SPECS[specialCardId].name} · Tier 2`;
+  if (specialCardId) return SPECIAL_CARD_SPECS[specialCardId].name;
+  if (tier === 2 && tileId && tileId in BUILDING_UPGRADE_SPECS) {
+    return BUILDING_UPGRADE_SPECS[tileId as keyof typeof BUILDING_UPGRADE_SPECS].name;
+  }
+  if (tileId) return TILE_SPECS[tileId]?.name ?? tileId;
+  return 'Building';
+}
+
 function blurIfPointer(e: React.MouseEvent<HTMLButtonElement>): void {
   if (e.detail > 0) {
     e.currentTarget.blur();
   }
+}
+
+function Chevron({ open }: { open: boolean }) {
+  return <svg className={`hl-hud-chevron${open ? ' is-open' : ''}`} width="11" height="8" viewBox="0 0 11 8" aria-hidden="true">
+    <path d="M1 1.5L5.5 6L10 1.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+  </svg>;
+}
+
+function VolumeControl({ label, value, onChange }: { label: string; value: number; onChange: (value: number) => void }) {
+  return <label className="hl-hud-volume">
+    <span>{label}</span>
+    <input type="range" min={0} max={1} step={0.05} value={value} onChange={event => onChange(event.currentTarget.valueAsNumber)} />
+    <span className="hl-tnum" aria-hidden="true">{Math.round(value * 100)}%</span>
+  </label>;
 }
 
 /** Tapered hand-painted watercolor brush-stroke progress meter */
@@ -145,13 +191,23 @@ interface TopLeftProps {
   litLandmarksCount: number;
   totalLandmarks: number;
   landmarkSummary: string;
+  contestedStrongholdsEnabled?: boolean;
+  darkStrongholdCount?: number;
   snuffedLanternCount: number;
   activeBoons: BoonId[];
   illuminationStreak: number;
   illuminationGoal: number;
+  harvestWinMode: 'feast' | 'dawn_streak' | 'off';
+  harvestStreak: number;
+  harvestDawnThreshold: number;
+  harvestDawnStreakGoal: number;
   harvestOffered: number;
   harvestGoal: number;
   allLandmarksLit: boolean;
+  endlessMode: boolean;
+  isDay: boolean;
+  showIncome: boolean;
+  onToggleIncome: () => void;
 }
 
 const TopLeftCluster = React.memo<TopLeftProps>(({
@@ -162,16 +218,28 @@ const TopLeftCluster = React.memo<TopLeftProps>(({
   litLandmarksCount,
   totalLandmarks,
   landmarkSummary,
+  contestedStrongholdsEnabled,
+  darkStrongholdCount = 0,
   snuffedLanternCount,
   activeBoons,
   illuminationStreak,
   illuminationGoal,
+  harvestWinMode,
+  harvestStreak,
+  harvestDawnThreshold,
+  harvestDawnStreakGoal,
   harvestOffered,
   harvestGoal,
   allLandmarksLit,
+  endlessMode,
+  isDay,
+  showIncome,
+  onToggleIncome,
 }) => {
   const hearthPct = Math.max(0, Math.min(100, (hearthHp / Math.max(1, hearthMaxHp)) * 100));
-  const showFeastNote = harvestOffered > 0 || harvestGoal > 0;
+  const isDawnHarvest = harvestWinMode === 'dawn_streak';
+  const showFeastNote = harvestWinMode !== 'off' && (isDawnHarvest || harvestOffered > 0 || harvestGoal > 0);
+  const harvestReady = isDawnHarvest ? estimatedBerryIncome >= harvestDawnThreshold : harvestOffered >= harvestGoal;
 
   return (
     <div className="hl-top-left hl-wash-cluster">
@@ -201,44 +269,72 @@ const TopLeftCluster = React.memo<TopLeftProps>(({
 
         <span className="hl-bare-sep" aria-hidden="true" />
 
-        <div
-          className="hl-interactive hl-bare-resource hl-resource-pill"
-          title={`Berries: ${berries} (Estimated +${estimatedBerryIncome} at Dawn)`}
+        <button
+          type="button"
+          className="hl-interactive hl-bare-resource hl-resource-pill hl-income-toggle"
+          onClick={onToggleIncome}
+          aria-label={`${berries} berries. Show income details`}
+          aria-expanded={showIncome}
+          aria-controls={showIncome ? 'hud-income' : undefined}
         >
           <BerryIcon size={21} />
           <span className="hl-resource-val hl-tnum" style={{ fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 700, lineHeight: 1 }}>
             {berries}
           </span>
-          <span className="hl-hide-mobile hl-berry-income hl-tnum">
-            +{estimatedBerryIncome}/Dawn
-          </span>
-        </div>
+          {isDay && <span className="hl-hide-mobile hl-berry-income hl-tnum">+{estimatedBerryIncome} if safe</span>}
+        </button>
       </div>
+
+      {showIncome && (
+        <div id="hud-income" className="parchment-panel hl-hud-popover hl-income-panel hl-interactive">
+          <strong>Berries</strong>
+          {isDay && <p>Estimated at dawn: {estimatedBerryIncome} if the Hearth and patches stay safe.</p>}
+          <p>Lit, safe patches earn berries. Patches by water earn more. Unspent berries carry over.</p>
+        </div>
+      )}
 
       <div
         className="hl-interactive hl-status-strip hl-hide-mobile"
       >
         <span
-          className={`hl-status-item${allLandmarksLit ? ' is-lit' : ''}`}
-          title={`${landmarkSummary}\n\nLight Win: Keep all 3 Landmarks lit for ${illuminationGoal} nights (${illuminationStreak}/${illuminationGoal}).`}
+          className={`hl-status-item${allLandmarksLit ? ' is-lit' : ''}${contestedStrongholdsEnabled && darkStrongholdCount > 0 ? ' has-dark' : ''}`}
+          title={
+            [
+              landmarkSummary,
+              contestedStrongholdsEnabled && darkStrongholdCount > 0
+                ? `${darkStrongholdCount} dark stronghold${darkStrongholdCount === 1 ? '' : 's'} empower raiders until lit.`
+                : null,
+              !endlessMode && illuminationGoal > 0
+                ? `Have every landmark lit at dawn for ${illuminationGoal} dawns in a row to win.`
+                : null,
+            ].filter(Boolean).join('\n\n')
+          }
         >
           <LandmarkIcon size={15} />
           <span className="hl-tnum">
-            {allLandmarksLit
-              ? `Landmarks ${litLandmarksCount}/${totalLandmarks} · ${illuminationStreak}/${illuminationGoal} nights`
+            {!endlessMode && illuminationGoal > 0 && (allLandmarksLit || illuminationStreak > 0)
+              ? `Landmarks ${litLandmarksCount}/${totalLandmarks} · ${illuminationStreak}/${illuminationGoal} dawns`
               : `Landmarks ${litLandmarksCount}/${totalLandmarks}`}
           </span>
         </span>
-        {showFeastNote && (
+        {!endlessMode && showFeastNote && (
           <>
             <span className="hl-status-dot" aria-hidden="true">·</span>
             <span
-              className={`hl-status-item${harvestOffered >= harvestGoal ? ' is-lit' : ''}`}
-              title={`Feast Win: Offer ${harvestGoal} berries at the Hearth during the day (${harvestOffered}/${harvestGoal}).`}
+              className={`hl-status-item${harvestReady ? ' is-lit' : ''}`}
+              title={
+                isDawnHarvest
+                  ? `Harvest Win: Earn ${harvestDawnThreshold}+ berries at dawn for ${harvestDawnStreakGoal} nights in a row (est. ${estimatedBerryIncome}/${harvestDawnThreshold}, streak ${harvestStreak}/${harvestDawnStreakGoal}).`
+                  : `Feast Win: Offer ${harvestGoal} berries at the Hearth during the day (${harvestOffered}/${harvestGoal}).`
+              }
             >
               <BerryIcon size={14} />
               <span className="hl-tnum">
-                Feast {harvestOffered}/{harvestGoal}
+                {isDawnHarvest
+                  ? harvestStreak > 0
+                    ? `Harvest ${estimatedBerryIncome}/${harvestDawnThreshold} · ${harvestStreak}/${harvestDawnStreakGoal} dawns`
+                    : `Harvest ${estimatedBerryIncome}/${harvestDawnThreshold}`
+                  : `Feast ${harvestOffered}/${harvestGoal}`}
               </span>
             </span>
           </>
@@ -250,9 +346,9 @@ const TopLeftCluster = React.memo<TopLeftProps>(({
           <span
             className="hl-snuffed-alert"
             role="alert"
-            title="Lanterns went out! Relight them with the Relight button, a Lantern card, or Hares' Lantern Dash."
+            title={isDay ? 'Select a dark lantern and choose Relight.' : 'A Hare can relight a lantern with Lantern Dash.'}
           >
-            {snuffedLanternCount} Lantern{snuffedLanternCount === 1 ? '' : 's'} Out!
+            {snuffedLanternCount} lantern{snuffedLanternCount === 1 ? '' : 's'} out
           </span>
         </div>
       )}
@@ -355,20 +451,150 @@ const TopCenterBanner = React.memo<TopCenterProps>(({
   );
 });
 
+const EDGE_LABELS: Record<EdgeSide, string> = { north: 'North', east: 'East', south: 'South', west: 'West' };
+const ENEMY_LABELS: Record<EnemyKind, [string, string]> = {
+  weasel: ['Weasel', 'Weasels'],
+  stoat: ['Stoat', 'Stoats'],
+  crow: ['Crow', 'Crows'],
+  stoat_boss: ['Lantern Thief', 'Lantern Thieves'],
+  briarback_boss: ['Pale Stag', 'Pale Stags'],
+};
+const TARGET_LABELS = { hearth: 'Hearth', lantern: 'Lit lantern', berry: 'Berry patch' };
+
+function postForecast(wavePlan: HudSnapshot['wavePlan'], squad: SquadState, pos: GridPos, hoveredInfo?: HudSnapshot['hoveredTileInfo']): string {
+  if (squad.isKnockedOut) return 'Resting';
+  const highGround = Boolean(hoveredInfo?.isHighGround);
+  const range = squad.species === 'squirrel' && highGround ? squad.range + HIGH_GROUND_SQUIRREL_RANGE_BONUS : squad.range;
+  const direct = new Set(getRoutesInRange(wavePlan, pos, range)
+    .filter(route => route.kind !== 'crow' || squad.species === 'squirrel')
+    .map(route => route.edge));
+  const patrol = new Set<EdgeSide>();
+  if (squad.species !== 'squirrel') {
+    for (const route of getRoutesInRange(wavePlan, pos, PATROL_LEASH_RADIUS)) {
+      if (route.kind !== 'crow' && !direct.has(route.edge)) patrol.add(route.edge);
+    }
+  }
+  const notes = [];
+  if (squad.species === 'squirrel' && highGround) notes.push('High ground improves range and damage');
+  if (hoveredInfo?.tileId === 'squirrel_belfry' || hoveredInfo?.tileId === 'bee_hive') notes.push('Helps this tower shoot faster');
+  if (hoveredInfo?.tileId === 'berry_patch' && squad.species !== 'squirrel') notes.push('Guards this berry patch');
+  if (direct.size) notes.push(`In attack range · ${[...direct].map(edge => EDGE_LABELS[edge]).join(', ')}`);
+  if (patrol.size) notes.push(`Within patrol reach · ${[...patrol].map(edge => EDGE_LABELS[edge]).join(', ')}`);
+  return notes.join(' · ') || 'No forecast routes near this post';
+}
+
+interface DuskForecastProps {
+  wavePlan: HudSnapshot['wavePlan'];
+  squads: HudSnapshot['squads'];
+  selectedSquadId: string | null;
+  onInspectPost: (id: string | null) => void;
+  hearthPos?: GridPos;
+  onFocusLane?: HudProps['onFocusLane'];
+}
+
+function DuskForecast({ wavePlan, squads, selectedSquadId, onInspectPost, hearthPos, onFocusLane }: DuskForecastProps) {
+  const [activeLane, setActiveLane] = useState<EdgeSide | null>(null);
+  const focusLaneRef = useRef(onFocusLane);
+  useLayoutEffect(() => { focusLaneRef.current = onFocusLane; }, [onFocusLane]);
+  useEffect(() => {
+    if (!activeLane) return;
+    focusLaneRef.current?.(activeLane);
+    const timer = window.setTimeout(() => setActiveLane(null), 3000);
+    return () => {
+      window.clearTimeout(timer);
+      focusLaneRef.current?.(null);
+    };
+  }, [activeLane]);
+
+  const routes = getWaveRoutes(wavePlan, hearthPos);
+  const hasCrows = routes.some(route => route.kind === 'crow');
+  const hasGround = routes.some(route => route.kind !== 'crow');
+  return (
+    <div id="dusk-forecast" className="parchment-panel hl-forecast-popover hl-interactive" role="region" aria-label="Dusk forecast">
+      <div className="hl-forecast-heading">
+        <strong>Entry lanes</strong>
+        <span>First targets</span>
+      </div>
+      <ul className="hl-forecast-lanes">
+        {wavePlan.groups.map(group => {
+          const lane = routes.filter(route => route.edge === group.edge);
+          if (lane.length === 0) return null;
+          return (
+            <li key={group.edge}>
+              {onFocusLane ? (
+                <button
+                  type="button"
+                  className="storybook-btn hl-lane-button"
+                  aria-label={`Trace the ${EDGE_LABELS[group.edge].toLowerCase()} lane on the map`}
+                  aria-pressed={activeLane === group.edge}
+                  onClick={() => setActiveLane(activeLane === group.edge ? null : group.edge)}
+                >
+                  {EDGE_LABELS[group.edge]} <span aria-hidden="true">↗</span>
+                </button>
+              ) : <strong>{EDGE_LABELS[group.edge]}</strong>}
+              <ul>
+                {lane.map(route => (
+                  <li key={route.kind}>
+                    <span>{route.count} {ENEMY_LABELS[route.kind][route.count === 1 ? 0 : 1]}</span>
+                    <span>{TARGET_LABELS[route.priority]}</span>
+                  </li>
+                ))}
+              </ul>
+            </li>
+          );
+        })}
+      </ul>
+      {wavePlan.objective && <p>{wavePlan.flavorText}</p>}
+      {wavePlan.weather === 'fog' && <p>Fog shrinks light. Towers need light to fire.</p>}
+      {hasGround && squads.some(squad => squad.species === 'badger') && <p>Shield Wall holds ground raiders at a choke point.</p>}
+      {hasCrows && <p>Crows fly past blockers. Lit Beehives target them first.</p>}
+      <div className="hl-forecast-posts">
+        <strong>Animal posts</strong>
+        <ul>
+          {squads.map(squad => {
+            const isSelected = squad.id === selectedSquadId;
+            return (
+              <li key={squad.id}>
+                <button
+                  type="button"
+                  className="storybook-btn hl-forecast-post"
+                  aria-pressed={isSelected}
+                  onClick={() => onInspectPost(isSelected ? null : squad.id)}
+                >
+                  <strong>{squad.name}</strong>
+                  <span>{postForecast(wavePlan, squad, squad.anchorTile)}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+      <p className="hl-forecast-footnote">Select an animal, then choose its post on the map. Post animals by towers to help them fire faster or by patches to intercept ground raiders.</p>
+    </div>
+  );
+}
+
 interface TopRightProps {
   isDay: boolean;
   isNight: boolean;
   isDailyRun?: boolean;
+  startingBerries: number;
   day: number;
   maxDays: number;
+  endlessMode: boolean;
+  runModifier: RunModifierId | null;
+  showIntro: boolean;
+  onDismissIntro: () => void;
   muted: boolean;
   seasonTheme: SeasonTheme;
-  estimatedBerryIncome: number;
-  tethersLitCount: number;
   litLandmarksCount: number;
   totalLandmarks: number;
   illuminationStreak: number;
   illuminationGoal: number;
+  harvestWinMode: 'feast' | 'dawn_streak' | 'off';
+  harvestStreak: number;
+  harvestDawnThreshold: number;
+  harvestDawnStreakGoal: number;
   harvestOffered: number;
   harvestGoal: number;
   allLandmarksLit: boolean;
@@ -379,7 +605,11 @@ interface TopRightProps {
   speedPreference: 1 | 2;
   enemiesRemaining: number;
   enemiesTotal: number;
-  incomingCounts: Record<EnemyKind, number>;
+  wavePlan: HudSnapshot['wavePlan'];
+  hearthPos?: GridPos;
+  squads: DuskForecastProps['squads'];
+  selectedSquadId: DuskForecastProps['selectedSquadId'];
+  onInspectPost: DuskForecastProps['onInspectPost'];
   waveFlavorText: string;
   nightTitle?: string;
   forecastTag?: string;
@@ -390,26 +620,40 @@ interface TopRightProps {
   onSetSeasonTheme?: (theme: SeasonTheme) => void;
   onOpenJournal?: () => void;
   onRestartRun?: () => void;
+  onCompareOpening?: () => void;
   onReturnToTitle?: () => void;
   onRingDuskBell: () => void;
   onTogglePause: () => void;
   onSetSpeed: (speed: 'slow' | 1 | 2) => void;
+  onMenuOpenChange?: HudProps['onMenuOpenChange'];
+  onFocusLane?: HudProps['onFocusLane'];
+  effectsVolume?: number;
+  ambienceVolume?: number;
+  onEffectsVolume?: HudProps['onEffectsVolume'];
+  onAmbienceVolume?: HudProps['onAmbienceVolume'];
 }
 
 const TopRightCluster = React.memo<TopRightProps>(({
   isDay,
   isNight,
   isDailyRun,
+  startingBerries,
   day,
   maxDays,
+  endlessMode,
+  runModifier,
+  showIntro,
+  onDismissIntro,
   muted,
   seasonTheme,
-  estimatedBerryIncome,
-  tethersLitCount,
   litLandmarksCount,
   totalLandmarks,
   illuminationStreak,
   illuminationGoal,
+  harvestWinMode,
+  harvestStreak,
+  harvestDawnThreshold,
+  harvestDawnStreakGoal,
   harvestOffered,
   harvestGoal,
   allLandmarksLit,
@@ -420,7 +664,11 @@ const TopRightCluster = React.memo<TopRightProps>(({
   speedPreference,
   enemiesRemaining,
   enemiesTotal,
-  incomingCounts,
+  wavePlan,
+  hearthPos,
+  squads,
+  selectedSquadId,
+  onInspectPost,
   waveFlavorText,
   nightTitle,
   forecastTag,
@@ -431,30 +679,54 @@ const TopRightCluster = React.memo<TopRightProps>(({
   onSetSeasonTheme,
   onOpenJournal,
   onRestartRun,
+  onCompareOpening,
   onReturnToTitle,
   onRingDuskBell,
   onTogglePause,
   onSetSpeed,
+  onMenuOpenChange,
+  onFocusLane,
+  effectsVolume,
+  ambienceVolume,
+  onEffectsVolume,
+  onAmbienceVolume,
 }) => {
   const [showMobileMenu, setShowMobileMenu] = useState(false);
   const [showForecastInfo, setShowForecastInfo] = useState(false);
+  const [showObjectives, setShowObjectives] = useState(false);
+  const [showModifier, setShowModifier] = useState(false);
   const mobileMenuRef = useRef<HTMLDivElement | null>(null);
-  const forecastRef = useRef<HTMLDivElement | null>(null);
+  const modifierRef = useRef<HTMLDivElement | null>(null);
+  const menuTriggerRef = useRef<HTMLButtonElement>(null);
+  const menuChangeRef = useRef(onMenuOpenChange);
+  useLayoutEffect(() => { menuChangeRef.current = onMenuOpenChange; }, [onMenuOpenChange]);
+  useLayoutEffect(() => {
+    if (!showMobileMenu) return;
+    menuChangeRef.current?.(true);
+    return () => menuChangeRef.current?.(false);
+  }, [showMobileMenu]);
 
   useEffect(() => {
-    if (!showMobileMenu && !showForecastInfo) return;
+    if (!isDay) setShowForecastInfo(false);
+  }, [isDay]);
+
+  useEffect(() => {
+    if (!showMobileMenu && !showForecastInfo && !showObjectives && !showModifier) return;
     const onPointerDown = (e: PointerEvent) => {
       if (showMobileMenu && mobileMenuRef.current && !mobileMenuRef.current.contains(e.target as Node)) {
         setShowMobileMenu(false);
       }
-      if (showForecastInfo && forecastRef.current && !forecastRef.current.contains(e.target as Node)) {
-        setShowForecastInfo(false);
+      if (showModifier && modifierRef.current && !modifierRef.current.contains(e.target as Node)) {
+        setShowModifier(false);
       }
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (showMobileMenu) menuTriggerRef.current?.focus();
         setShowMobileMenu(false);
         setShowForecastInfo(false);
+        setShowObjectives(false);
+        setShowModifier(false);
       }
     };
     window.addEventListener('pointerdown', onPointerDown);
@@ -463,7 +735,14 @@ const TopRightCluster = React.memo<TopRightProps>(({
       window.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('keydown', onKey);
     };
-  }, [showMobileMenu, showForecastInfo]);
+  }, [showMobileMenu, showForecastInfo, showObjectives, showModifier]);
+
+  const lanes = getWaveRoutes(wavePlan, hearthPos);
+  const threat = bossKind ? ENEMY_LABELS[bossKind][0]
+    : weather === 'fog' ? 'Fog dims lantern light'
+      : lanes.some(lane => lane.priority === 'lantern') ? 'Raiders target lanterns'
+        : lanes.some(lane => lane.priority === 'berry') ? 'Raiders target berry patches'
+          : weather === 'murmuration' ? 'Crow flock' : 'Raiders target the Hearth';
 
   const speed1Active = !isPaused && !slowActive && speedPreference === 1;
   const speed2Active = !isPaused && !slowActive && speedPreference === 2;
@@ -503,15 +782,19 @@ const TopRightCluster = React.memo<TopRightProps>(({
     <div className="hl-top-right hl-wash-cluster hl-wash-cluster--right">
       {/* Row 1: Day reading | Utility trio (Field Guide, Audio, Menu) */}
       <div className="hl-top-right-row">
-        <div
-          className={`hl-interactive hl-bare-resource hl-day-pill${isNight ? ' is-night-tab' : ''}`}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 6,
-            padding: '2px 6px',
+        <button
+          type="button"
+          className={`hl-interactive hl-bare-resource hl-day-pill hl-objectives-toggle${isNight ? ' is-night-tab' : ''}`}
+          onClick={() => {
+            onDismissIntro();
+            setShowMobileMenu(false);
+            setShowForecastInfo(false);
+            setShowModifier(false);
+            setShowObjectives(open => !open);
           }}
-          title={`Day ${day} of ${maxDays} (${isNight ? 'Night' : 'Morning'})`}
+          aria-label={`${endlessMode ? 'Endless, ' : ''}${isNight ? 'Night' : 'Day'} ${day}. Show objectives`}
+          aria-expanded={showObjectives}
+          aria-controls={showObjectives ? 'hud-objectives' : undefined}
         >
           {isNight ? (
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -523,21 +806,70 @@ const TopRightCluster = React.memo<TopRightProps>(({
               <path d="M12 3 V5.2 M12 18.8 V21 M3 12 H5.2 M18.8 12 H21 M5.6 5.6 L7.2 7.2 M16.8 16.8 L18.4 18.4 M18.4 5.6 L16.8 7.2 M7.2 16.8 L5.6 18.4" stroke="#34241B" strokeWidth="1.4" strokeLinecap="round" />
             </svg>
           )}
-          <span className="hl-hide-mobile hl-tnum hl-day-note">
-            Day {day} · {isNight ? 'Night' : 'Morning'}
+          <span className="hl-tnum hl-day-note">
+            {endlessMode ? <><span className="hl-hide-mobile">Endless · </span><span className="hl-show-mobile">∞ </span>{day}</>
+              : <>{isNight ? 'Night' : 'Day'} {day}<span className="hl-hide-mobile">/{maxDays}</span></>}
           </span>
-          {isDailyRun && (
-            <span className="hl-daily-tag hl-hide-mobile" title="Today's shared daily seed">
-              Daily
-            </span>
-          )}
-          <span className="hl-show-mobile hl-tnum hl-day-note">
-            D{day}
-          </span>
-          <span className="hl-hide-mobile hl-tnum" style={{ fontSize: 13.5, fontWeight: 600, opacity: isNight ? 0.78 : 0.68 }}>
-            /{maxDays}
-          </span>
-        </div>
+          {isDailyRun && <span className="hl-daily-tag hl-hide-mobile">Daily</span>}
+          <Chevron open={showObjectives} />
+        </button>
+        {showObjectives && (
+          <div id="hud-objectives" className="parchment-panel hl-hud-popover hl-objectives-panel hl-interactive">
+            <div className="hl-hud-panel-heading">
+              <strong>{endlessMode ? 'Endless' : 'Objectives'}</strong>
+              <button type="button" className="storybook-btn hl-hud-close" aria-label="Close objectives" onClick={() => setShowObjectives(false)}>×</button>
+            </div>
+            {endlessMode ? <p>Keep the Hearth standing for as many nights as you can.</p> : (
+              <>
+                <p>Protect the Hearth through Night {maxDays}.</p>
+                {illuminationGoal > 0 && totalLandmarks > 0 && (
+                  <p>Or have all {totalLandmarks} landmarks lit at dawn for {illuminationGoal} dawns in a row.
+                    {' '}{litLandmarksCount}/{totalLandmarks} lit, {illuminationStreak}/{illuminationGoal} dawns.
+                    {!allLandmarksLit && illuminationStreak > 0 && ' Relight the dark landmarks before dawn to keep the streak.'}
+                  </p>
+                )}
+                {harvestWinMode === 'dawn_streak' && <p>Or earn {harvestDawnThreshold} berries at dawn for {harvestDawnStreakGoal} dawns in a row.{' '}{harvestStreak}/{harvestDawnStreakGoal} dawns.</p>}
+                {harvestWinMode === 'feast' && <p>Or offer {harvestGoal} berries at the Hearth.{' '}{harvestOffered}/{harvestGoal} offered.</p>}
+              </>
+            )}
+          </div>
+        )}
+
+        {runModifier && (() => {
+          const spec = RUN_MODIFIER_SPECS[runModifier];
+          return (
+            <div ref={modifierRef} className="hl-modifier-wrap">
+              <button
+                type="button"
+                className="hl-interactive hl-modifier-pill"
+                style={{ '--hl-modifier-accent': spec.accent } as React.CSSProperties}
+                onClick={() => {
+                  onDismissIntro();
+                  setShowMobileMenu(false);
+                  setShowForecastInfo(false);
+                  setShowObjectives(false);
+                  setShowModifier(open => !open);
+                }}
+                aria-expanded={showModifier}
+                aria-controls={showModifier ? 'hud-modifier' : undefined}
+                title={`${spec.name}: ${spec.twist}`}
+              >
+                <span className="hl-modifier-dot" aria-hidden="true" />
+                <span className="hl-modifier-name">{spec.name}</span>
+              </button>
+              {showModifier && (
+                <div id="hud-modifier" className="parchment-panel hl-hud-popover hl-modifier-popover hl-interactive">
+                  <div className="hl-hud-panel-heading">
+                    <strong>{spec.name}</strong>
+                    <button type="button" className="storybook-btn hl-hud-close" aria-label="Close run modifier" onClick={() => setShowModifier(false)}>×</button>
+                  </div>
+                  <p><strong>Twist:</strong> {spec.twist}</p>
+                  <p><strong>Bonus:</strong> {spec.boon}</p>
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         <span className="hl-bare-sep" aria-hidden="true" />
 
@@ -546,6 +878,11 @@ const TopRightCluster = React.memo<TopRightProps>(({
           className="storybook-btn hl-icon-btn hl-journal-btn hl-interactive"
           onClick={(e) => {
             blurIfPointer(e);
+            setShowMobileMenu(false);
+            setShowForecastInfo(false);
+            setShowObjectives(false);
+            setShowModifier(false);
+            onDismissIntro();
             onOpenJournal?.();
           }}
           aria-label="Open Field Guide"
@@ -572,63 +909,37 @@ const TopRightCluster = React.memo<TopRightProps>(({
         <div ref={mobileMenuRef} style={{ position: 'relative' }}>
           <button
             type="button"
+            ref={menuTriggerRef}
             className="hl-stationery-icon-btn hl-icon-btn hl-interactive"
-            onClick={(e) => {
-              blurIfPointer(e);
+            onClick={() => {
+              onDismissIntro();
+              setShowObjectives(false);
+              setShowForecastInfo(false);
+              setShowModifier(false);
               setShowMobileMenu((v) => !v);
             }}
-            aria-label="Menu: season, reset view, and controls"
+            aria-label="Game menu"
             aria-expanded={showMobileMenu}
-            title="Menu (Season, Reset View, Controls)"
+            aria-controls={showMobileMenu ? 'hud-menu' : undefined}
+            title="Game menu"
           >
             <CompassDotsIcon size={17} />
           </button>
 
           {showMobileMenu && (
             <div
+              id="hud-menu"
               className="parchment-panel hl-mobile-menu hl-interactive"
               role="dialog"
               aria-label="Menu and view controls"
             >
               <div className="hl-mobile-menu-scroll">
-                <div className="hl-mobile-menu-stats hl-show-mobile hl-tnum">
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                    <TetherIcon size={14} /> {tethersLitCount} {tethersLitCount === 1 ? 'Line' : 'Lines'}
-                  </span>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                    <LandmarkIcon size={14} /> {litLandmarksCount}/{totalLandmarks}
-                  </span>
-                  <span className="hl-mobile-menu-income">
-                    <BerryIcon size={13} /> +{estimatedBerryIncome}/Dawn
-                  </span>
-                </div>
-
-                <div
-                  className="hl-win-seals hl-show-mobile hl-mobile-menu-goals"
-                  role="group"
-                  aria-label="Ways to win"
-                >
-                  <span
-                    className="hl-win-seal hl-tnum"
-                    title={`Survive until Day ${maxDays} to win.`}
-                  >
-                    <HearthIcon size={12} />
-                    <span>Day {day}/{maxDays}</span>
-                  </span>
-                  <span
-                    className={`hl-win-seal hl-tnum${allLandmarksLit ? ' is-active is-lit' : ''}`}
-                    title={`Keep all 3 Landmarks lit for ${illuminationGoal} nights to win.`}
-                  >
-                    <LandmarkIcon size={12} />
-                    <span>Lit {illuminationStreak}/{illuminationGoal}n</span>
-                  </span>
-                  <span
-                    className={`hl-win-seal hl-tnum${harvestOffered >= harvestGoal ? ' is-active is-lit' : ''}`}
-                    title={`Offer ${harvestGoal} berries at the Hearth to win.`}
-                  >
-                    <BerryIcon size={12} />
-                    <span>Feast {harvestOffered}/{harvestGoal}</span>
-                  </span>
+                <div className="hl-hud-panel-heading">
+                  <strong>Game menu</strong>
+                  <button type="button" className="storybook-btn hl-hud-close" aria-label="Close game menu" onClick={() => {
+                    setShowMobileMenu(false);
+                    menuTriggerRef.current?.focus();
+                  }}>×</button>
                 </div>
 
                 {activeBoons.length > 0 && (
@@ -680,6 +991,14 @@ const TopRightCluster = React.memo<TopRightProps>(({
                   </button>
                 </div>
 
+                {(onEffectsVolume || onAmbienceVolume) && (
+                  <div className="hl-menu-section">
+                    <div className="hl-menu-section-title">Audio</div>
+                    {onEffectsVolume && <VolumeControl label="Effects" value={effectsVolume ?? 1} onChange={onEffectsVolume} />}
+                    {onAmbienceVolume && <VolumeControl label="Ambience" value={ambienceVolume ?? 1} onChange={onAmbienceVolume} />}
+                  </div>
+                )}
+
                 {(onRestartRun || onReturnToTitle) && (
                   <div className="hl-menu-section">
                     <div className="hl-menu-section-title">Run</div>
@@ -694,7 +1013,7 @@ const TopRightCluster = React.memo<TopRightProps>(({
                             onRestartRun();
                           }}
                         >
-                          <span>Restart</span>
+                          <span>Replay Same Map</span>
                         </button>
                       )}
                       {onReturnToTitle && (
@@ -711,6 +1030,19 @@ const TopRightCluster = React.memo<TopRightProps>(({
                         </button>
                       )}
                     </div>
+                    {onCompareOpening && (
+                      <button
+                        type="button"
+                        className="storybook-btn hl-mobile-menu-btn"
+                        onClick={(e) => {
+                          blurIfPointer(e);
+                          setShowMobileMenu(false);
+                          onCompareOpening();
+                        }}
+                      >
+                        <span>Replay with {getAlternateOpeningBerries(startingBerries)} Berries</span>
+                      </button>
+                    )}
                   </div>
                 )}
 
@@ -733,89 +1065,41 @@ const TopRightCluster = React.memo<TopRightProps>(({
       {/* Row 2 (Day): Compact Wave Scout (info first) then Dusk Bell (action) */}
       {isDay && (
         <div className="hl-day-right-wrap">
-          <div ref={forecastRef} style={{ position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
+          <div className="hl-forecast-wrap">
             <button
               type="button"
               className="hl-interactive hl-dusk-scout-btn"
-              onClick={(e) => {
-                blurIfPointer(e);
+              onClick={() => {
+                onDismissIntro();
+                setShowMobileMenu(false);
+                setShowObjectives(false);
+                setShowModifier(false);
                 setShowForecastInfo((v) => !v);
               }}
               aria-expanded={showForecastInfo}
-              aria-label={`Incoming Dusk wave: ${incomingCounts.weasel} Weasels, ${incomingCounts.stoat} Stoats, ${incomingCounts.crow} Crows${incomingCounts.stoat_boss + incomingCounts.briarback_boss > 0 ? `, ${incomingCounts.stoat_boss + incomingCounts.briarback_boss} bosses` : ''}. ${waveFlavorText}`}
+              aria-controls={showForecastInfo ? 'dusk-forecast' : undefined}
               title={waveFlavorText}
             >
-              <span className="hl-hide-mobile" style={{ fontFamily: 'var(--font-hand)', fontSize: 16.5, color: 'var(--ink-soft)' }}>
-                Dusk:
+              <span className="hl-scout-label">Forecast</span>
+              <span className={`hl-scout-title${bossKind ? ' is-special is-boss' : weather === 'fog' ? ' is-special is-fog' : ''}`}>
+                {bossKind && <BossCrownIcon size={12} />}
+                {threat}
               </span>
-              {(nightTitle || forecastTag) && (
-                <span
-                  className={`hl-scout-title${
-                    bossKind
-                      ? ' is-special is-boss'
-                      : weather === 'fog'
-                        ? ' is-special is-fog'
-                        : weather === 'murmuration'
-                          ? ' is-special is-murmuration'
-                          : ''
-                  }`}
-                >
-                  {bossKind && <BossCrownIcon size={11} />}
-                  <span>{nightTitle ?? forecastTag}</span>
-                </span>
-              )}
-              {incomingCounts.weasel > 0 && (
-                <span className="hl-scout-chip" title="Weasel Runners — rush the Hearth">
-                  <WeaselIcon size={14} />
-                  <span>{incomingCounts.weasel}</span>
-                </span>
-              )}
-              {incomingCounts.stoat > 0 && (
-                <span className="hl-scout-chip" title="Stoat Raiders — target Lantern Posts">
-                  <StoatIcon size={14} />
-                  <span>{incomingCounts.stoat}</span>
-                </span>
-              )}
-              {incomingCounts.crow > 0 && (
-                <span className="hl-scout-chip" title="Crow Flyers — fly to Berry Patches">
-                  <CrowIcon size={14} />
-                  <span>{incomingCounts.crow} {incomingCounts.crow === 1 ? 'Crow' : 'Crows'}</span>
-                </span>
-              )}
-              {incomingCounts.stoat_boss > 0 && (
-                <span className="hl-scout-chip" style={{ color: '#9c2d30' }} title="The Lantern Thief (Boss) — targets Lantern Posts">
-                  <StoatIcon size={14} />
-                  <BossCrownIcon size={11} />
-                  <span>{incomingCounts.stoat_boss}</span>
-                </span>
-              )}
-              {incomingCounts.briarback_boss > 0 && (
-                <span className="hl-scout-chip" style={{ color: '#9c2d30' }} title="The Pale Stag (Boss) — marches on the Hearth">
-                  <StagIcon size={15} />
-                  <BossCrownIcon size={11} />
-                  <span>{incomingCounts.briarback_boss}</span>
-                </span>
-              )}
+              <Chevron open={showForecastInfo} />
             </button>
 
             {showForecastInfo && (
-              <div className="parchment-panel hl-forecast-popover hl-interactive" role="dialog" aria-label="Dusk Wave Details">
-                {(nightTitle || forecastTag) && (
-                  <div style={{ fontFamily: 'var(--font-display)', fontSize: 12.5, fontWeight: 800, color: bossKind ? '#9c2d30' : 'var(--ink-brown)' }}>
-                    {nightTitle ?? forecastTag}
-                  </div>
-                )}
-                <div style={{ fontSize: 12.5, lineHeight: 1.3, color: 'var(--ink-body)' }}>
-                  {waveFlavorText}
-                </div>
-                <div style={{ fontSize: 12.5, lineHeight: 1.35, color: 'var(--ink-body)', marginTop: 6 }}>
-                  Tonight: {incomingCounts.weasel} Weasels, {incomingCounts.stoat} Stoats, {incomingCounts.crow} Crows.
-                  {incomingCounts.stoat_boss + incomingCounts.briarback_boss > 0 && ` Plus ${incomingCounts.stoat_boss + incomingCounts.briarback_boss} ${incomingCounts.stoat_boss + incomingCounts.briarback_boss === 1 ? 'boss' : 'bosses'}.`}
-                </div>
-                <div style={{ fontSize: 12.5, lineHeight: 1.35, color: 'var(--ink-brown)', marginTop: 4 }}>
-                  Both hit ground and air. Use Acorn Towers for ground, Beehives for air.
-                </div>
-              </div>
+              <DuskForecast
+                wavePlan={wavePlan}
+                hearthPos={hearthPos}
+                squads={squads}
+                selectedSquadId={selectedSquadId}
+                onInspectPost={id => {
+                  setShowForecastInfo(false);
+                  onInspectPost(id);
+                }}
+                onFocusLane={onFocusLane}
+              />
             )}
           </div>
 
@@ -850,6 +1134,15 @@ const TopRightCluster = React.memo<TopRightProps>(({
               Space
             </span>
           </button>
+        </div>
+      )}
+
+      {showIntro && (
+        <div className="parchment-panel hl-first-objective hl-interactive">
+          <p>Protect the Hearth through Night {maxDays}{illuminationGoal > 0 && totalLandmarks > 0
+            ? `, or win early by lighting all ${totalLandmarks} landmarks at ${illuminationGoal} consecutive dawns.`
+            : '.'}</p>
+          <button type="button" className="storybook-btn hl-hud-close" aria-label="Dismiss opening objective" onClick={onDismissIntro}>×</button>
         </div>
       )}
 
@@ -952,85 +1245,117 @@ const TopRightCluster = React.memo<TopRightProps>(({
 });
 
 interface SquadStripProps {
-  isDay: boolean;
-  squads: SquadState[];
-  selectedSquadId: string | null;
-  berries: number;
-  upgradeCost: number;
-  squadUpgradeCosts?: Record<string, number>;
-  placementsLeft: number;
-  maxPlacementsPerDay: number;
-  onSelectSquad: (id: string | null) => void;
-  onUpgradeSquad: (id: string) => void;
+  snapshot: HudViewSnapshot;
+  onSelectSquad: HudProps['onSelectSquad'];
+  onUpgradeSquad: HudProps['onUpgradeSquad'];
+  onToggleReserve?: HudProps['onToggleReserve'];
+  teachPosts: boolean;
+  onInspectSquad: () => void;
 }
 
 const SquadStrip = React.memo<SquadStripProps>(({
-  isDay,
-  squads,
-  selectedSquadId,
-  berries,
-  upgradeCost,
-  squadUpgradeCosts,
-  placementsLeft,
-  maxPlacementsPerDay,
+  snapshot,
   onSelectSquad,
   onUpgradeSquad,
+  onToggleReserve,
+  teachPosts,
+  onInspectSquad,
 }) => {
-  const selectedSquad = squads.find((s) => s.id === selectedSquadId) ?? null;
-  const selectedUpgradeCost = selectedSquad
-    ? (squadUpgradeCosts?.[selectedSquad.id] ?? upgradeCost)
-    : upgradeCost;
+  const {
+    squads, selectedSquadId, berries, upgradeCost, squadUpgradeCosts, placementsLeft,
+    maxPlacementsPerDay, berryCardMode, wavePlan, armedAbilitySquadId,
+  } = snapshot;
+  const isDay = snapshot.phase === 'DAY_PHASE';
+  const [restingTargetId, setRestingTargetId] = useState<string | null>(null);
+  const [choosingTraining, setChoosingTraining] = useState(false);
+  const selectedSquad = squads.find(squad => squad.id === (restingTargetId ?? selectedSquadId)) ?? null;
+  const upgradeCards = snapshot.squadUpgradesInDeck
+    ? (snapshot.deckUpgradeCard ? [snapshot.deckUpgradeCard] : [])
+    : snapshot.splitUpgrades ? SPLIT_UPGRADE_CARDS : TRAINING_CARDS;
+  const eligible = squads.filter(squad => snapshot.upgradeableSquadIds.includes(squad.id));
+  const trainingEnabled = snapshot.trainingEnabled !== false;
+  const trainingAvailable = trainingEnabled && (!berryCardMode || snapshot.trainingAvailable) && upgradeCards.length > 0;
+  const anotherToolSelected = Boolean(snapshot.selectedCardUid || snapshot.selectedTilePos);
+  const reservedIds = snapshot.reservedAbilityIds ?? NO_RESERVED_ABILITIES;
 
+  useEffect(() => {
+    if (!isDay || anotherToolSelected || selectedSquadId) setRestingTargetId(null);
+    if (!isDay || anotherToolSelected || selectedSquadId || !trainingAvailable) setChoosingTraining(false);
+  }, [isDay, anotherToolSelected, selectedSquadId, trainingAvailable]);
+
+  const selectPortrait = (squad: SquadState) => {
+    onInspectSquad();
+    setChoosingTraining(false);
+    if (isDay && squad.isKnockedOut) {
+      onSelectSquad(null);
+      setRestingTargetId(restingTargetId === squad.id ? null : squad.id);
+      return;
+    }
+    setRestingTargetId(null);
+    onSelectSquad(selectedSquadId === squad.id ? null : squad.id);
+  };
+
+  const showPost = isDay && selectedSquad && !anotherToolSelected;
   return (
     <div className="hl-dock-left">
-      {isDay && selectedSquad && (
-        <div className="parchment-panel hl-interactive hl-day-squad-bar hl-show-mobile">
-          <span className="hl-tnum" style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 12.5 }}>
-            {selectedSquad.name} Lv.{selectedSquad.level}
-          </span>
-          <button
-            type="button"
-            className="storybook-btn storybook-btn--amber hl-tnum"
-            disabled={berries < selectedUpgradeCost}
-            onClick={(e) => {
-              blurIfPointer(e);
-              onUpgradeSquad(selectedSquad.id);
-            }}
-            aria-label={`Upgrade ${selectedSquad.name} for ${selectedUpgradeCost} berries`}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 4,
-              padding: '4px 10px',
-              fontSize: 12,
-            }}
-          >
-            <span>Upgrade</span>
-            <BerryIcon size={12} />
-            <span>{selectedUpgradeCost}</span>
-          </button>
-          <button
-            type="button"
-            className="storybook-btn hl-inline-close-btn"
-            onClick={(e) => {
-              blurIfPointer(e);
-              onSelectSquad(null);
-            }}
-            aria-label="Deselect animal"
-          >
-            ✕
-          </button>
+      {showPost && (
+        <div className="parchment-panel hl-squad-post-panel hl-interactive" aria-label={`${selectedSquad.name} post and training`}>
+          <div className="hl-hud-panel-heading">
+            <strong>{selectedSquad.name} <span className="hl-squad-post-level">Lv. {selectedSquad.level}</span></strong>
+            <button type="button" className="storybook-btn hl-hud-close" onClick={() => selectPortrait(selectedSquad)} aria-label="Close animal details">×</button>
+          </div>
+          <p>{postForecast(wavePlan, selectedSquad, selectedSquad.anchorTile)}</p>
+          {!selectedSquad.isKnockedOut && <p>Choose a tile to move this post.</p>}
+          {onToggleReserve && !selectedSquad.isKnockedOut && (
+            <ReserveButton squad={selectedSquad} reserved={reservedIds.includes(selectedSquad.id)} onToggleReserve={onToggleReserve} />
+          )}
+          {trainingAvailable && eligible.some(squad => squad.id === selectedSquad.id) && (
+            <div className="hl-training-controls">
+              <p>{snapshot.splitUpgrades ? 'Choose more health or stronger attacks.' : 'Heal and strengthen.'}{berryCardMode && ' One training per day.'}</p>
+              <div className="hl-hud-actions">
+                {upgradeCards.map(card => {
+                  const name = card === 'training' ? 'Train' : SQUAD_CARD_UPGRADES[card].name;
+                  const cost = squadUpgradeCosts[selectedSquad.id] ?? upgradeCost;
+                  return (
+                    <button
+                      key={card}
+                      type="button"
+                      className="storybook-btn storybook-btn--sage hl-hud-action"
+                      onClick={() => onUpgradeSquad(selectedSquad.id, card === 'training' ? undefined : card)}
+                      disabled={berries < cost}
+                      aria-label={`${name} ${selectedSquad.name} for ${cost} berries`}
+                    >
+                      {name} <BerryCost cost={cost} />
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+      {isDay && !showPost && !anotherToolSelected && (choosingTraining || teachPosts) && (
+        <div className="parchment-panel hl-squad-post-panel hl-interactive hl-post-tip" role="status">
+          {choosingTraining ? 'Choose an animal to train.' : 'Select an animal to see which lanes it can guard.'}
+          <button type="button" className="storybook-btn hl-hud-close" aria-label="Dismiss animal tip" onClick={() => {
+            setChoosingTraining(false);
+            onInspectSquad();
+          }}>×</button>
         </div>
       )}
       <div className="hl-squad-dock-row">
         <div className="hl-squad-tray-wrap">
           <div className="hl-squad-tray hl-interactive">
       {squads.map((squad, idx) => {
-        const isSelected = squad.id === selectedSquadId;
+        const isSelected = squad.id === (restingTargetId ?? selectedSquadId);
         const hpPct = Math.max(0, Math.min(100, (squad.hp / Math.max(1, squad.maxHp)) * 100));
         const status = formatSquadStatus(squad);
-        const cardUpgradeCost = squadUpgradeCosts?.[squad.id] ?? upgradeCost;
-        const canUpgrade = berries >= cardUpgradeCost;
+        const powerMode = squad.isKnockedOut ? 'Resting'
+          : armedAbilitySquadId === squad.id ? 'Aiming'
+            : reservedIds.includes(squad.id) ? 'Reserved'
+              : isSelected ? 'Manual' : 'Auto';
+        const usingPower = !squad.isKnockedOut && !isSelected
+          && (squad.shieldwallActive || squad.abilityActiveRemaining > 0);
         return (
           <div
             key={squad.id}
@@ -1040,11 +1365,9 @@ const SquadStrip = React.memo<SquadStripProps>(({
             <button
               type="button"
               className="hl-squad-card-select"
-              onClick={(e) => {
-                blurIfPointer(e);
-                onSelectSquad(isSelected ? null : squad.id);
-              }}
-              aria-label={`${squad.name} squad (hotkey ${idx + 1}), level ${squad.level}, ${Math.ceil(squad.hp)} of ${squad.maxHp} HP${isDay ? '' : `, ${status.text}`}`}
+              onClick={() => selectPortrait(squad)}
+              disabled={(!isDay && squad.isKnockedOut) || (isDay && choosingTraining && !eligible.includes(squad))}
+              aria-label={`${squad.name} squad (hotkey ${idx + 1}), level ${squad.level}, ${Math.ceil(squad.hp)} of ${squad.maxHp} HP${isDay ? ', post and training' : `, power ${powerMode.toLowerCase()}, ${status.text}`}`}
               aria-pressed={isSelected}
               title={`[${idx + 1}] ${squad.name} (${SQUAD_SPECS[squad.species].role}) — ${SQUAD_SPECS[squad.species].trait}${
                 squad.isKnockedOut
@@ -1123,36 +1446,19 @@ const SquadStrip = React.memo<SquadStripProps>(({
               <span className="hl-squad-name">
                 {squad.name}
               </span>
-              <span className="hl-squad-role">
-                {ROLE_TAGS[squad.species]}
-              </span>
+              {isDay ? (
+                <span className="hl-squad-role">
+                  {squad.cardUpgrade ? SQUAD_CARD_UPGRADES[squad.cardUpgrade].name : ROLE_TAGS[squad.species]}
+                </span>
+              ) : (
+                <span className={`hl-squad-power-state${usingPower ? ' is-using-power' : ''}`}>
+                  {usingPower ? '✦ ' : ''}{powerMode}
+                </span>
+              )}
             </button>
 
-            <div className="hl-squad-footer">
-              {isDay ? (
-                <button
-                  type="button"
-                  className={`hl-squad-upgrade-btn hl-tnum${canUpgrade ? ' can-afford' : ''}`}
-                  disabled={!canUpgrade}
-                  onClick={(e) => {
-                    blurIfPointer(e);
-                    onUpgradeSquad(squad.id);
-                  }}
-                  aria-label={`Upgrade ${squad.name} from Lv.${squad.level} for ${cardUpgradeCost} berries`}
-                  title={
-                    canUpgrade
-                      ? `Upgrade ${squad.name} to Lv.${squad.level + 1} (${cardUpgradeCost} berries)`
-                      : `Need ${cardUpgradeCost} berries to upgrade ${squad.name}`
-                  }
-                >
-                  <span className="hl-squad-upgrade-lvl">Lv.{squad.level}</span>
-                  <span className="hl-squad-upgrade-cost">
-                    <span aria-hidden="true">↑</span>
-                    <BerryIcon size={10} />
-                    <span>{cardUpgradeCost}</span>
-                  </span>
-                </button>
-              ) : (
+            {!isDay && (
+              <div className="hl-squad-footer">
                 <div className="hl-squad-night-meta">
                   <div className="hl-squad-meta">
                     <BrushMeter
@@ -1170,15 +1476,29 @@ const SquadStrip = React.memo<SquadStripProps>(({
                     {status.text}
                   </span>
                 </div>
-              )}
-            </div>
+              </div>
+            )}
           </div>
         );
       })}
           </div>
         </div>
 
-        {isDay && (
+        {isDay && trainingAvailable && eligible.length > 0 && !selectedSquad && !anotherToolSelected && (
+          <button
+            type="button"
+            className="storybook-btn hl-hud-action hl-train-launch hl-interactive"
+            aria-pressed={choosingTraining}
+            onClick={() => {
+              if (eligible.length === 1) selectPortrait(eligible[0]);
+              else setChoosingTraining(open => !open);
+            }}
+          >
+            {choosingTraining ? 'Cancel' : 'Train'}
+          </button>
+        )}
+
+        {isDay && !berryCardMode && (
           <div
             className="hl-placement-pips hl-show-mobile hl-interactive hl-mobile-pips"
             role="status"
@@ -1204,541 +1524,446 @@ const SquadStrip = React.memo<SquadStripProps>(({
   );
 });
 
-interface BottomCenterProps {
-  snapshot: HudSnapshot;
+function BerryCost({ cost }: { cost: number }) {
+  return <span className="hl-hud-cost hl-tnum"><BerryIcon size={12} /> {cost}</span>;
+}
+
+function CardDetails({ card }: { card: HudSnapshot['hand'][number] }) {
+  if (card.spellCardId) {
+    return <span>{SPELL_CARD_SPECS[card.spellCardId].shortDesc}</span>;
+  }
+  return card.specialCardId
+    ? <span>{card.shortDesc}</span>
+    : <TileCardEffects tileId={card.tileId} />;
+}
+
+function BuildingActions({
+  snapshot, pos, onUpgradeBuilding, onRepairTile, onMoveBuilding, onClearTileSelection,
+}: Pick<HudProps, 'onUpgradeBuilding' | 'onRepairTile' | 'onMoveBuilding' | 'onClearTileSelection'> & {
+  snapshot: HudViewSnapshot;
+  pos: GridPos;
+}) {
+  const { selectedTileRepairCost: repairCost, hoveredTile, hoveredTileInfo } = snapshot;
+  const upgrade = snapshot.buildingUpgradesEnabled === false ? null : snapshot.selectedTileUpgrade;
+  const matchingHover = hoveredTile?.x === pos.x && hoveredTile.y === pos.y ? hoveredTileInfo : null;
+  const selectedInfo = snapshot.selectedTileInfo ?? matchingHover;
+  const [lastInfo, setLastInfo] = useState(selectedInfo);
+  useLayoutEffect(() => {
+    if (selectedInfo) setLastInfo(selectedInfo);
+  }, [selectedInfo]);
+  const info = selectedInfo ?? lastInfo;
+  const tileId = info?.tileId ?? upgrade?.tileId;
+  const name = getBuildingTitle(tileId, info?.specialCardId, info?.tier);
+  const repairLabel = info?.isSnuffed ? 'Relight' : 'Repair';
+
+  return (
+    <div className="parchment-panel hl-building-actions hl-interactive" role="region" aria-label="Selected building actions">
+      <div className="hl-hud-panel-heading">
+        <strong>{name}</strong>
+        {info && <span>{info.isSnuffed ? 'Out' : info.isConnected ? 'Lit' : 'Unlit'}</span>}
+        {onClearTileSelection && (
+          <button type="button" className="storybook-btn hl-hud-close" aria-label="Close building actions" onClick={onClearTileSelection}>×</button>
+        )}
+      </div>
+      {info?.specialCardId && <p>{SPECIAL_CARD_SPECS[info.specialCardId].shortDesc}</p>}
+      {upgrade && <p><strong>{upgrade.name}.</strong> {upgrade.desc}</p>}
+      <div className="hl-hud-actions">
+        {repairCost !== null && onRepairTile && (
+          <button
+            type="button"
+            className="storybook-btn storybook-btn--amber hl-hud-action"
+            disabled={snapshot.berries < repairCost}
+            onClick={() => onRepairTile(pos)}
+            aria-label={`${repairLabel} ${name} for ${repairCost} berries`}
+          >
+            {repairLabel} <BerryCost cost={repairCost} />
+          </button>
+        )}
+        {upgrade && onUpgradeBuilding && (
+          <button
+            type="button"
+            className="storybook-btn storybook-btn--sage hl-hud-action"
+            disabled={snapshot.berries < upgrade.cost}
+            onClick={() => onUpgradeBuilding(pos)}
+            aria-label={`Upgrade ${name} to ${upgrade.name} for ${upgrade.cost} berries`}
+          >
+            Upgrade <BerryCost cost={upgrade.cost} />
+          </button>
+        )}
+        {onMoveBuilding && (
+          <button type="button" className="storybook-btn hl-hud-action" onClick={onMoveBuilding} aria-label={`Move ${name} for ${RELOCATION_COST} berry`}>
+            Move <BerryCost cost={RELOCATION_COST} />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+interface BottomCenterProps extends Pick<HudProps,
+  'onSelectCard' | 'onSelectSquad' | 'onReroll' | 'onOfferFeast' | 'onRepairAll' | 'onUpgradeBuilding' |
+  'onRepairTile' | 'onClearTileSelection' | 'onTriggerAbility' | 'onRingDuskBell' | 'canUndo' | 'onUndo' |
+  'onMoveBuilding' | 'onToggleReserve'
+> {
+  snapshot: HudViewSnapshot;
   selectedSquad: SquadState | null;
-  onSelectCard: (uid: string | null) => void;
-  onSelectSquad: (id: string | null) => void;
-  onReroll: () => void;
-  onOfferFeast?: () => void;
-  onRepairAll: () => void;
-  onTriggerAbility: (id: string) => void;
-  onRingDuskBell: () => void;
+  placement: PlacementFeedback | null;
+  teachTower: boolean;
+  showTrayTip: boolean;
+  onDismissTrayTip: () => void;
 }
 
 const BottomCenterDeck = React.memo<BottomCenterProps>(({
   snapshot,
   selectedSquad,
+  placement,
+  teachTower,
+  showTrayTip,
+  onDismissTrayTip,
   onSelectCard,
   onSelectSquad,
   onReroll,
   onOfferFeast,
   onRepairAll,
+  onUpgradeBuilding,
+  onRepairTile,
+  onClearTileSelection,
   onTriggerAbility,
   onRingDuskBell,
+  canUndo,
+  onUndo,
+  onMoveBuilding,
+  onToggleReserve,
 }) => {
   const isDay = snapshot.phase === 'DAY_PHASE';
   const isNight = snapshot.phase === 'NIGHT_PHASE';
-
-  const feastStep = Math.min(
-    snapshot.feastOfferingStep,
-    Math.max(0, snapshot.harvestGoal - snapshot.harvestOffered),
-  );
-  const feastComplete = snapshot.harvestOffered >= snapshot.harvestGoal;
-  const feastDisabled = feastComplete || feastStep <= 0 || snapshot.berries < feastStep;
-
-  const repairLabel =
-    snapshot.snuffedLanternCount > 0 && snapshot.hearthHp < snapshot.hearthMaxHp
-      ? 'Relight/Fix'
-      : snapshot.snuffedLanternCount > 0
-        ? 'Relight'
-        : 'Fix';
-
-  const shouldNudgeDay1 =
-    isDay &&
-    snapshot.day === 1 &&
-    !snapshot.selectedCardUid &&
-    snapshot.placementsLeft === snapshot.maxPlacementsPerDay;
-
-  const firstLanternUid = useMemo(
-    () => snapshot.hand.find((c) => c.tileId === 'lantern_post')?.uid ?? null,
-    [snapshot.hand],
-  );
-
-  const selectedCard = useMemo(
-    () => snapshot.hand.find((c) => c.uid === snapshot.selectedCardUid) ?? null,
-    [snapshot.hand, snapshot.selectedCardUid],
-  );
+  const feastStep = Math.min(snapshot.feastOfferingStep, Math.max(0, snapshot.harvestGoal - snapshot.harvestOffered));
+  const feastDisabled = feastStep <= 0 || snapshot.berries < feastStep || (snapshot.berryCardMode && !snapshot.feastAvailable);
+  const selectedCard = snapshot.hand.find(card => card.uid === snapshot.selectedCardUid);
+  const selectedIsSpell = Boolean(selectedCard?.spellCardId);
+  const activeSpellUid = snapshot.activeSpellCardUid ?? snapshot.selectedCardUid;
+  const nightSpells = isNight ? snapshot.hand.filter(card => card.spellCardId) : [];
+  const activeNightSpell = isNight
+    ? nightSpells.find(card => card.uid === activeSpellUid) ?? null
+    : null;
+  const hasDayActions = Boolean(onUndo || snapshot.needsRepair || !snapshot.berryCardMode
+    || (!snapshot.endlessMode && snapshot.harvestWinMode === 'feast' && onOfferFeast));
+  const selectedPos = snapshot.selectedTilePos;
 
   return (
     <div className="hl-dock-center">
       {isDay && (
         <>
           {selectedCard && (
-            <div className="parchment-panel hl-selected-card-strip hl-interactive" role="region" aria-label="Selected card details">
-              <div className="hl-selected-card-info">
-                <div className="hl-selected-card-head">
-                  <span className="hl-selected-card-name">{selectedCard.name}</span>
-                  <span className={`hl-tile-type hl-tile-type--${TILE_CARD_COPY[selectedCard.tileId].typeClass}`}>
-                    {TILE_CARD_COPY[selectedCard.tileId].typeLabel}
-                  </span>
-                  {selectedCard.cost > 0 ? (
-                    <span className="hl-selected-card-cost hl-tnum">
-                      <BerryIcon size={11} /> {selectedCard.cost}
-                    </span>
-                  ) : null}
-                </div>
-                <TileCardEffects tileId={selectedCard.tileId} className="hl-selected-card-effects" />
+            <div className="parchment-panel hl-armed-tool hl-interactive" role="region" aria-label={selectedIsSpell ? 'Selected spell' : 'Armed card'}>
+              <div className="hl-hud-panel-heading">
+                <strong>{selectedIsSpell ? `${selectedCard.name} · Night Spell` : `Place ${selectedCard.name}`}</strong>
+                <button type="button" className="storybook-btn hl-hud-close" onClick={() => onSelectCard(null)} aria-label="Cancel card selection">×</button>
               </div>
-              <button
-                type="button"
-                className="storybook-btn hl-selected-card-cancel"
-                onClick={(e) => {
-                  blurIfPointer(e);
-                  onSelectCard(null);
-                }}
-                aria-label="Cancel card selection"
-              >
-                ✕
-              </button>
+              {selectedIsSpell ? (
+                <div className="hl-armed-result">
+                  <CardDetails card={selectedCard} />
+                  <span>Cast during Night phase.</span>
+                </div>
+              ) : placement ? (
+                <div className={`hl-armed-result ${placement.tone}`} role="status">
+                  <strong>{placement.label}</strong>
+                  {placement.detail && <span>{placement.detail}</span>}
+                </div>
+              ) : (
+                <div className="hl-armed-result">
+                  {teachTower && !selectedCard.spellCardId && TOWER_CARDS.has(selectedCard.tileId) && !selectedCard.specialCardId
+                    ? <span>Choose a lit tile near the approach. Gold marks a spot in range.</span>
+                    : <CardDetails card={selectedCard} />}
+                </div>
+              )}
             </div>
           )}
 
-          <div className="hl-center-top-chips" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
-            <div
-              className="hl-placement-pips hl-interactive hl-hide-mobile"
-              role="status"
-              aria-label={`Cards left to play today: ${snapshot.placementsLeft} of ${Math.max(snapshot.maxPlacementsPerDay, snapshot.placementsLeft)}`}
-              title={`${snapshot.placementsLeft} of ${Math.max(snapshot.maxPlacementsPerDay, snapshot.placementsLeft)} card plays left today`}
-            >
-              <span className="hl-placement-label">
-                {snapshot.placementsLeft > 0
-                  ? `${snapshot.placementsLeft} ${snapshot.placementsLeft === 1 ? 'card' : 'cards'} left`
-                  : 'No cards left'}
-              </span>
-              <span className="hl-pips-row" aria-hidden="true">
-                {Array.from({
-                  length: Math.max(snapshot.maxPlacementsPerDay, snapshot.placementsLeft),
-                }).map((_, i) => (
-                  <span
-                    key={i}
-                    className={`hl-pip${i < snapshot.placementsLeft ? ' is-lit' : ''}`}
-                  />
-                ))}
-              </span>
+          {!selectedCard && selectedPos && (
+            <BuildingActions
+              key={`${selectedPos.x},${selectedPos.y}`}
+              snapshot={snapshot}
+              pos={selectedPos}
+              onUpgradeBuilding={onUpgradeBuilding}
+              onRepairTile={onRepairTile}
+              onClearTileSelection={onClearTileSelection}
+              onMoveBuilding={onMoveBuilding}
+            />
+          )}
+
+          {showTrayTip && !selectedCard && !selectedSquad && !selectedPos && (
+            <div className="parchment-panel hl-tray-tip hl-interactive">
+              <span>{snapshot.deckCount !== undefined
+                ? 'Lanterns stay ready. Drawn cards cycle through your deck.'
+                : 'Build cards are reusable. Unspent berries carry over.'}</span>
+              <button type="button" className="storybook-btn hl-hud-close" aria-label="Dismiss card tip" onClick={onDismissTrayTip}>×</button>
             </div>
-          </div>
+          )}
 
-          {!selectedCard && (
-          <div className="hl-show-mobile hl-day-actions" style={{ display: 'none' }}>
-            <button
-              type="button"
-              className="storybook-btn hl-interactive"
-              disabled={snapshot.berries < snapshot.rerollCost}
-              onClick={(e) => {
-                blurIfPointer(e);
-                onReroll();
-              }}
-              aria-label={`Shuffle cards for ${snapshot.rerollCost} berries`}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 5,
-              }}
-            >
-              <span>Shuffle</span>
-              <BerryIcon size={12} />
-              <span>{snapshot.rerollCost}</span>
-            </button>
-
-            {snapshot.needsRepair && (
-              <button
-                type="button"
-                className={`storybook-btn storybook-btn--amber hl-interactive${snapshot.snuffedLanternCount > 0 && snapshot.berries >= snapshot.repairCost ? ' hl-snuffed-alert' : ''}`}
-                disabled={snapshot.berries < snapshot.repairCost}
-                onClick={(e) => {
-                  blurIfPointer(e);
-                  onRepairAll();
-                }}
-                aria-label={`${repairLabel} lanterns and hearth for ${snapshot.repairCost} ${snapshot.repairCost === 1 ? 'berry' : 'berries'}`}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 5,
-                }}
-              >
-                <span>{repairLabel}</span>
-                <BerryIcon size={12} />
-                <span>{snapshot.repairCost}</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              className="storybook-btn hl-feast-btn hl-interactive"
-              disabled={feastDisabled}
-              onClick={(e) => {
-                blurIfPointer(e);
-                onOfferFeast?.();
-              }}
-              aria-label={`Offer ${feastStep} berries toward the Harvest win (${snapshot.harvestOffered} of ${snapshot.harvestGoal})`}
-              title={`Offer ${feastStep} berries toward the Harvest win (${snapshot.harvestOffered}/${snapshot.harvestGoal}).`}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 5,
-              }}
-            >
-              <span>Feast</span>
-              <BerryIcon size={12} />
-              <span>{feastStep}</span>
-            </button>
-          </div>
+          {(!snapshot.berryCardMode || snapshot.shortCampaign) && (
+            <span className={`hl-placement-label${snapshot.shortCampaign ? '' : ' hl-hide-mobile'}`}>
+              {snapshot.placementsLeft} {snapshot.shortCampaign
+                ? snapshot.placementsLeft === 1 ? 'build left' : 'builds left'
+                : snapshot.placementsLeft === 1 ? 'card play left' : 'card plays left'}
+            </span>
           )}
 
           <div className="hl-card-tray">
+            {snapshot.deckCount !== undefined && (
+              <div
+                className="hl-deck-counter hl-tnum"
+                aria-label={`Deck ${snapshot.deckCount}, Discard ${snapshot.discardCount ?? 0}`}
+                title="Cards left in your draw pile and discard pile"
+              >
+                <span className="hl-deck-counter-item">
+                  <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <rect x="2" y="4" width="9" height="10" rx="1.6" fill="#E8D8BC" stroke="#34241B" strokeWidth="1.2" />
+                    <rect x="5" y="2" width="9" height="10" rx="1.6" fill="#FBF4E4" stroke="#34241B" strokeWidth="1.2" />
+                  </svg>
+                  Deck {snapshot.deckCount}
+                </span>
+                <span className="hl-deck-counter-dot" aria-hidden="true">·</span>
+                <span className="hl-deck-counter-item">Discard {snapshot.discardCount ?? 0}</span>
+              </div>
+            )}
+
             <div className="hl-hand-row">
               <div className="hl-cards-fan">
-                {snapshot.hand.map((card, idx) => {
-                  const tileCopy = TILE_CARD_COPY[card.tileId];
+                {snapshot.hand.map(card => {
+                  const spellSpec = card.spellCardId ? SPELL_CARD_SPECS[card.spellCardId] : null;
+                  const tileCopy = spellSpec ? null : TILE_CARD_COPY[card.tileId];
                   const isSelected = card.uid === snapshot.selectedCardUid;
                   const canAfford = snapshot.berries >= card.cost;
-                  const disabled =
-                    !isSelected &&
-                    (snapshot.placementsLeft <= 0 || !canAfford);
-                  const mid = (snapshot.hand.length - 1) / 2;
-                  const angle = (idx - mid) * 1.8;
-                  const archDrop = Math.abs(idx - mid) * 2.0;
-                  const isNudge = shouldNudgeDay1 && card.uid === firstLanternUid && !disabled;
-
+                  const canRelight = card.tileId === 'lantern_post' && snapshot.snuffedLanternCount > 0;
+                  const noBuilds = snapshot.placementsLeft <= 0 &&
+                    (!snapshot.berryCardMode || (snapshot.shortCampaign && !canRelight));
+                  const disabled = spellSpec
+                    ? false
+                    : !isSelected && (noBuilds || !canAfford);
+                  const detailsId = `hud-card-${card.uid}`;
+                  const pillar = spellSpec
+                    ? spellSpec.pillar
+                    : card.specialCardId ? SPECIAL_CARD_PILLAR[card.specialCardId] : undefined;
+                  const frameClass = spellSpec
+                    ? 'hl-card-frame--spell'
+                    : `hl-card-frame--${tileCopy!.typeClass}${card.specialCardId ? ' hl-card-frame--special' : ''}`;
                   return (
-                    <button
-                      key={card.uid}
-                      type="button"
-                      data-tile-kind={card.tileId}
-                      className={`hl-tile-card hl-interactive${isSelected ? ' is-selected' : ''}${isNudge ? ' is-onboard-nudge' : ''}`}
-                      disabled={disabled}
-                      onClick={(e) => {
-                        blurIfPointer(e);
-                        onSelectCard(isSelected ? null : card.uid);
-                      }}
-                      aria-label={`${card.name} card${card.cost > 0 ? `, ${card.cost} berries` : ''}. ${card.shortDesc}`}
-                      aria-pressed={isSelected}
-                      style={{
-                        transform: `translateY(${archDrop}px) rotate(${angle}deg)`,
-                      }}
-                    >
-                      {card.cost > 0 ? (
-                        <span
-                          className={`hl-tile-cost hl-tnum${canAfford ? '' : ' is-unaffordable'}`}
+                    <div className="hl-hud-card-slot" key={card.uid}>
+                      <button
+                        type="button"
+                        data-tile-kind={spellSpec ? undefined : card.tileId}
+                        data-spell-kind={spellSpec?.id}
+                        className={`hl-tile-card hl-hud-tool hl-interactive${isSelected ? ' is-selected' : ''}${card.isPinned ? ' is-pinned' : ''}${spellSpec ? ' is-spell-card' : ''}`}
+                        disabled={disabled}
+                        onClick={() => onSelectCard(isSelected ? null : card.uid)}
+                        aria-label={`${card.name}${spellSpec ? ', night spell' : ''}${card.isPinned ? ', always available' : ''}${card.cost > 0 ? `, ${card.cost} berries` : ''}`}
+                        aria-describedby={detailsId}
+                        aria-pressed={isSelected}
+                      >
+                        <div
+                          className={`hl-card-frame ${frameClass}`}
+                          data-pillar={pillar}
                         >
-                          <BerryIcon size={11} />
-                          <span>{card.cost}</span>
-                        </span>
-                      ) : null}
-
-                      <div className={`hl-card-frame hl-card-frame--${tileCopy.typeClass}`}>
-                        <span className={`hl-tile-badge hl-tile-type--${tileCopy.typeClass}`}>
-                          {tileCopy.typeLabel}
-                        </span>
-
-                        <div className="hl-card-art-window">
-                          <TileCardArt tileId={card.tileId} size={78} className="hl-card-art-svg" />
+                          {pillar && <span className="hl-card-pillar-dot" data-pillar={pillar} aria-hidden="true" />}
+                          {card.isPinned && (
+                            <span className="hl-card-pin-badge" aria-hidden="true">Always</span>
+                          )}
+                          {spellSpec && (
+                            <span className="hl-card-spell-badge" data-pillar={spellSpec.pillar} aria-hidden="true">Spell</span>
+                          )}
+                          <div className="hl-card-art-window" aria-hidden="true">
+                            {spellSpec ? (
+                              <SpellCardArt spellId={spellSpec.id} size={78} className="hl-card-art-svg" />
+                            ) : (
+                              <TileCardArt tileId={card.tileId} specialCardId={card.specialCardId} size={78} className="hl-card-art-svg" />
+                            )}
+                          </div>
+                          <span className="hl-card-name-ribbon">{card.name}</span>
+                          {spellSpec ? (
+                            <span className="hl-card-night-tag">
+                              Night{card.cost > 0 ? ` · ${card.cost}` : ''}
+                            </span>
+                          ) : (
+                            card.cost > 0 && <span className={`hl-tool-price${canAfford ? '' : ' is-unaffordable'}`}><BerryCost cost={card.cost} /></span>
+                          )}
                         </div>
-
-                        <span className="hl-card-name-ribbon">
-                          {card.name}
-                        </span>
-
-                        <div className="hl-card-text-box">
-                          <TileCardEffects tileId={card.tileId} className="hl-tile-desc" />
-                        </div>
+                      </button>
+                      <div id={detailsId} className={`parchment-panel hl-hud-card-details${selectedCard ? ' is-tool-armed' : ''}`}>
+                        <CardDetails card={card} />
                       </div>
-                    </button>
+                    </div>
                   );
                 })}
-              </div>
-
-              <div className="hl-day-actions hl-hide-mobile">
-                <button
-                  type="button"
-                  className="storybook-btn hl-action-slip hl-interactive"
-                  disabled={snapshot.berries < snapshot.rerollCost}
-                  onClick={(e) => {
-                    blurIfPointer(e);
-                    onReroll();
-                  }}
-                  aria-label={`Shuffle cards for ${snapshot.rerollCost} berries`}
-                  title={`Draw a fresh hand of cards (${snapshot.rerollCost} berries)`}
-                >
-                  <span>Shuffle</span>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-                    <BerryIcon size={13} />
-                    {snapshot.rerollCost}
-                  </span>
-                </button>
-
-                {snapshot.needsRepair && (
-                  <button
-                    type="button"
-                    className={`storybook-btn storybook-btn--amber hl-action-slip hl-interactive${snapshot.snuffedLanternCount > 0 && snapshot.berries >= snapshot.repairCost ? ' hl-snuffed-alert' : ''}`}
-                    disabled={snapshot.berries < snapshot.repairCost}
-                    onClick={(e) => {
-                      blurIfPointer(e);
-                      onRepairAll();
-                    }}
-                    aria-label={`${repairLabel} lanterns and hearth for ${snapshot.repairCost} ${snapshot.repairCost === 1 ? 'berry' : 'berries'}`}
-                    title={`Fix all tiles, relight lanterns & heal Hearth +2 HP (${snapshot.repairCost} ${snapshot.repairCost === 1 ? 'berry' : 'berries'})`}
-                  >
-                    <span>{repairLabel}</span>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-                      <BerryIcon size={13} />
-                      {snapshot.repairCost}
-                    </span>
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  className="storybook-btn hl-feast-btn hl-action-slip hl-interactive"
-                  disabled={feastDisabled}
-                  onClick={(e) => {
-                    blurIfPointer(e);
-                    onOfferFeast?.();
-                  }}
-                  aria-label={`Offer ${feastStep} berries toward Bountiful Harvest victory (${snapshot.harvestOffered} of ${snapshot.harvestGoal})`}
-                  title={`Offer ${feastStep} berries toward Bountiful Harvest victory (${snapshot.harvestOffered}/${snapshot.harvestGoal}).`}
-                >
-                  <span>Feast</span>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-                    <BerryIcon size={13} />
-                    {feastStep}
-                  </span>
-                </button>
               </div>
             </div>
 
             <button
               type="button"
               className="storybook-btn storybook-btn--bell hl-dusk-bell-fab hl-dusk-bell-btn hl-interactive"
-              onClick={(e) => {
-                blurIfPointer(e);
-                onRingDuskBell();
-              }}
+              onClick={onRingDuskBell}
               aria-label="Ring Dusk Bell to start the night wave"
-            title="Start the night wave (Space)"
+              title="Start the night wave (Space)"
             >
-              <BellIcon size={24} />
-              <span className="hl-dusk-bell-fab-label">DUSK</span>
+              <BellIcon size={22} />
+              <span className="hl-dusk-bell-fab-label">Dusk</span>
             </button>
           </div>
+
+          {hasDayActions && (
+            <div className="hl-hud-actions hl-day-utilities">
+              {onUndo && (
+                <button type="button" className="storybook-btn hl-hud-action hl-interactive" disabled={!canUndo} onClick={onUndo}>Undo</button>
+              )}
+              {!snapshot.berryCardMode && (
+                <button type="button" className="storybook-btn hl-hud-action hl-interactive" disabled={snapshot.berries < snapshot.rerollCost} onClick={onReroll}>
+                  Shuffle <BerryCost cost={snapshot.rerollCost} />
+                </button>
+              )}
+              {snapshot.needsRepair && (
+                <button
+                  type="button"
+                  className="storybook-btn storybook-btn--amber hl-hud-action hl-interactive"
+                  disabled={snapshot.berries < snapshot.repairCost}
+                  onClick={onRepairAll}
+                  aria-label={`Fix all damaged tiles and relight lanterns for ${snapshot.repairCost} berries`}
+                >
+                  Fix all <BerryCost cost={snapshot.repairCost} />
+                </button>
+              )}
+              {!snapshot.endlessMode && snapshot.harvestWinMode === 'feast' && onOfferFeast && (
+                <button type="button" className="storybook-btn hl-hud-action hl-interactive" disabled={feastDisabled} onClick={onOfferFeast}>
+                  {snapshot.berryCardMode && !snapshot.feastAvailable ? 'Feast used' : 'Feast'} <BerryCost cost={feastStep} />
+                </button>
+              )}
+            </div>
+          )}
         </>
       )}
 
-      {isNight && selectedSquad && (() => {
-        const onCooldown = selectedSquad.abilityCooldownRemaining > 0;
-        const isActive = selectedSquad.abilityActiveRemaining > 0;
-        const isInstant = selectedSquad.species === 'badger';
-        const isArmed = !isInstant && snapshot.armedAbilitySquadId === selectedSquad.id;
-        const cdPct =
-          selectedSquad.abilityCooldown > 0
-            ? Math.max(0, Math.min(100, (selectedSquad.abilityCooldownRemaining / selectedSquad.abilityCooldown) * 100))
-            : 0;
-        const hpPct = Math.max(0, Math.min(100, (selectedSquad.hp / Math.max(1, selectedSquad.maxHp)) * 100));
-        const canTrigger = !selectedSquad.isKnockedOut && !onCooldown && !isActive;
+      {isNight && activeNightSpell && (
+        <div className="parchment-panel hl-night-spell-prompt hl-interactive" role="status">
+          <span>Click board to cast <strong>{activeNightSpell.name}</strong></span>
+          <button
+            type="button"
+            className="storybook-btn hl-hud-close"
+            onClick={() => onSelectCard(null)}
+            aria-label="Cancel spell cast"
+          >
+            ×
+          </button>
+        </div>
+      )}
 
-        return (
-          <div className="parchment-panel hl-interactive hl-night-command">
-            <div className="hl-night-cmd-head">
-              <SquadPortrait
-                species={selectedSquad.species}
-                knockedOut={selectedSquad.isKnockedOut}
-                active={true}
-                size={46}
-              />
+      {isNight && selectedSquad && (
+        <NightCommand
+          squad={selectedSquad}
+          isArmed={snapshot.armedAbilitySquadId === selectedSquad.id}
+          reserved={Boolean(snapshot.reservedAbilityIds?.includes(selectedSquad.id))}
+          onTriggerAbility={onTriggerAbility}
+          onToggleReserve={onToggleReserve}
+          onClose={() => onSelectSquad(null)}
+        />
+      )}
 
-              <div className="hl-night-cmd-info">
-                <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, flexWrap: 'wrap' }}>
-                  <span style={{ fontFamily: 'var(--font-display)', fontSize: 16, fontWeight: 800 }}>
-                    {selectedSquad.name}
-                  </span>
-                  <span className="hl-tnum" style={{ fontSize: 12.5, fontWeight: 700, opacity: 0.82 }}>
-                    Lv.{selectedSquad.level}
-                  </span>
-                  <span className="hl-night-cmd-sub hl-show-mobile hl-tnum" style={{ fontSize: 12.5, fontWeight: 600, marginLeft: 'auto' }}>
-                    {Math.ceil(selectedSquad.hp)}/{selectedSquad.maxHp}
-                  </span>
-                </div>
-                <div className="hl-hide-mobile" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <BrushMeter
-                    pct={selectedSquad.isKnockedOut ? 0 : hpPct}
-                    width={64}
-                    height={6}
-                    color={hpPct > 55 ? '#88b35e' : hpPct > 28 ? '#e5a949' : '#d45d5f'}
-                    trackColor="rgba(250, 232, 198, 0.22)"
-                  />
-                  <span className="hl-night-cmd-sub hl-tnum" style={{ fontSize: 12.5, fontWeight: 600, whiteSpace: 'nowrap' }}>
-                    {Math.ceil(selectedSquad.hp)}/{selectedSquad.maxHp}
-                  </span>
-                </div>
-                {isArmed ? (
-                  <>
-                    <span className="hl-only-pointer" style={{ fontSize: 12.5, fontWeight: 700, color: '#f0b264' }}>
-                      Click tile to use · Right-click cancels
-                    </span>
-                    <span className="hl-only-touch" style={{ fontSize: 12.5, fontWeight: 700, color: '#f0b264' }}>
-                      Tap tile to use
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <span className="hl-only-pointer" style={{ fontFamily: 'var(--font-hand)', fontSize: 15, fontWeight: 700, color: '#cbd9c2' }}>
-                      Click tile to move
-                    </span>
-                    <span className="hl-only-touch" style={{ fontFamily: 'var(--font-hand)', fontSize: 15, fontWeight: 700, color: '#cbd9c2' }}>
-                      Tap tile to move
-                    </span>
-                  </>
-                )}
-              </div>
-
+      {isNight && nightSpells.length > 0 && (
+        <div className="hl-night-spells hl-interactive" role="group" aria-label="Night spells">
+          {nightSpells.map(card => {
+            const spellSpec = SPELL_CARD_SPECS[card.spellCardId!];
+            const isActive = card.uid === activeSpellUid;
+            const canAfford = snapshot.berries >= card.cost;
+            return (
               <button
+                key={card.uid}
                 type="button"
-                className="storybook-btn hl-show-mobile hl-selected-card-cancel"
-                onClick={(e) => {
-                  blurIfPointer(e);
-                  onSelectSquad(null);
-                }}
-                aria-label="Close squad command and exit slow-mo"
+                className={`hl-night-spell-card${isActive ? ' is-active' : ''}`}
+                data-pillar={spellSpec.pillar}
+                disabled={!isActive && !canAfford}
+                aria-pressed={isActive}
+                title={spellSpec.shortDesc}
+                aria-label={`${spellSpec.name} spell, ${card.cost} berries. ${spellSpec.shortDesc}`}
+                onClick={() => onSelectCard(isActive ? null : card.uid)}
               >
-                ✕
-              </button>
-            </div>
-
-            <div
-              className="hl-night-cmd-divider"
-              style={{
-                width: 1,
-                height: 40,
-                background: 'linear-gradient(180deg, rgba(232,196,134,0) 0%, rgba(232,196,134,0.34) 22%, rgba(232,196,134,0.34) 78%, rgba(232,196,134,0) 100%)',
-                flexShrink: 0,
-              }}
-            />
-
-            <div className="hl-night-cmd-ability">
-              <button
-                type="button"
-                className={`storybook-btn storybook-btn--amber hl-ability-btn${isArmed ? ' is-armed' : ''}`}
-                disabled={!canTrigger}
-                onClick={(e) => {
-                  blurIfPointer(e);
-                  onTriggerAbility(selectedSquad.id);
-                }}
-                aria-label={
-                  isInstant
-                    ? `Activate ${selectedSquad.abilityName}`
-                    : isArmed
-                      ? `Cancel ${selectedSquad.abilityName} targeting`
-                      : `Arm ${selectedSquad.abilityName}`
-                }
-                aria-pressed={isArmed}
-                style={{
-                  position: 'relative',
-                  overflow: 'hidden',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 6,
-                  padding: '7px 11px',
-                  fontSize: 12.5,
-                  borderRadius: 'var(--radius-stamp)',
-                }}
-              >
-                {onCooldown && (
-                  <span
-                    aria-hidden="true"
-                    style={{
-                      position: 'absolute',
-                      inset: 0,
-                      width: `${cdPct}%`,
-                      background: 'rgba(52, 36, 27, 0.22)',
-                      pointerEvents: 'none',
-                    }}
-                  />
-                )}
-                <span style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
-                  <AbilityIcon species={selectedSquad.species} size={17} />
-                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {selectedSquad.abilityName}
+                <span className="hl-night-spell-art" aria-hidden="true">
+                  <SpellCardArt spellId={spellSpec.id} size={34} />
+                </span>
+                <span className="hl-night-spell-info">
+                  <span className="hl-night-spell-name">{spellSpec.name}</span>
+                  <span className={`hl-night-spell-cost${canAfford ? '' : ' is-unaffordable'}`}>
+                    <BerryCost cost={card.cost} />
                   </span>
                 </span>
-                <span
-                  className="hl-tnum"
-                  style={{
-                    position: 'relative',
-                    fontFamily: 'var(--font-hand)',
-                    fontSize: 14.5,
-                    fontWeight: 700,
-                    padding: '0 4px',
-                    color: isArmed
-                      ? '#8a3e10'
-                      : isActive
-                        ? '#3a6226'
-                        : onCooldown
-                          ? '#4a3628'
-                          : '#3a281c',
-                    whiteSpace: 'nowrap',
-                    flexShrink: 0,
-                  }}
-                >
-                  {selectedSquad.isKnockedOut
-                    ? 'Resting'
-                    : isActive
-                      ? `Active ${Math.ceil(selectedSquad.abilityActiveRemaining)}s`
-                      : onCooldown
-                        ? `${selectedSquad.abilityCooldownRemaining.toFixed(1)}s`
-                        : isArmed
-                          ? (
-                            <>
-                              <span className="hl-only-pointer">Click · Esc</span>
-                              <span className="hl-only-touch">Cancel</span>
-                            </>
-                          )
-                          : isInstant
-                            ? (
-                              <>
-                                <span className="hl-only-pointer">Use · Space</span>
-                                <span className="hl-only-touch">Use</span>
-                              </>
-                            )
-                            : (
-                              <>
-                                <span className="hl-only-pointer">Aim · Space</span>
-                                <span className="hl-only-touch">Aim</span>
-                              </>
-                            )}
-                </span>
               </button>
-              <span className="hl-night-cmd-sub" style={{ fontSize: 13.5, lineHeight: 1.24, color: '#6B5D58' }}>
-                {selectedSquad.abilityDesc}
-              </span>
-            </div>
-
-            <button
-              type="button"
-              className="storybook-btn hl-hide-mobile hl-inline-close-btn hl-night-close-btn"
-              onClick={(e) => {
-                blurIfPointer(e);
-                onSelectSquad(null);
-              }}
-              aria-label="Close squad command and exit slow-mo"
-              title="Close (Esc)"
-            >
-              ✕
-            </button>
-          </div>
-        );
-      })()}
-
-      {isNight && !selectedSquad && (
-        <div className="hl-night-whisper">
-          <span className="hl-only-pointer">Select an animal (1–2) to slow time</span>
-          <span className="hl-only-touch">Tap an animal to slow time</span>
+            );
+          })}
         </div>
       )}
     </div>
   );
 });
+
+function ReserveButton({ squad, reserved, onToggleReserve }: {
+  squad: SquadState;
+  reserved: boolean;
+  onToggleReserve: NonNullable<HudProps['onToggleReserve']>;
+}) {
+  return (
+    <button
+      type="button"
+      className="storybook-btn hl-hud-action hl-reserve-button"
+      aria-label={`Reserve ${squad.abilityName} for manual use`}
+      aria-pressed={reserved}
+      disabled={squad.isKnockedOut}
+      onClick={() => onToggleReserve(squad.id)}
+    >
+      {reserved ? 'Reserved' : 'Reserve power'}
+    </button>
+  );
+}
+
+function NightCommand({ squad, isArmed, reserved, onTriggerAbility, onToggleReserve, onClose }: {
+  squad: SquadState;
+  isArmed: boolean;
+  reserved: boolean;
+  onTriggerAbility: HudProps['onTriggerAbility'];
+  onToggleReserve?: HudProps['onToggleReserve'];
+  onClose: () => void;
+}) {
+  const isInstant = squad.species === 'badger';
+  const isReady = squad.abilityCooldownRemaining <= 0 && squad.abilityActiveRemaining <= 0 && !squad.isKnockedOut;
+  const status = formatSquadStatus(squad);
+  const action = isArmed ? 'Cancel aim' : isReady ? (isInstant ? 'Use' : 'Aim') : status.text;
+
+  return (
+    <div className="parchment-panel hl-interactive hl-night-command hl-squad-command" role="region" aria-label={`${squad.name} commands`}>
+      <div className="hl-hud-panel-heading">
+        <strong>{squad.name}</strong>
+        <span className="hl-tnum">{Math.ceil(squad.hp)}/{squad.maxHp} HP</span>
+        <button type="button" className="storybook-btn hl-hud-close" onClick={onClose} aria-label="Close squad commands">×</button>
+      </div>
+      <div className="hl-hud-actions">
+        <button
+          type="button"
+          className={`storybook-btn storybook-btn--amber hl-ability-btn${isArmed ? ' is-armed' : ''}`}
+          disabled={!isReady && !isArmed}
+          onClick={() => onTriggerAbility(squad.id)}
+          aria-pressed={isInstant ? undefined : isArmed}
+          aria-label={`${action} · ${squad.abilityName}`}
+          title={squad.abilityDesc}
+        >
+          <AbilityIcon species={squad.species} size={16} />
+          {squad.abilityName} <span className="hl-power-action">{action}</span>
+        </button>
+        {onToggleReserve && <ReserveButton squad={squad} reserved={reserved} onToggleReserve={onToggleReserve} />}
+      </div>
+      <p className="hl-night-cmd-sub">
+        {isArmed ? 'Choose a tile to use this power.' : reserved
+          ? 'Attacks are automatic. You choose when to use the power.'
+          : 'Choose a tile to move. Powers return to Auto when you close this panel.'}
+      </p>
+    </div>
+  );
+}
 
 type PlacementFeedback = { tone: string; label: string; detail?: string };
 
@@ -1751,7 +1976,17 @@ function getPlacementFeedback(info: NonNullable<HudSnapshot['hoveredTileInfo']>)
   const lightDetail = links.length
     ? `✦ Lights ${links[0]}${links.length > 1 ? ` +${links.length - 1}` : ''}`
     : undefined;
-  const detail = [lightDetail, info.synergies?.[0]?.label].filter(Boolean).join(' · ') || undefined;
+  const loopDetail = info.wouldCloseLoop ? '◎ Closes Ring of Light' : undefined;
+  const tower = info.towerForecast;
+  let towerDetail: string | undefined;
+  if (tower && !tower.lit) towerDetail = 'Needs light to fire';
+  else if (tower && tower.edges.length === 0) towerDetail = 'No forecast routes in range';
+  else if (tower) {
+    const routes = tower.edges.map(edge => EDGE_LABELS[edge]).join(', ');
+    const crows = tower.crowEdges.map(edge => EDGE_LABELS[edge]).join(', ');
+    towerDetail = crows ? `In range: ${routes} · Crows: ${crows}` : `Routes in range: ${routes}`;
+  }
+  const detail = [loopDetail, lightDetail, towerDetail ?? info.synergies?.[0]?.label].filter(Boolean).join(' · ') || undefined;
   return {
     tone: info.willAutoBridge ? 'is-bridge' : 'is-valid',
     label: info.placeReason ?? '✓ Good spot!',
@@ -1830,9 +2065,11 @@ interface FieldNoteProps {
   selectedSquad: SquadState | null;
   isArmedAbility: boolean;
   hasHealingCreek: boolean;
+  contestedStrongholdsEnabled?: boolean;
   placement: PlacementFeedback | null;
   hoveredTileInfo: HudSnapshot['hoveredTileInfo'];
   hoveredLandmark: HudSnapshot['landmarks'][number] | null;
+  hoveredPostForecast?: string;
   onDismissHover?: () => void;
 }
 
@@ -1840,9 +2077,11 @@ const FieldNote = React.memo<FieldNoteProps>(({
   selectedSquad,
   isArmedAbility,
   hasHealingCreek,
+  contestedStrongholdsEnabled,
   placement,
   hoveredTileInfo,
   hoveredLandmark,
+  hoveredPostForecast,
   onDismissHover,
 }) => (
   <div className="hl-dock-right">
@@ -1858,7 +2097,11 @@ const FieldNote = React.memo<FieldNoteProps>(({
 
     {hoveredTileInfo && (() => {
       const info = hoveredTileInfo;
-      const tileName = TILE_SPECS[info.tileId]?.name ?? info.tileId;
+      const plotLabel =
+        info.isCliff
+          ? 'Rocky cliff'
+          : null;
+      const tileName = plotLabel ?? getBuildingTitle(info.tileId, info.specialCardId, info.tier);
       const statusLabel = info.isSnuffed
         ? 'SNUFFED'
         : info.isConnected
@@ -1909,6 +2152,18 @@ const FieldNote = React.memo<FieldNoteProps>(({
             )}
           </div>
 
+          {info.specialCardId && <div className="hl-field-note-trait">{SPECIAL_CARD_SPECS[info.specialCardId].shortDesc}</div>}
+          {info.isInLightLoop && (
+            <div className="hl-field-note-trait" style={{ color: '#9a6418', fontWeight: 700 }}>
+              Ring of Light · +30% speed, 20% slow, +1 berry
+            </div>
+          )}
+          {info.isRichSoil && (
+            <div className="hl-field-note-rich-soil">
+              Rich Soil · +{RICH_SOIL_BERRY_BONUS} berries at Dawn (lit &amp; safe)
+            </div>
+          )}
+          {hoveredPostForecast && <div className="hl-field-note-trait">{hoveredPostForecast}</div>}
           {placement && (
             <div className="hl-field-placement">
               <div className={`hl-hover-validity ${placement.tone}`}>{placement.label}</div>
@@ -1981,6 +2236,11 @@ const FieldNote = React.memo<FieldNoteProps>(({
                   {hoveredLandmark.description}
                 </div>
               )}
+              {!info.landmarkLit && contestedStrongholdsEnabled && hoveredLandmark?.darkEffect && (
+                <div className="hl-hover-landmark-dark">
+                  Dark: {hoveredLandmark.darkEffect}
+                </div>
+              )}
             </div>
           )}
 
@@ -2031,6 +2291,9 @@ export const Hud: React.FC<HudProps> = ({
   onTriggerAbility,
   onUpgradeSquad,
   onRepairAll,
+  onUpgradeBuilding,
+  onRepairTile,
+  onClearTileSelection,
   onTogglePause,
   onSetSpeed,
   onToggleMute,
@@ -2038,8 +2301,19 @@ export const Hud: React.FC<HudProps> = ({
   onSetSeasonTheme,
   onOpenJournal,
   onRestartRun,
+  onCompareOpening,
   onReturnToTitle,
   onDismissHover,
+  canUndo,
+  onUndo,
+  onMoveBuilding,
+  onToggleReserve,
+  onMenuOpenChange,
+  onFocusLane,
+  effectsVolume,
+  ambienceVolume,
+  onEffectsVolume,
+  onAmbienceVolume,
 }) => {
   const isDay = snapshot.phase === 'DAY_PHASE';
   const isNight = snapshot.phase === 'NIGHT_PHASE';
@@ -2058,24 +2332,78 @@ export const Hud: React.FC<HudProps> = ({
     () => snapshot.squads.find((s) => s.id === snapshot.selectedSquadId) ?? null,
     [snapshot.squads, snapshot.selectedSquadId],
   );
+  const [introDismissed, setIntroDismissed] = useState(false);
+  const [trayTipDismissed, setTrayTipDismissed] = useState(false);
+  const [postsInspected, setPostsInspected] = useState(false);
+  const [towerBuilt, setTowerBuilt] = useState(false);
+  const [showIncome, setShowIncome] = useState(false);
+  const [showHearthAlert, setShowHearthAlert] = useState(false);
+  const hasShownHearthAlert = useRef(false);
+  const previousHearthHp = useRef(snapshot.hearthHp);
+  const previousBuild = useRef({ towerSelected: false, berries: snapshot.berries });
+  const selectedCard = snapshot.hand.find(card => card.uid === snapshot.selectedCardUid);
+  const towerSelected = Boolean(selectedCard && !selectedCard.spellCardId && TOWER_CARDS.has(selectedCard.tileId));
 
-  const incomingCounts = useMemo(() => {
-    const totals: Record<EnemyKind, number> = {
-      weasel: 0,
-      stoat: 0,
-      crow: 0,
-      stoat_boss: 0,
-      briarback_boss: 0,
-    };
-    for (const grp of snapshot.wavePlan.groups) {
-      totals.weasel += grp.enemyCounts.weasel ?? 0;
-      totals.stoat += grp.enemyCounts.stoat ?? 0;
-      totals.crow += grp.enemyCounts.crow ?? 0;
-      totals.stoat_boss += grp.enemyCounts.stoat_boss ?? 0;
-      totals.briarback_boss += grp.enemyCounts.briarback_boss ?? 0;
+  const resetTeaching = useCallback(() => {
+    setIntroDismissed(false);
+    setTrayTipDismissed(false);
+    setPostsInspected(false);
+    setTowerBuilt(false);
+    setShowHearthAlert(false);
+    hasShownHearthAlert.current = false;
+    previousBuild.current.towerSelected = false;
+  }, []);
+  const dismissIntro = useCallback(() => setIntroDismissed(true), []);
+  const dismissTrayTip = useCallback(() => setTrayTipDismissed(true), []);
+  const inspectSquad = useCallback(() => setPostsInspected(true), []);
+  const inspectPost = useCallback((id: string | null) => {
+    if (isDay) {
+      if (id) setPostsInspected(true);
+      onClearTileSelection?.();
+      if (!id && snapshot.selectedCardUid) onSelectCard(null);
     }
-    return totals;
-  }, [snapshot.wavePlan.groups]);
+    onSelectSquad(id);
+  }, [isDay, onClearTileSelection, onSelectCard, onSelectSquad, snapshot.selectedCardUid]);
+
+  useEffect(() => {
+    if (snapshot.phase === 'TITLE') resetTeaching();
+    setShowIncome(false);
+  }, [snapshot.phase, resetTeaching]);
+  useEffect(() => {
+    const previous = previousBuild.current;
+    if (isDay && previous.towerSelected && snapshot.berries < previous.berries) {
+      setTowerBuilt(true);
+    }
+    previousBuild.current = { towerSelected: isDay && towerSelected, berries: snapshot.berries };
+  }, [isDay, towerSelected, snapshot.berries]);
+  useEffect(() => {
+    if (isNight && !hasShownHearthAlert.current && snapshot.hearthHp < previousHearthHp.current) {
+      hasShownHearthAlert.current = true;
+      setShowHearthAlert(true);
+    }
+    if (!isNight) setShowHearthAlert(false);
+    previousHearthHp.current = snapshot.hearthHp;
+  }, [isNight, snapshot.hearthHp]);
+  useEffect(() => {
+    if (!showHearthAlert) return;
+    const timeout = window.setTimeout(() => setShowHearthAlert(false), 5500);
+    return () => window.clearTimeout(timeout);
+  }, [showHearthAlert]);
+  useEffect(() => {
+    if (!showIncome) return;
+    const dismiss = (event: Event) => {
+      if (event instanceof KeyboardEvent && event.key !== 'Escape') return;
+      if (event instanceof PointerEvent && event.target instanceof Element
+        && event.target.closest('.hl-income-toggle, .hl-income-panel')) return;
+      setShowIncome(false);
+    };
+    window.addEventListener('keydown', dismiss);
+    window.addEventListener('pointerdown', dismiss);
+    return () => {
+      window.removeEventListener('keydown', dismiss);
+      window.removeEventListener('pointerdown', dismiss);
+    };
+  }, [showIncome]);
 
   const hoveredLandmark = useMemo(() => {
     const name = snapshot.hoveredTileInfo?.landmarkName;
@@ -2087,15 +2415,18 @@ export const Hud: React.FC<HudProps> = ({
     return null;
   }
 
-  const placement = isDay && snapshot.selectedCardUid && snapshot.hoveredTileInfo
+  const placement = isDay && snapshot.selectedCardUid && !selectedCard?.spellCardId && snapshot.hoveredTileInfo
     ? getPlacementFeedback(snapshot.hoveredTileInfo)
     : null;
+  const hoveredPostForecast = isDay && selectedSquad && !selectedSquad.isKnockedOut && snapshot.hoveredTile && snapshot.hoveredTileInfo?.tileId !== 'cottage'
+    ? postForecast(snapshot.wavePlan, selectedSquad, snapshot.hoveredTile, snapshot.hoveredTileInfo)
+    : undefined;
 
   const slowActive = !snapshot.isPaused && snapshot.isSlowMo;
   const autoSlowMoActive = slowActive && snapshot.selectedSquadId !== null;
 
   return (
-    <div className={`hl-hud-root${isNight ? ' is-night' : ''}`} role="region" aria-label="The Unfaded Wood HUD">
+    <div className={`hl-hud-root hl-wood-hud${isNight ? ' is-night' : ''}${isDay && snapshot.day === 1 ? ' is-opening-tray' : ''}${selectedCard ? ' has-armed-tool' : ''}`} role="region" aria-label="The Unfaded Wood HUD">
       <div
         className={`hl-slowmo-vignette${isNight && slowActive ? ' is-active' : ''}`}
         aria-hidden="true"
@@ -2109,14 +2440,30 @@ export const Hud: React.FC<HudProps> = ({
         litLandmarksCount={litLandmarksCount}
         totalLandmarks={snapshot.landmarks.length}
         landmarkSummary={landmarkSummary}
+        contestedStrongholdsEnabled={snapshot.contestedStrongholdsEnabled}
+        darkStrongholdCount={snapshot.darkStrongholdCount}
         snuffedLanternCount={snapshot.snuffedLanternCount}
         activeBoons={snapshot.activeBoons ?? []}
         illuminationStreak={snapshot.illuminationStreak}
         illuminationGoal={snapshot.illuminationGoal}
+        harvestWinMode={snapshot.harvestWinMode}
+        harvestStreak={snapshot.harvestStreak}
+        harvestDawnThreshold={snapshot.harvestDawnThreshold}
+        harvestDawnStreakGoal={snapshot.harvestDawnStreakGoal}
         harvestOffered={snapshot.harvestOffered}
         harvestGoal={snapshot.harvestGoal}
         allLandmarksLit={snapshot.allLandmarksLit}
+        endlessMode={snapshot.endlessMode}
+        isDay={isDay}
+        showIncome={showIncome}
+        onToggleIncome={() => setShowIncome(open => !open)}
       />
+
+      {showHearthAlert && isNight && (
+        <div className="parchment-panel hl-hearth-alert" role="status">
+          The Hearth took damage. Its lost health carries over.
+        </div>
+      )}
 
       <TopCenterBanner
         isNight={isNight}
@@ -2128,16 +2475,23 @@ export const Hud: React.FC<HudProps> = ({
         isDay={isDay}
         isNight={isNight}
         isDailyRun={isDailyRun}
+        startingBerries={snapshot.startingBerries}
         day={snapshot.day}
         maxDays={snapshot.maxDays}
+        endlessMode={snapshot.endlessMode}
+        runModifier={snapshot.runModifier ?? null}
+        showIntro={isDay && snapshot.day === 1 && !snapshot.endlessMode && !introDismissed && !selectedCard && !selectedSquad && !snapshot.selectedTilePos}
+        onDismissIntro={dismissIntro}
         muted={snapshot.muted}
         seasonTheme={snapshot.seasonTheme ?? 'autumn'}
-        estimatedBerryIncome={snapshot.estimatedBerryIncome}
-        tethersLitCount={snapshot.tethersLitCount}
         litLandmarksCount={litLandmarksCount}
         totalLandmarks={snapshot.landmarks.length}
         illuminationStreak={snapshot.illuminationStreak}
         illuminationGoal={snapshot.illuminationGoal}
+        harvestWinMode={snapshot.harvestWinMode}
+        harvestStreak={snapshot.harvestStreak}
+        harvestDawnThreshold={snapshot.harvestDawnThreshold}
+        harvestDawnStreakGoal={snapshot.harvestDawnStreakGoal}
         harvestOffered={snapshot.harvestOffered}
         harvestGoal={snapshot.harvestGoal}
         allLandmarksLit={snapshot.allLandmarksLit}
@@ -2148,7 +2502,11 @@ export const Hud: React.FC<HudProps> = ({
         speedPreference={snapshot.speedPreference}
         enemiesRemaining={snapshot.enemiesRemaining}
         enemiesTotal={snapshot.enemiesTotal}
-        incomingCounts={incomingCounts}
+        wavePlan={snapshot.wavePlan}
+        hearthPos={snapshot.hearthPos}
+        squads={snapshot.squads}
+        selectedSquadId={snapshot.selectedSquadId}
+        onInspectPost={inspectPost}
         waveFlavorText={snapshot.wavePlan.flavorText}
         nightTitle={snapshot.wavePlan.nightTitle}
         forecastTag={snapshot.wavePlan.forecastTag}
@@ -2158,48 +2516,67 @@ export const Hud: React.FC<HudProps> = ({
         onResetCamera={onResetCamera}
         onSetSeasonTheme={onSetSeasonTheme}
         onOpenJournal={onOpenJournal}
-        onRestartRun={onRestartRun}
+        onRestartRun={onRestartRun && (() => { resetTeaching(); onRestartRun(); })}
+        onCompareOpening={onCompareOpening && (() => { resetTeaching(); onCompareOpening(); })}
         onReturnToTitle={onReturnToTitle}
         onRingDuskBell={onRingDuskBell}
         onTogglePause={onTogglePause}
         onSetSpeed={onSetSpeed}
+        onFocusLane={onFocusLane}
+        onMenuOpenChange={onMenuOpenChange}
+        effectsVolume={effectsVolume}
+        ambienceVolume={ambienceVolume}
+        onEffectsVolume={onEffectsVolume}
+        onAmbienceVolume={onAmbienceVolume}
       />
 
       <div className="hl-bottom-dock">
         <SquadStrip
-          isDay={isDay}
-          squads={snapshot.squads}
-          selectedSquadId={snapshot.selectedSquadId}
-          berries={snapshot.berries}
-          upgradeCost={snapshot.upgradeCost}
-          squadUpgradeCosts={snapshot.squadUpgradeCosts}
-          placementsLeft={snapshot.placementsLeft}
-          maxPlacementsPerDay={snapshot.maxPlacementsPerDay}
-          onSelectSquad={onSelectSquad}
+          snapshot={snapshot}
+          onSelectSquad={inspectPost}
           onUpgradeSquad={onUpgradeSquad}
+          onToggleReserve={onToggleReserve}
+          teachPosts={isDay && snapshot.day === 2 && !postsInspected && snapshot.squads.some(squad => !squad.isKnockedOut)}
+          onInspectSquad={inspectSquad}
         />
 
         <BottomCenterDeck
           snapshot={snapshot}
           selectedSquad={selectedSquad}
-          onSelectCard={onSelectCard}
+          placement={placement}
+          teachTower={!towerBuilt}
+          showTrayTip={isDay && snapshot.day === 1 && snapshot.berryCardMode && !trayTipDismissed}
+          onDismissTrayTip={dismissTrayTip}
+          onSelectCard={uid => {
+            if (uid) dismissIntro();
+            onSelectCard(uid);
+          }}
           onSelectSquad={onSelectSquad}
           onReroll={onReroll}
           onOfferFeast={onOfferFeast}
           onRepairAll={onRepairAll}
+          onUpgradeBuilding={onUpgradeBuilding}
+          onRepairTile={onRepairTile}
+          onClearTileSelection={onClearTileSelection}
           onTriggerAbility={onTriggerAbility}
           onRingDuskBell={onRingDuskBell}
+          canUndo={canUndo}
+          onUndo={onUndo}
+          onMoveBuilding={onMoveBuilding}
+          onToggleReserve={onToggleReserve}
         />
 
-        <FieldNote
+        {!selectedCard && !snapshot.selectedTilePos && <FieldNote
           placement={placement}
           selectedSquad={selectedSquad}
           isArmedAbility={Boolean(selectedSquad && snapshot.armedAbilitySquadId === selectedSquad.id)}
           hasHealingCreek={snapshot.activeBoons.includes('river_current')}
+          contestedStrongholdsEnabled={snapshot.contestedStrongholdsEnabled}
           hoveredTileInfo={snapshot.hoveredTileInfo}
           hoveredLandmark={hoveredLandmark}
+          hoveredPostForecast={hoveredPostForecast}
           onDismissHover={onDismissHover}
-        />
+        />}
       </div>
 
       <CursorPlacementTag boardRef={boardRef} feedback={placement} />

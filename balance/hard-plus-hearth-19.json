@@ -1,0 +1,21 @@
+{
+  "baseline": {
+    "name": "Hard Darkness",
+    "rules": {
+      "enemiesRequireLight": true,
+      "hearthLightRadius": null
+    }
+  },
+  "candidate": {
+    "name": "Hard Darkness + Hearth Light 1.9",
+    "rules": {
+      "enemiesRequireLight": true,
+      "hearthLightRadius": 1.9
+    }
+  },
+  "seedSets": [
+    { "name": "primary", "baseSeed": 9001, "count": 12 },
+    { "name": "check", "baseSeed": 50001, "count": 12 }
+  ],
+  "seasons": ["autumn"]
+}

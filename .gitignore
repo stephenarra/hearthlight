@@ -1,4 +1,5 @@
 node_modules
 dist
+balance-reports/
 .DS_Store
 *.log

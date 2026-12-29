@@ -1,5 +1,5 @@
 import React, { useId } from 'react';
-import type { BoonId, CardTileKind, LandmarkKind, SeasonTheme, SquadSpecies } from '../game/types';
+import type { BoonId, CardTileKind, LandmarkKind, SeasonTheme, SpecialCardId, SpellCardId, SquadSpecies } from '../game/types';
 
 function useSafeId(prefix: string): string {
   const raw = useId();
@@ -444,9 +444,82 @@ export const SquadPortraitSvgFallback: React.FC<SquadPortraitProps> = ({
 
 export interface TileCardArtProps {
   tileId: CardTileKind;
+  specialCardId?: SpecialCardId;
   size?: number;
   className?: string;
 }
+
+const SPECIAL_CARD_RING_COLORS: Record<SpecialCardId, string> = {
+  beacon_lantern: '#E8A838',
+  watchfire_post: '#D95B2B',
+  riverside_patch: '#388C9E',
+  bramble_patch: '#4F7A38',
+  lookout_belfry: '#B84244',
+  briar_hive: '#7A4D8C',
+  prism_post: '#D8A236',
+};
+
+const SpecialCardEmblem: React.FC<{ specialCardId: SpecialCardId }> = ({ specialCardId }) => {
+  const accent = SPECIAL_CARD_RING_COLORS[specialCardId];
+  return (
+    <span
+      className="hl-special-emblem"
+      data-special={specialCardId}
+      style={{ '--hl-special-accent': accent } as React.CSSProperties}
+      aria-hidden="true"
+    >
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+        {specialCardId === 'beacon_lantern' && (
+          <g strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="12" cy="12" r="4.5" fill="#FFF2B8" stroke="#34241B" strokeWidth="1.6" />
+            <path d="M12 2.8v2.8M12 18.4v2.8M2.8 12h2.8M18.4 12h2.8M5.5 5.5l2 2M16.5 16.5l2 2M18.5 5.5l-2 2M7.5 16.5l-2 2" stroke="#FFF2B8" strokeWidth="2.1" />
+            <path d="M12 2.8v2.8M12 18.4v2.8M2.8 12h2.8M18.4 12h2.8M5.5 5.5l2 2M16.5 16.5l2 2M18.5 5.5l-2 2M7.5 16.5l-2 2" stroke="#34241B" strokeWidth="0.9" />
+          </g>
+        )}
+        {specialCardId === 'watchfire_post' && (
+          <path
+            d="M12.4 3.5c.6 3 4.2 4.6 4.2 8.7 0 3.2-2.2 5.9-4.9 5.9-2.8 0-4.9-2.3-4.6-5.2.2-1.8 1.2-3 2-3.9.2 1.2.8 1.9 1.3 2.1.8-2.2 1.6-4.2 2-7.6Z"
+            fill="#FFD27D"
+            stroke="#34241B"
+            strokeWidth="1.7"
+            strokeLinejoin="round"
+          />
+        )}
+        {specialCardId === 'riverside_patch' && (
+          <g strokeLinecap="round" strokeLinejoin="round">
+            <path d="M4.2 9.5c2.2-2 4.4 2 6.6 0s4.4 2 6.6 0 2.4.3 2.4.3" stroke="#D4F1F5" strokeWidth="2.3" />
+            <path d="M4.2 15c2.2-2 4.4 2 6.6 0s4.4 2 6.6 0 2.4.3 2.4.3" stroke="#D4F1F5" strokeWidth="2.3" />
+          </g>
+        )}
+        {specialCardId === 'bramble_patch' && (
+          <g strokeLinecap="round" strokeLinejoin="round">
+            <path d="M4.5 17.5C7 10 11 7 19.5 6.5" stroke="#D9F0C0" strokeWidth="2.3" />
+            <path d="M9.5 10.5l-2-3.5M14 8.5l2.5-3M11.5 12l2.5 3.5M16 9.5l3 2.5" stroke="#34241B" strokeWidth="1.6" />
+          </g>
+        )}
+        {specialCardId === 'lookout_belfry' && (
+          <g strokeLinecap="round" strokeLinejoin="round">
+            <path d="M7 4.2v15.6" stroke="#FFF4E6" strokeWidth="2.1" />
+            <path d="M7 5.2L19 9.5L7 14Z" fill="#FFE0D8" stroke="#34241B" strokeWidth="1.6" />
+          </g>
+        )}
+        {specialCardId === 'briar_hive' && (
+          <g strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="12" cy="12" r="5.6" fill="none" stroke="#F0DCF7" strokeWidth="2.2" />
+            <path d="M12 3.8v2.6M12 17.6v2.6M3.8 12h2.6M17.6 12h2.6M6.2 6.2l1.8 1.8M16 16l1.8 1.8M17.8 6.2L16 8M8 16l-1.8 1.8" stroke="#34241B" strokeWidth="1.6" />
+          </g>
+        )}
+        {specialCardId === 'prism_post' && (
+          <g strokeLinecap="round" strokeLinejoin="round">
+            <path d="M12 3.5L19 16.5H5Z" fill="#FFF3C8" stroke="#34241B" strokeWidth="1.6" />
+            <path d="M12 3.5L12 16.5M8.5 10L19 16.5" stroke="#D89A30" strokeWidth="1.2" />
+            <path d="M2.5 10.5L6.5 11.5M21.5 10.5L17.5 11.5" stroke="#FFF3C8" strokeWidth="1.8" />
+          </g>
+        )}
+      </svg>
+    </span>
+  );
+};
 
 const TILE_WATERCOLOR_ART: Record<CardTileKind, string> = {
   cobble_path: '/art/tiles/cobble_path.jpg',
@@ -458,6 +531,7 @@ const TILE_WATERCOLOR_ART: Record<CardTileKind, string> = {
 
 export const TileCardArt: React.FC<TileCardArtProps> = ({
   tileId,
+  specialCardId,
   size = 54,
   className,
 }) => {
@@ -465,8 +539,89 @@ export const TileCardArt: React.FC<TileCardArtProps> = ({
   const id = useSafeId(`tile-${tileId}`);
   const ink = '#34241B';
 
-  if (artUrl) {
+  const wrapIfSpecial = (node: React.ReactNode) => {
+    if (!specialCardId) return node;
+    const accent = SPECIAL_CARD_RING_COLORS[specialCardId];
     return (
+      <span
+        className="hl-tile-art-special"
+        data-special={specialCardId}
+        style={{ '--hl-special-accent': accent } as React.CSSProperties}
+      >
+        {node}
+        <span className="hl-special-tint-ring" aria-hidden="true" />
+        <SpecialCardEmblem specialCardId={specialCardId} />
+      </span>
+    );
+  };
+
+  if (specialCardId === 'prism_post') {
+    return wrapIfSpecial(
+      <svg
+        width={size}
+        height={size}
+        viewBox="0 0 64 64"
+        fill="none"
+        className={className}
+        aria-hidden="true"
+        style={{ display: 'block' }}
+      >
+        <defs>
+          <radialGradient id={`${id}-prism-halo`} cx="50%" cy="44%" r="54%">
+            <stop offset="0%" stopColor="#FFF8D2" stopOpacity="0.96" />
+            <stop offset="46%" stopColor="#F0BE59" stopOpacity="0.52" />
+            <stop offset="100%" stopColor="#F0BE59" stopOpacity="0" />
+          </radialGradient>
+          <linearGradient id={`${id}-prism-sky`} x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#2E324E" />
+            <stop offset="68%" stopColor="#464E6E" />
+            <stop offset="100%" stopColor="#6D7D54" />
+          </linearGradient>
+          <linearGradient id={`${id}-prism-glass-l`} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#FFFDF0" />
+            <stop offset="100%" stopColor="#F6D585" />
+          </linearGradient>
+          <linearGradient id={`${id}-prism-glass-r`} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#CBE7EC" />
+            <stop offset="100%" stopColor="#E6B65C" />
+          </linearGradient>
+          <clipPath id={`${id}-prism-frame`}>
+            <rect x="3" y="3" width="58" height="58" rx="9" />
+          </clipPath>
+        </defs>
+        <g clipPath={`url(#${id}-prism-frame)`} strokeLinecap="round" strokeLinejoin="round">
+          <rect x="3" y="3" width="58" height="58" fill={`url(#${id}-prism-sky)`} />
+          <path d="M3 49 Q22 44 40 48 T61 46 L61 61 L3 61 Z" fill="#6F8C4D" stroke={ink} strokeWidth="1.6" />
+          <circle cx="32" cy="27" r="24" fill={`url(#${id}-prism-halo)`} />
+
+          {/* Warm golden light threads shooting outward */}
+          <path d="M3 20 L22 25 M3 34 L22 29 M61 18 L42 25 M61 35 L42 29" stroke="#FFD678" strokeWidth="2.8" opacity="0.72" />
+          <path d="M3 20 L22 25 M3 34 L22 29 M61 18 L42 25 M61 35 L42 29" stroke="#FFF9D6" strokeWidth="1.2" />
+
+          {/* Timber base post */}
+          <path d="M32 53 L32 39" stroke="#7A4F2C" strokeWidth="5" />
+          <path d="M32 53 L32 39" stroke={ink} strokeWidth="1.6" />
+          <ellipse cx="32" cy="53" rx="7" ry="3" fill="#A6947A" stroke={ink} strokeWidth="1.4" />
+
+          {/* Faceted crystal prism lantern */}
+          <path d="M32 10 L44 26 L32 41 L20 26 Z" fill="#FBE5A4" stroke={ink} strokeWidth="2" />
+          <path d="M32 10 L20 26 L32 28 Z" fill={`url(#${id}-prism-glass-l)`} stroke={ink} strokeWidth="1.4" />
+          <path d="M32 10 L44 26 L32 28 Z" fill={`url(#${id}-prism-glass-r)`} stroke={ink} strokeWidth="1.4" />
+          <path d="M20 26 L32 28 L32 41 Z" fill="#F0B85A" stroke={ink} strokeWidth="1.4" />
+          <path d="M44 26 L32 28 L32 41 Z" fill="#D48B36" stroke={ink} strokeWidth="1.4" />
+          {/* Top & bottom iron caps */}
+          <path d="M27 11 L37 11 L35 8 L29 8 Z" fill="#3E3028" stroke={ink} strokeWidth="1.4" />
+          <path d="M26 40 L38 40 L36 43 L28 43 Z" fill="#3E3028" stroke={ink} strokeWidth="1.4" />
+          {/* Specular spark */}
+          <path d="M32 19 L33.2 22 L36 23 L33.2 24 L32 27 L30.8 24 L28 23 L30.8 22 Z" fill="#FFFDF4" />
+        </g>
+        <rect x="3" y="3" width="58" height="58" rx="9" fill="none" stroke={ink} strokeWidth="2.6" />
+      </svg>,
+    );
+  }
+
+  if (artUrl) {
+    return wrapIfSpecial(
       <img
         src={artUrl}
         alt=""
@@ -475,11 +630,11 @@ export const TileCardArt: React.FC<TileCardArtProps> = ({
         aria-hidden="true"
         draggable={false}
         className={className ? `hl-watercolor-art ${className}` : 'hl-watercolor-art'}
-      />
+      />,
     );
   }
 
-  return (
+  return wrapIfSpecial(
     <svg
       width={size}
       height={size}
@@ -679,7 +834,7 @@ export const TileCardArt: React.FC<TileCardArtProps> = ({
         stroke={ink}
         strokeWidth="2.6"
       />
-    </svg>
+    </svg>,
   );
 };
 
@@ -691,32 +846,32 @@ interface SmallIconProps {
 
 export const HearthIcon: React.FC<SmallIconProps> = ({ size = 20, className, style }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
-    <path d="M4 20 L4 11 C4 6.5 7.6 3 12 3 C16.4 3 20 6.5 20 11 L20 20 Z" fill="#9A634C" stroke="#34241B" strokeWidth="1.8" strokeLinejoin="round" />
-    <path d="M7.2 20 L7.2 12.2 C7.2 9.4 9.3 7.2 12 7.2 C14.7 7.2 16.8 9.4 16.8 12.2 L16.8 20 Z" fill="#3A261E" stroke="#34241B" strokeWidth="1.3" />
-    <path d="M12 9.2 C13.8 11.4 15.2 13.4 15.2 15.6 C15.2 17.7 13.7 19.2 12 19.2 C10.3 19.2 8.8 17.7 8.8 15.6 C8.8 13.4 10.2 11.4 12 9.2 Z" fill="#FF9838" />
-    <path d="M12 12.2 C13.1 13.6 13.8 14.8 13.8 16.2 C13.8 17.5 13 18.4 12 18.4 C11 18.4 10.2 17.5 10.2 16.2 C10.2 14.8 10.9 13.6 12 12.2 Z" fill="#FFF0B8" />
-    <rect x="2.5" y="19" width="19" height="2.6" rx="1" fill="#6E4432" stroke="#34241B" strokeWidth="1.4" />
+    <path d="M3.8 19.8 4.1 11C4.4 6.8 7.5 3.3 11.9 3.2c4.6-.1 7.6 3.4 8 7.8l.4 8.8Z" fill="#BA876C" stroke="#503528" strokeWidth="1.15" strokeLinejoin="round" />
+    <path d="m7.3 19.5.1-7.4c.1-2.8 2.1-4.8 4.6-4.8 2.7 0 4.6 2.1 4.7 4.8l.2 7.4Z" fill="#5B3A2C" stroke="#503528" strokeWidth=".9" />
+    <path d="m4.3 12.8 2.9-.3m-.9-5 2.2 1.7m3.6-5.7-.2 3.6m5.6.3-2.3 1.8m1.8 3.6 2.8-.3" stroke="#684637" strokeWidth=".7" strokeLinecap="round" />
+    <path d="M12.5 8.7c.3 3.3 3.5 4.2 3.3 7.1-.1 2.2-1.8 3.4-3.8 3.4-2.5 0-4.1-1.7-3.6-4 .2-1.3 1-2.1 1.4-2.8.1 1 .5 1.6 1 1.8.7-1.7 1.5-3.1 1.7-5.5Z" fill="#E8964B" />
+    <path d="M12.5 13.3c.4 1.6 1.6 2 1.5 3.3-.1 1.1-.9 1.8-2 1.8-1.1 0-1.9-.9-1.7-1.9.2-1.1 1.5-1.7 2.2-3.2Z" fill="#FFF0BD" />
+    <path d="m2.9 19.7 18.2-.1.5 2-19.3.1Z" fill="#A57153" stroke="#503528" strokeWidth="1" strokeLinejoin="round" />
   </svg>
 );
 
 export const BerryIcon: React.FC<SmallIconProps> = ({ size = 20, className, style }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
-    <path d="M11 8 C8 4 4.5 4.2 4.5 7.5 C7 8.6 9.2 8.8 11 8 Z" fill="#7E9A54" stroke="#34241B" strokeWidth="1.4" strokeLinejoin="round" />
-    <path d="M12.5 8 C15 4 19 4.5 19.5 7.8 C16.8 8.9 14.3 9 12.5 8 Z" fill="#7CA650" stroke="#34241B" strokeWidth="1.4" strokeLinejoin="round" />
-    <circle cx="9.2" cy="14.5" r="5" fill="#C24B4A" stroke="#34241B" strokeWidth="1.6" />
-    <circle cx="15.2" cy="15.5" r="4.8" fill="#CF494E" stroke="#34241B" strokeWidth="1.6" />
-    <circle cx="7.7" cy="13" r="1.3" fill="#F8C6C3" />
-    <circle cx="13.8" cy="14" r="1.3" fill="#F8C6C3" />
+    <path d="M11.7 9c-2-3.9-5-5-7.4-3 .8 2.9 4.2 4 7.4 3Zm.3.2c1.4-3.8 4-5.2 7.4-3.7-.9 3.3-3.8 4.3-7.4 3.7Z" fill="#869960" stroke="#503528" strokeWidth="1" strokeLinejoin="round" />
+    <path d="M12.2 9.8 11.6 3.7M7 6.9l4 1.7m2.2.1 3.9-1.9" stroke="#503528" strokeWidth=".75" strokeLinecap="round" />
+    <path d="M4.3 14.2c.2-2.8 2.2-4.8 4.9-4.8 2.6 0 4.8 2.1 4.8 4.7 0 3-2.4 5.4-5 5.3-2.8-.2-5-2.3-4.7-5.2Z" fill="#A44941" stroke="#503528" strokeWidth="1" />
+    <path d="M10.6 15.3c.1-2.7 1.9-4.8 4.8-4.8 2.7 0 4.7 2 4.6 4.8-.1 2.9-2.1 5.1-4.7 5.1-2.8 0-4.8-2.2-4.7-5.1Z" fill="#B6554A" stroke="#503528" strokeWidth="1" />
+    <path d="M6.3 13.6q.4-1.3 1.9-1.6m4.6 2.8q.3-1.2 1.7-1.7" stroke="#F5CEB4" strokeWidth="1.1" strokeLinecap="round" opacity=".85" />
   </svg>
 );
 
 export const BellIcon: React.FC<SmallIconProps> = ({ size = 20, className, style }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
     <path d="M3.5 9.5 Q2 12 3.5 14.5 M20.5 9.5 Q22 12 20.5 14.5" stroke="#FFE2A3" strokeWidth="1.6" strokeLinecap="round" opacity="0.85" />
-    <path d="M10.5 4.2 C10.5 3.1 13.5 3.1 13.5 4.2 L13.5 5.6 L10.5 5.6 Z" fill="#D6A13C" stroke="#34241B" strokeWidth="1.4" />
-    <path d="M12 5.4 C8.2 5.4 6.5 8.2 6.2 12.8 L4.8 16.5 L19.2 16.5 L17.8 12.8 C17.5 8.2 15.8 5.4 12 5.4 Z" fill="#EFC25C" stroke="#34241B" strokeWidth="1.7" strokeLinejoin="round" />
-    <path d="M8.8 14.5 L9.8 9" stroke="#FFF2C4" strokeWidth="1.5" strokeLinecap="round" opacity="0.8" />
-    <circle cx="12" cy="18.2" r="2.1" fill="#A87424" stroke="#34241B" strokeWidth="1.5" />
+    <path d="M10.5 4.2 C10.5 3.1 13.5 3.1 13.5 4.2 L13.5 5.6 L10.5 5.6 Z" fill="#CDA151" stroke="#503528" strokeWidth="1" />
+    <circle cx="12" cy="18.2" r="2.1" fill="#A87442" stroke="#503528" strokeWidth="1" />
+    <path d="M12 5.4c-3.8 0-5.5 2.8-5.8 7.4l-1.6 3.7 14.8.2-1.6-3.9c-.3-4.6-2-7.4-5.8-7.4Z" fill="#E6B865" stroke="#503528" strokeWidth="1.1" strokeLinejoin="round" />
+    <path d="M8.7 13.4q.2-3.7 1.5-5M6 15.4l12 .1" stroke="#FFF2C4" strokeWidth=".9" strokeLinecap="round" opacity=".85" />
   </svg>
 );
 
@@ -867,12 +1022,12 @@ export const JournalIcon: React.FC<SmallIconProps> = ({ size = 18, className, st
     <path
       d="M5.5 4.2 C5.5 3.3 6.2 2.8 7.2 2.8 L17.6 2.8 C18.6 2.8 19.3 3.5 19.3 4.5 L19.3 19.4 C19.3 20.4 18.6 21.1 17.6 21.1 L7.2 21.1 C6.2 21.1 5.5 20.4 5.5 19.4 Z"
       fill="#F8F2E7"
-      stroke="#34241B"
-      strokeWidth="1.8"
+      stroke="#503528"
+      strokeWidth="1.15"
       strokeLinejoin="round"
     />
-    <path d="M5.5 4.2 C5.5 3.4 6.1 2.8 7.2 2.8 L9.2 2.8 L9.2 21.1 L7.2 21.1 C6.2 21.1 5.5 20.4 5.5 19.4 Z" fill="#E3D4BC" stroke="#34241B" strokeWidth="1.2" />
-    <path d="M13.5 2.8 L16.2 2.8 L16.2 10.6 L14.85 9.2 L13.5 10.6 Z" fill="#578275" stroke="#34241B" strokeWidth="1.1" strokeLinejoin="round" />
+    <path d="M5.5 4.2 C5.5 3.4 6.1 2.8 7.2 2.8 L9.2 2.8 L9.2 21.1 L7.2 21.1 C6.2 21.1 5.5 20.4 5.5 19.4 Z" fill="#DDC9AD" stroke="#503528" strokeWidth=".85" />
+    <path d="M13.5 2.8 L16.2 2.8 L16.2 10.6 L14.85 9.2 L13.5 10.6 Z" fill="#709384" stroke="#503528" strokeWidth=".85" strokeLinejoin="round" />
     <line x1="11" y1="13.5" x2="17" y2="13.5" stroke="#6B5D58" strokeWidth="1.3" strokeLinecap="round" opacity="0.7" />
     <line x1="11" y1="16.5" x2="15.5" y2="16.5" stroke="#6B5D58" strokeWidth="1.3" strokeLinecap="round" opacity="0.55" />
   </svg>
@@ -1200,3 +1355,137 @@ export const CompassDotsIcon: React.FC<SmallIconProps> = ({ size = 18, className
     <circle cx="12" cy="12" r="1.4" fill="#34241B" />
   </svg>
 );
+
+export interface SpellCardArtProps {
+  spellId: SpellCardId;
+  size?: number;
+  className?: string;
+}
+
+export const SpellCardArt: React.FC<SpellCardArtProps> = ({
+  spellId,
+  size = 54,
+  className,
+}) => {
+  const id = useSafeId(`spell-${spellId}`);
+  const ink = '#34241B';
+
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 64 64"
+      fill="none"
+      className={className}
+      aria-hidden="true"
+      style={{ display: 'block' }}
+    >
+      <defs>
+        <linearGradient id={`${id}-night`} x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stopColor="#1F2238" />
+          <stop offset="100%" stopColor="#383E62" />
+        </linearGradient>
+        <radialGradient id={`${id}-flare`} cx="50%" cy="44%" r="52%">
+          <stop offset="0%" stopColor="#FFFCE0" />
+          <stop offset="38%" stopColor="#FFD26A" stopOpacity="0.9" />
+          <stop offset="72%" stopColor="#E07D32" stopOpacity="0.42" />
+          <stop offset="100%" stopColor="#E07D32" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id={`${id}-creek`} x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#9ED5DF" />
+          <stop offset="52%" stopColor="#4F9DA6" />
+          <stop offset="100%" stopColor="#2B6773" />
+        </linearGradient>
+        <linearGradient id={`${id}-bell-bg`} x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stopColor="#F8E7C2" />
+          <stop offset="100%" stopColor="#DCC08E" />
+        </linearGradient>
+        <linearGradient id={`${id}-ember-bg`} x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stopColor="#3A2724" />
+          <stop offset="100%" stopColor="#6D3D24" />
+        </linearGradient>
+        <clipPath id={`${id}-frame`}>
+          <rect x="3" y="3" width="58" height="58" rx="9" />
+        </clipPath>
+      </defs>
+
+      <g clipPath={`url(#${id}-frame)`} strokeLinecap="round" strokeLinejoin="round">
+        {spellId === 'signal_flare' && (
+          <>
+            <rect x="3" y="3" width="58" height="58" fill={`url(#${id}-night)`} />
+            <circle cx="32" cy="27" r="24" fill={`url(#${id}-flare)`} />
+            {/* Rising trail */}
+            <path d="M22 57 Q27 42 32 29" stroke="#F6C86E" strokeWidth="2.8" strokeDasharray="3.2 2.4" />
+            {/* Starburst rays */}
+            <path d="M32 7 L34.5 22 L49 16 L38 26 L53 31 L37 32 L43 46 L32 35 L21 46 L27 32 L11 31 L26 26 L15 16 L29.5 22 Z" fill="#FFE692" stroke={ink} strokeWidth="1.7" />
+            <circle cx="32" cy="27" r="6" fill="#FFFDF0" stroke="#C96F34" strokeWidth="1.4" />
+            {/* Pine silhouette horizon */}
+            <path d="M3 54 L11 45 L17 53 L26 47 L35 55 L46 44 L55 52 L61 47 L61 61 L3 61 Z" fill="#1C1A2A" />
+          </>
+        )}
+
+        {spellId === 'bell_shock' && (
+          <>
+            <rect x="3" y="3" width="58" height="58" fill={`url(#${id}-bell-bg)`} />
+            {/* Golden shockwave arcs */}
+            <path d="M12 22 C7 30 7 40 13 48" stroke="#E07D32" strokeWidth="3.2" fill="none" opacity="0.85" />
+            <path d="M52 22 C57 30 57 40 51 48" stroke="#E07D32" strokeWidth="3.2" fill="none" opacity="0.85" />
+            <path d="M17 26 C13.5 31.5 13.5 38.5 18 44" stroke="#F6C453" strokeWidth="2.6" fill="none" />
+            <path d="M47 26 C50.5 31.5 50.5 38.5 46 44" stroke="#F6C453" strokeWidth="2.6" fill="none" />
+            {/* Brass woodland bell */}
+            <path d="M27 14 C27 9 37 9 37 14" stroke={ink} strokeWidth="2.4" fill="none" />
+            <path d="M32 14 C22 14 20 23 19 36 L14 44 L50 44 L45 36 C44 23 42 14 32 14 Z" fill="#E8B955" stroke={ink} strokeWidth="2.3" />
+            <path d="M25 19 C23 23 22 30 21.5 37" stroke="#FFF4CC" strokeWidth="2.2" fill="none" opacity="0.85" />
+            <ellipse cx="32" cy="44" rx="18" ry="3.6" fill="#C48F35" stroke={ink} strokeWidth="2" />
+            <circle cx="32" cy="48.5" r="4.5" fill="#9A683D" stroke={ink} strokeWidth="2" />
+            {/* Impact sparks */}
+            <path d="M21 53 L24 51 M43 53 L40 51 M32 56 L32 58.5" stroke="#B85C24" strokeWidth="2" />
+          </>
+        )}
+
+        {spellId === 'creek_surge' && (
+          <>
+            <rect x="3" y="3" width="58" height="58" fill="#D5ECEF" />
+            {/* Distant reeds */}
+            <path d="M12 46 L9 24 M15 46 L14 29 M52 46 L55 26" stroke="#4D784B" strokeWidth="2.2" />
+            {/* Curling teal wave */}
+            <path
+              d="M3 50 C10 38 19 20 35 17 C45 15 51 22 46 31 C42 38 33 34 34 27 C34.5 23 39 22 40 25 C46 21 54 29 61 38 L61 61 L3 61 Z"
+              fill={`url(#${id}-creek)`}
+              stroke={ink}
+              strokeWidth="2.1"
+            />
+            {/* Foam crest highlights */}
+            <path d="M18 33 C24 23 34 19 42 20" stroke="#F4FCFD" strokeWidth="2.8" fill="none" />
+            <path d="M8 50 Q20 43 34 50 T58 49" stroke="#E4F7FA" strokeWidth="2" fill="none" />
+            <circle cx="48" cy="18" r="3" fill="#F4FCFD" stroke="#2B6773" strokeWidth="1.2" />
+            <circle cx="53" cy="24" r="2.2" fill="#F4FCFD" stroke="#2B6773" strokeWidth="1.1" />
+            <circle cx="41" cy="13" r="1.8" fill="#F4FCFD" stroke="#2B6773" strokeWidth="1" />
+          </>
+        )}
+
+        {spellId === 'kindle' && (
+          <>
+            <rect x="3" y="3" width="58" height="58" fill={`url(#${id}-ember-bg)`} />
+            <circle cx="32" cy="30" r="22" fill={`url(#${id}-flare)`} />
+            {/* Rising amber sparks */}
+            <circle cx="20" cy="17" r="2.4" fill="#FFE8A3" />
+            <circle cx="45" cy="14" r="2" fill="#FFB85C" />
+            <circle cx="38" cy="9" r="1.5" fill="#FFF8D2" />
+            <circle cx="16" cy="28" r="1.6" fill="#FFB85C" />
+            <circle cx="48" cy="26" r="2.1" fill="#FFE8A3" />
+            {/* Lantern brass saucer & wick */}
+            <rect x="18" y="45" width="28" height="7" rx="3" fill="#9A683D" stroke={ink} strokeWidth="2" />
+            <path d="M29 45 L35 45 L34 39 L30 39 Z" fill="#4A382E" stroke={ink} strokeWidth="1.8" />
+            {/* Bright flame */}
+            <path d="M32 14 C34 22 43 26 42 35 C41.5 41 37 44 32 44 C27 44 22.5 41 22 35 C21 26 28 22 32 14 Z" fill="#E07D32" stroke={ink} strokeWidth="2" />
+            <path d="M32 22 C33.5 27 38 30 37.5 35.5 C37 39.5 34.8 41.5 32 41.5 C29.2 41.5 27 39.5 26.5 35.5 C26 30 30.5 27 32 22 Z" fill="#FFE8A3" />
+            <ellipse cx="32" cy="36.5" rx="3" ry="4" fill="#FFFDF2" />
+          </>
+        )}
+      </g>
+
+      <rect x="3" y="3" width="58" height="58" rx="9" fill="none" stroke={ink} strokeWidth="2.6" />
+    </svg>
+  );
+};

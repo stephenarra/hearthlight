@@ -124,7 +124,7 @@ export function createSharedUniforms(): HearthlightUniforms {
     uTime: { value: 0.0 },
     uLightDir: { value: new THREE.Vector3(0.45, 0.85, 0.35).normalize() },
     uParchmentGrain: { value: getParchmentGrainTexture() },
-    uParchment: { value: toSrgbColor(PALETTE.parchment) },
+    uParchment: { value: toSrgbColor('#F8EFDC') },
     uTwilight: { value: toSrgbColor(PALETTE.twilightIndigo) },
     uSeasonGrass: { value: toSrgbColor(PALETTE.grassLit) },
     uSeasonFoliage: { value: toSrgbColor(PALETTE.grassLit) },
@@ -738,42 +738,43 @@ void main() {
 
   // 6. Daytime blend (uNightFactor = 0): hand-washed cloudy cotton paper + dip-pen sketch -> lush watercolor
   vec3 parchmentBase = uParchment;
-  // Blend Cozy-Grove-inspired pale lavender-grey (#DDD5DE) & warm misty tea-stain (#E6DAC7) cloudy washes
+  // Keep the cotton field pale, reserving the cooler wash for modeled shadows.
   vec3 mistyCloudWash = mix(teaStainWash, lavenderWash, smoothstep(0.28, 0.74, washCloud));
   vec3 washedParchment = mix(
     parchmentBase,
     mistyCloudWash,
-    0.34 + 0.24 * (1.0 - flatMask) + 0.16 * (1.0 - softStep)
+    0.10 + 0.12 * (1.0 - flatMask) + 0.07 * (1.0 - softStep)
   );
   // Cool lavender-grey shadow valleys on bare paper keep unlit hills, trunks & undersides airy and dimensional
-  vec3 sketchPaper = mix(washedParchment, lavenderWash, (1.0 - softStep) * 0.52 + sideMask * 0.20 + undersideMask * 0.25);
+  vec3 sketchPaper = mix(washedParchment, lavenderWash, (1.0 - softStep) * 0.26 + sideMask * 0.16 + undersideMask * 0.20);
   vec3 sketchTarget = mix(sketchPaper, uUnlitTint, uHasUnlitTint * 0.28);
   // On bare terrain, let the paper dominate rather than showing the full
   // contrast of the grass texture; the lit blend brings that detail back.
-  float sketchLuma = mix(luma, 0.8, uIsTerrain * 0.7);
-  // Subtle graphite contour wash so props, roofs, trees & stones read distinctly on bare paper
-  vec3 unlitDay = mix(sketchTarget, sketchTarget * (0.78 + 0.24 * sketchLuma), 0.46 + sideMask * 0.26);
-  // Water reads as pure monochrome dip-pen ink linework on untouched bare parchment (zero color wash!)
+  float sketchLuma = mix(luma, 0.88, uIsTerrain * 0.84);
+  // Crisp graphite contour wash so ridges, bridges, trees & landmarks read clearly as an ink blueprint on bare paper
+  vec3 unlitDay = mix(sketchTarget, sketchTarget * (0.72 + 0.28 * sketchLuma), 0.54 + sideMask * 0.28);
+  // Water reads as crisp monochrome dip-pen ink linework on untouched bare parchment (zero color wash!)
   if (uIsWater > 0.5) {
-    vec3 riverInkCol = mix(inkWalnut, inkGraphite, 0.24);
+    vec3 riverInkCol = mix(inkWalnut, inkGraphite, 0.22);
     float inkMaskUnlit = clamp(
-      waterShoreLine * 0.86 +
-      waterInnerLine * 0.48 +
-      waterBankHatch * 0.46 +
-      waterInkCurrentStatic * 0.62,
+      waterShoreLine * 0.94 +
+      waterInnerLine * 0.56 +
+      waterBankHatch * 0.56 +
+      waterInkCurrentStatic * 0.70,
       0.0,
-      0.92
+      0.95
     );
     unlitDay = mix(sketchTarget, riverInkCol, inkMaskUnlit);
   } else {
-    // Delicate dip-pen silhouette contour + denser cross-hatching on unlit 3D forms
+    // Crisp dip-pen silhouette contour + subtle cross-hatching on unlit 3D forms
     float penBreak = (blotchMask - 0.5) * 0.12 + (backrunCloud - 0.5) * 0.06;
-    float penRim = smoothstep(0.48, 0.80, rim + penBreak) * (1.0 - flatMask * 0.55);
-    float foliageBoost = uIsFoliage > 0.5 ? 1.18 : 1.0;
-    float unlitHatchAmt = clamp(hatchMask * (0.40 + uInkBias * 0.82) * foliageBoost, 0.0, 0.40);
-    float penLineAmt = clamp(penRim * (uIsFoliage > 0.5 ? 0.34 : 0.30 + uInkBias * 0.42), 0.0, 0.40);
-    unlitDay = mix(unlitDay, sketchInk, unlitHatchAmt);
-    unlitDay = mix(unlitDay, inkWalnut, penLineAmt);
+    float penRim = smoothstep(0.45, 0.78, rim + penBreak) * (1.0 - flatMask * 0.50);
+    float foliageBoost = mix(1.0, 0.70, uIsFoliage);
+    float distantCanopy = mix(1.0, 0.55, smoothstep(6.5, 14.0, length(vWorldPos.xz)) * uIsFoliage);
+    float unlitHatchAmt = clamp(hatchMask * (0.46 + uInkBias * 0.90) * foliageBoost, 0.0, 0.46);
+    float penLineAmt = clamp(penRim * (uIsFoliage > 0.5 ? 0.38 : 0.36 + uInkBias * 0.48), 0.0, 0.48);
+    unlitDay = mix(unlitDay, sketchInk, unlitHatchAmt * distantCanopy);
+    unlitDay = mix(unlitDay, inkWalnut, penLineAmt * distantCanopy);
   }
 
   // Lit watercolor wash: pronounced pigment granulation, wet-on-wet hue separation & bright paper highlights
@@ -820,7 +821,7 @@ void main() {
 
   vec3 dayColor = mix(unlitDay, litDay, colorFactor);
 
-  // 7. Nighttime blend (uNightFactor = 1): translucent Indigo-Plum sumi wash -> opaque saffron-amber gouache
+  // 7. Preserve local pigment under moonlight, with a warm wash at each flame.
   vec3 twilight = uTwilight;
   vec3 sumiInk = twilight * 0.56;
   vec3 unlitNight = mix(twilight * (0.86 + 0.42 * sketchLuma), vec3(sketchLuma) * twilight * 1.95, 0.42);
@@ -835,16 +836,14 @@ void main() {
   unlitNight += vec3(0.36, 0.40, 0.56) * rim * (uIsFoliage > 0.5 ? 0.72 : 0.58);
   unlitNight = mix(unlitNight, sumiInk, clamp(hatchMask * (uIsFoliage > 0.5 ? 0.32 : 0.24), 0.0, 0.24));
 
-  // Lit Night: opaque warm saffron-amber gouache wash with creamy matte highlights
-  vec3 gouacheShade = paintedAlbedo * mix(vec3(0.76, 0.64, 0.62), amberGlow, 0.18);
-  vec3 gouacheLit = mix(paintedAlbedo * vec3(1.06, 0.94, 0.78), creamGouache * paintedAlbedo * 1.32, 0.32);
+  vec3 gouacheShade = paintedAlbedo * vec3(0.73, 0.76, 0.84);
+  vec3 gouacheLit = paintedAlbedo * vec3(1.02, 0.98, 0.96);
   vec3 litNight = mix(gouacheShade, gouacheLit, softStep);
-  // Opaque amber gouache bloom pooling generously from nearby lanterns
-  litNight = mix(litNight, mix(amberGlow, creamGouache, 0.34), clamp(amberBounce * 0.26, 0.0, 0.34));
-  litNight += amberGlow * amberBounce * 0.22;
-  // Golden rim glow wrapping lit silhouettes
-  litNight += creamGouache * rim * (0.16 + 0.28 * amberBounce);
-  // Subtle matte paper granulation inside gouache
+  float flameCore = smoothstep(0.30, 1.05, amberBounce);
+  litNight *= mix(vec3(1.0), vec3(1.12, 1.06, 0.94), flameCore);
+  litNight += mix(amberGlow, creamGouache, 0.60) * (0.04 * amberBounce + 0.09 * flameCore);
+  litNight += vec3(0.77, 0.76, 0.83) * rim * (0.07 + 0.09 * flameCore);
+  litNight = mix(litNight, inkWalnut, min(0.15, hatchMask * inkStrength * 0.42));
   litNight = mix(litNight, litNight * 0.89, granulation * 0.30);
 
   vec3 nightColor = mix(unlitNight, litNight, colorFactor);
@@ -998,7 +997,7 @@ void main() {
   // 13. Seamless radial dissolve into softly hand-washed cloudy watercolor margin (day) or sumi twilight (night)
   float distFade = smoothstep(9.5, 19.5, length(vWorldPos.xz));
   vec3 dayMarginWash = mix(teaStainWash, lavenderWash, smoothstep(0.28, 0.78, washCloud));
-  vec3 dayPage = mix(uParchment, dayMarginWash, 0.38);
+  vec3 dayPage = mix(uParchment, dayMarginWash, 0.13);
   vec3 nightPage = mix(uTwilight * 0.66, uTwilight * 0.84, smoothstep(0.24, 0.80, washCloud));
   vec3 pageFadeCol = mix(dayPage, nightPage, localNight);
   finalColor = mix(finalColor, pageFadeCol, distFade);
@@ -1007,14 +1006,14 @@ void main() {
   //     APPLIED AFTER distFade so the ENTIRE viewport (even far outer corners!) reads as real paper/canvas.
   float toothDelta = paperTooth - 0.84; // centered ~0.0 (3-sample blend gives smooth cotton variance)
   float paintPresence = colorFactor * (1.0 - distFade);
-  float toothStrength = mix(mix(1.05, 1.32, paintPresence), 0.88, localNight);
+  float toothStrength = mix(mix(0.24, 1.10, paintPresence), 0.54, localNight);
   float toothMult = clamp(1.0 + toothDelta * toothStrength, 0.80, 1.12);
   // Subtle warm cotton dimple tint inside deeper paper valleys (daytime)
-  float valleyWarmth = clamp(-toothDelta * 3.2, 0.0, 0.36) * (1.0 - localNight);
+  float valleyWarmth = clamp(-toothDelta * 2.2, 0.0, 0.30) * (1.0 - localNight) * mix(0.25, 1.0, paintPresence);
   vec3 toothTint = mix(vec3(1.0), vec3(0.95, 0.91, 0.84), valleyWarmth);
   // Organic cotton fibers & faint sepia foxing specks anchored around neutral paper brightness
   float fiberDip = clamp((0.95 - paperFiber) * 0.62, 0.0, 0.24);
-  float fiberMult = 1.0 - fiberDip * mix(0.88, 0.48, localNight);
+  float fiberMult = 1.0 - fiberDip * mix(mix(0.19, 0.65, paintPresence), 0.32, localNight);
   finalColor = finalColor * toothTint * toothMult * fiberMult;
   // Gentle moonlight tooth highlight keeps woven cotton texture softly readable across dark twilight sumi
   finalColor += vec3(0.055, 0.062, 0.095) * toothDelta * localNight;
@@ -1139,7 +1138,7 @@ void main() {
       litHdr = mix(litHdr, skyRefl, clamp((0.08 + wFresnel * 0.42) * colorFactor, 0.0, 0.46));
       // Warm amber lantern reflection shimmer dancing across water at night
       vec3 lanternRefl = srgbToLinear(amberGlow) * amberBounce * (0.65 + 0.35 * sin(uTime * 6.0 + vWorldPos.x * 9.0 + pbrN.x * 12.0));
-      litHdr += lanternRefl * (0.22 + 0.46 * localNight) * (0.40 + wFresnel);
+      litHdr += lanternRefl * (0.17 + 0.17 * localNight) * (0.40 + wFresnel);
     } else {
       litHdr += envPrefilt * kS * reflBoost * mix(0.60, 1.0, shadowVis);
     }
@@ -1151,7 +1150,7 @@ void main() {
 
   // Dynamic point-light GGX specular sheen from nearest warm Hearth / Lanterns
   if (uLightCount > 0 && (metalness > 0.25 || uIsWater > 0.5 || roughness < 0.52)) {
-    vec3 lanternSpecCol = vec3(1.85, 1.08, 0.42) * mix(0.45, 1.15, localNight);
+    vec3 lanternSpecCol = vec3(1.38, 1.04, 0.72) * mix(0.42, 0.68, localNight);
     float sheen = pow(max(pbrNdotV, 0.0), mix(16.0, 3.5, roughness));
     litHdr += lanternSpecCol * amberBounce * sheen * (uIsWater > 0.5 ? 0.65 : metalness * 0.55);
   }

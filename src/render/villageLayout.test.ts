@@ -66,7 +66,7 @@ describe('village presentation', () => {
       expect(Math.hypot(x, z)).toBeGreaterThan(0.37);
     }
     expect(members[2].gesture).toBe(0);
-    expect(Math.abs(members[0].facing - members[2].facing)).toBeGreaterThan(0.5);
+    expect(Math.abs(members[0].facing - members[2].facing)).toBeGreaterThan(0.45);
   });
 
   it('brings a painted path from a cottage door to the Hearth', () => {

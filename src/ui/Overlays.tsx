@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ALL_CHARTER_IDS,
   ALL_PACT_IDS,
@@ -6,15 +6,31 @@ import {
   CHARTER_SPECS,
   MAP_ARCHETYPE_LABELS,
   PACT_SPECS,
+  SHORT_CAMPAIGN_CHARTERS,
+  SHORT_CAMPAIGN_MAPS,
   SQUAD_SPECS,
+  getAlternateOpeningBerries,
 } from '../game/constants';
-import type { BoonId, CharterId, HudSnapshot, PactId } from '../game/types';
-import { BoonCardEffects, CHARTER_CARD_COPY, CharterCardEffects } from './cardCopy';
-import { BerryIcon, BoonCardArt, BoonIcon, HearthIcon, LandmarkIcon, SquadPortrait, TetherIcon } from './icons';
+import type { BoonId, CharterId, HudSnapshot, PactId, SpecialCardId } from '../game/types';
+import { CHARTER_CARD_COPY, CharterCardEffects } from './cardCopy';
+import { BerryIcon, BoonIcon, HearthIcon, SquadPortrait } from './icons';
+import {
+  BreachRoute,
+  DailyResult,
+  DawnChoices,
+  DawnLedger,
+  RunMetadata,
+  TomorrowPreview,
+  VictoryKeepsake,
+  defeatDiagnosis,
+  victoryResult,
+} from './RunOverlayDetails';
+import './Overlays.css';
 
 export interface BestStats {
   bestDay: number;
   wins: number;
+  attempts?: number;
   bestBerries: number;
   bestHearthHp: number;
   charterBestPacts?: Partial<Record<CharterId, number>>;
@@ -23,11 +39,25 @@ export interface BestStats {
 export interface OverlaysProps {
   snapshot: HudSnapshot;
   bestStats?: BestStats;
-  onStartGame: () => void;
+  onStartGame: (seed?: number) => void;
   onStartDaily?: () => void;
+  onOpenShortCampaign?: () => void;
+  onExitShortCampaign?: () => void;
+  onOpenTrailcraft?: () => void;
+  onResume?: () => void;
+  onResumeDaily?: () => void;
+  isDailyRun?: boolean;
+  dailyDate?: string;
+  dailyBest?: string;
   onContinueFromDawn: () => void;
   onRestart: () => void;
+  onReplay: () => void;
+  onReturnToTitle: () => void;
+  onCompareOpening?: () => void;
   onPickBoon?: (boonId: BoonId) => void;
+  onPickSpecial?: (id: SpecialCardId) => void;
+  onPickDraft?: (index: number) => void;
+  onSkipDraft?: () => void;
   onContinueEndless?: () => void;
   onSelectCharter?: (charterId: CharterId) => void;
   onTogglePact?: (pactId: PactId) => void;
@@ -41,9 +71,11 @@ function useModalFocusTrap(active: boolean, containerRef: React.RefObject<HTMLDi
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Tab') return;
+      const activeDialog = document.activeElement?.closest('[aria-modal="true"]');
+      if (activeDialog && activeDialog !== node) return;
       const focusable = Array.from(
         node.querySelectorAll<HTMLElement>(
-          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+          'button:not([disabled]), summary, [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
         ),
       );
       if (focusable.length === 0) return;
@@ -65,65 +97,93 @@ function useModalFocusTrap(active: boolean, containerRef: React.RefObject<HTMLDi
   }, [active, containerRef]);
 }
 
-export const Overlays: React.FC<OverlaysProps> = ({
-  snapshot,
-  bestStats,
-  onStartGame,
-  onStartDaily,
-  onContinueFromDawn,
-  onRestart,
-  onPickBoon,
-  onContinueEndless,
-  onSelectCharter,
-  onTogglePact,
-}) => {
+const teamStrategy: Record<CharterId, string> = {
+  hearthwardens: 'Hold a crossing with Badgers and send Hares to relight posts.',
+  riverfolk: 'Set Otters at a creek crossing and cover it with Squirrels.',
+  foragers: 'Invest in berry patches while your animals cover the approaches.',
+  lampliters: 'Reach landmarks early and post Hares near vulnerable lanterns.',
+};
+
+export function Overlays(props: OverlaysProps) {
+  const {
+    snapshot, bestStats, onStartGame, onStartDaily, onResume, onResumeDaily, dailyDate, dailyBest,
+    onReturnToTitle, onSelectCharter, onTogglePact, onOpenShortCampaign, onExitShortCampaign, onOpenTrailcraft,
+  } = props;
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const [titleStep, setTitleStep] = useState<'menu' | 'charter'>('menu');
   const hasWon = (bestStats?.wins ?? 0) > 0;
-  const isModal =
-    snapshot.phase === 'DAWN_PHASE' ||
-    snapshot.phase === 'VICTORY' ||
-    snapshot.phase === 'GAME_OVER' ||
-    (snapshot.phase === 'TITLE' && titleStep === 'charter');
+  const canChooseTeam = hasWon || (bestStats?.attempts ?? 0) > 0 || (bestStats?.bestDay ?? 1) > 1;
+  const choosingTeam = !snapshot.shortCampaign && snapshot.phase === 'TITLE' && titleStep === 'charter';
+  useModalFocusTrap(choosingTeam, dialogRef);
 
-  useModalFocusTrap(isModal, dialogRef);
+  function startTeamRun() {
+    setTitleStep('menu');
+    onStartGame();
+  }
+
+  function chooseTeamFromEnding() {
+    setTitleStep(snapshot.shortCampaign ? 'menu' : 'charter');
+    onReturnToTitle();
+  }
 
   useEffect(() => {
-    if (snapshot.phase !== 'TITLE') {
-      setTitleStep('menu');
-    }
-  }, [snapshot.phase]);
-
-  useEffect(() => {
-    if (snapshot.phase !== 'TITLE' || titleStep !== 'charter') return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
+    if (!choosingTeam) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
         setTitleStep('menu');
-      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-        e.preventDefault();
-        const idx = ALL_CHARTER_IDS.indexOf(snapshot.charterId);
-        const delta = e.key === 'ArrowRight' ? 1 : -1;
-        const nextIdx = (idx + delta + ALL_CHARTER_IDS.length) % ALL_CHARTER_IDS.length;
-        onSelectCharter?.(ALL_CHARTER_IDS[nextIdx]);
+      } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        event.preventDefault();
+        const index = ALL_CHARTER_IDS.indexOf(snapshot.charterId);
+        const delta = event.key === 'ArrowRight' ? 1 : -1;
+        const nextIndex = (index + delta + ALL_CHARTER_IDS.length) % ALL_CHARTER_IDS.length;
+        onSelectCharter?.(ALL_CHARTER_IDS[nextIndex]);
+        dialogRef.current?.querySelectorAll<HTMLButtonElement>('.hl-charter-card')[nextIndex]?.focus();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [snapshot.phase, snapshot.charterId, titleStep, onSelectCharter]);
+  }, [choosingTeam, snapshot.charterId, onSelectCharter]);
 
-  const litLandmarksCount = useMemo(
-    () => snapshot.landmarks.filter((lm) => lm.isLit).length,
-    [snapshot.landmarks],
-  );
-
-  if (snapshot.phase === 'DAY_PHASE' || snapshot.phase === 'NIGHT_PHASE') {
-    return null;
-  }
+  if (snapshot.phase === 'DAY_PHASE' || snapshot.phase === 'NIGHT_PHASE') return null;
 
   /* ==================== FRAMELESS STORYBOOK TITLE ==================== */
   if (snapshot.phase === 'TITLE') {
-    if (titleStep === 'charter') {
+    if (snapshot.shortCampaign) {
+      return (
+        <div role="dialog" aria-label="Short Campaign" className="hl-title-overlay">
+          <div className="hl-title-crest">
+            <div className="hl-title-ornament" aria-hidden="true"><HearthIcon size={34} /></div>
+            <h1 className="hl-title-wordmark">Short Campaign</h1>
+            <p className="hl-title-tagline">Hold the Hearth for {snapshot.maxDays} nights.</p>
+          </div>
+          <div className="hl-title-bottom">
+            {hasWon && <div className="hl-title-actions" role="group" aria-label="Starting team">
+              {SHORT_CAMPAIGN_CHARTERS.map(id => (
+                <button type="button" key={id}
+                  className={`storybook-btn hl-daily-btn${snapshot.charterId === id ? ' storybook-btn--amber' : ''}`}
+                  aria-pressed={snapshot.charterId === id} title={CHARTER_SPECS[id].description}
+                  onClick={() => onSelectCharter?.(id)}>
+                  {CHARTER_SPECS[id].name}
+                </button>
+              ))}
+            </div>}
+            <div className="hl-title-actions">
+              {onResume && <button type="button" autoFocus className="storybook-btn hl-daily-btn" onClick={onResume}>Resume</button>}
+              {SHORT_CAMPAIGN_MAPS.map(({ seed, archetype }, index) => (
+                <button type="button" autoFocus={!onResume && index === 0} key={seed}
+                  className="storybook-btn hl-daily-btn" onClick={() => onStartGame(seed)}>
+                  {MAP_ARCHETYPE_LABELS[archetype]}
+                </button>
+              ))}
+              <button type="button" className="storybook-btn hl-daily-btn" onClick={() => onStartGame()}>Random map</button>
+              {onExitShortCampaign && <button type="button" className="storybook-btn hl-daily-btn" onClick={onExitShortCampaign}>Back</button>}
+            </div>
+          </div>
+        </div>
+      );
+    }
+    if (choosingTeam) {
       return (
         <div
           ref={dialogRef}
@@ -158,10 +218,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
                     style={selected ? undefined : { transform: `rotate(${tilt}deg)` }}
                     className={`hl-charter-card${selected ? ' is-selected' : ''}`}
                     onClick={() => onSelectCharter?.(id)}
-                    onDoubleClick={() => {
-                      onSelectCharter?.(id);
-                      onStartGame();
-                    }}
+
                   >
                     {bestPact !== undefined && (
                       <span
@@ -219,9 +276,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
                         <CharterCardEffects charterId={id} className="hl-charter-desc" />
                       </div>
 
-                      <span className="hl-tile-type hl-charter-tagline-stamp">
-                        {firstAnimal.role} + {secondAnimal.role}
-                      </span>
+                      <span className="hl-team-strategy">{teamStrategy[id]}</span>
                     </div>
                   </button>
                 );
@@ -263,7 +318,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
                 type="button"
                 autoFocus
                 data-primary-action="true"
-                onClick={onStartGame}
+                onClick={startTeamRun}
                 aria-label={`Start with ${CHARTER_SPECS[snapshot.charterId].name}${
                   snapshot.activePacts.length > 0
                     ? ` and ${snapshot.activePacts.length} challenge${snapshot.activePacts.length === 1 ? '' : 's'}`
@@ -307,592 +362,254 @@ export const Overlays: React.FC<OverlaysProps> = ({
               type="button"
               autoFocus
               data-primary-action="true"
-              onClick={() => (hasWon ? setTitleStep('charter') : onStartGame())}
-              aria-label="Play The Unfaded Wood"
+              onClick={onResume ?? (canChooseTeam ? () => setTitleStep('charter') : startTeamRun)}
               className="storybook-btn storybook-btn--bell hl-overlay-btn hl-title-play-btn"
             >
-              Play
+              {onResume ? 'Resume' : 'Play'}
             </button>
-            <button
-              type="button"
-              onClick={onStartDaily}
-              title="Play today's shared daily map"
-              className="storybook-btn hl-daily-btn"
-            >
-              Daily Map
-            </button>
+            {onResume && (
+              <button type="button" className="storybook-btn hl-daily-btn" onClick={canChooseTeam ? () => setTitleStep('charter') : startTeamRun}>
+                New run
+              </button>
+            )}
+            {onStartDaily && (
+              <button type="button" className="storybook-btn hl-daily-btn" onClick={onResumeDaily ?? onStartDaily}>
+                {onResumeDaily ? 'Resume Daily Map' : 'Daily Map'}
+              </button>
+            )}
+            {onOpenTrailcraft && (
+              <button type="button" className="storybook-btn storybook-btn--amber hl-daily-btn" onClick={onOpenTrailcraft}>
+                Trailcraft
+              </button>
+            )}
+            {onOpenShortCampaign && (
+              <button type="button" className="storybook-btn hl-daily-btn" onClick={onOpenShortCampaign}>
+                Short Campaign
+              </button>
+            )}
           </div>
+          {onStartDaily && dailyDate && (
+            <div className="hl-title-daily-info">
+              <span><time dateTime={dailyDate}>{dailyDate} UTC</time> · {CHARTER_SPECS.hearthwardens.name} · No challenges</span>
+              {dailyBest && <span>Best today · {dailyBest}</span>}
+            </div>
+          )}
         </div>
       </div>
     );
   }
 
-  /* ==================== DAWN PAYOUT JOURNAL CARD ==================== */
-  if (snapshot.phase === 'DAWN_PHASE') {
-    const report = snapshot.dawnReport;
-    const dayCompleted = report?.dayCompleted ?? snapshot.day;
-    const nextDay = dayCompleted + 1;
-    const pendingBoons = snapshot.pendingBoonChoices ?? [];
-    const mustPickBoon = pendingBoons.length > 0;
+  return (
+    <RunOverlay
+      key={`${snapshot.phase}-${snapshot.day}`}
+      {...props}
+      onChooseTeam={onSelectCharter && (!snapshot.shortCampaign || hasWon) ? chooseTeamFromEnding : undefined}
+      onReturnToTitle={() => {
+        setTitleStep('menu');
+        onReturnToTitle();
+      }}
+    />
+  );
+}
 
-    return (
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-label={`Dawn Day ${dayCompleted} Payout Journal`}
-        style={{
-          position: 'fixed',
-          inset: 0,
-          zIndex: 35,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          overflowY: 'auto',
-          overscrollBehavior: 'contain',
-          WebkitOverflowScrolling: 'touch',
-          padding:
-            'max(18px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left))',
-          background: 'radial-gradient(ellipse at center, rgba(248, 238, 218, 0.36) 0%, rgba(58, 40, 26, 0.28) 100%)',
-        }}
-      >
-          <div
-            className="parchment-panel hl-journal-card hl-dawn-card"
-            style={{
-              width: mustPickBoon ? 'min(660px, 95vw)' : 'min(450px, 94vw)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 10,
-            }}
-          >
-          <div
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              gap: 6,
-              paddingBottom: 2,
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 9 }}>
-              <HearthIcon size={24} />
-              <h2
-                style={{
-                  fontFamily: 'var(--font-display)',
-                  fontSize: 22,
-                  fontWeight: 700,
-                  letterSpacing: '0.03em',
-                  color: '#34241B',
-                  margin: 0,
-                }}
-              >
-                Morning of Day {nextDay}
-              </h2>
-            </div>
-            <span className="hl-page-flourish" aria-hidden="true" />
-          </div>
+function RunOverlay({
+  snapshot, bestStats, onContinueFromDawn, onRestart, onReplay, onReturnToTitle, onCompareOpening,
+  onPickBoon, onPickSpecial, onPickDraft, onSkipDraft, onContinueEndless, onChooseTeam, isDailyRun, dailyDate, dailyBest,
+}: OverlaysProps & { onChooseTeam?: () => void }) {
+  const isDawn = snapshot.phase === 'DAWN_PHASE';
+  const isVictory = snapshot.phase === 'VICTORY';
+  const [mode, setMode] = useState<'intro' | 'panel' | 'board'>(isVictory ? 'intro' : 'panel');
+  const [restoreFocus, setRestoreFocus] = useState(false);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const viewButtonRef = useRef<HTMLButtonElement | null>(null);
+  const returnButtonRef = useRef<HTMLButtonElement | null>(null);
+  const inspectLabel = isDawn ? 'View board' : isVictory ? 'View village' : 'Review last night';
+  const returnLabel = isDawn ? 'Back to dawn' : 'Back to results';
+  const breach = snapshot.lastBreach;
+  const showBreach = !isDawn && !isVictory && breach && breach.path.length > 1;
 
-          {report ? (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-              <div className="hl-ledger-row">
-                <span>Morning Harvest</span>
-                <span className="hl-tnum" style={{ fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                  +{report.baseBerryBonus}
-                  <BerryIcon size={16} />
-                </span>
-              </div>
+  useModalFocusTrap(mode === 'panel', dialogRef);
 
-              {(report.gildedFeastBonus ?? 0) > 0 && (
-                <div className="hl-ledger-row">
-                  <span style={{ color: '#9a6814' }}>Golden Feast Charm</span>
-                  <span className="hl-tnum" style={{ fontWeight: 700, color: '#9a6814', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                    +{report.gildedFeastBonus}
-                    <BerryIcon size={16} />
-                  </span>
-                </div>
-              )}
+  useEffect(() => {
+    if (mode !== 'intro') return;
+    const delay = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1200;
+    const timer = window.setTimeout(() => setMode('panel'), delay);
+    return () => window.clearTimeout(timer);
+  }, [mode]);
 
-              {(report.starlitSpireBonus ?? 0) > 0 && (
-                <div className="hl-ledger-row">
-                  <span style={{ color: '#465892' }}>Star Bonus Charm</span>
-                  <span className="hl-tnum" style={{ fontWeight: 700, color: '#465892', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                    +{report.starlitSpireBonus}
-                    <BerryIcon size={16} />
-                  </span>
-                </div>
-              )}
+  useEffect(() => {
+    if (mode === 'board') returnButtonRef.current?.focus();
+    if (mode === 'panel') {
+      if (restoreFocus) viewButtonRef.current?.focus();
+      else dialogRef.current?.focus();
+    }
+  }, [mode, restoreFocus]);
 
-              <div className="hl-ledger-row">
-                <span>
-                  Berry Patches ({report.berryPatchCount})
-                  {report.berryPatchBonus > 0 && (
-                    <span style={{ display: 'block', fontSize: 12, color: '#3E6B24', fontStyle: 'italic' }}>
-                      Lit &amp; safe bonus +{report.berryPatchBonus}
-                    </span>
-                  )}
-                </span>
-                <span className="hl-tnum" style={{ fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                  +{report.berryPatchYield + report.berryPatchBonus}
-                  <BerryIcon size={16} />
-                </span>
-              </div>
-
-              {(report.irrigatedBerryBonus ?? 0) > 0 && (
-                <div className="hl-ledger-row">
-                  <span style={{ color: '#2E6873' }}>Wet Berry Patch Bonus</span>
-                  <span className="hl-tnum" style={{ fontWeight: 700, color: '#2E6873', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                    +{report.irrigatedBerryBonus}
-                    <BerryIcon size={16} />
-                  </span>
-                </div>
-              )}
-
-              <div className="hl-ledger-row">
-                <span>Watermill</span>
-                {report.watermillYield > 0 ? (
-                  <span className="hl-tnum" style={{ fontWeight: 700, color: '#3E6B24', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                    +{report.watermillYield}
-                    <BerryIcon size={16} />
-                  </span>
-                ) : (
-                  <span style={{ opacity: 0.55, fontStyle: 'italic', fontSize: 14 }}>Unlit</span>
-                )}
-              </div>
-
-              <div className="hl-ledger-row">
-                <span>Blackberry Bush</span>
-                {report.thicketHealed ? (
-                  <span style={{ fontWeight: 700, color: '#3E6B24', fontSize: 14 }}>
-                    All animals healed!
-                  </span>
-                ) : (
-                  <span style={{ opacity: 0.55, fontStyle: 'italic', fontSize: 14 }}>Unlit</span>
-                )}
-              </div>
-
-              {report.recoveredSquads.length > 0 && (
-                <div className="hl-ledger-row">
-                  <span>Back at Hearth</span>
-                  <span style={{ fontWeight: 700, fontSize: 13.5, color: '#476A73', textAlign: 'right' }}>
-                    {report.recoveredSquads.join(', ')}
-                  </span>
-                </div>
-              )}
-
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 12,
-                  padding: '8px 0 4px',
-                  fontSize: 12.5,
-                  color: '#6B5D58',
-                  fontWeight: 600,
-                }}
-              >
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                  <TetherIcon size={15} /> {report.tethersLit} light {report.tethersLit === 1 ? 'line' : 'lines'}
-                </span>
-                <span>·</span>
-                <span>{report.tethersSnapped} broken</span>
-                <span>·</span>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                  <LandmarkIcon size={14} /> {report.landmarksLit}/{snapshot.landmarks.length}
-                </span>
-              </div>
-
-              <div
-                style={{
-                  marginTop: 4,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  padding: '9px 12px',
-                  background: 'linear-gradient(90deg, rgba(242, 206, 126, 0.28) 0%, rgba(235, 186, 94, 0.18) 100%)',
-                  borderTop: '1px solid rgba(154, 102, 34, 0.36)',
-                  borderBottom: '1px solid rgba(154, 102, 34, 0.36)',
-                  borderRadius: 2,
-                }}
-              >
-                <span style={{ fontFamily: 'var(--font-display)', fontSize: 15, fontWeight: 800, letterSpacing: '0.02em' }}>
-                  Total Earned
-                </span>
-                <span
-                  className="hl-tnum"
-                  style={{
-                    fontFamily: 'var(--font-display)',
-                    fontSize: 19,
-                    fontWeight: 800,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 5,
-                  }}
-                >
-                  +{report.totalBerriesEarned}
-                  <BerryIcon size={20} />
-                </span>
-              </div>
-            </div>
-          ) : (
-            <p style={{ textAlign: 'center', fontSize: 15, fontStyle: 'italic' }}>
-              Morning mist clears over the Hearth. Prepare for the coming day.
-            </p>
-          )}
-
-          {mustPickBoon && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 2 }}>
-              <div
-                style={{
-                  fontFamily: 'var(--font-hand)',
-                  fontSize: 20,
-                  fontWeight: 700,
-                  textAlign: 'center',
-                  color: '#578275',
-                }}
-              >
-                Choose a Lucky Charm
-              </div>
-              <div className="hl-boon-grid">
-                {pendingBoons.map((boonId, idx) => {
-                  const spec = BOON_SPECS[boonId];
-                  const tilt = idx === 0 ? -1.1 : idx === 1 ? 0.35 : 1.05;
-                  return (
-                    <button
-                      key={boonId}
-                      type="button"
-                      className="hl-boon-card"
-                      style={{ transform: `rotate(${tilt}deg)` }}
-                      onClick={() => onPickBoon?.(boonId)}
-                      aria-label={`Choose ${spec.name}: ${spec.description}`}
-                    >
-                      <div
-                        className="hl-card-frame hl-boon-frame"
-                        style={{
-                          backgroundImage: `linear-gradient(180deg, color-mix(in srgb, ${spec.accent} 24%, transparent) 0%, color-mix(in srgb, ${spec.accent} 8%, transparent) 58%, transparent 80%)`,
-                        }}
-                      >
-                        <div className="hl-card-art-window hl-boon-art-window">
-                          <BoonCardArt boonId={boonId} size={112} />
-                        </div>
-
-                        <span className="hl-card-name-ribbon hl-boon-name-ribbon">
-                          {spec.name}
-                        </span>
-
-                        <div className="hl-card-text-box hl-boon-text-box">
-                          <BoonCardEffects boonId={boonId} className="hl-boon-card-desc" />
-                        </div>
-
-                        <span className="hl-tile-type hl-boon-tagline-stamp">
-                          {spec.tagline}
-                        </span>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          <div style={{ display: 'flex', justifyContent: 'center', marginTop: 6 }}>
-            <button
-              type="button"
-              autoFocus={!mustPickBoon}
-              disabled={mustPickBoon}
-              data-primary-action="true"
-              onClick={onContinueFromDawn}
-              className="storybook-btn storybook-btn--amber hl-overlay-btn hl-modal-cta"
-            >
-              {mustPickBoon ? 'Pick a charm above' : `Begin Day ${nextDay}`}
-            </button>
-          </div>
-        </div>
-      </div>
-    );
+  function showBoard() {
+    setRestoreFocus(true);
+    setMode('board');
   }
 
-  /* ==================== VICTORY OVERLAY ==================== */
-  if (snapshot.phase === 'VICTORY') {
-    const victoryMeta =
-      snapshot.victoryPath === 'illumination'
-        ? {
-            badge: 'All Lights On',
-            title: 'The Woods Shine Bright',
-            subtitle: 'All three Landmarks stayed lit for three nights in a row!',
-          }
-        : snapshot.victoryPath === 'harvest'
-          ? {
-              badge: 'Big Feast',
-              title: 'The Great Feast',
-              subtitle: 'Your village has berries to last all winter!',
-            }
-          : {
-              badge: 'Safe & Sound',
-              title: 'The Hearth Shines On',
-              subtitle: 'Morning sun warms the woods. Every lantern glows bright!',
-            };
+  function handleOverlayKey(event: React.KeyboardEvent) {
+    if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    setMode(mode === 'board' ? 'panel' : 'board');
+    setRestoreFocus(true);
+  }
 
+  if (mode !== 'panel') {
     return (
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-label={`Victory — ${victoryMeta.title}`}
-        style={{
-          position: 'fixed',
-          inset: 0,
-          zIndex: 40,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          overflowY: 'auto',
-          overscrollBehavior: 'contain',
-          WebkitOverflowScrolling: 'touch',
-          padding:
-            'max(18px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left))',
-          background: 'radial-gradient(ellipse at center, rgba(250, 232, 184, 0.38) 0%, rgba(58, 40, 26, 0.34) 100%)',
-        }}
-      >
-        <div
-          className="parchment-panel hl-journal-card"
-          style={{
-            width: 'min(470px, 94vw)',
-            padding: 6,
-          }}
+      <div className="hl-board-review" onKeyDown={handleOverlayKey}>
+        {showBreach && (
+          <figure className="hl-breach-card">
+            <BreachRoute path={breach.path} landmarks={snapshot.landmarks} hearthPos={snapshot.hearthPos} />
+            <figcaption>{breach.edge[0].toUpperCase() + breach.edge.slice(1)} approach to the Hearth</figcaption>
+          </figure>
+        )}
+        <button
+          type="button"
+          ref={returnButtonRef}
+          className="storybook-btn hl-board-return"
+          onClick={() => setMode('panel')}
         >
-          <div
-            style={{
-              padding: '22px 24px 20px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 13,
-              alignItems: 'center',
-              textAlign: 'center',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <LandmarkIcon size={24} />
-              <HearthIcon size={38} />
-              <LandmarkIcon size={24} />
+          {mode === 'intro' ? 'See victory' : returnLabel}
+        </button>
+      </div>
+    );
+  }
+
+  const viewButton = (
+    <button ref={viewButtonRef} type="button" className="storybook-btn hl-replay-option" onClick={showBoard}>
+      {inspectLabel}
+    </button>
+  );
+  const litCount = snapshot.landmarks.filter((landmark) => landmark.isLit).length;
+  const nightDamage = snapshot.nightHearthDamage;
+  const damageText = nightDamage === undefined ? null : nightDamage === 0 ? 'Hearth untouched' : `Hearth lost ${nightDamage} HP`;
+  const campaign = snapshot.campaignVictoryPath;
+  const diagnosis = isDawn || isVictory ? null : defeatDiagnosis(snapshot);
+  const report = snapshot.dawnReport;
+  const nextDay = (report?.dayCompleted ?? snapshot.day) + 1;
+  const mustPickCharm = snapshot.pendingBoonChoices.length > 0;
+  const mustPickCard = snapshot.pendingSpecialChoices.length > 0;
+  const mustPickDraft = (snapshot.pendingDraftChoices?.length ?? 0) > 0;
+  const hasChoices = mustPickCharm || mustPickCard || mustPickDraft;
+  const extraBerries = getAlternateOpeningBerries(snapshot.startingBerries);
+  const allowExtra = !isVictory && !isDailyRun && onCompareOpening && extraBerries > snapshot.startingBerries;
+  const heading = snapshot.endlessMode ? `Endless · Day ${nextDay}` : `Morning of Day ${nextDay}`;
+
+  return (
+    <div className={`hl-run-overlay${isDawn ? ' is-dawn' : isVictory ? ' is-victory' : ' is-defeat'}`}>
+      <div
+        className={`parchment-panel hl-journal-card hl-run-sheet${isDawn ? ' hl-dawn-card' : ''}${isDawn && hasChoices ? ' has-choices' : ''}`}
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="hl-run-overlay-title"
+        tabIndex={-1}
+        onKeyDown={handleOverlayKey}
+      >
+        {isDawn ? (
+          <>
+            <header className="hl-run-heading">
+              <h2 id="hl-run-overlay-title">{heading}</h2>
+              {snapshot.nightSummary && <p>{snapshot.nightSummary}</p>}
+            </header>
+            <div className="hl-dawn-totals">
+              {damageText && <span>{damageText}</span>}
+              <span><HearthIcon size={18} /> <span className="hl-tnum">{snapshot.hearthHp}/{snapshot.hearthMaxHp} HP</span></span>
+              {report && <span><BerryIcon size={18} /> <strong>+{report.totalBerriesEarned} earned</strong></span>}
             </div>
-
-            <span
-              style={{
-                fontFamily: 'var(--font-display)',
-                fontSize: 12,
-                fontWeight: 700,
-                letterSpacing: '0.1em',
-                textTransform: 'uppercase',
-                padding: '2px 8px',
-                borderTop: '1px solid rgba(73, 114, 101, 0.45)',
-                borderBottom: '1px solid rgba(73, 114, 101, 0.45)',
-                color: '#34584c',
-              }}
-            >
-              {victoryMeta.badge}
-            </span>
-
-            <h2
-              style={{
-                fontFamily: 'var(--font-display)',
-                fontSize: 25,
-                fontWeight: 700,
-                letterSpacing: '0.03em',
-                margin: 0,
-                color: '#34241B',
-              }}
-            >
-              {victoryMeta.title}
-            </h2>
-
-            <p style={{ fontFamily: 'var(--font-hand)', fontSize: 19, color: '#578275', lineHeight: 1.2, margin: 0 }}>
-              {victoryMeta.subtitle}
-            </p>
-            <span className="hl-page-flourish" aria-hidden="true" />
-
-            <div style={{ width: '100%', textAlign: 'left', marginTop: 2 }}>
-              <div className="hl-ledger-row">
-                <span>Days Survived</span>
-                <strong>{snapshot.day} / {snapshot.maxDays}</strong>
-              </div>
-              <div className="hl-ledger-row">
-                <span>Landmarks Lit</span>
-                <strong>{litLandmarksCount} / {snapshot.landmarks.length}</strong>
-              </div>
-              <div className="hl-ledger-row">
-                <span>All-Lit Streak</span>
-                <strong>{snapshot.illuminationStreak} / {snapshot.illuminationGoal} nights</strong>
-              </div>
-              <div className="hl-ledger-row">
-                <span>Feast Offered</span>
-                <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                  {snapshot.harvestOffered} / {snapshot.harvestGoal}
-                  <BerryIcon size={15} />
-                </strong>
-              </div>
-              <div className="hl-ledger-row">
-                <span>Light Lines Lit</span>
-                <strong>{snapshot.tethersLitCount}</strong>
-              </div>
-              <div className="hl-ledger-row">
-                <span>Hearth HP Left</span>
-                <strong>{snapshot.hearthHp} / {snapshot.hearthMaxHp}</strong>
-              </div>
-              <div className="hl-ledger-row">
-                <span>Final Berries</span>
-                <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                  {snapshot.berries}
-                  <BerryIcon size={16} />
-                </strong>
-              </div>
-            </div>
-
-            {snapshot.mapArchetype && (
-              <div className="hl-run-meta">
-                {MAP_ARCHETYPE_LABELS[snapshot.mapArchetype]}
-                {snapshot.seed !== undefined ? ` · Seed #${snapshot.seed}` : ''}
-              </div>
-            )}
-
-            {bestStats && (
-              <div className="hl-best-stats hl-tnum">
-                <span><strong>Wins</strong> {bestStats.wins}</span>
-                <span aria-hidden="true">·</span>
-                <span><strong>Best Hearth</strong> {bestStats.bestHearthHp}/{snapshot.hearthMaxHp}</span>
-                <span aria-hidden="true">·</span>
-                <span><strong>Best Berries</strong> {bestStats.bestBerries}</span>
-              </div>
-            )}
-
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 9, width: '100%', marginTop: 8 }}>
+            <div className="hl-run-actions">{viewButton}</div>
+            {snapshot.nextWave && <TomorrowPreview plan={snapshot.nextWave} hearthPos={snapshot.hearthPos} />}
+            <DawnLedger snapshot={snapshot} />
+            <DawnChoices
+              snapshot={snapshot}
+              onPickBoon={onPickBoon}
+              onPickSpecial={onPickSpecial}
+              onPickDraft={onPickDraft}
+              onSkipDraft={onSkipDraft}
+            />
+            <div className="hl-run-actions">
               <button
                 type="button"
-                autoFocus
+                disabled={hasChoices}
                 data-primary-action="true"
-                onClick={onRestart}
-                className="storybook-btn storybook-btn--bell hl-overlay-btn hl-modal-cta"
+                onClick={onContinueFromDawn}
+                className="storybook-btn storybook-btn--amber hl-overlay-btn hl-modal-cta"
               >
-                Play Again
+                {mustPickCharm ? 'Pick a charm above' : mustPickDraft ? 'Pick or skip a card above' : mustPickCard ? 'Pick a card above' : `Begin Day ${nextDay}`}
               </button>
-              {onContinueEndless && (
+            </div>
+          </>
+        ) : (
+          <>
+            {isVictory ? <VictoryKeepsake snapshot={snapshot} /> : (
+              <header className="hl-run-heading">
+                <h2 id="hl-run-overlay-title">The Hearth Went Out</h2>
+                <p>{diagnosis?.sentence}</p>
+              </header>
+            )}
+            <div className="hl-ending-stats">
+              <span>{snapshot.endlessMode ? 'Endless Night' : isVictory ? 'Victory on Day' : 'Night'} {snapshot.day}</span>
+              {isVictory && <span><HearthIcon size={18} /> {snapshot.hearthHp}/{snapshot.hearthMaxHp} Hearth HP</span>}
+              {isVictory && <span><BerryIcon size={18} /> {snapshot.berries} berries</span>}
+              {!isVictory && nightDamage !== undefined && <span>{nightDamage} Hearth damage that night</span>}
+              {snapshot.landmarks.length > 0 && <span>{litCount}/{snapshot.landmarks.length} landmarks lit</span>}
+            </div>
+            {snapshot.endlessMode && campaign && <p className="hl-campaign-result">Campaign won · {victoryResult[campaign]}</p>}
+            {diagnosis && <p className="hl-gameover-tip">{diagnosis.tip}</p>}
+            <div className="hl-run-actions">
+              {isVictory ? viewButton : (
                 <button
                   type="button"
-                  onClick={onContinueEndless}
-                  className="storybook-btn hl-journal-btn hl-overlay-btn"
-                  style={{
-                    padding: '9px 24px',
-                    fontSize: 13.5,
-                    letterSpacing: '0.03em',
-                  }}
+                  data-primary-action="true"
+                  onClick={onReplay}
+                  className="storybook-btn storybook-btn--bell hl-overlay-btn hl-modal-cta"
                 >
-                  Continue Endless
+                  Retry same map
                 </button>
               )}
             </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  /* ==================== GAME OVER OVERLAY ==================== */
-  return (
-    <div
-      ref={dialogRef}
-      role="dialog"
-      aria-modal="true"
-      aria-label="Game Over — The Hearth Flickered Out"
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 40,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        overflowY: 'auto',
-        overscrollBehavior: 'contain',
-        WebkitOverflowScrolling: 'touch',
-        padding:
-          'max(18px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left))',
-        background: 'radial-gradient(ellipse at center, rgba(42, 36, 56, 0.42) 0%, rgba(22, 18, 32, 0.58) 100%)',
-      }}
-    >
-      <div
-        className="parchment-panel hl-journal-card"
-        style={{
-          width: 'min(450px, 94vw)',
-          padding: 6,
-        }}
-      >
-        <div
-          style={{
-            padding: '22px 24px 20px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 13,
-            alignItems: 'center',
-            textAlign: 'center',
-          }}
-        >
-          <div style={{ opacity: 0.55, filter: 'grayscale(0.55)' }}>
-            <HearthIcon size={36} />
-          </div>
-
-          <h2
-            style={{
-              fontFamily: 'var(--font-display)',
-              fontSize: 22,
-              fontWeight: 700,
-              letterSpacing: '0.02em',
-              color: '#26263D',
-              margin: 0,
-            }}
-          >
-            The Hearth Flickered Out
-          </h2>
-          <span className="hl-page-flourish" aria-hidden="true" />
-
-          <div style={{ width: '100%', textAlign: 'left' }}>
-            <div className="hl-ledger-row">
-              <span>Day Reached</span>
-              <strong>{snapshot.day} / {snapshot.maxDays}</strong>
+            <div className="hl-replay-options">
+              {!isVictory && viewButton}
+              {isVictory && <button type="button" className="storybook-btn hl-replay-option" onClick={onReplay}>Replay same map</button>}
+              {onChooseTeam ? (
+                <button type="button" className="storybook-btn hl-replay-option" onClick={onChooseTeam}>Choose team</button>
+              ) : (
+                <button type="button" className="storybook-btn hl-replay-option" onClick={onRestart}>New map</button>
+              )}
+              <button type="button" className="storybook-btn hl-replay-option" onClick={onReturnToTitle}>Title</button>
             </div>
-            <div className="hl-ledger-row">
-              <span>Landmarks Lit</span>
-              <strong>{litLandmarksCount} / {snapshot.landmarks.length}</strong>
-            </div>
-            {bestStats && (
-              <div className="hl-ledger-row">
-                <span>Best Day Reached</span>
-                <strong>Day {bestStats.bestDay}{bestStats.wins > 0 ? ` (${bestStats.wins} win${bestStats.wins === 1 ? '' : 's'})` : ''}</strong>
+            {allowExtra && (
+              <div className="hl-extra-retry">
+                <button type="button" className="storybook-btn hl-replay-option" onClick={onCompareOpening}>
+                  Retry with extra berries
+                </button>
+                <small>Start with {extraBerries} berries. Counts toward your regular records.</small>
               </div>
             )}
-          </div>
-
-          {snapshot.mapArchetype && (
-            <div className="hl-run-meta">
-              {MAP_ARCHETYPE_LABELS[snapshot.mapArchetype]}
-              {snapshot.seed !== undefined ? ` · Seed #${snapshot.seed}` : ''}
-            </div>
-          )}
-
-          <p className="hl-gameover-tip">
-            Put Badgers on bridges with Shield Wall, and dash Hares to relight lanterns that went out.
-          </p>
-
-          <button
-            type="button"
-            autoFocus
-            data-primary-action="true"
-            onClick={onRestart}
-            className="storybook-btn storybook-btn--bell hl-overlay-btn hl-modal-cta"
-            style={{ marginTop: 6 }}
-          >
-            Try Again
-          </button>
-        </div>
+            {isVictory && onContinueEndless && (
+              <div className="hl-extra-retry">
+                <button type="button" className="storybook-btn hl-replay-option" onClick={onContinueEndless}>
+                  Continue in Endless
+                </button>
+                <small>Keep building in this village and face waves until the Hearth falls.</small>
+              </div>
+            )}
+            {isDailyRun ? <DailyResult snapshot={snapshot} dailyDate={dailyDate} dailyBest={dailyBest} /> : (
+              <>
+                <RunMetadata snapshot={snapshot} />
+                {!isVictory && bestStats && bestStats.bestDay > 1 && !snapshot.endlessMode && (
+                  <p className="hl-run-meta">Best day reached · Day {bestStats.bestDay}</p>
+                )}
+              </>
+            )}
+          </>
+        )}
       </div>
     </div>
   );
-};
+}

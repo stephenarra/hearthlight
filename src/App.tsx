@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import './planning.css';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AudioEngine } from './game/audio';
-import { getDailySeed } from './game/constants';
+import { PlanningHistory } from './game/planning';
+import { dailyRecord, readMix, readRun, todayUTC, writeMix, writeRun } from './runStorage';
+import { RELOCATION_COST, getAlternateOpeningBerries, getDailySeed } from './game/constants';
 import { GameSim } from './game/sim';
-import type { BoonId, CharterId, EnemyKind, GamePhase, HudSnapshot, PactId, SeasonTheme, SquadSpecies } from './game/types';
+import type { BoonId, CharterId, EnemyKind, GamePhase, GridPos, HudSnapshot, PactId, SeasonTheme, SpecialCardId, SquadSpecies, SquadUpgrade } from './game/types';
 import { DioramaEngine } from './render/DioramaEngine';
 import { Hud } from './ui/Hud';
 import { JournalModal } from './ui/JournalModal';
@@ -10,6 +13,7 @@ import { type BestStats, Overlays } from './ui/Overlays';
 
 const STORAGE_MUTED_KEY = 'hearthlight_muted_v1';
 const STORAGE_STATS_KEY = 'hearthlight_stats_v1';
+const STORAGE_SHORT_STATS_KEY = 'hearthlight_short_stats_v1';
 const STORAGE_SEASON_KEY = 'hearthlight_season_v1';
 const STORAGE_CHARTER_KEY = 'hearthlight_charter_v1';
 const STORAGE_DISCOVERED_KEY = 'hearthlight_discovered_v1';
@@ -37,13 +41,14 @@ function saveMutedPref(muted: boolean): void {
   }
 }
 
-function loadBestStats(): BestStats {
+function loadBestStats(shortCampaign: boolean): BestStats {
   try {
-    const raw = window.localStorage.getItem(STORAGE_STATS_KEY);
+    const raw = window.localStorage.getItem(shortCampaign ? STORAGE_SHORT_STATS_KEY : STORAGE_STATS_KEY);
     if (!raw) return DEFAULT_STATS;
     const parsed = JSON.parse(raw) as Partial<BestStats>;
     return {
       bestDay: typeof parsed.bestDay === 'number' ? parsed.bestDay : 1,
+      attempts: typeof parsed.attempts === 'number' ? parsed.attempts : 0,
       wins: typeof parsed.wins === 'number' ? parsed.wins : 0,
       bestBerries: typeof parsed.bestBerries === 'number' ? parsed.bestBerries : 0,
       bestHearthHp: typeof parsed.bestHearthHp === 'number' ? parsed.bestHearthHp : 0,
@@ -57,9 +62,9 @@ function loadBestStats(): BestStats {
   }
 }
 
-function saveBestStats(stats: BestStats): void {
+function saveBestStats(stats: BestStats, shortCampaign: boolean): void {
   try {
-    window.localStorage.setItem(STORAGE_STATS_KEY, JSON.stringify(stats));
+    window.localStorage.setItem(shortCampaign ? STORAGE_SHORT_STATS_KEY : STORAGE_STATS_KEY, JSON.stringify(stats));
   } catch {
     // ignore storage errors
   }
@@ -124,7 +129,12 @@ function saveDiscoveredIds(ids: string[]): void {
   }
 }
 
-export function App() {
+export function App({ shortCampaign = false, onOpenShortCampaign, onExitShortCampaign, onOpenTrailcraft }: {
+  shortCampaign?: boolean;
+  onOpenShortCampaign?: () => void;
+  onExitShortCampaign?: () => void;
+  onOpenTrailcraft?: () => void;
+} = {}) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const simRef = useRef<GameSim | null>(null);
   const audioRef = useRef<AudioEngine | null>(null);
@@ -134,37 +144,101 @@ export function App() {
   const journalOpenRef = useRef<boolean>(false);
 
   const [snapshot, setSnapshot] = useState<HudSnapshot | null>(null);
-  const [bestStats, setBestStats] = useState<BestStats>(() => loadBestStats());
+  const [bestStats, setBestStats] = useState<BestStats>(() => loadBestStats(shortCampaign));
   const [liveMessage, setLiveMessage] = useState<string>('');
   const [journalOpen, setJournalOpen] = useState<boolean>(false);
   const [journalEnemy, setJournalEnemy] = useState<EnemyKind | null>(null);
   const [hasTabbed, setHasTabbed] = useState(false);
-  const [isDailyRun, setIsDailyRun] = useState<boolean>(false);
-  const [persistedDiscovered, setPersistedDiscovered] = useState<string[]>(() => loadDiscoveredIds());
+  const [dailyDate, setDailyDate] = useState<string>();
+  const dailyRef = useRef<string>();
+  const isDailyRun = Boolean(dailyDate);
+  const [dailyBest, setDailyBest] = useState(() => dailyRecord(todayUTC()));
+  const [mix, setMix] = useState(readMix);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const blockedRef = useRef(false);
+  const resumeOnClose = useRef(false);
+  const [history] = useState(() => new PlanningHistory());
+  const [resumeSlots, setResumeSlots] = useState(() => ({ normal: !!readRun(undefined, shortCampaign), daily: !shortCampaign && !!readRun(todayUTC()) }));
+  const [saveWarning, setSaveWarning] = useState(false);
+  const moveRef = useRef<GridPos | null>(null);
+  const [moveHint, setMoveHint] = useState('');
+  const cancelMove = useCallback(() => {
+    moveRef.current = null;
+    setMoveHint('');
+  }, []);
+  const setRunDate = useCallback((date?:string) => {
+    history.reset();
+    cancelMove();
+    dailyRef.current = date;
+    setDailyDate(date);
+    setDailyBest(dailyRecord(date ?? todayUTC()));
+  }, [history, cancelMove]);
+
+  useLayoutEffect(() => {
+    const blocked = journalOpen || menuOpen;
+    const sim = simRef.current;
+    journalOpenRef.current = journalOpen;
+    blockedRef.current = blocked;
+    engineRef.current?.setInteractionBlocked(blocked);
+    if (!sim) return;
+    if (blocked && sim.phase === 'NIGHT_PHASE' && !sim.isPaused) {
+      resumeOnClose.current = true;
+      sim.togglePause();
+    } else if (!blocked && resumeOnClose.current) {
+      resumeOnClose.current = false;
+      if (sim.phase === 'NIGHT_PHASE' && sim.isPaused) sim.togglePause();
+    }
+    engineRef.current?.forceSnapshot();
+  }, [journalOpen, menuOpen]);
 
   useEffect(() => {
-    journalOpenRef.current = journalOpen;
-  }, [journalOpen]);
+    audioRef.current?.setVolumes(...mix);
+    writeMix(mix);
+  }, [mix]);
+  const [persistedDiscovered, setPersistedDiscovered] = useState<string[]>(() => loadDiscoveredIds());
 
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
-    const sim = new GameSim();
+    const sim = new GameSim(undefined, 'berry-cards', { shortCampaign });
     const audio = new AudioEngine();
     const initialMuted = loadMutedPref();
     const initialSeason = loadSeasonTheme();
-    const initialCharter = loadCharterPref();
+    const initialCharter = shortCampaign ? 'hearthwardens' : loadCharterPref();
     sim.setMuted(initialMuted);
     sim.setSeasonTheme(initialSeason);
     sim.setCharter(initialCharter);
     audio.setMuted(initialMuted);
+    audio.setVolumes(...readMix());
 
     simRef.current = sim;
     audioRef.current = audio;
 
     const engine = new DioramaEngine(container, sim, {
-      onSnapshot: (snap) => setSnapshot(snap),
+      onSnapshot: (snap) => {
+        const plan = history.observe(sim);
+        if (plan) {
+          const daily = dailyRef.current;
+          const ok = writeRun(plan, daily, shortCampaign);
+          setSaveWarning(!ok);
+          setResumeSlots(prev => ({ ...prev, [daily ? 'daily' : 'normal']: ok }));
+        }
+        if (moveRef.current && (sim.phase !== 'DAY_PHASE' || sim.selectedCardUid || sim.selectedSquadId)) cancelMove();
+        setSnapshot(snap);
+      },
+      onAnnounce: setLiveMessage,
+      onBoardAction: (to) => {
+        if (!moveRef.current || sim.phase !== 'DAY_PHASE') return false;
+        if (sim.moveBuilding(moveRef.current, to)) {
+          cancelMove();
+          setLiveMessage('Building moved');
+          engineRef.current?.forceSnapshot();
+        } else {
+          setMoveHint('Choose a clear, dry spot beside the village.');
+        }
+        return true;
+      },
       onAudioEvent: (ev) => audio.playEvent(ev),
       onPreviewEnemy: (kind) => {
         audio.playUi('click');
@@ -212,6 +286,8 @@ export function App() {
           setJournalOpen(false);
           return;
         }
+        if (blockedRef.current) return;
+        cancelMove();
         sim.handleEscape();
         engine.forceSnapshot();
         return;
@@ -224,7 +300,7 @@ export function App() {
         return;
       }
 
-      if (journalOpenRef.current) {
+      if (blockedRef.current) {
         // Do not let Space/Enter or gameplay shortcuts fire while Journal is open
         return;
       }
@@ -295,7 +371,7 @@ export function App() {
           engine.forceSnapshot();
         } else if (sim.phase === 'VICTORY' || sim.phase === 'GAME_OVER') {
           e.preventDefault();
-          sim.restart();
+          sim.replay();
           engine.forceSnapshot();
         }
       }
@@ -326,6 +402,12 @@ export function App() {
 
     const prevPhase = prevPhaseRef.current;
     if (prevPhase !== snapshot.phase) {
+      if (snapshot.phase === 'VICTORY' || snapshot.phase === 'GAME_OVER') {
+        const date = dailyRef.current;
+        writeRun(null, date, shortCampaign);
+        setResumeSlots(prev => ({ ...prev, [date ? 'daily' : 'normal']: false }));
+        if (date) setDailyBest(dailyRecord(date, snapshot));
+      }
       if (snapshot.phase === 'NIGHT_PHASE') {
         setLiveMessage(`Night wave ${snapshot.day} begins. ${snapshot.enemiesTotal} raiders approaching.`);
       } else if (snapshot.phase === 'DAWN_PHASE') {
@@ -348,6 +430,7 @@ export function App() {
             prevPact === undefined ? pactCount : Math.max(prevPact, pactCount);
           const next: BestStats = {
             bestDay: Math.max(prev.bestDay, snapshot.day),
+            attempts: (prev.attempts ?? 0) + 1,
             wins: prev.wins + 1,
             bestBerries: Math.max(prev.bestBerries, snapshot.berries),
             bestHearthHp: Math.max(prev.bestHearthHp, snapshot.hearthHp),
@@ -356,7 +439,7 @@ export function App() {
               [snapshot.charterId]: nextCharterBest,
             },
           };
-          saveBestStats(next);
+          saveBestStats(next, shortCampaign);
           return next;
         });
       } else if (snapshot.phase === 'GAME_OVER') {
@@ -364,9 +447,10 @@ export function App() {
         setBestStats((prev) => {
           const next: BestStats = {
             ...prev,
+            attempts: (prev.attempts ?? 0) + (snapshot.endlessMode ? 0 : 1),
             bestDay: Math.max(prev.bestDay, snapshot.day),
           };
-          saveBestStats(next);
+          saveBestStats(next, shortCampaign);
           return next;
         });
       }
@@ -380,7 +464,7 @@ export function App() {
       setLiveMessage(`Alert: ${snapshot.snuffedLanternCount} lantern post${snapshot.snuffedLanternCount === 1 ? '' : 's'} went out!`);
     }
     prevSnuffedRef.current = snapshot.snuffedLanternCount;
-  }, [snapshot]);
+  }, [snapshot, shortCampaign]);
 
   // Persist newly discovered Codex entries across runs.
   useEffect(() => {
@@ -424,6 +508,24 @@ export function App() {
     [sync],
   );
 
+  const handlePickSpecial = useCallback((id: SpecialCardId) => {
+    audioRef.current?.playUi('click');
+    simRef.current?.pickSpecialCard(id);
+    sync();
+  }, [sync]);
+
+  const handlePickDraft = useCallback((index: number) => {
+    audioRef.current?.playUi('click');
+    simRef.current?.pickDraftOption(index);
+    sync();
+  }, [sync]);
+
+  const handleSkipDraft = useCallback(() => {
+    audioRef.current?.playUi('click');
+    simRef.current?.skipDraft();
+    sync();
+  }, [sync]);
+
   const handleContinueEndless = useCallback(() => {
     audioRef.current?.unlock();
     audioRef.current?.playUi('click');
@@ -445,10 +547,10 @@ export function App() {
     (charterId: CharterId) => {
       audioRef.current?.playUi('click');
       simRef.current?.setCharter(charterId);
-      saveCharterPref(charterId);
+      if (!shortCampaign) saveCharterPref(charterId);
       sync();
     },
-    [sync],
+    [sync, shortCampaign],
   );
 
   const handleTogglePact = useCallback(
@@ -471,37 +573,88 @@ export function App() {
     setJournalOpen(false);
   }, []);
 
-  const handleStartGame = useCallback(() => {
+  const handleUndo = useCallback(() => {
+    const sim = simRef.current;
+    if (sim && history.undo(sim)) {
+      cancelMove();
+      audioRef.current?.playUi('click');
+      engineRef.current?.refreshWorld();
+      setLiveMessage('Last action undone');
+    }
+  }, [history, cancelMove]);
+
+  const resumeRun = useCallback((date?: string) => {
+    const sim = simRef.current;
+    const plan = readRun(date, shortCampaign);
+    if (!sim || !plan) return;
+    setRunDate(date);
+    audioRef.current?.unlock();
+    sim.restorePlan(plan);
+    engineRef.current?.refreshWorld();
+    setLiveMessage(`Resumed day ${sim.day}`);
+  }, [setRunDate, shortCampaign]);
+
+  const handleStartGame = useCallback((seed?: number) => {
+    if (readRun(undefined, shortCampaign) && !window.confirm('Replace your saved village with a new game?')) return;
     audioRef.current?.unlock();
     audioRef.current?.playUi('click');
-    setIsDailyRun(false);
-    simRef.current?.startGame();
+    setRunDate();
+    simRef.current?.startGame(seed);
     sync();
-  }, [sync]);
+  }, [sync, setRunDate, shortCampaign]);
 
   const handleStartDaily = useCallback(() => {
     audioRef.current?.unlock();
     audioRef.current?.playUi('click');
-    setIsDailyRun(true);
+    const date = todayUTC();
+    if (readRun(date) && !window.confirm('Restart today’s saved Daily Map?')) return;
+    setRunDate(date);
+    simRef.current?.setCharter('hearthwardens');
+    simRef.current?.setPacts([]);
     simRef.current?.startGame(getDailySeed());
     sync();
-  }, [sync]);
+  }, [sync, setRunDate, isDailyRun, history, saveWarning]);
 
   const handleRestart = useCallback(() => {
     audioRef.current?.unlock();
     audioRef.current?.playUi('click');
-    setIsDailyRun(false);
-    simRef.current?.restart();
+    if (isDailyRun && readRun() && !window.confirm('Replace your saved village with a new map?')) return;
+    setRunDate();
+    simRef.current?.startGame((simRef.current.seed + 7919) >>> 0);
     sync();
-  }, [sync]);
+  }, [sync, setRunDate, isDailyRun, history, saveWarning]);
+
+  const handleReplay = useCallback(() => {
+    audioRef.current?.unlock();
+    audioRef.current?.playUi('click');
+    if (['DAY_PHASE','NIGHT_PHASE'].includes(simRef.current?.phase ?? '') &&
+        !window.confirm('Restart this map and replace your progress?')) return;
+    history.reset();
+    simRef.current?.replay();
+    sync();
+  }, [sync, setRunDate, isDailyRun, history, saveWarning]);
+
+  const handleCompareOpening = useCallback(() => {
+    const sim = simRef.current;
+    if (!sim || isDailyRun) return;
+    audioRef.current?.unlock();
+    audioRef.current?.playUi('click');
+    if ((sim.phase === 'DAY_PHASE' || sim.phase === 'NIGHT_PHASE') &&
+        !window.confirm('Restart with a different berry budget and replace your progress?')) return;
+    history.reset();
+    sim.replay(getAlternateOpeningBerries(sim.startingBerries));
+    sync();
+  }, [isDailyRun, sync, history]);
 
   const handleReturnToTitle = useCallback(() => {
     audioRef.current?.unlock();
     audioRef.current?.playUi('click');
-    setIsDailyRun(false);
+    if (saveWarning && !window.confirm('Saving is unavailable. Leave this village and lose progress?')) return;
+    setRunDate();
     simRef.current?.returnToTitle();
+    if (isDailyRun) simRef.current?.setCharter(loadCharterPref());
     sync();
-  }, [sync]);
+  }, [sync, setRunDate, isDailyRun, history, saveWarning]);
 
   const handleContinueFromDawn = useCallback(() => {
     audioRef.current?.unlock();
@@ -557,9 +710,9 @@ export function App() {
   );
 
   const handleUpgradeSquad = useCallback(
-    (squadId: string) => {
+    (squadId: string, upgrade?: SquadUpgrade) => {
       audioRef.current?.playUi('click');
-      simRef.current?.upgradeSquad(squadId);
+      simRef.current?.upgradeSquad(squadId, upgrade);
       sync();
     },
     [sync],
@@ -568,6 +721,29 @@ export function App() {
   const handleRepairAll = useCallback(() => {
     audioRef.current?.playUi('repair');
     simRef.current?.repairAll();
+    sync();
+  }, [sync]);
+
+  const handleUpgradeBuilding = useCallback(
+    (pos: { x: number; y: number }) => {
+      audioRef.current?.playUi('click');
+      simRef.current?.upgradeBuildingAt(pos);
+      sync();
+    },
+    [sync],
+  );
+
+  const handleRepairTile = useCallback(
+    (pos: { x: number; y: number }) => {
+      audioRef.current?.playUi('repair');
+      simRef.current?.repairTileAt(pos);
+      sync();
+    },
+    [sync],
+  );
+
+  const handleClearTileSelection = useCallback(() => {
+    simRef.current?.selectTile(null);
     sync();
   }, [sync]);
 
@@ -763,6 +939,24 @@ export function App() {
           <Hud
             snapshot={snapshot}
             boardRef={containerRef}
+            canUndo={history.canUndo}
+            onUndo={handleUndo}
+            onMenuOpenChange={setMenuOpen}
+            effectsVolume={mix[0]}
+            ambienceVolume={mix[1]}
+            onEffectsVolume={v => setMix(([, ambient]) => [v, ambient])}
+            onAmbienceVolume={v => setMix(([effects]) => [effects, v])}
+            onFocusLane={edge => engineRef.current?.setFocusedLane(edge)}
+            onToggleReserve={id => { simRef.current?.toggleReserve(id); sync(); }}
+            onMoveBuilding={snapshot.selectedTilePos && snapshot.berries >= RELOCATION_COST &&
+              simRef.current?.lastMoveDay !== snapshot.day &&
+              !simRef.current?.grid[snapshot.selectedTilePos.y][snapshot.selectedTilePos.x].isSnuffed
+                ? () => {
+                    moveRef.current = snapshot.selectedTilePos;
+                    simRef.current?.selectTile(null);
+                    setMoveHint(`Move once today for ${RELOCATION_COST} berry. Choose a new spot.`);
+                    sync();
+                  } : undefined}
             isDailyRun={isDailyRun}
             onSelectCard={handleSelectCard}
             onReroll={handleReroll}
@@ -772,29 +966,54 @@ export function App() {
             onTriggerAbility={handleTriggerAbility}
             onUpgradeSquad={handleUpgradeSquad}
             onRepairAll={handleRepairAll}
+            onUpgradeBuilding={handleUpgradeBuilding}
+            onRepairTile={handleRepairTile}
+            onClearTileSelection={handleClearTileSelection}
             onTogglePause={handleTogglePause}
             onSetSpeed={handleSetSpeed}
             onToggleMute={handleToggleMute}
             onResetCamera={handleResetCamera}
             onSetSeasonTheme={handleSetSeasonTheme}
             onOpenJournal={handleOpenJournal}
-            onRestartRun={handleRestart}
+            onRestartRun={handleReplay}
+            onCompareOpening={isDailyRun || shortCampaign ? undefined : handleCompareOpening}
             onReturnToTitle={handleReturnToTitle}
             onDismissHover={handleDismissHover}
           />
           <Overlays
             snapshot={snapshot}
             bestStats={bestStats}
+            isDailyRun={isDailyRun}
+            dailyDate={dailyDate ?? todayUTC()}
+            dailyBest={dailyBest}
+            onResume={resumeSlots.normal ? () => resumeRun() : undefined}
+            onResumeDaily={resumeSlots.daily ? () => resumeRun(todayUTC()) : undefined}
             onStartGame={handleStartGame}
-            onStartDaily={handleStartDaily}
+            onStartDaily={shortCampaign ? undefined : handleStartDaily}
+            onOpenShortCampaign={onOpenShortCampaign}
+            onOpenTrailcraft={onOpenTrailcraft}
+            onExitShortCampaign={onExitShortCampaign}
             onContinueFromDawn={handleContinueFromDawn}
             onRestart={handleRestart}
+            onReplay={handleReplay}
+            onCompareOpening={isDailyRun || shortCampaign ? undefined : handleCompareOpening}
+            onReturnToTitle={handleReturnToTitle}
             onPickBoon={handlePickBoon}
-            onContinueEndless={handleContinueEndless}
+            onPickSpecial={handlePickSpecial}
+            onPickDraft={handlePickDraft}
+            onSkipDraft={handleSkipDraft}
+            onContinueEndless={shortCampaign ? undefined : handleContinueEndless}
             onSelectCharter={handleSelectCharter}
             onTogglePact={handleTogglePact}
           />
+          {moveHint && <div className="planning-notice parchment-panel" role="status">
+            {moveHint} <button className="storybook-btn" onClick={cancelMove}>Cancel</button>
+          </div>}
+          {saveWarning && !moveHint && <div className="planning-notice parchment-panel" role="alert">
+            Unable to save on this device. <button className="storybook-btn" onClick={() => setSaveWarning(false)}>Dismiss</button>
+          </div>}
           <JournalModal
+            snapshot={snapshot}
             isOpen={journalOpen}
             focusEnemy={journalEnemy}
             onClose={handleCloseJournal}

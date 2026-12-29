@@ -6,6 +6,7 @@ import {
 } from './constants';
 import { canPlaceTile } from './pathfinding';
 import { GameSim } from './sim';
+import type { BerryCardOverrides } from './berryCardRules';
 import type {
   BoonId,
   CardTileKind,
@@ -13,6 +14,8 @@ import type {
   GridPos,
   MapArchetype,
   SeasonTheme,
+  SimEvent,
+  SpecialCardId,
   TileCard,
   VictoryPath,
 } from './types';
@@ -83,18 +86,19 @@ function distSq(a: GridPos, b: GridPos): number {
   return dx * dx + dy * dy;
 }
 
-function getValidPositionsForCard(sim: GameSim, card: TileCard): GridPos[] {
+export function getValidPositionsForCard(sim: GameSim, card: TileCard): GridPos[] {
   const positions: GridPos[] = [];
+  const frontier = sim.isFrontierMode();
   for (let y = 0; y < GRID_SIZE; y++) {
     for (let x = 0; x < GRID_SIZE; x++) {
-      const check = canPlaceTile(sim.grid, { x, y }, card.tileId);
+      const check = canPlaceTile(sim.grid, { x, y }, card.tileId, frontier);
       if (check.valid) positions.push({ x, y });
     }
   }
   return positions;
 }
 
-function scoreCardChoice(policy: BotPolicy, tileId: CardTileKind): number {
+export function scoreCardChoice(policy: BotPolicy, tileId: CardTileKind): number {
   if (policy === 'greedy_lantern') {
     const table: Record<CardTileKind, number> = {
       lantern_post: 5,
@@ -128,7 +132,7 @@ function scoreCardChoice(policy: BotPolicy, tileId: CardTileKind): number {
   return 1;
 }
 
-function chooseTilePosition(
+export function chooseTilePosition(
   sim: GameSim,
   policy: BotPolicy,
   card: TileCard,
@@ -158,20 +162,20 @@ function chooseTilePosition(
         }
         score += 20 - minLandmarkDist * 3;
       } else {
-        score += Math.sqrt(distSq(pos, HEARTH_POS));
+        score += Math.sqrt(distSq(pos, sim.hearthPos));
       }
       if (tile.isConnectedToHearth) score += 1.5;
     } else if (card.tileId === 'berry_patch') {
       // Prefer safe lit tiles close to the Hearth.
       score += tile.isConnectedToHearth ? 12 : 0;
-      score += 8 - Math.sqrt(distSq(pos, HEARTH_POS));
+      score += 8 - Math.sqrt(distSq(pos, sim.hearthPos));
     } else if (card.tileId === 'squirrel_belfry') {
       // Prefer lit tiles at mid-range from Hearth.
-      const d = Math.sqrt(distSq(pos, HEARTH_POS));
+      const d = Math.sqrt(distSq(pos, sim.hearthPos));
       score += tile.isConnectedToHearth ? 14 : -4;
       score += 10 - Math.abs(d - 2.8) * 2.5;
     } else {
-      const d = Math.sqrt(distSq(pos, HEARTH_POS));
+      const d = Math.sqrt(distSq(pos, sim.hearthPos));
       score += 6 - Math.abs(d - 3.0);
     }
 
@@ -186,7 +190,7 @@ function chooseTilePosition(
   return best;
 }
 
-function playDayActions(
+export function playDayActions(
   sim: GameSim,
   policy: BotPolicy,
   rng: () => number,
@@ -216,9 +220,10 @@ function playDayActions(
     const target = chooseTilePosition(sim, policy, chosen.card, chosen.valid, rng);
     if (!target) break;
 
+    const wasLantern = sim.grid[target.y][target.x].tileId === 'lantern_post';
     sim.selectCard(chosen.card.uid);
     if (sim.placeCardAt(target)) {
-      cardsPlacedByKind[chosen.card.tileId]++;
+      if (!wasLantern) cardsPlacedByKind[chosen.card.tileId]++;
     } else {
       break;
     }
@@ -246,14 +251,31 @@ export function simulateSingleRun(options: {
   charterId: CharterId;
   seasonTheme: SeasonTheme;
   policy: BotPolicy;
+  dayActions?: typeof playDayActions;
+  configureSim?: (sim: GameSim) => void;
+  dawnActions?: (sim: GameSim) => void;
+  afterNight?: (sim: GameSim) => void;
+  onNightStart?: (sim: GameSim) => void;
+  nightCommand?: (sim: GameSim, step: number) => void;
+  onNightStep?: (sim: GameSim, events: SimEvent[], source: 'manual' | 'auto', elapsed: number) => void;
+  economy?: 'classic' | 'berry-cards';
+  openingBerries?: number;
+  specialCardsEnabled?: boolean;
+  berryCardRules?: BerryCardOverrides;
+  chooseSpecialCard?: (choices: SpecialCardId[], sim: GameSim) => SpecialCardId;
+  onFinish?: (sim: GameSim) => void;
 }): BalanceRunResult {
   const { seed, charterId, seasonTheme, policy } = options;
   const rng = makeRng(seed ^ 0x9e3779b9);
 
-  const sim = new GameSim(seed);
+  const rules = options.specialCardsEnabled === undefined
+    ? options.berryCardRules
+    : { ...options.berryCardRules, specialCardsEnabled: options.specialCardsEnabled };
+  const sim = new GameSim(seed, options.economy ?? 'classic', rules);
   sim.setCharter(charterId);
   sim.setSeasonTheme(seasonTheme);
-  sim.startGame(seed);
+  sim.startGame(seed, options.openingBerries);
+  options.configureSim?.(sim);
   sim.drainEvents();
 
   const cardsPlacedByKind: Record<CardTileKind, number> = {
@@ -276,17 +298,19 @@ export function simulateSingleRun(options: {
     safetyDays++;
 
     if (sim.phase === 'DAY_PHASE') {
-      playDayActions(sim, policy, rng, cardsPlacedByKind);
+      (options.dayActions ?? playDayActions)(sim, policy, rng, cardsPlacedByKind);
       sim.ringDuskBell();
       sim.drainEvents();
     }
 
     if (sim.phase === 'NIGHT_PHASE') {
+      options.onNightStart?.(sim);
       let steps = 0;
       while (sim.phase === 'NIGHT_PHASE' && steps < MAX_NIGHT_STEPS) {
         steps++;
-        // Fire squad abilities periodically when enemies exist.
-        if (steps % 60 === 0 && sim.enemies.length > 0 && policy !== 'random') {
+        if (options.nightCommand) {
+          options.nightCommand(sim, steps);
+        } else if (steps % 60 === 0 && sim.enemies.length > 0 && policy !== 'random') {
           for (const sq of sim.squads) {
             if (!sq.isKnockedOut && sq.abilityCooldownRemaining <= 0) {
               sim.triggerSquadAbility(sq.id);
@@ -294,14 +318,23 @@ export function simulateSingleRun(options: {
             }
           }
         }
+        if (options.onNightStep) {
+          const commandEvents = sim.drainEvents();
+          if (commandEvents.length) options.onNightStep(sim, commandEvents, 'manual', 0);
+        }
+        const nightElapsed = sim.nightElapsed;
         sim.step(0.05);
-        if (steps % 20 === 0) sim.drainEvents();
+        if (options.onNightStep) {
+          options.onNightStep(sim, sim.drainEvents(), 'auto', sim.nightElapsed - nightElapsed);
+        } else if (steps % 20 === 0) sim.drainEvents();
       }
       nightDurationSamples.push(steps * 0.05);
+      options.afterNight?.(sim);
       sim.drainEvents();
     }
 
     if (sim.phase === 'DAWN_PHASE') {
+      options.dawnActions?.(sim);
       dawnBerriesSamples.push(sim.berries);
       if (sim.pendingBoonChoices.length > 0) {
         const pick =
@@ -312,11 +345,34 @@ export function simulateSingleRun(options: {
           boonPicks.push(pick);
         }
       }
+      if (sim.pendingSpecialChoices.length > 0) {
+        const choices = [...sim.pendingSpecialChoices];
+        const selected = options.chooseSpecialCard?.(choices, sim) ?? choices[0];
+        if (!sim.pickSpecialCard(selected)) throw new Error(`Invalid special card choice: ${selected}`);
+      }
+      if (sim.pendingDraftChoices.length > 0) {
+        const choices = [...sim.pendingDraftChoices];
+        let pickIdx = 0;
+        if (policy === 'random') {
+          pickIdx = Math.floor(rng() * choices.length);
+        } else {
+          const structIds = choices.flatMap(opt => opt.kind === 'structure' ? [opt.id] : []);
+          const preferredStruct = structIds.length > 0 && options.chooseSpecialCard
+            ? options.chooseSpecialCard(structIds, sim)
+            : undefined;
+          const idx = preferredStruct
+            ? choices.findIndex(opt => opt.kind === 'structure' && opt.id === preferredStruct)
+            : -1;
+          pickIdx = idx >= 0 ? idx : Math.floor(rng() * choices.length);
+        }
+        if (!sim.pickDraftOption(pickIdx)) sim.skipDraft();
+      }
       sim.continueFromDawn();
       sim.drainEvents();
     }
   }
 
+  options.onFinish?.(sim);
   return {
     seed,
     charterId,

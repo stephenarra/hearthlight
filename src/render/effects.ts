@@ -16,8 +16,9 @@ import {
   gridDist,
   gridToWorld,
   isInBounds,
+  worldToGrid,
 } from '../game/constants';
-import { previewPlacementLinks } from '../game/network';
+import { findHearthPos, previewPlacementLinks } from '../game/network';
 import type {
   CardTileKind,
   GridPos,
@@ -39,6 +40,8 @@ interface TetherVisual {
   id: string;
   group: THREE.Group;
   ropeMesh: THREE.Mesh;
+  prismGlowMesh?: THREE.Mesh;
+  isPrism: boolean;
   totalIndices: number;
   bulbGeo: THREE.BufferGeometry;
   bulbs: THREE.Mesh[];
@@ -76,6 +79,7 @@ interface RingEffect {
   life: number;
   startScale: number;
   endScale: number;
+  opacity?: number;
 }
 
 interface FloatingTextItem {
@@ -135,10 +139,123 @@ interface DuskBirdItem {
   phase: number;
 }
 
-interface StingBeamItem {
-  line: THREE.Line;
+interface StingFlight {
+  kind: 'bee' | 'briar' | 'ember' | 'thorn';
+  bee: THREE.Group;
+  wings: THREE.Mesh[];
+  from: THREE.Vector3;
+  to: THREE.Vector3;
   age: number;
   life: number;
+  bend: number;
+  arcHeight: number;
+}
+
+function createRingSanctumTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+  const grad = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
+  grad.addColorStop(0.0, 'rgba(255, 226, 132, 0.44)');
+  grad.addColorStop(0.68, 'rgba(244, 194, 78, 0.28)');
+  grad.addColorStop(0.9, 'rgba(232, 168, 52, 0.36)');
+  grad.addColorStop(1.0, 'rgba(232, 168, 52, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+  ctx.strokeStyle = 'rgba(255, 236, 170, 0.62)';
+  ctx.lineWidth = 3.5;
+  ctx.setLineDash([12, 8]);
+  ctx.beginPath();
+  ctx.arc(64, 64, 52, 0, Math.PI * 2);
+  ctx.stroke();
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+function createRichSoilTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+  const grad = ctx.createRadialGradient(64, 64, 6, 64, 64, 58);
+  grad.addColorStop(0.0, 'rgba(220, 206, 124, 0.28)');
+  grad.addColorStop(0.55, 'rgba(130, 176, 98, 0.26)');
+  grad.addColorStop(0.86, 'rgba(196, 176, 86, 0.34)');
+  grad.addColorStop(1.0, 'rgba(130, 176, 98, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+
+  // Subtle dashed outer golden-emerald ring
+  ctx.strokeStyle = 'rgba(218, 198, 102, 0.72)';
+  ctx.lineWidth = 3;
+  ctx.setLineDash([9, 7]);
+  ctx.beginPath();
+  ctx.arc(64, 64, 46, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Three tiny painted leaf sprouts at corners for clear silhouette in unlit ink
+  ctx.fillStyle = 'rgba(118, 166, 92, 0.88)';
+  ctx.strokeStyle = 'rgba(58, 52, 34, 0.55)';
+  ctx.lineWidth = 1.6;
+  const leaves = [
+    { x: 64, y: 20, rot: 0 },
+    { x: 26, y: 86, rot: -2.1 },
+    { x: 102, y: 86, rot: 2.1 },
+  ];
+  for (const leaf of leaves) {
+    ctx.save();
+    ctx.translate(leaf.x, leaf.y);
+    ctx.rotate(leaf.rot);
+    ctx.beginPath();
+    ctx.moveTo(0, -8);
+    ctx.quadraticCurveTo(7, -1, 0, 8);
+    ctx.quadraticCurveTo(-7, -1, 0, -8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+function createDarkStrongholdTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+  const grad = ctx.createRadialGradient(64, 64, 24, 64, 64, 62);
+  grad.addColorStop(0.0, 'rgba(72, 46, 108, 0.0)');
+  grad.addColorStop(0.58, 'rgba(84, 52, 128, 0.14)');
+  grad.addColorStop(0.78, 'rgba(98, 58, 148, 0.52)');
+  grad.addColorStop(0.92, 'rgba(52, 32, 82, 0.32)');
+  grad.addColorStop(1.0, 'rgba(52, 32, 82, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+
+  // Hand-inked outer violet ring
+  ctx.strokeStyle = 'rgba(138, 92, 194, 0.85)';
+  ctx.lineWidth = 3.5;
+  ctx.beginPath();
+  ctx.arc(64, 64, 49, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Subtle dashed inner shadow ring
+  ctx.strokeStyle = 'rgba(64, 38, 102, 0.72)';
+  ctx.lineWidth = 2.5;
+  ctx.setLineDash([8, 6]);
+  ctx.beginPath();
+  ctx.arc(64, 64, 40, 0, Math.PI * 2);
+  ctx.stroke();
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
 }
 
 const MAX_FIREFLIES = 28;
@@ -147,6 +264,47 @@ const MAX_SMOKE = 18;
 const MAX_EMBERS = 18;
 const MAX_SPARKS = 64;
 const ACORN_TRAIL_BEADS = 6;
+const PLACEMENT_MARKS = [
+  { powered: false, useful: false },
+  { powered: true, useful: false },
+  { powered: false, useful: true },
+  { powered: true, useful: true },
+];
+
+function createPlacementMarkTexture(powered: boolean, useful: boolean): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 96;
+  canvas.height = 96;
+  const ctx = canvas.getContext('2d')!;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  const ink = (path: Path2D, highlight: string) => {
+    ctx.strokeStyle = '#514437';
+    ctx.lineWidth = 7;
+    ctx.stroke(path);
+    ctx.strokeStyle = highlight;
+    ctx.lineWidth = 3.5;
+    ctx.stroke(path);
+  };
+  ink(new Path2D('M 9 26 L 9 9 L 26 9 M 70 9 L 87 9 L 87 26 M 87 70 L 87 87 L 70 87 M 26 87 L 9 87 L 9 70'), '#FFF3D9');
+
+  if (powered) {
+    const x = useful ? 33 : 48;
+    const lantern = new Path2D(`M ${x - 9} 43 L ${x} 35 L ${x + 9} 43 L ${x + 7} 59 L ${x - 7} 59 Z`);
+    ctx.fillStyle = '#B57735';
+    ctx.fill(lantern);
+    ink(lantern, '#FFE5A3');
+  }
+  if (useful) {
+    const x = powered ? 60 : 49;
+    ink(new Path2D(`M ${x - 9} 48 L ${x - 3} 55 L ${x + 10} 40`), '#C9EFE9');
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
 const INK_SPLATTER_PALETTE = ['#261E30', '#261E30', '#4D3661', '#4D3661', '#F8F2E7'];
 
 function createWatercolorBloomTexture(): THREE.CanvasTexture {
@@ -896,6 +1054,71 @@ function buildPathRibbonGeometry(
   return geo;
 }
 
+function getTileTopY(grid: TileNode[][], x: number, y: number): number {
+  const tile = grid[y]?.[x];
+  if (!tile) return 0.12;
+  if (tile.terrain === 'creek') return tile.tileId === 'bridge' ? 0.245 : 0.03;
+  const base = Math.max(0.08, tile.elevation || 0.12);
+  return tile.tileId === 'cobble_path' ? base + 0.042 : base;
+}
+
+/** A feathered dirt wash along each stretch of dry ground, broken at the bridge deck. */
+export function buildGateTrail(grid: TileNode[][], roadPath: GridPos[]): THREE.Group {
+  const trail = new THREE.Group();
+  const runs: THREE.Vector3[][] = [];
+  let run: THREE.Vector3[] = [];
+  for (let i = 0; i < roadPath.length; i++) {
+    const p = roadPath[i];
+    const tile = grid[p.y]?.[p.x];
+    if (!tile || tile.terrain === 'creek' || tile.tileId === 'bridge' || tile.tileId === 'hearth') {
+      if (run.length) runs.push(run);
+      run = [];
+      continue;
+    }
+    const w = gridToWorld(p.x, p.y);
+    const point = new THREE.Vector3(w.x, getTileTopY(grid, p.x, p.y) + 0.024, w.z);
+    const approach = (neighbor: GridPos, reach: number) => {
+      const other = gridToWorld(neighbor.x, neighbor.y);
+      return point.clone().lerp(new THREE.Vector3(other.x, point.y, other.z), reach);
+    };
+    if (!run.length && i > 0) run.push(approach(roadPath[i - 1], 0.36));
+    run.push(point);
+    const next = roadPath[i + 1];
+    const nextTile = next && grid[next.y]?.[next.x];
+    if (nextTile && (nextTile.terrain === 'creek' || nextTile.tileId === 'bridge' || nextTile.tileId === 'hearth')) {
+      run.push(approach(next, 0.39));
+    }
+  }
+  if (run.length) runs.push(run);
+  const stretches = runs.filter((points) => points.length >= 2);
+  if (!stretches.length) return trail;
+
+  const tex = createWatercolorWashStripTexture();
+  tex.userData.sharedTexture = false;
+  const mat = new THREE.MeshBasicMaterial({
+    map: tex,
+    color: '#9A765D',
+    transparent: true,
+    opacity: 0.66,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  for (const points of stretches) {
+    const curve = new THREE.CatmullRomCurve3(points);
+    const geo = buildPathRibbonGeometry(curve, 0.47, points.length * 12, points[0].x + points[0].z);
+    const positions = geo.getAttribute('position');
+    for (let i = 0; i < positions.count; i++) {
+      const p = worldToGrid(positions.getX(i), positions.getZ(i));
+      positions.setY(i, getTileTopY(grid, p.x, p.y) + 0.020);
+    }
+    const wash = new THREE.Mesh(geo, mat);
+    wash.renderOrder = 1;
+    wash.raycast = () => {};
+    trail.add(wash);
+  }
+  return trail;
+}
+
 function createSmokeDabTexture(): THREE.CanvasTexture {
   const size = 128;
   const c = document.createElement('canvas');
@@ -955,7 +1178,8 @@ export class EffectsManager {
   private pollenMotes: PollenMote[] = [];
   private berryOrbs: BerryOrbItem[] = [];
   private duskBirds: DuskBirdItem[] = [];
-  private stingBeams: StingBeamItem[] = [];
+  private stingFlights: StingFlight[] = [];
+  private currentGrid: TileNode[][] | null = null;
 
   private wavePlanKey = '';
   private wavePreviewHitBoxes: THREE.Sprite[] = [];
@@ -975,6 +1199,18 @@ export class EffectsManager {
   private acornBodyGeo = new THREE.SphereGeometry(0.068, 7, 6);
   private acornCapGeo = new THREE.CylinderGeometry(0.072, 0.052, 0.04, 7);
   private trailBeadGeo = new THREE.SphereGeometry(0.026, 5, 4);
+  private beeBodyGeo = new THREE.SphereGeometry(0.075, 8, 6);
+  private beeWingGeo = new THREE.SphereGeometry(0.060, 7, 5);
+  private beeGoldMat = new THREE.MeshBasicMaterial({ color: '#DEA746' });
+  private beeInkMat = new THREE.MeshBasicMaterial({ color: '#4A3026' });
+  private beeWingMat = new THREE.MeshBasicMaterial({ color: '#FFEDCB' });
+  private stingDartGeo = new THREE.ConeGeometry(0.038, 0.21, 5).rotateX(Math.PI / 2);
+  private briarDartMat = new THREE.MeshBasicMaterial({ color: '#6E3B7E' });
+  private briarTipMat = new THREE.MeshBasicMaterial({ color: '#C28AD6' });
+  private emberBoltMat = new THREE.MeshBasicMaterial({ color: '#FF7426' });
+  private emberCoreMat = new THREE.MeshBasicMaterial({ color: '#FFE28A' });
+  private thornDartMat = new THREE.MeshBasicMaterial({ color: '#3E6B42' });
+  private thornTipMat = new THREE.MeshBasicMaterial({ color: '#B8424A' });
 
   // Cached watercolor brush textures
   private bloomTex = createWatercolorBloomTexture();
@@ -1006,6 +1242,20 @@ export class EffectsManager {
     opacity: 0.38,
     depthWrite: false,
   });
+  private prismRopeMat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color('#FFB142'),
+    transparent: true,
+    opacity: 0.92,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  private prismGlowMat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color('#FF7A22'),
+    transparent: true,
+    opacity: 0.34,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
   private fireflyMat = new THREE.MeshBasicMaterial({
     color: new THREE.Color('#FFD985'),
     transparent: true,
@@ -1032,13 +1282,48 @@ export class EffectsManager {
   });
 
   // Reusable placement preview objects
+  private ringSanctumGeo = new THREE.PlaneGeometry(1.06, 1.06);
+  private ringSanctumMat = new THREE.MeshBasicMaterial({
+    map: createRingSanctumTexture(),
+    transparent: true,
+    opacity: 0.55,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  private ringSanctumMesh = new THREE.InstancedMesh(this.ringSanctumGeo, this.ringSanctumMat, GRID_SIZE * GRID_SIZE);
+  private ringSanctumDummy = new THREE.Object3D();
+  private richSoilGeo = new THREE.PlaneGeometry(0.96, 0.96);
+  private richSoilMat = new THREE.MeshBasicMaterial({
+    map: createRichSoilTexture(),
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0.78,
+    depthWrite: false,
+  });
+  private richSoilMesh = new THREE.InstancedMesh(this.richSoilGeo, this.richSoilMat, GRID_SIZE * GRID_SIZE);
+  private richSoilDummy = new THREE.Object3D();
+  private richSoilLitColor = new THREE.Color('#fff5cf');
+  private richSoilUnlitColor = new THREE.Color('#8f9c88');
+  private darkStrongholdGeo = new THREE.PlaneGeometry(1.56, 1.56);
+  private darkStrongholdMat = new THREE.MeshBasicMaterial({
+    map: createDarkStrongholdTexture(),
+    transparent: true,
+    opacity: 0.68,
+    depthWrite: false,
+  });
+  private darkStrongholdMesh = new THREE.InstancedMesh(this.darkStrongholdGeo, this.darkStrongholdMat, 16);
+  private darkStrongholdDummy = new THREE.Object3D();
   private validTilesGroup = new THREE.Group();
-  private validTileMat: THREE.MeshBasicMaterial | null = null;
-  private validTileGeo: THREE.PlaneGeometry | null = null;
-  private validBarHGeo: THREE.PlaneGeometry | null = null;
-  private validBarVGeo: THREE.PlaneGeometry | null = null;
-  private validBracketMat: THREE.MeshBasicMaterial | null = null;
-  private validLinkMat: THREE.MeshBasicMaterial | null = null;
+  private validTileGeo = new THREE.PlaneGeometry(0.88, 0.88);
+  private placementMarkMaterials = PLACEMENT_MARKS.map(({ powered, useful }) =>
+    new THREE.MeshBasicMaterial({
+      map: createPlacementMarkTexture(powered, useful),
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false,
+      depthTest: false,
+    })
+  );
   private lastValidKey = '';
   private ghostGroup = new THREE.Group();
   private ghostOutline: THREE.LineSegments;
@@ -1049,6 +1334,9 @@ export class EffectsManager {
   private patrolRangeGroup = new THREE.Group();
   private buildingHoverGroup = new THREE.Group();
   private moveHoverRing: THREE.Mesh;
+  private spellPreviewGroup = new THREE.Group();
+  private spellPreviewFill: THREE.Mesh;
+  private spellPreviewRing: THREE.Mesh;
 
   private lastPreviewKey = '';
   private lastAbilityKey = '';
@@ -1066,6 +1354,30 @@ export class EffectsManager {
       this.ambientLayer,
       this.textLayer
     );
+
+    this.ringSanctumGeo.rotateX(-Math.PI * 0.5);
+    this.ringSanctumMesh.name = 'ring_of_light_sanctum';
+    this.ringSanctumMesh.count = 0;
+    this.ringSanctumMesh.frustumCulled = false;
+    this.ringSanctumMesh.renderOrder = 5;
+    this.ringSanctumMesh.raycast = () => {};
+    this.tetherLayer.add(this.ringSanctumMesh);
+
+    this.richSoilGeo.rotateX(-Math.PI * 0.5);
+    this.richSoilMesh.name = 'rich_soil_marks';
+    this.richSoilMesh.count = 0;
+    this.richSoilMesh.frustumCulled = false;
+    this.richSoilMesh.renderOrder = 3;
+    this.richSoilMesh.raycast = () => {};
+    this.tetherLayer.add(this.richSoilMesh);
+
+    this.darkStrongholdGeo.rotateX(-Math.PI * 0.5);
+    this.darkStrongholdMesh.name = 'dark_stronghold_rings';
+    this.darkStrongholdMesh.count = 0;
+    this.darkStrongholdMesh.frustumCulled = false;
+    this.darkStrongholdMesh.renderOrder = 4;
+    this.darkStrongholdMesh.raycast = () => {};
+    this.tetherLayer.add(this.darkStrongholdMesh);
 
     this.bloomRingGeo.rotateX(-Math.PI * 0.5);
 
@@ -1101,36 +1413,6 @@ export class EffectsManager {
     this.ghostGroup.add(this.ghostOutline, this.ghostFill);
     this.ghostGroup.visible = false;
 
-    this.validTileMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color('#6DB359'),
-      transparent: true,
-      opacity: 0.28,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-      depthTest: false,
-    });
-    this.validTileGeo = new THREE.PlaneGeometry(0.84, 0.84);
-
-    // Bold hand-inked corner-bracket quads (visible at Retina DPI, unlike 1px GL lines)
-    this.validBarHGeo = new THREE.PlaneGeometry(0.22, 0.065);
-    this.validBarVGeo = new THREE.PlaneGeometry(0.065, 0.22);
-    this.validBracketMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color('#3C7A33'),
-      transparent: true,
-      opacity: 0.92,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-      depthTest: false,
-    });
-    this.validLinkMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color('#E89A24'),
-      transparent: true,
-      opacity: 0.98,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-      depthTest: false,
-    });
-
     this.validTilesGroup.visible = false;
     this.previewLayer.add(this.validTilesGroup);
 
@@ -1153,6 +1435,39 @@ export class EffectsManager {
     this.moveHoverRing.userData.sharedTexture = true;
     this.moveHoverRing.raycast = () => {};
 
+    // Reusable Night Spell target circle reticle
+    const spellFillMat = new THREE.MeshBasicMaterial({
+      map: this.bloomTex,
+      color: new THREE.Color('#F0B64B'),
+      transparent: true,
+      opacity: 0.24,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    spellFillMat.userData.sharedTexture = true;
+    this.spellPreviewFill = new THREE.Mesh(new THREE.CircleGeometry(1.0, 40), spellFillMat);
+    this.spellPreviewFill.rotation.x = -Math.PI * 0.5;
+    this.spellPreviewFill.position.y = 0.0;
+    this.spellPreviewFill.renderOrder = 16;
+    this.spellPreviewFill.userData.sharedTexture = true;
+    this.spellPreviewFill.raycast = () => {};
+
+    const spellRingMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color('#F0B64B'),
+      transparent: true,
+      opacity: 0.88,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.spellPreviewRing = new THREE.Mesh(new THREE.RingGeometry(0.93, 1.0, 48), spellRingMat);
+    this.spellPreviewRing.rotation.x = -Math.PI * 0.5;
+    this.spellPreviewRing.position.y = 0.008;
+    this.spellPreviewRing.renderOrder = 17;
+    this.spellPreviewRing.raycast = () => {};
+
+    this.spellPreviewGroup.add(this.spellPreviewFill, this.spellPreviewRing);
+    this.spellPreviewGroup.visible = false;
+
     this.previewLayer.add(
       this.ghostGroup,
       this.placementRangeGroup,
@@ -1160,7 +1475,8 @@ export class EffectsManager {
       this.abilityArcGroup,
       this.patrolRangeGroup,
       this.buildingHoverGroup,
-      this.moveHoverRing
+      this.moveHoverRing,
+      this.spellPreviewGroup
     );
 
     // Build per-bead fading cream trail materials for acorn arcs
@@ -1218,13 +1534,7 @@ export class EffectsManager {
   }
 
   private getTileTopY(grid: TileNode[][], gx: number, gy: number): number {
-    if (!isInBounds(gx, gy)) return 0.12;
-    const t = grid[gy][gx];
-    if (t.terrain === 'creek') {
-      return t.tileId === 'bridge' ? 0.245 : 0.03;
-    }
-    const base = Math.max(0.08, t.elevation || 0.12);
-    return t.tileId === 'cobble_path' ? base + 0.042 : base;
+    return getTileTopY(grid, gx, gy);
   }
 
   private getAnchorWorld(grid: TileNode[][], pos: GridPos): THREE.Vector3 {
@@ -1259,13 +1569,20 @@ export class EffectsManager {
   // ---------------------------------------------------------------------------
 
   public updateTethers(tethers: TetherEdge[], grid: TileNode[][], simTime: number, nightFactor: number): void {
+    this.currentGrid = grid;
     const activeIds = new Set<string>();
+    const prismFlicker = 0.88 + Math.sin(simTime * 8.5) * 0.08 + Math.sin(simTime * 14.3) * 0.04;
+    this.prismRopeMat.opacity = Math.min(1, prismFlicker * (0.86 + nightFactor * 0.14));
+    this.prismGlowMat.opacity = (0.26 + nightFactor * 0.24) * prismFlicker;
 
     for (const edge of tethers) {
       activeIds.add(edge.id);
+      const isPrism =
+        grid[edge.from.y]?.[edge.from.x]?.specialCardId === 'prism_post' ||
+        grid[edge.to.y]?.[edge.to.x]?.specialCardId === 'prism_post';
       let vis = this.tethers.get(edge.id);
 
-      if (vis?.brokenBuilt && edge.snappedAt === null) {
+      if (vis && ((vis.brokenBuilt && edge.snappedAt === null) || (vis.isPrism !== isPrism && edge.snappedAt === null))) {
         this.disposeTetherVisual(vis);
         vis = undefined;
       }
@@ -1274,7 +1591,7 @@ export class EffectsManager {
         const toW = this.getTetherAnchorWorld(grid, edge.to);
         const atHearth = grid[edge.from.y][edge.from.x].tileId === 'hearth' ||
           grid[edge.to.y][edge.to.x].tileId === 'hearth';
-        vis = this.createTetherVisual(edge, fromW, toW, atHearth);
+        vis = this.createTetherVisual(edge, fromW, toW, atHearth, isPrism);
         this.tethers.set(edge.id, vis);
         this.tetherLayer.add(vis.group);
       }
@@ -1304,24 +1621,34 @@ export class EffectsManager {
         const age = Math.max(0, simTime - edge.createdAt);
         const t = Math.min(1, age / 0.45);
         const ease = 1 - Math.pow(1 - t, 3);
+        const drawCount = Math.max(6, Math.floor(ease * vis.totalIndices));
         vis.group.visible = true;
-        vis.ropeMesh.geometry.setDrawRange(0, Math.max(6, Math.floor(ease * vis.totalIndices)));
+        vis.ropeMesh.geometry.setDrawRange(0, drawCount);
+        if (vis.prismGlowMesh) {
+          vis.prismGlowMesh.visible = edge.isLit;
+          vis.prismGlowMesh.geometry.setDrawRange(0, drawCount);
+        }
 
         const glowColor = edge.isLit
-          ? nightFactor > 0.3
-            ? '#FFB85C'
-            : '#FFE39C'
+          ? vis.isPrism
+            ? nightFactor > 0.3
+              ? '#FF9E2C'
+              : '#FFD25A'
+            : nightFactor > 0.3
+              ? '#FFB85C'
+              : '#FFE39C'
           : '#7B746B';
         vis.bulbMat.color.set(glowColor);
-        vis.bulbMat.opacity = edge.isLit ? (vis.atHearth ? 0.74 : 0.95) : 0.45;
+        vis.bulbMat.opacity = edge.isLit ? (vis.atHearth && !vis.isPrism ? 0.74 : 0.96) : 0.45;
 
-        const bulbScale = vis.atHearth ? 0.76 : 1;
-        const haloStrength = edge.isLit ? (0.14 + nightFactor * 0.44) * (vis.atHearth ? 0.5 : 1) : 0;
+        const bulbScale = vis.isPrism ? 1.16 : vis.atHearth ? 0.76 : 1;
+        const baseHalo = edge.isLit ? (0.14 + nightFactor * 0.44) * (vis.atHearth ? 0.5 : 1) : 0;
+        const haloStrength = vis.isPrism && edge.isLit ? Math.min(1, Math.max(0.32, baseHalo * 1.48)) : baseHalo;
         for (let i = 0; i < vis.bulbs.length; i++) {
           const bulbStart = i * 0.08;
           const bt = Math.max(0, Math.min(1, (t - bulbStart) / 0.35));
           const pop = bt < 0.7 ? (bt / 0.7) * 1.2 : 1.2 - ((bt - 0.7) / 0.3) * 0.2;
-          const pulse = edge.isLit ? 1 + Math.sin(simTime * 3.8 + i * 1.1) * 0.08 : 0.85;
+          const pulse = edge.isLit ? 1 + Math.sin(simTime * (vis.isPrism ? 6.2 : 3.8) + i * 1.1) * (vis.isPrism ? 0.12 : 0.08) : 0.85;
           vis.bulbs[i].scale.setScalar(Math.max(0.01, pop * pulse * bulbScale));
 
           const halo = vis.bulbHalos[i];
@@ -1329,7 +1656,7 @@ export class EffectsManager {
             halo.visible = haloStrength > 0.02 && bt > 0.25;
             if (halo.visible) {
               (halo.material as THREE.SpriteMaterial).opacity = haloStrength * Math.min(1, bt * 1.4);
-              const hScale = (0.34 + nightFactor * 0.18) * pulse * Math.min(1, bt * 1.2) * bulbScale;
+              const hScale = (0.34 + nightFactor * 0.18) * (vis.isPrism ? 1.26 : 1) * pulse * Math.min(1, bt * 1.2) * bulbScale;
               halo.scale.set(hScale, hScale, 1);
             }
           }
@@ -1344,6 +1671,91 @@ export class EffectsManager {
         this.tethers.delete(id);
       }
     }
+
+    // Paint subtle warm golden sanctum wash across tiles enclosed by closed lantern loops.
+    let ringCount = 0;
+    for (let gy = 0; gy < GRID_SIZE; gy++) {
+      for (let gx = 0; gx < GRID_SIZE; gx++) {
+        if (!grid[gy]?.[gx]?.isInLightLoop) continue;
+        const w = gridToWorld(gx, gy);
+        const y = this.getTileTopY(grid, gx, gy) + 0.024;
+        this.ringSanctumDummy.position.set(w.x, y, w.z);
+        const pulse = 1 + Math.sin(simTime * 2.1 + gx * 0.7 + gy * 0.5) * 0.035;
+        this.ringSanctumDummy.scale.set(pulse, 1, pulse);
+        this.ringSanctumDummy.rotation.set(0, 0, 0);
+        this.ringSanctumDummy.updateMatrix();
+        this.ringSanctumMesh.setMatrixAt(ringCount++, this.ringSanctumDummy.matrix);
+      }
+    }
+    this.ringSanctumMesh.count = ringCount;
+    this.ringSanctumMesh.visible = ringCount > 0;
+    if (ringCount > 0) {
+      this.ringSanctumMat.opacity = 0.68 + nightFactor * 0.14;
+      this.ringSanctumMesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+
+  public updateRichSoil(grid: TileNode[][], time: number): void {
+    let count = 0;
+    for (let gy = 0; gy < GRID_SIZE; gy++) {
+      for (let gx = 0; gx < GRID_SIZE; gx++) {
+        const tile = grid[gy]?.[gx];
+        if (!tile?.isRichSoil) continue;
+        const w = gridToWorld(gx, gy);
+        const y = this.getTileTopY(grid, gx, gy) + 0.022;
+        const pulse = 1 + Math.sin(time * 1.4 + gx * 0.9 + gy * 0.6) * 0.025;
+        this.richSoilDummy.position.set(w.x, y, w.z);
+        this.richSoilDummy.scale.set(pulse, 1, pulse);
+        this.richSoilDummy.rotation.set(0, 0, 0);
+        this.richSoilDummy.updateMatrix();
+        this.richSoilMesh.setMatrixAt(count, this.richSoilDummy.matrix);
+        this.richSoilMesh.setColorAt(
+          count,
+          tile.isConnectedToHearth ? this.richSoilLitColor : this.richSoilUnlitColor
+        );
+        count++;
+      }
+    }
+    this.richSoilMesh.count = count;
+    this.richSoilMesh.visible = count > 0;
+    if (count > 0) {
+      this.richSoilMesh.instanceMatrix.needsUpdate = true;
+      if (this.richSoilMesh.instanceColor) {
+        this.richSoilMesh.instanceColor.needsUpdate = true;
+      }
+    }
+  }
+
+  public updateDarkStrongholds(
+    landmarks: LandmarkNode[],
+    grid: TileNode[][],
+    time: number,
+    enabled = true
+  ): void {
+    if (!enabled) {
+      this.darkStrongholdMesh.count = 0;
+      this.darkStrongholdMesh.visible = false;
+      return;
+    }
+    let count = 0;
+    for (let i = 0; i < landmarks.length && count < 16; i++) {
+      const lm = landmarks[i];
+      if (lm.isLit) continue;
+      const w = gridToWorld(lm.gridPos.x, lm.gridPos.y);
+      const y = this.getTileTopY(grid, lm.gridPos.x, lm.gridPos.y) + 0.026;
+      const pulse = 1 + Math.sin(time * 2.2 + i * 1.7) * 0.06;
+      this.darkStrongholdDummy.position.set(w.x, y, w.z);
+      this.darkStrongholdDummy.scale.set(pulse, 1, pulse);
+      this.darkStrongholdDummy.rotation.set(0, time * 0.14 + i, 0);
+      this.darkStrongholdDummy.updateMatrix();
+      this.darkStrongholdMesh.setMatrixAt(count++, this.darkStrongholdDummy.matrix);
+    }
+    this.darkStrongholdMesh.count = count;
+    this.darkStrongholdMesh.visible = count > 0;
+    if (count > 0) {
+      this.darkStrongholdMat.opacity = 0.56 + Math.sin(time * 2.2) * 0.16;
+      this.darkStrongholdMesh.instanceMatrix.needsUpdate = true;
+    }
   }
 
   private disposeTetherVisual(vis: TetherVisual): void {
@@ -1357,19 +1769,30 @@ export class EffectsManager {
     edge: TetherEdge,
     fromW: THREE.Vector3,
     toW: THREE.Vector3,
-    atHearth: boolean
+    atHearth: boolean,
+    isPrism = false
   ): TetherVisual {
     const group = new THREE.Group();
     const curve = this.makeTetherCurve(fromW, toW);
-    const ropeGeo = new THREE.TubeGeometry(curve, 18, 0.0085, 5, false);
+    const ropeGeo = new THREE.TubeGeometry(curve, 18, isPrism ? 0.016 : 0.0085, isPrism ? 6 : 5, false);
     const totalIndices = ropeGeo.index ? ropeGeo.index.count : ropeGeo.attributes.position.count;
-    const ropeMesh = new THREE.Mesh(ropeGeo, this.ropeMat);
+    const ropeMesh = new THREE.Mesh(ropeGeo, isPrism ? this.prismRopeMat : this.ropeMat);
     ropeMesh.raycast = () => {};
     ropeMesh.userData.sharedMaterial = true;
     group.add(ropeMesh);
 
+    let prismGlowMesh: THREE.Mesh | undefined;
+    if (isPrism) {
+      const glowGeo = new THREE.TubeGeometry(curve, 18, 0.036, 6, false);
+      prismGlowMesh = new THREE.Mesh(glowGeo, this.prismGlowMat);
+      prismGlowMesh.raycast = () => {};
+      prismGlowMesh.userData.sharedMaterial = true;
+      prismGlowMesh.renderOrder = 13;
+      group.add(prismGlowMesh);
+    }
+
     const bulbMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color('#FFE39C'),
+      color: new THREE.Color(isPrism ? '#FFD25A' : '#FFE39C'),
       transparent: true,
       opacity: 0.95,
     });
@@ -1388,16 +1811,16 @@ export class EffectsManager {
 
       const haloMat = new THREE.SpriteMaterial({
         map: getGlowHaloTexture(),
-        color: new THREE.Color('#FFB85C'),
+        color: new THREE.Color(isPrism ? '#FF8A24' : '#FFB85C'),
         transparent: true,
-        opacity: 0.32,
+        opacity: isPrism ? 0.48 : 0.32,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });
       haloMat.userData.sharedTexture = true;
       const halo = new THREE.Sprite(haloMat);
       halo.position.set(p.x, p.y - 0.032, p.z);
-      halo.scale.set(0.36, 0.36, 1);
+      halo.scale.set(isPrism ? 0.46 : 0.36, isPrism ? 0.46 : 0.36, 1);
       halo.renderOrder = 14;
       halo.userData.sharedTexture = true;
       halo.raycast = () => {};
@@ -1409,6 +1832,8 @@ export class EffectsManager {
       id: edge.id,
       group,
       ropeMesh,
+      prismGlowMesh,
+      isPrism,
       totalIndices,
       bulbGeo,
       bulbs,
@@ -1426,6 +1851,9 @@ export class EffectsManager {
   private convertTetherToBroken(vis: TetherVisual): void {
     vis.brokenBuilt = true;
     vis.ropeMesh.visible = false;
+    if (vis.prismGlowMesh) {
+      vis.prismGlowMesh.visible = false;
+    }
 
     const mid = vis.fromWorld.clone().lerp(vis.toWorld, 0.5);
     const dropA = new THREE.Vector3(mid.x - (mid.x - vis.fromWorld.x) * 0.35, vis.fromWorld.y - 0.55, mid.z - (mid.z - vis.fromWorld.z) * 0.35);
@@ -1530,11 +1958,17 @@ export class EffectsManager {
     return (hit?.object.userData.enemyKind as EnemyKind | undefined) ?? null;
   }
 
-  public updateWavePreviews(plan: WavePlan, grid: TileNode[][], visible: boolean, time: number): void {
+  public updateWavePreviews(
+    plan: WavePlan,
+    grid: TileNode[][],
+    visible: boolean,
+    time: number,
+    anchorToSpawnTile = false
+  ): void {
     this.waveLayer.visible = visible;
     if (!visible) return;
 
-    const key = `${plan.day}|${plan.groups
+    const key = `${anchorToSpawnTile ? 1 : 0}|${plan.day}|${plan.groups
       .map((g) => {
         const counts = Object.entries(g.enemyCounts)
           .map(([k, v]) => `${k}:${v}`)
@@ -1556,7 +1990,7 @@ export class EffectsManager {
 
       for (const grp of plan.groups) {
         const spawnW = gridToWorld(grp.spawnTile.x, grp.spawnTile.y);
-        const outward = {
+        const edgeOutward = {
           north: new THREE.Vector3(0, 0, -1),
           south: new THREE.Vector3(0, 0, 1),
           east: new THREE.Vector3(1, 0, 0),
@@ -1565,12 +1999,29 @@ export class EffectsManager {
         const entries = Object.entries(grp.enemyCounts)
           .filter(([, count]) => (count ?? 0) > 0)
           .map(([kind, count]) => ({ kind: kind as EnemyKind, count: count ?? 0 }));
-        const trailLead = 3.4;
-        const sideways = new THREE.Vector3(-outward.z, 0, outward.x);
+        const isGroundGroup = entries.some((e) => e.kind !== 'crow');
+        const tipAnchor = anchorToSpawnTile && isGroundGroup;
+        let markerOutward = edgeOutward;
+        if (tipAnchor) {
+          const refPath = Object.entries(grp.previewPaths).find(([k, pts]) => k !== 'crow' && pts && pts.length >= 2)?.[1];
+          if (refPath && refPath.length >= 2) {
+            const p0 = gridToWorld(refPath[0].x, refPath[0].y);
+            const p1 = gridToWorld(refPath[1].x, refPath[1].y);
+            const dx = p0.x - p1.x;
+            const dz = p0.z - p1.z;
+            const len = Math.hypot(dx, dz);
+            if (len > 0.01) markerOutward = new THREE.Vector3(dx / len, 0, dz / len);
+          }
+        }
+        // In Trailcraft, ground raiders spawn right on the trailhead tip rather than
+        // marching in from off-board, so avoid projecting the marker 3.4 tiles outward
+        // along the nearest map edge (which jumps wildly when a tile crosses a diagonal).
+        const trailLead = tipAnchor ? 0.5 : 3.4;
+        const sideways = new THREE.Vector3(-markerOutward.z, 0, markerOutward.x);
         entries.forEach((entry, index) => {
           const marker = this.createWaveMarker(entry.kind, entry.count);
-          marker.position.set(spawnW.x, 0.9, spawnW.z);
-          marker.position.addScaledVector(outward, trailLead);
+          marker.position.set(spawnW.x, tipAnchor ? 1.08 : 0.9, spawnW.z);
+          marker.position.addScaledVector(markerOutward, trailLead);
           marker.position.addScaledVector(sideways, (index - (entries.length - 1) / 2) * 1.5);
           this.waveLayer.add(marker);
           this.wavePreviewHitBoxes.push(marker);
@@ -1622,17 +2073,21 @@ export class EffectsManager {
             }
           }
 
-          // Lead in from the woodland side of the spawn edge, even when the
-          // first in-grid path segment turns sideways along the edge.
-          const outward = {
-            north: new THREE.Vector3(0, 0, -1),
-            south: new THREE.Vector3(0, 0, 1),
-            east: new THREE.Vector3(1, 0, 0),
-            west: new THREE.Vector3(-1, 0, 0),
-          }[grp.edge];
-          const entrance = pts[0].clone();
-          pts.unshift(entrance.clone().addScaledVector(outward, 1.4));
-          pts.unshift(entrance.clone().addScaledVector(outward, trailLead));
+          // Lead in from the woodland side of the spawn edge for off-board waves,
+          // or keep a tight stub right at the Trailhead tip in Trailcraft.
+          if (anchorToSpawnTile && !isCrow) {
+            const p0 = pts[0];
+            const p1 = pts[1];
+            const dx = p0.x - p1.x;
+            const dz = p0.z - p1.z;
+            const len = Math.hypot(dx, dz);
+            const tipDir = len > 0.01 ? new THREE.Vector3(dx / len, 0, dz / len) : edgeOutward;
+            pts.unshift(p0.clone().addScaledVector(tipDir, 0.35));
+          } else {
+            const entrance = pts[0].clone();
+            pts.unshift(entrance.clone().addScaledVector(edgeOutward, 1.4));
+            pts.unshift(entrance.clone().addScaledVector(edgeOutward, 3.4));
+          }
 
           const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal', 0.5);
           const totalLen = Math.max(0.5, curve.getLength());
@@ -1764,78 +2219,33 @@ export class EffectsManager {
     validTiles: GridPos[],
     linkTiles: GridPos[],
     grid: TileNode[][],
-    time: number,
+    _time: number,
     visible: boolean
   ): void {
-    if (
-      !visible ||
-      validTiles.length === 0 ||
-      !this.validTileMat ||
-      !this.validTileGeo ||
-      !this.validBarHGeo ||
-      !this.validBarVGeo ||
-      !this.validBracketMat ||
-      !this.validLinkMat
-    ) {
-      this.validTilesGroup.visible = false;
-      this.lastValidKey = '';
-      return;
-    }
+    this.validTilesGroup.visible = visible && validTiles.length > 0;
+    if (!this.validTilesGroup.visible) return;
 
-    this.validTilesGroup.visible = true;
-    const pulse = Math.sin(time * 3.4);
-    this.validTileMat.opacity = 0.24 + pulse * 0.08;
-    this.validBracketMat.opacity = 0.8 + pulse * 0.14;
-    this.validLinkMat.opacity = 0.9 + pulse * 0.09;
-
-    const linkSet = new Set(linkTiles.map((p) => `${p.x},${p.y}`));
-    const key = `${validTiles.map((p) => `${p.x},${p.y}`).join('|')}#${linkTiles.map((p) => `${p.x},${p.y}`).join('|')}`;
+    const usefulTiles = new Set(linkTiles.map(({ x, y }) => `${x},${y}`));
+    const marks = validTiles.map(({ x, y }) => {
+      const useful = usefulTiles.has(`${x},${y}`);
+      const powered = grid[y][x].isConnectedToHearth;
+      return { x, y, materialIndex: Number(powered) + 2 * Number(useful) };
+    });
+    const key = marks.map(({ x, y, materialIndex }) => `${x},${y}:${materialIndex}`).join('|');
     if (key === this.lastValidKey) return;
     this.lastValidKey = key;
+    this.validTilesGroup.clear();
 
-    // Clear previous meshes without disposing shared geometries/materials
-    while (this.validTilesGroup.children.length > 0) {
-      this.validTilesGroup.remove(this.validTilesGroup.children[0]);
-    }
-
-    const half = 0.42;
-    const inset = 0.34;
-    const corners: Array<[number, number, number, number]> = [
-      // [hx, hz, vx, vz]
-      [-inset, -half, -half, -inset], // NW
-      [inset, -half, half, -inset],   // NE
-      [-inset, half, -half, inset],   // SW
-      [inset, half, half, inset],     // SE
-    ];
-
-    for (const pos of validTiles) {
-      const w = gridToWorld(pos.x, pos.y);
-      const y = this.getTileTopY(grid, pos.x, pos.y) + 0.06;
-      const isLandmarkLink = linkSet.has(`${pos.x},${pos.y}`);
-      const mat = isLandmarkLink ? this.validLinkMat : this.validBracketMat;
-
-      const dab = new THREE.Mesh(this.validTileGeo, this.validTileMat);
-      dab.rotation.x = -Math.PI * 0.5;
-      dab.position.set(w.x, y, w.z);
-      dab.renderOrder = 25;
-      dab.raycast = () => {};
-      this.validTilesGroup.add(dab);
-
-      for (const [hx, hz, vx, vz] of corners) {
-        const barH = new THREE.Mesh(this.validBarHGeo, mat);
-        barH.rotation.x = -Math.PI * 0.5;
-        barH.position.set(w.x + hx, y + 0.015, w.z + hz);
-        barH.renderOrder = isLandmarkLink ? 27 : 26;
-        barH.raycast = () => {};
-        this.validTilesGroup.add(barH);
-
-        const barV = new THREE.Mesh(this.validBarVGeo, mat);
-        barV.rotation.x = -Math.PI * 0.5;
-        barV.position.set(w.x + vx, y + 0.015, w.z + vz);
-        barV.renderOrder = isLandmarkLink ? 27 : 26;
-        barV.raycast = () => {};
-        this.validTilesGroup.add(barV);
-      }
+    for (const { x, y, materialIndex } of marks) {
+      const w = gridToWorld(x, y);
+      const mark = new THREE.Mesh(this.validTileGeo, this.placementMarkMaterials[materialIndex]);
+      mark.rotation.x = -Math.PI * 0.5;
+      mark.position.set(w.x, this.getTileTopY(grid, x, y) + 0.07, w.z);
+      mark.renderOrder = 26;
+      mark.userData.sharedGeometry = true;
+      mark.userData.sharedMaterial = true;
+      mark.raycast = () => {};
+      this.validTilesGroup.add(mark);
     }
   }
 
@@ -1883,7 +2293,8 @@ export class EffectsManager {
     time: number,
     tetherRange = TETHER_RANGE,
     previewLinks?: { neighborPositions: GridPos[]; wouldLightLandmarks: string[] },
-    landmarks?: LandmarkNode[]
+    landmarks?: LandmarkNode[],
+    lanternRadius = LANTERN_LIGHT_RADIUS
   ): void {
     if (!pos || !cardTileId || !isInBounds(pos.x, pos.y)) {
       this.ghostGroup.visible = false;
@@ -1914,8 +2325,9 @@ export class EffectsManager {
     let comboKey = '';
     const comboTargets: Array<{ pos: GridPos; color: string }> = [];
     if (valid && cardTileId === 'squirrel_belfry') {
-      if (gridDist(pos, HEARTH_POS) <= 1.5 + 1e-6) {
-        comboTargets.push({ pos: HEARTH_POS, color: '#D97218' });
+      const hearth = findHearthPos(grid);
+      if (gridDist(pos, hearth) <= 1.5 + 1e-6) {
+        comboTargets.push({ pos: hearth, color: '#D97218' });
       }
       if (landmarks) {
         for (const lm of landmarks) {
@@ -1948,14 +2360,14 @@ export class EffectsManager {
       if (comboTargets.length > 0) comboKey = `bp${comboTargets.map((t) => `${t.pos.x},${t.pos.y}`).join(';')}`;
     }
 
-    const key = `${pos.x},${pos.y}|${cardTileId}|${valid ? 1 : 0}|${willAutoBridge ? 1 : 0}|${tetherRange.toFixed(2)}|${lmKey}|${neighborKey}|${comboKey}`;
+    const key = `${pos.x},${pos.y}|${cardTileId}|${valid ? 1 : 0}|${willAutoBridge ? 1 : 0}|${tetherRange.toFixed(2)}|${lanternRadius.toFixed(2)}|${lmKey}|${neighborKey}|${comboKey}`;
     if (key !== this.lastPreviewKey) {
       this.lastPreviewKey = key;
       this.previewPulseMats = [];
       this.clearGroup(this.placementRangeGroup);
       this.clearGroup(this.previewTetherGroup);
 
-      const radius = cardTileId === 'lantern_post' ? LANTERN_LIGHT_RADIUS
+      const radius = cardTileId === 'lantern_post' ? lanternRadius
         : cardTileId === 'bee_hive' ? BEE_HIVE_RANGE
         : cardTileId === 'squirrel_belfry' ? BELFRY_RANGE + (comboTargets.length > 0 ? 0.5 : 0)
         : 0;
@@ -1990,9 +2402,10 @@ export class EffectsManager {
       // Preview catenary tether arcs & Landmark link lines for valid Lantern Post placement
       if (lanternLinks) {
         const fromW = this.getTetherAnchorWorld(grid, pos);
+        const closesLoop = lanternLinks.neighborPositions.length >= 2;
         for (const tPos of lanternLinks.neighborPositions) {
           const toW = this.getTetherAnchorWorld(grid, tPos);
-          this.addLanternPreviewLink(this.makeTetherCurve(fromW, toW), false);
+          this.addLanternPreviewLink(this.makeTetherCurve(fromW, toW), closesLoop);
         }
 
         // Golden links identify dormant landmarks the previewed post would light.
@@ -2104,7 +2517,7 @@ export class EffectsManager {
     }
 
     const highWatch = tile.tileId === 'squirrel_belfry' && (
-      gridDist(pos, HEARTH_POS) <= 1.5 + 1e-6 ||
+      gridDist(pos, findHearthPos(grid)) <= 1.5 + 1e-6 ||
       landmarks.some((landmark) =>
         landmark.landmarkId === 'ancient_hollow_oak' && gridDist(pos, landmark.gridPos) <= 1.5 + 1e-6)
     );
@@ -2509,6 +2922,34 @@ export class EffectsManager {
     this.moveHoverRing.scale.setScalar(pulse);
   }
 
+  public updateSpellPreview(
+    pos: GridPos | null,
+    radius: number,
+    colorHex: string,
+    grid?: TileNode[][],
+    time = 0
+  ): void {
+    if (!pos || radius <= 0 || !isInBounds(pos.x, pos.y)) {
+      this.spellPreviewGroup.visible = false;
+      return;
+    }
+    const targetGrid = grid ?? this.currentGrid;
+    const w = gridToWorld(pos.x, pos.y);
+    const y = targetGrid ? this.getTileTopY(targetGrid, pos.x, pos.y) + 0.065 : 0.185;
+    const pulse = 0.97 + Math.sin(time * 6.0) * 0.03;
+
+    const fillMat = this.spellPreviewFill.material as THREE.MeshBasicMaterial;
+    const ringMat = this.spellPreviewRing.material as THREE.MeshBasicMaterial;
+    fillMat.color.set(colorHex);
+    ringMat.color.set(colorHex);
+    fillMat.opacity = 0.2 + Math.sin(time * 5.0) * 0.06;
+    ringMat.opacity = 0.85 + Math.sin(time * 6.0) * 0.1;
+
+    this.spellPreviewGroup.visible = true;
+    this.spellPreviewGroup.position.set(w.x, y, w.z);
+    this.spellPreviewGroup.scale.set(radius * pulse, 1, radius * pulse);
+  }
+
   // ---------------------------------------------------------------------------
   // 4. Acorn Projectiles & Pooled Dashed Trail Beads
   // ---------------------------------------------------------------------------
@@ -2568,7 +3009,7 @@ export class EffectsManager {
 
       entry.acorn.position.set(px, py, pz);
       entry.acorn.rotation.x = t * Math.PI * 3.5;
-      entry.acorn.scale.setScalar(p.kind === 'volley_acorn' ? 1.15 : 0.95);
+      entry.acorn.scale.setScalar(p.kind === 'volley_acorn' ? 1.24 : 1.13);
 
       // 6 fading cream dotted beads along the arc
       for (let b = 0; b < ACORN_TRAIL_BEADS; b++) {
@@ -2807,19 +3248,45 @@ export class EffectsManager {
       bird.group.scale.setScalar(Math.max(0.05, sc));
     }
 
-    // 2e. Apiary Sting zip beams
-    for (let i = this.stingBeams.length - 1; i >= 0; i--) {
-      const beam = this.stingBeams[i];
-      beam.age += realDt;
-      if (beam.age >= beam.life) {
-        this.particleLayer.remove(beam.line);
-        beam.line.geometry.dispose();
-        (beam.line.material as THREE.Material).dispose();
-        this.stingBeams.splice(i, 1);
+    // Visual follow-through for each sting already resolved by the simulation.
+    for (let i = this.stingFlights.length - 1; i >= 0; i--) {
+      const flight = this.stingFlights[i];
+      flight.age += realDt;
+      if (flight.age < 0) continue;
+      if (flight.age >= flight.life) {
+        this.particleLayer.remove(flight.bee);
+        this.stingFlights.splice(i, 1);
+        if (flight.kind === 'briar') {
+          this.spawnHitSparks(flight.to, '#C28AD6', 5, ['#6E3B7E', '#C28AD6', '#4B2A59']);
+          this.spawnImpactRing(flight.to, 0.68, '#9C62B5', 0.36, 0.66);
+        } else if (flight.kind === 'ember') {
+          this.spawnHitSparks(flight.to, '#FF9442', 6, ['#FFE28A', '#FF7426', '#C9421E']);
+          this.spawnImpactRing(flight.to, 0.78, '#FF8330', 0.34, 0.78);
+        } else if (flight.kind === 'thorn') {
+          this.spawnHitSparks(flight.to, '#6DA266', 5, ['#3E6B42', '#6DA266', '#B8424A']);
+        } else {
+          this.spawnHitSparks(flight.to, '#FFD998', 4);
+        }
         continue;
       }
-      const p = beam.age / beam.life;
-      (beam.line.material as THREE.LineBasicMaterial).opacity = (1 - p) * 0.95;
+      flight.bee.visible = true;
+      const t = flight.age / flight.life;
+      const dx = flight.to.x - flight.from.x;
+      const dz = flight.to.z - flight.from.z;
+      const distance = Math.hypot(dx, dz) || 1;
+      const sway = Math.sin(t * Math.PI) * flight.bend;
+      flight.bee.position.lerpVectors(flight.from, flight.to, t);
+      flight.bee.position.x += (dz / distance) * sway;
+      flight.bee.position.z -= (dx / distance) * sway;
+      flight.bee.position.y += Math.sin(t * Math.PI) * flight.arcHeight;
+      if (flight.wings.length >= 2) {
+        const flap = Math.sin(flight.age * 85) * 0.65;
+        flight.wings[0].rotation.z = flap;
+        flight.wings[1].rotation.z = -flap;
+      } else if (flight.kind === 'ember') {
+        const pulse = 0.88 + Math.sin(flight.age * 46) * 0.18;
+        flight.bee.scale.setScalar(pulse);
+      }
     }
 
     // 3. Burst particles (shared material per color — do not dispose on expiry)
@@ -2852,7 +3319,7 @@ export class EffectsManager {
       const t = r.age / r.life;
       const ease = 1 - Math.pow(1 - t, 3);
       r.mesh.scale.setScalar(r.startScale + (r.endScale - r.startScale) * ease);
-      (r.mesh.material as THREE.MeshBasicMaterial).opacity = 0.88 * Math.pow(1 - t, 1.15);
+      (r.mesh.material as THREE.MeshBasicMaterial).opacity = (r.opacity ?? 0.88) * Math.pow(1 - t, 1.15);
     }
 
     // 5. Floating canvas-sprite text
@@ -2990,30 +3457,201 @@ export class EffectsManager {
     this.spawnHitSparks({ x: w.x, y: 0.85, z: w.z }, '#FF9838', 12);
   }
 
-  public spawnApiarySting(fromPos: GridPos, toPos: { x: number; y: number }): void {
-    const fw = gridToWorld(fromPos.x, fromPos.y);
-    const tw = gridToWorld(toPos.x, toPos.y);
-    const geo = new THREE.BufferGeometry().setFromPoints([
-      new THREE.Vector3(fw.x, 0.45, fw.z),
-      new THREE.Vector3(tw.x, 0.85, tw.z),
-    ]);
-    const mat = new THREE.LineBasicMaterial({
-      color: new THREE.Color('#F2C14E'),
+  private spawnImpactRing(
+    pos: { x: number; y: number; z: number },
+    radius: number,
+    color: string,
+    life = 0.36,
+    opacity = 0.7
+  ): void {
+    const mat = new THREE.MeshBasicMaterial({
+      map: this.bloomTex,
+      color: new THREE.Color(color),
       transparent: true,
-      opacity: 0.95,
+      opacity,
+      side: THREE.DoubleSide,
+      depthWrite: false,
     });
-    const line = new THREE.Line(geo, mat);
-    line.raycast = () => {};
-    this.particleLayer.add(line);
-    this.stingBeams.push({ line, age: 0, life: 0.24 });
-    this.spawnHitSparks({ x: tw.x, y: 0.85, z: tw.z }, '#FFD166', 6);
+    mat.userData.sharedTexture = true;
+    const mesh = new THREE.Mesh(this.bloomRingGeo, mat);
+    mesh.position.set(pos.x, Math.max(0.22, pos.y - 0.36), pos.z);
+    mesh.rotation.y = Math.random() * Math.PI * 2;
+    mesh.userData.sharedGeometry = true;
+    mesh.userData.sharedTexture = true;
+    mesh.raycast = () => {};
+    this.particleLayer.add(mesh);
+    this.rings.push({ mesh, age: 0, life, startScale: 0.16, endScale: radius, opacity });
   }
 
-  public spawnBossShockwave(gridPos: GridPos): void {
+  public spawnApiarySting(
+    fromPos: GridPos,
+    toPos: { x: number; y: number },
+    kind: 'bee' | 'briar' | 'ember' | 'thorn' = 'bee'
+  ): void {
+    const fw = gridToWorld(fromPos.x, fromPos.y);
+    const tw = gridToWorld(toPos.x, toPos.y);
+    const fromY = this.currentGrid ? this.getTileTopY(this.currentGrid, fromPos.x, fromPos.y) : 0.12;
+    const toY = this.currentGrid ? this.getTileTopY(this.currentGrid, Math.round(toPos.x), Math.round(toPos.y)) : 0.12;
+    const from = new THREE.Vector3(fw.x, fromY + (kind === 'ember' ? 0.76 : 0.34), fw.z);
+    const to = new THREE.Vector3(tw.x, toY + 0.61, tw.z);
+    const paired = this.stingFlights.some((flight) => flight.age === 0 && flight.from.equals(from));
+    const bee = new THREE.Group();
+    let wings: THREE.Mesh[] = [];
+    let arcHeight = 0.29;
+    let bend = paired ? -0.20 : 0.16;
+    let life = 0.22 + Math.min(0.17, from.distanceTo(to) * 0.052);
+
+    if (kind === 'briar') {
+      const dart = new THREE.Mesh(this.stingDartGeo, this.briarDartMat);
+      dart.scale.set(1.05, 1.05, 1.15);
+      const collar = new THREE.Mesh(this.beeBodyGeo, this.briarTipMat);
+      collar.scale.set(0.62, 0.62, 0.72);
+      collar.position.z = -0.05;
+      bee.add(dart, collar);
+      arcHeight = 0.18;
+      bend = paired ? -0.10 : 0.08;
+      life = 0.19 + Math.min(0.13, from.distanceTo(to) * 0.044);
+    } else if (kind === 'ember') {
+      const core = new THREE.Mesh(this.beeBodyGeo, this.emberCoreMat);
+      core.scale.set(0.76, 0.76, 0.92);
+      const flare = new THREE.Mesh(this.stingDartGeo, this.emberBoltMat);
+      flare.scale.set(1.35, 1.35, 1.1);
+      flare.position.z = -0.03;
+      bee.add(core, flare);
+      arcHeight = 0.42;
+      bend = paired ? -0.14 : 0.12;
+      life = 0.20 + Math.min(0.15, from.distanceTo(to) * 0.046);
+    } else if (kind === 'thorn') {
+      const needle = new THREE.Mesh(this.stingDartGeo, this.thornDartMat);
+      needle.scale.set(0.95, 0.95, 1.25);
+      const barb = new THREE.Mesh(this.beeBodyGeo, this.thornTipMat);
+      barb.scale.set(0.46, 0.46, 0.62);
+      barb.position.z = 0.04;
+      bee.add(needle, barb);
+      arcHeight = 0.16;
+      bend = paired ? -0.08 : 0.07;
+      life = 0.16 + Math.min(0.11, from.distanceTo(to) * 0.038);
+    } else {
+      const body = new THREE.Mesh(this.beeBodyGeo, this.beeGoldMat);
+      body.scale.set(0.79, 0.68, 1.34);
+      const stripe = new THREE.Mesh(this.beeBodyGeo, this.beeInkMat);
+      stripe.scale.set(0.81, 0.70, 0.37);
+      stripe.position.z = -0.015;
+      const head = new THREE.Mesh(this.beeBodyGeo, this.beeInkMat);
+      head.scale.setScalar(0.62);
+      head.position.z = 0.058;
+      bee.add(body, stripe, head);
+      wings = [-1, 1].map((side) => {
+        const wing = new THREE.Mesh(this.beeWingGeo, this.beeWingMat);
+        wing.scale.set(1.18, 0.24, 0.63);
+        wing.position.set(side * 0.056, 0.057, -0.007);
+        bee.add(wing);
+        return wing;
+      });
+    }
+
+    for (const part of bee.children) {
+      part.userData.sharedGeometry = true;
+      part.userData.sharedMaterial = true;
+      part.raycast = () => {};
+    }
+    bee.rotation.y = Math.atan2(to.x - from.x, to.z - from.z);
+    bee.visible = false;
+    this.particleLayer.add(bee);
+    this.stingFlights.push({
+      kind,
+      bee,
+      wings,
+      from,
+      to,
+      age: paired ? -0.095 : 0,
+      life,
+      bend,
+      arcHeight,
+    });
+  }
+
+  public spawnAcornImpact(pos: { x: number; y: number; z: number }, isVolley: boolean): void {
+    const color = isVolley ? '#FFD166' : '#E5C69A';
+    this.spawnHitSparks({ x: pos.x, y: pos.y + 0.08, z: pos.z }, color, isVolley ? 10 : 7, [
+      color,
+      '#A67B4E',
+      '#704C2B',
+    ]);
+    const mat = new THREE.MeshBasicMaterial({
+      map: this.bloomTex,
+      color: new THREE.Color(isVolley ? '#F2C14E' : '#C9A26E'),
+      transparent: true,
+      opacity: isVolley ? 0.72 : 0.48,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    mat.userData.sharedTexture = true;
+    const mesh = new THREE.Mesh(this.bloomRingGeo, mat);
+    mesh.position.set(pos.x, pos.y + 0.02 + (this.rings.length % 5) * 0.004, pos.z);
+    mesh.rotation.y = Math.random() * Math.PI * 2;
+    mesh.userData.sharedGeometry = true;
+    mesh.userData.sharedTexture = true;
+    mesh.raycast = () => {};
+    this.particleLayer.add(mesh);
+    this.rings.push({
+      mesh,
+      age: 0,
+      life: isVolley ? 0.42 : 0.28,
+      startScale: 0.16,
+      endScale: isVolley ? 1.15 : 0.68,
+      opacity: isVolley ? 0.72 : 0.48,
+    });
+  }
+
+  public spawnBreach(path: GridPos[], grid: TileNode[][]): void {
+    const stepCount = Math.min(path.length, 16);
+    for (let i = 0; i < stepCount; i++) {
+      const p = path[i];
+      const w = gridToWorld(p.x, p.y);
+      const topY = this.getTileTopY(grid, p.x, p.y);
+      const isEnd = i === stepCount - 1;
+      const mat = new THREE.MeshBasicMaterial({
+        map: this.bloomTex,
+        color: new THREE.Color(isEnd ? '#FF6B5B' : '#D9534F'),
+        transparent: true,
+        opacity: isEnd ? 0.92 : 0.56,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      mat.userData.sharedTexture = true;
+      const mesh = new THREE.Mesh(this.bloomRingGeo, mat);
+      mesh.position.set(w.x, topY + 0.055 + (i % 4) * 0.003, w.z);
+      mesh.userData.sharedGeometry = true;
+      mesh.userData.sharedTexture = true;
+      mesh.raycast = () => {};
+      this.particleLayer.add(mesh);
+      this.rings.push({
+        mesh,
+        age: -i * 0.06,
+        life: 2.35,
+        startScale: isEnd ? 0.35 : 0.22,
+        endScale: isEnd ? 1.65 : 0.72,
+        opacity: isEnd ? 0.92 : 0.56,
+      });
+    }
+  }
+
+  public spawnBossShockwave(gridPos: GridPos, target?: GridPos): void {
     this.spawnBloomRing(gridPos, 2.8, '#5B2B78');
     this.spawnBloomRing(gridPos, 1.9, '#8E2B4E');
     const w = gridToWorld(gridPos.x, gridPos.y);
     this.spawnHitSparks({ x: w.x, y: 0.55, z: w.z }, '#8E2B4E', 18);
+    if (target) {
+      const tw = gridToWorld(target.x, target.y);
+      const mid = {
+        x: Math.round((gridPos.x + target.x) * 0.5),
+        y: Math.round((gridPos.y + target.y) * 0.5),
+      };
+      this.spawnBloomRing(mid, 1.15, '#B0415C');
+      this.spawnBloomRing(target, 1.35, '#8E2B4E');
+      this.spawnHitSparks({ x: tw.x, y: 0.45, z: tw.z }, '#D9534F', 8);
+    }
   }
 
   private getSparkMaterial(color: string): THREE.MeshBasicMaterial {
@@ -3140,6 +3778,15 @@ export class EffectsManager {
     }
     this.tethers.clear();
     this.clearGroup(this.tetherLayer);
+    this.ringSanctumGeo.dispose();
+    this.ringSanctumMat.map?.dispose();
+    this.ringSanctumMat.dispose();
+    this.richSoilGeo.dispose();
+    this.richSoilMat.map?.dispose();
+    this.richSoilMat.dispose();
+    this.darkStrongholdGeo.dispose();
+    this.darkStrongholdMat.map?.dispose();
+    this.darkStrongholdMat.dispose();
     this.clearGroup(this.previewLayer);
     this.clearGroup(this.waveLayer);
     this.clearGroup(this.projectileLayer);
@@ -3163,7 +3810,8 @@ export class EffectsManager {
     this.pollenMotes = [];
     this.berryOrbs = [];
     this.duskBirds = [];
-    this.stingBeams = [];
+    this.stingFlights = [];
+    this.currentGrid = null;
 
     for (const mat of this.sparkMatCache.values()) {
       mat.dispose();
@@ -3184,14 +3832,25 @@ export class EffectsManager {
     this.acornBodyGeo.dispose();
     this.acornCapGeo.dispose();
     this.trailBeadGeo.dispose();
+    this.beeBodyGeo.dispose();
+    this.beeWingGeo.dispose();
+    this.beeGoldMat.dispose();
+    this.beeInkMat.dispose();
+    this.beeWingMat.dispose();
+    this.stingDartGeo.dispose();
+    this.briarDartMat.dispose();
+    this.briarTipMat.dispose();
+    this.emberBoltMat.dispose();
+    this.emberCoreMat.dispose();
+    this.thornDartMat.dispose();
+    this.thornTipMat.dispose();
     this.bloomTex.dispose();
     this.placementBrushTex.dispose();
-    this.validTileMat?.dispose();
-    this.validTileGeo?.dispose();
-    this.validBarHGeo?.dispose();
-    this.validBarVGeo?.dispose();
-    this.validBracketMat?.dispose();
-    this.validLinkMat?.dispose();
+    this.validTileGeo.dispose();
+    for (const mat of this.placementMarkMaterials) {
+      mat.map?.dispose();
+      mat.dispose();
+    }
     this.smokeDabTex.dispose();
     for (const tex of this.routeDashTexs) {
       tex.dispose();
@@ -3202,6 +3861,8 @@ export class EffectsManager {
     this.acornCapMat.dispose();
     this.emberMat.dispose();
     this.ropeMat.dispose();
+    this.prismRopeMat.dispose();
+    this.prismGlowMat.dispose();
     this.fireflyMat.dispose();
     this.pollenMat.dispose();
     this.berryOrbMat.dispose();
