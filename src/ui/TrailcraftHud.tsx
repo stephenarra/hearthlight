@@ -3,6 +3,7 @@ import {
   TRAIL_DEFAULT_SEEDS,
   TRAIL_KEEPERS,
   TRAIL_KEEPER_IDS,
+  TRAIL_NIGHT_MODIFIERS,
   TRAIL_RELIC_SPECS,
   TRAIL_SPECIAL_SPECS,
 } from '../game/trailRules';
@@ -359,6 +360,12 @@ export const TrailcraftHud: React.FC<TrailcraftHudProps> = ({
           {isDay && (
             <>
               <div className="tc-hint-row">
+                {snap.nightModifier && (
+                  <div className="tc-hint-pill parchment-ribbon tc-mod-pill">
+                    <strong>Tonight · {TRAIL_NIGHT_MODIFIERS[snap.nightModifier].name}:</strong>{' '}
+                    {TRAIL_NIGHT_MODIFIERS[snap.nightModifier].shortDesc}
+                  </div>
+                )}
                 {snap.movingLanternFrom && (
                   <div className="tc-hint-pill parchment-ribbon is-lantern-perk">
                     <span>Moving Lantern — click a lit or tethered tile (Esc cancels)</span>
@@ -528,7 +535,12 @@ export const TrailcraftHud: React.FC<TrailcraftHudProps> = ({
             <div className="tc-night-bar parchment-panel">
               <div className="tc-night-meta">
                 <div className="tc-night-title-row">
-                  <span className="tc-night-title">{waveTitle}</span>
+                  <span className="tc-night-title">
+                    {waveTitle}
+                    {snap.nightModifier && (
+                      <span className="tc-night-mod"> · {TRAIL_NIGHT_MODIFIERS[snap.nightModifier].name}</span>
+                    )}
+                  </span>
                   <span className="tc-night-count hl-tnum">
                     {snap.enemiesRemaining} / {snap.enemiesTotal}
                   </span>
@@ -607,6 +619,12 @@ export const TrailcraftHud: React.FC<TrailcraftHudProps> = ({
                   <strong>+{snap.dawnReport.watermillBonus + snap.dawnReport.millwheelBonus}</strong>
                 </div>
               )}
+              {(snap.dawnReport.newMoonBonus ?? 0) > 0 && (
+                <div className="tc-ledger-row">
+                  <span>New Moon bonus</span>
+                  <strong>+{snap.dawnReport.newMoonBonus}</strong>
+                </div>
+              )}
               {snap.dawnReport.crowTitheBonus > 0 && (
                 <div className="tc-ledger-row">
                   <span>Crow Tithe</span>
@@ -644,6 +662,13 @@ export const TrailcraftHud: React.FC<TrailcraftHudProps> = ({
                 </span>
               </div>
             </div>
+
+            {snap.nextNightModifier && (
+              <div className="tc-dawn-forecast">
+                <strong>Tomorrow · {TRAIL_NIGHT_MODIFIERS[snap.nextNightModifier].name}:</strong>{' '}
+                {TRAIL_NIGHT_MODIFIERS[snap.nextNightModifier].shortDesc}
+              </div>
+            )}
 
             {snap.draftChoices.length > 0 ? (
               <div className="tc-draft-section">

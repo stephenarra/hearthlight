@@ -58,15 +58,22 @@ import {
   TRAIL_DRAFT_SKIP_BONUS,
   TRAIL_ENEMY_HP_MULT,
   TRAIL_ENEMY_SPEED_MULT,
+  TRAIL_FOG_LIGHT_MULT,
   TRAIL_GOLDEN_TETHER_LOOP_BONUS,
   TRAIL_GOLDEN_TETHER_MAX_LOOPS,
   TRAIL_HARE_TETHER_RANGE,
+  TRAIL_HEAVY_RAIN_BRIDGE_MULT,
+  TRAIL_HEAVY_RAIN_DRY_MULT,
+  TRAIL_HUNTERS_EXTRA_STOATS,
   TRAIL_LOOP_FIRE_RATE_BONUS,
   TRAIL_LOOP_PATCH_BONUS,
   TRAIL_LOOKOUT_SHOT_MULT,
   TRAIL_MAX_DAYS,
   TRAIL_MILLWHEEL_MAX_BONUS,
   TRAIL_MIN_SPEED_MULT,
+  TRAIL_MURMURATION_EXTRA_CROWS,
+  TRAIL_NEW_MOON_PATCH_BONUS,
+  TRAIL_NIGHT_MODIFIERS,
   TRAIL_OVERGROWTH_FIRE_RATE_BONUS,
   TRAIL_PATCH_BASE_YIELD,
   TRAIL_PATCH_CREEK_BONUS,
@@ -95,6 +102,7 @@ import {
   getTrailQueueSize,
   getTrailRelightCost,
   getTrailSkipCost,
+  rollTrailNightModifiers,
 } from './trailRules';
 import type {
   TrailCard,
@@ -103,6 +111,7 @@ import type {
   TrailDraftOption,
   TrailHoverInfo,
   TrailKeeperId,
+  TrailNightModifierId,
   TrailRelicId,
   TrailSnapshot,
   TrailSpecialId,
@@ -272,6 +281,17 @@ export class TrailSim implements DioramaSim {
   private enemySteppedTrails = new Map<string, Set<string>>();
   private enemyTrailheadMap = new Map<string, string>();
   private lanternAttackTargets = new Map<string, GridPos>();
+  private nightModifiers: Record<number, TrailNightModifierId> = {};
+
+  getNightModifier(day = this.day): TrailNightModifierId | null {
+    return this.nightModifiers[day] ?? null;
+  }
+
+  private getActiveLightMult(): number {
+    return this.phase === 'NIGHT_PHASE' && this.getNightModifier() === 'fog_bank'
+      ? TRAIL_FOG_LIGHT_MULT
+      : 1.0;
+  }
 
   constructor(seed = 1, keeperId: TrailKeeperId = 'badger') {
     this.wavePlan = {
@@ -362,6 +382,7 @@ export class TrailSim implements DioramaSim {
     this.projectiles = [];
     this.tethers = [];
     this.relics = [];
+    this.nightModifiers = rollTrailNightModifiers(this.seed);
     this.draftChoices = [];
     this.dawnReport = null;
     this.pocketCard = null;
@@ -1405,26 +1426,48 @@ export class TrailSim implements DioramaSim {
     title: string;
     flavor: string;
   } {
+    let base: {
+      weasels: number;
+      stoats: number;
+      crows: number;
+      boss?: 'stoat_boss' | 'briarback_boss';
+      title: string;
+      flavor: string;
+    };
     switch (day) {
       case 1:
-        return { weasels: 2, stoats: 0, crows: 0, title: 'First Footsteps', flavor: 'Weasels test the trail.' };
+        base = { weasels: 2, stoats: 0, crows: 0, title: 'First Footsteps', flavor: 'Weasels test the trail.' };
+        break;
       case 2:
-        return { weasels: 4, stoats: 0, crows: 0, title: 'Busy Trail', flavor: 'More Weasels on the path.' };
+        base = { weasels: 4, stoats: 0, crows: 0, title: 'Busy Trail', flavor: 'More Weasels on the path.' };
+        break;
       case 3:
-        return { weasels: 7, stoats: 0, crows: 3, title: 'Crow Dusk', flavor: 'Crows fly straight for berries.' };
+        base = { weasels: 7, stoats: 0, crows: 3, title: 'Crow Dusk', flavor: 'Crows fly straight for berries.' };
+        break;
       case 4:
-        return { weasels: 10, stoats: 1, crows: 3, title: 'Second Trail Opens', flavor: 'Both trails wake. A Stoat hunts lanterns.' };
+        base = { weasels: 10, stoats: 1, crows: 3, title: 'Second Trail Opens', flavor: 'Both trails wake. A Stoat hunts lanterns.' };
+        break;
       case 5:
-        return { weasels: 8, stoats: 2, crows: 3, boss: 'stoat_boss', title: 'The Lantern Thief', flavor: 'Protect your light!' };
+        base = { weasels: 8, stoats: 2, crows: 3, boss: 'stoat_boss', title: 'The Lantern Thief', flavor: 'Protect your light!' };
+        break;
       case 6:
-        return { weasels: 14, stoats: 3, crows: 4, title: 'Rising Pack', flavor: 'Raiders push hard on both trails.' };
+        base = { weasels: 14, stoats: 3, crows: 4, title: 'Rising Pack', flavor: 'Raiders push hard on both trails.' };
+        break;
       case 7:
-        return { weasels: 16, stoats: 4, crows: 5, title: 'Dark Tide', flavor: 'Hold the line.' };
+        base = { weasels: 16, stoats: 4, crows: 5, title: 'Dark Tide', flavor: 'Hold the line.' };
+        break;
       case 8:
-        return { weasels: 16, stoats: 4, crows: 6, title: 'Before the Stag', flavor: 'Almost dawn.' };
+        base = { weasels: 16, stoats: 4, crows: 6, title: 'Before the Stag', flavor: 'Almost dawn.' };
+        break;
       default:
-        return { weasels: 14, stoats: 3, crows: 5, boss: 'briarback_boss', title: 'The Pale Stag', flavor: 'Final night!' };
+        base = { weasels: 14, stoats: 3, crows: 5, boss: 'briarback_boss', title: 'The Pale Stag', flavor: 'Final night!' };
+        break;
     }
+    const mod = this.getNightModifier(day);
+    if (mod === 'murmuration') base.crows += TRAIL_MURMURATION_EXTRA_CROWS;
+    if (mod === 'lantern_hunters') base.stoats += TRAIL_HUNTERS_EXTRA_STOATS;
+    if (mod) base.flavor = `${TRAIL_NIGHT_MODIFIERS[mod].name}: ${TRAIL_NIGHT_MODIFIERS[mod].shortDesc}`;
+    return base;
   }
 
   private getActiveTrailheadIndices(day: number): number[] {
@@ -1682,7 +1725,7 @@ export class TrailSim implements DioramaSim {
   }
 
   isEnemyLit = (enemy: EnemyState): boolean => {
-    return isPointLit(this.grid, this.landmarks, undefined, enemy.pos.x, enemy.pos.y, 1.0);
+    return isPointLit(this.grid, this.landmarks, undefined, enemy.pos.x, enemy.pos.y, this.getActiveLightMult());
   };
 
   step(realDt: number): void {
@@ -2072,6 +2115,7 @@ export class TrailSim implements DioramaSim {
       }
 
       // Ground raiders: check trail special tiles & bridges beneath feet.
+      const heavyRain = this.getNightModifier() === 'heavy_rain';
       let speedMult = e.slowFactor;
       if (!e.isFlying) {
         const gx = Math.max(0, Math.min(GRID_SIZE - 1, Math.round(e.pos.x)));
@@ -2081,7 +2125,7 @@ export class TrailSim implements DioramaSim {
         const sp = this.trailSpecials.get(key);
 
         if (tile.tileId === 'bridge') {
-          speedMult = Math.min(speedMult, TRAIL_BRIDGE_SPEED_MULT);
+          speedMult = Math.min(speedMult, heavyRain ? TRAIL_HEAVY_RAIN_BRIDGE_MULT : TRAIL_BRIDGE_SPEED_MULT);
           if (bridgeSplashActive) {
             this.damageEnemy(e, TRAIL_RIVER_SPLASH_DPS * dt);
             if (e.hp <= 0) {
@@ -2096,6 +2140,8 @@ export class TrailSim implements DioramaSim {
         } else if (sp === 'barricade') {
           speedMult = Math.min(speedMult, TRAIL_BARRICADE_SPEED_MULT);
           this.triggerOncePerTile(e, key, TRAIL_BARRICADE_DAMAGE);
+        } else if (heavyRain && tile.tileId === 'cobble_path') {
+          speedMult *= TRAIL_HEAVY_RAIN_DRY_MULT;
         }
         if (e.hp <= 0) {
           this.enemies.splice(i, 1);
@@ -2209,10 +2255,12 @@ export class TrailSim implements DioramaSim {
     let richSoilBonus = 0;
     let loopBonus = 0;
     let millwheelBonus = 0;
+    let newMoonBonus = 0;
     let patchesRaided = 0;
     let patchesUnlit = 0;
 
     const bridges = this.getTrailBridgeCount();
+    const newMoon = this.getNightModifier() === 'new_moon';
 
     for (let y = 0; y < GRID_SIZE; y++) {
       for (let x = 0; x < GRID_SIZE; x++) {
@@ -2240,6 +2288,9 @@ export class TrailSim implements DioramaSim {
         if (this.structureSpecials.get(tileKey(x, y)) === 'millwheel') {
           millwheelBonus += Math.min(bridges, TRAIL_MILLWHEEL_MAX_BONUS);
         }
+        if (newMoon && Math.hypot(x - this.hearthPos.x, y - this.hearthPos.y) > HEARTH_LIGHT_RADIUS) {
+          newMoonBonus += TRAIL_NEW_MOON_PATCH_BONUS;
+        }
       }
     }
 
@@ -2255,7 +2306,7 @@ export class TrailSim implements DioramaSim {
 
     const baseIncome = TRAIL_BASE_DAWN_INCOME;
     const totalEarned =
-      baseIncome + patchYield + creekBonus + richSoilBonus + loopBonus + watermillBonus + millwheelBonus;
+      baseIncome + patchYield + creekBonus + richSoilBonus + loopBonus + watermillBonus + millwheelBonus + newMoonBonus;
 
     return {
       baseIncome,
@@ -2266,6 +2317,7 @@ export class TrailSim implements DioramaSim {
       loopBonus,
       watermillBonus,
       millwheelBonus,
+      newMoonBonus,
       patchesRaided,
       patchesUnlit,
       totalEarned,
@@ -2445,7 +2497,7 @@ export class TrailSim implements DioramaSim {
   }
 
   getLightSources(): LightSource[] {
-    return computeLightSources(this.grid, this.squads, this.landmarks, 1.0);
+    return computeLightSources(this.grid, this.squads, this.landmarks, this.getActiveLightMult());
   }
 
   getPreviewLinks(
@@ -2736,6 +2788,8 @@ export class TrailSim implements DioramaSim {
       loopCount: this.loopCount,
       snuffedLanternCount: this.getSnuffedLanternCount(),
       relics: [...this.relics],
+      nightModifier: this.getNightModifier(),
+      nextNightModifier: this.getNightModifier(this.day + 1),
       draftChoices: [...this.draftChoices],
       dawnReport: this.dawnReport ? { ...this.dawnReport } : null,
       landmarks: this.landmarks.map((lm) => ({ ...lm })),
