@@ -2612,9 +2612,6 @@ export class TrailSim implements DioramaSim {
     return {
       phase: this.phase,
       frontierMode: false,
-      decisionScenarioId: null,
-      decisionOutcome: null,
-      decisionCanContinue: false,
       splitUpgrades: false,
       squadUpgradesInDeck: false,
       deckUpgradeCard: null,

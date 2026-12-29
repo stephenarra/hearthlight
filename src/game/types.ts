@@ -1,4 +1,3 @@
-import type { DecisionOutcome, DecisionScenarioId } from './decisionScenarios';
 
 export type GamePhase =
   | 'TITLE'
@@ -408,9 +407,6 @@ export interface BuildingUpgradeInfo {
 export interface HudSnapshot {
   phase: GamePhase;
   frontierMode: boolean;
-  decisionScenarioId: DecisionScenarioId | null;
-  decisionOutcome: DecisionOutcome | null;
-  decisionCanContinue: boolean;
   splitUpgrades: boolean;
   squadUpgradesInDeck: boolean;
   deckUpgradeCard: SquadUpgrade | null;
