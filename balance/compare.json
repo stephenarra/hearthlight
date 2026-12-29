@@ -1,0 +1,9 @@
+{
+  "baseline": { "name": "Live rules", "rules": {} },
+  "candidate": { "name": "12-berry opening", "rules": { "startingBerries": 12 } },
+  "seedSets": [
+    { "name": "primary", "baseSeed": 9001, "count": 6 },
+    { "name": "check", "baseSeed": 50001, "count": 6 }
+  ],
+  "seasons": ["autumn"]
+}

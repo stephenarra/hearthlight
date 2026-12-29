@@ -11,11 +11,15 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "balance": "BALANCE=1 vitest run src/game/balance.test.ts",
+    "balance:compare": "node scripts/compare-balance.mjs",
     "metrics": "METRICS=1 vitest run src/game/designMetrics.test.ts",
     "metrics:strict": "METRICS=1 METRICS_STRICT=1 vitest run src/game/designMetrics.test.ts",
     "audit": "AUDIT=1 vitest run src/game/layerAudit.test.ts",
     "perf": "PERF=1 vitest run src/game/perf.test.ts",
-    "perf:browser": "node scripts/perf-browser.mjs"
+    "perf:browser": "node scripts/perf-browser.mjs",
+    "metrics:holistic": "HOLISTIC=1 vitest run src/game/holisticMetrics.test.ts",
+    "metrics:holistic:ablate": "HOLISTIC=1 HOLISTIC_ABLATIONS=1 vitest run src/game/holisticMetrics.test.ts",
+    "metrics:holistic:posts": "HOLISTIC_POST_ABLATION=1 vitest run src/game/holisticMetrics.test.ts"
   },
   "dependencies": {
     "react": "^18.3.1",

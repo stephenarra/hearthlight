@@ -1,0 +1,19 @@
+{
+  "baseline": {
+    "name": "Current core",
+    "rules": {
+      "lanternLoopsEnabled": false
+    }
+  },
+  "candidate": {
+    "name": "Rings of Light (closed lantern loops)",
+    "rules": {
+      "lanternLoopsEnabled": true
+    }
+  },
+  "seedSets": [
+    { "name": "primary", "baseSeed": 9001, "count": 12 },
+    { "name": "check", "baseSeed": 50001, "count": 12 }
+  ],
+  "seasons": ["autumn"]
+}

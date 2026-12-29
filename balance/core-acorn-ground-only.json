@@ -1,0 +1,15 @@
+{
+  "baseline": {
+    "name": "Live (Acorn hits flying crows)",
+    "rules": { "acornTargetsFlying": true }
+  },
+  "candidate": {
+    "name": "Acorn ground-only (matches card text)",
+    "rules": { "acornTargetsFlying": false }
+  },
+  "seedSets": [
+    { "name": "primary", "baseSeed": 9001, "count": 6 },
+    { "name": "check", "baseSeed": 50001, "count": 6 }
+  ],
+  "seasons": ["autumn"]
+}

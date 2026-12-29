@@ -1,0 +1,29 @@
+{
+  "baseline": {
+    "name": "Usual upgrade preference"
+  },
+  "candidate": {
+    "name": "Prioritize staffed tower upgrades",
+    "botPreferStaffedTowerUpgrades": true
+  },
+  "seedSets": [
+    {
+      "name": "Opening maps",
+      "baseSeed": 9001,
+      "count": 6
+    },
+    {
+      "name": "Second seed set",
+      "baseSeed": 50001,
+      "count": 6
+    }
+  ],
+  "charters": [
+    "hearthwardens",
+    "lampliters"
+  ],
+  "strategies": [
+    "synergy",
+    "turtle"
+  ]
+}

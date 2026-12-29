@@ -10,7 +10,7 @@ import {
   gridToWorld,
   isInBounds,
 } from '../../game/constants';
-import type { GridPos, LandmarkNode, TileNode } from '../../game/types';
+import type { GridPos, LandmarkKind, LandmarkNode, TileNode } from '../../game/types';
 import { BRIDGE_HALF_LENGTH, HEARTH_PROP_OFFSET, HEARTH_TETHER_ANCHOR, bridgeDeckHeight, getCottagePlacement, getVillageFootpaths } from '../villageLayout';
 import { traceWaterLayout, type CreekPath } from '../waterLayout';
 import { attachGlbAsset, getCachedSockets } from './glbLoader';
@@ -53,7 +53,14 @@ export interface BuiltTileAnimRefs {
   waterMat?: THREE.ShaderMaterial;
   glowHalos?: THREE.Sprite[];
   hearthGlowHalo?: THREE.Sprite;
+  hearthFlameScale?: THREE.Vector3;
   bees?: THREE.Object3D[];
+  landmarkBadge?: THREE.Sprite;
+  landmarkWake?: number;
+  landmarkWasLit?: boolean;
+  lanternWasLit?: boolean;
+  lanternRelitAt?: number;
+  lastVisualTime?: number;
 }
 
 export interface BuiltTileVisual {
@@ -2363,7 +2370,13 @@ function paintWorldSplatTexture(
   }
 
   // 5. Warm terracotta-ochre clearing wash around the Hearth & cozy cottages
-  const hWorld = gridToWorld(HEARTH_POS.x, HEARTH_POS.y);
+  let hearthPos = HEARTH_POS;
+  for (let gy = 0; gy < GRID_SIZE; gy++) {
+    for (let gx = 0; gx < GRID_SIZE; gx++) {
+      if (grid[gy]?.[gx]?.tileId === 'hearth') hearthPos = grid[gy][gx].gridPos;
+    }
+  }
+  const hWorld = gridToWorld(hearthPos.x, hearthPos.y);
   paintBloom(hWorld.x, hWorld.z, 2.35, 'rgba(206, 154, 110, 0.62)', 'rgba(196, 162, 118, 0.32)', 'rgba(196,162,118,0)');
   paintBloom(hWorld.x, hWorld.z, 1.35, 'rgba(194, 132, 92, 0.44)', 'rgba(200, 148, 106, 0.18)', 'rgba(200,148,106,0)');
   for (let gy = 0; gy < GRID_SIZE; gy++) {
@@ -3125,7 +3138,7 @@ function buildHearthProp(shared: HearthlightUniforms, animRefs: BuiltTileAnimRef
     roughness: 0.92,
   });
   const warmBrickMat = getSharedTileMat(shared, {
-    color: '#BD896D',
+    color: '#855846',
     map: getBrickTexture(),
     uvScale: [1.4, 1.1],
     inkBias: 0.05,
@@ -3257,6 +3270,7 @@ function buildHearthProp(shared: HearthlightUniforms, animRefs: BuiltTileAnimRef
   flameGroup.add(fCore);
   g.add(flameGroup);
   animRefs.flameGroup = flameGroup;
+  animRefs.hearthFlameScale = new THREE.Vector3(1.22, 1.44, 1.22);
 
   // Gently crooked brick chimney + flared iron flue cap
   const chimney = setMatColorMesh(
@@ -3294,7 +3308,7 @@ function buildHearthProp(shared: HearthlightUniforms, animRefs: BuiltTileAnimRef
   animRefs.smokeAnchor = new THREE.Vector3(0.01, 0.95, -0.15);
 
   // Warm additive glow halos
-  const hearthHalo = makeGlowHaloSprite(1.24, 0.28, '#FFB14F');
+  const hearthHalo = makeGlowHaloSprite(0.98, 0.20, '#FFAB61');
   hearthHalo.position.set(0, 0.24, 0.24);
   g.add(hearthHalo);
   const chimneyHalo = makeGlowHaloSprite(0.66, 0.15, '#FF9E3D');
@@ -3936,14 +3950,13 @@ function buildBerryPatchProp(shared: HearthlightUniforms, rng: () => number): TH
   const bushMatA = getSharedTileMat(shared, { color: '#7E9F5A', isFoliage: true, inkBias: 0.04 });
   const bushMatB = getSharedTileMat(shared, { color: '#92B26B', isFoliage: true, inkBias: 0.04 });
   const berryMat = getSharedTileMat(shared, {
-    color: PALETTE.berryRed,
-    emissive: '#8A1C22',
-    emissiveStrength: 0.18,
+    color: '#8B3D37',
+    roughness: 0.82,
+    inkBias: 0.09,
   });
   const brightBerryMat = getSharedTileMat(shared, {
-    color: '#D85156',
-    emissive: '#9B2226',
-    emissiveStrength: 0.22,
+    color: '#BD5445',
+    roughness: 0.75,
   });
 
   // Rustic wobbled split-rail timber garden fence
@@ -4013,20 +4026,20 @@ function buildBerryPatchProp(shared: HearthlightUniforms, rng: () => number): TH
         g.add(sprig);
       }
 
-      const bCount = 4 + Math.floor(rng() * 2);
-      for (let b = 0; b < bCount; b++) {
-        const ang = rng() * Math.PI * 2;
-        const elev = 0.2 + rng() * 0.7;
-        const dot = new THREE.Mesh(
-          new THREE.SphereGeometry(0.025 + rng() * 0.006, 6, 5),
-          b % 2 === 0 ? berryMat : brightBerryMat
-        );
-        dot.position.set(
-          bx + Math.cos(ang) * r * Math.cos(elev) * 1.02,
-          0.122 + Math.sin(elev) * r * 0.88,
-          bz + Math.sin(ang) * r * Math.cos(elev) * 1.02
-        );
-        g.add(dot);
+      // Overlapping fruit on the shoulders stays readable in the overhead view.
+      for (let cluster = 0; cluster < 2; cluster++) {
+        const angle = rng() * 1.6 + cluster * Math.PI;
+        const cx = bx + Math.cos(angle) * r * 0.62;
+        const cz = bz + Math.sin(angle) * r * 0.62;
+        for (let b = 0; b < 3; b++) {
+          const spread = angle + b * Math.PI * 2 / 3;
+          const dot = new THREE.Mesh(
+            new THREE.SphereGeometry(0.028 + rng() * 0.006, 7, 5),
+            b === 1 ? brightBerryMat : berryMat
+          );
+          dot.position.set(cx + Math.cos(spread) * 0.03, 0.197 + rng() * 0.014, cz + Math.sin(spread) * 0.031);
+          g.add(dot);
+        }
       }
     }
   }
@@ -4045,7 +4058,7 @@ function buildBerryPatchProp(shared: HearthlightUniforms, rng: () => number): TH
     g.add(berry);
   }
 
-  return g;
+  return mergeGroupMeshesByMaterial(g);
 }
 
 function buildBrambleHedgeProp(shared: HearthlightUniforms, rng: () => number): THREE.Group {
@@ -5294,6 +5307,79 @@ export function getBridgeRotationY(
 }
 
 /** Build a complete handcrafted tile visual group centered at local (0, 0, 0). */
+function makeLandmarkBadge(kind: LandmarkKind): THREE.Sprite {
+  const canvas = document.createElement('canvas');
+  canvas.width = 80;
+  canvas.height = 80;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#F8EFDC';
+  ctx.strokeStyle = '#49372E';
+  ctx.lineWidth = 4;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.arc(40, 40, 34, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  switch (kind) {
+    case 'abandoned_watermill':
+      ctx.arc(40, 40, 17, 0, Math.PI * 2);
+      for (let i = 0; i < 4; i++) {
+        const angle = i * Math.PI / 4;
+        ctx.moveTo(40 - 18 * Math.cos(angle), 40 - 18 * Math.sin(angle));
+        ctx.lineTo(40 + 18 * Math.cos(angle), 40 + 18 * Math.sin(angle));
+      }
+      break;
+    case 'ancient_hollow_oak':
+      ctx.moveTo(40, 58);
+      ctx.lineTo(40, 35);
+      ctx.moveTo(31, 52);
+      ctx.bezierCurveTo(12, 45, 24, 30, 29, 30);
+      ctx.bezierCurveTo(29, 12, 55, 14, 53, 30);
+      ctx.bezierCurveTo(70, 38, 61, 52, 49, 52);
+      break;
+    case 'wild_blackberry_thicket':
+      for (const [x, y] of [[32, 38], [48, 38], [40, 52]]) {
+        ctx.moveTo(x + 8, y);
+        ctx.arc(x, y, 8, 0, Math.PI * 2);
+      }
+      ctx.moveTo(40, 30);
+      ctx.quadraticCurveTo(40, 22, 48, 20);
+      break;
+    case 'sunken_bell_shrine':
+      ctx.moveTo(23, 52);
+      ctx.quadraticCurveTo(30, 47, 30, 36);
+      ctx.bezierCurveTo(30, 22, 50, 22, 50, 36);
+      ctx.quadraticCurveTo(50, 47, 57, 52);
+      ctx.closePath();
+      ctx.moveTo(36, 58);
+      ctx.lineTo(44, 58);
+      break;
+    case 'old_apiary':
+      ctx.ellipse(40, 43, 10, 15, 0, 0, Math.PI * 2);
+      for (const side of [-1, 1]) {
+        ctx.moveTo(40 + side * 8, 37);
+        ctx.bezierCurveTo(40 + side * 36, 11, 40 + side * 26, 50, 40 + side * 10, 47);
+      }
+      ctx.moveTo(31, 43);
+      ctx.lineTo(49, 43);
+      ctx.moveTo(32, 50);
+      ctx.lineTo(48, 50);
+      break;
+  }
+  ctx.stroke();
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const badge = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthWrite: false }));
+  badge.position.set(0.25, 0.62, 0.42);
+  badge.scale.set(0.36, 0.36, 1);
+  badge.renderOrder = 13;
+  badge.raycast = () => {};
+  return badge;
+}
+
 export function buildTileMesh(
   shared: HearthlightUniforms,
   tile: TileNode,
@@ -5418,7 +5504,7 @@ export function buildTileMesh(
         hitGroup.add(attachHeroGlb('squirrel_belfry', buildSquirrelBelfryProp(shared, animRefs), shared, animRefs));
         break;
       case 'berry_patch':
-        hitGroup.add(attachHeroGlb('berry_patch', buildBerryPatchProp(shared, rng), shared, animRefs));
+        hitGroup.add(buildBerryPatchProp(shared, rng));
         break;
       case 'bee_hive': {
         const hive = new THREE.Group();
@@ -5514,6 +5600,12 @@ export function buildTileMesh(
     }
   }
 
+  if (landmarkId) {
+    const badge = makeLandmarkBadge(landmarkId);
+    badge.visible = !landmark?.isLit;
+    hitGroup.add(badge);
+    animRefs.landmarkBadge = badge;
+  }
   return { group, animRefs };
 }
 
@@ -5531,7 +5623,6 @@ function attachHeroGlb(
     | 'lantern_post'
     | 'squirrel_belfry'
     | 'watermill'
-    | 'berry_patch'
     | 'bee_hive'
     | 'bell_shrine'
     | 'hollow_oak'
@@ -5544,6 +5635,8 @@ function attachHeroGlb(
   if (useProceduralFallback(assetId)) return fallback;
   const holder = new THREE.Group();
   holder.add(fallback);
+  for (const halo of animRefs.glowHalos ?? []) holder.add(halo);
+  for (const bee of animRefs.bees ?? []) holder.add(bee);
 
   const cached = getCachedSockets(assetId);
   if (cached?.smoke) {
@@ -5554,14 +5647,20 @@ function attachHeroGlb(
     fallbackGroup: fallback,
     emissiveMat: animRefs.lanternGlowMat,
     scale: 1.0,
-    onAttached: ({ sockets, animNodes }) => {
+    onAttached: ({ sockets, animNodes, materials }) => {
       if (sockets.smoke) {
         if (animRefs.smokeAnchor) animRefs.smokeAnchor.copy(sockets.smoke);
         else animRefs.smokeAnchor = sockets.smoke.clone();
       }
       if (assetId === 'hearth') {
+        const rimColors = { BrickA: '#785347', BrickB: '#926B54' } as const;
+        for (const mat of materials) {
+          const key = mat.userData.paletteKey as keyof typeof rimColors;
+          if (rimColors[key]) mat.uniforms.uBaseColor.value.copy(toSrgbColor(rimColors[key]));
+        }
         if (animNodes.ANIM_flame) {
           animRefs.flameGroup = animNodes.ANIM_flame;
+          animRefs.hearthFlameScale = new THREE.Vector3(1.16, 1.64, 1.16);
         }
         if (sockets.halo_fire) {
           const halo = animRefs.hearthGlowHalo ?? makeGlowHaloSprite(1.35, 0.28, '#FFB85C');
@@ -5647,6 +5746,14 @@ export function updateTileVisualState(
 ): void {
   const { animRefs } = visual;
   const isLandmarkLit = Boolean(landmark?.isLit);
+  const dt = Math.max(0, Math.min(0.1, time - (animRefs.lastVisualTime ?? time)));
+  animRefs.lastVisualTime = time;
+  if (isLandmarkLit && animRefs.landmarkWasLit === false) animRefs.landmarkWake = time;
+  animRefs.landmarkWasLit = isLandmarkLit;
+  const wakeAge = time - (animRefs.landmarkWake ?? -10);
+  const wake = isLandmarkLit ? Math.max(0, 1 - wakeAge / 1.25) : 0;
+
+  if (animRefs.landmarkBadge) animRefs.landmarkBadge.visible = !isLandmarkLit;
 
   if (animRefs.litOverlay) {
     animRefs.litOverlay.visible = !tile.isSnuffed;
@@ -5656,8 +5763,8 @@ export function updateTileVisualState(
   }
 
   if (animRefs.waterwheel) {
-    const speed = isLandmarkLit ? 1.55 : 0.35;
-    animRefs.waterwheel.rotation.x = time * speed;
+    const speed = isLandmarkLit ? THREE.MathUtils.lerp(0.28, 1.9, 1 - wake) : 0;
+    animRefs.waterwheel.rotateX(speed * dt);
   }
 
   const bellNode = animRefs.bellPivot ?? animRefs.bell;
@@ -5671,9 +5778,13 @@ export function updateTileVisualState(
 
   if (animRefs.lanternPivot) {
     const lit = !tile.isSnuffed;
+    if (lit && animRefs.lanternWasLit === false) animRefs.lanternRelitAt = time;
+    animRefs.lanternWasLit = lit;
     const phase = tile.gridPos.x * 1.3 + tile.gridPos.y * 0.9;
-    const amp = lit ? 0.085 : 0.03;
-    animRefs.lanternPivot.rotation.z = Math.sin(time * 1.65 + phase) * amp;
+    const age = time - (animRefs.lanternRelitAt ?? -10);
+    const swing = lit && age < 1.55 ? Math.sin(age * 10) * Math.exp(-age * 3.1) * 0.38 : 0;
+    const amp = lit ? 0.042 : 0.019;
+    animRefs.lanternPivot.rotation.z = Math.sin(time * 1.65 + phase) * amp + swing;
     animRefs.lanternPivot.rotation.x = Math.cos(time * 1.15 + phase) * amp * 0.45;
   }
 
@@ -5685,16 +5796,18 @@ export function updateTileVisualState(
       const r = (bee.userData.radius as number) ?? 0.28;
       const h = (bee.userData.height as number) ?? 0.42;
       const ang = time * 2.1 + p;
-      bee.position.set(Math.cos(ang) * r, h + Math.sin(time * 5.2 + p) * 0.07, Math.sin(ang) * r * 0.85);
+      const flightRadius = r * (1 - 0.65 * wake);
+      bee.position.set(Math.cos(ang) * flightRadius, h - 0.16 * wake + Math.sin(time * 5.2 + p) * 0.07, Math.sin(ang) * flightRadius * 0.85);
     }
   }
 
-  if (animRefs.flameGroup) {
+  if (animRefs.flameGroup && animRefs.hearthFlameScale) {
+    const base = animRefs.hearthFlameScale;
     const flicker = 0.92 + Math.sin(time * 9.5) * 0.09 + Math.sin(time * 16.2 + 1.3) * 0.05;
     animRefs.flameGroup.scale.set(
-      0.95 + Math.sin(time * 7.3) * 0.06,
-      flicker,
-      0.95 + Math.cos(time * 8.1) * 0.05
+      base.x * (0.95 + Math.sin(time * 7.3) * 0.06),
+      base.y * flicker,
+      base.z * (0.95 + Math.cos(time * 8.1) * 0.05)
     );
     animRefs.flameGroup.rotation.z = Math.sin(time * 5.8) * 0.07;
   }
@@ -5755,8 +5868,9 @@ export function updateTileVisualState(
   }
 
   if (animRefs.canopy) {
-    animRefs.canopy.rotation.z = Math.sin(time * 1.15 + tile.gridPos.x * 0.9) * 0.025;
-    animRefs.canopy.rotation.x = Math.cos(time * 0.95 + tile.gridPos.y * 0.9) * 0.02;
+    const sway = isLandmarkLit ? 0.024 : 0.006;
+    animRefs.canopy.rotation.z = Math.sin(time * 1.15 + tile.gridPos.x * 0.9) * sway + Math.sin(wakeAge * 14) * wake * 0.10;
+    animRefs.canopy.rotation.x = Math.cos(time * 0.95 + tile.gridPos.y * 0.9) * sway * 0.8;
   }
 
   if (animRefs.lilyPads) {

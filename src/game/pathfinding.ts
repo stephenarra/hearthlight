@@ -2,6 +2,7 @@ import {
   CARDINAL_DIRS,
   GRID_SIZE,
   HEARTH_POS,
+  HIGH_GROUND_ELEVATION,
   TETHER_RANGE,
   gridDist,
   isInBounds,
@@ -66,6 +67,7 @@ function getStepCost(
 
   let baseCost: number;
   if (mode === 'enemy_ground') {
+    if (!isGoal && tile.isCliff) return Infinity;
     if (!isGoal && tile.terrain === 'creek' && tile.tileId !== 'bridge') return Infinity;
     if (!isGoal && tile.tileId === 'cottage') {
       return Infinity;
@@ -74,13 +76,15 @@ function getStepCost(
       baseCost = 8.5; // steer ground routes around solid landmark buildings
     } else if (tile.tileId === 'cobble_path' || tile.tileId === 'bridge' || tile.tileId === 'hearth') {
       baseCost = 1.0;
+    } else if (tile.placed && tile.tileId === 'empty') {
+      baseCost = 2.0; // cleared village ground
     } else if (tile.placed) {
-      baseCost = 1.8;
+      baseCost = 4.0; // steer around player towers, lanterns, and patches when open lanes exist
     } else {
-      baseCost = 3.0; // raiders favor established paths and bridge approaches over rough woodland
+      baseCost = 3.0; // rough woodland
     }
   } else if (mode === 'otter') {
-    if (!isGoal && tile.tileId === 'cottage') return Infinity;
+    if (!isGoal && (tile.tileId === 'cottage' || tile.isCliff)) return Infinity;
     if (tile.terrain === 'creek' && tile.tileId !== 'bridge') {
       baseCost = 0.65; // Otters swim creeks at 150% speed
     } else if (
@@ -96,7 +100,7 @@ function getStepCost(
     }
   } else {
     // 'squad'
-    if (!isGoal && tile.tileId === 'cottage') return Infinity;
+    if (!isGoal && (tile.tileId === 'cottage' || tile.isCliff)) return Infinity;
     if (tile.terrain === 'creek' && tile.tileId !== 'bridge') {
       baseCost = 2.1; // non-otters strongly prefer bridges
     } else if (
@@ -312,6 +316,7 @@ export function findNearestBerryOrEconomy(
   grid: TileNode[][],
   _landmarks: LandmarkNode[],
   from: GridPos,
+  includeDamaged = false,
 ): GridPos | null {
   let bestBerry: GridPos | null = null;
   let bestBerryDist = Infinity;
@@ -319,7 +324,7 @@ export function findNearestBerryOrEconomy(
   for (let y = 0; y < GRID_SIZE; y++) {
     for (let x = 0; x < GRID_SIZE; x++) {
       const tile = grid[y][x];
-      if (tile.tileId !== 'berry_patch' || tile.wasDamagedThisNight || tile.hp <= 0) {
+      if (tile.tileId !== 'berry_patch' || (!includeDamaged && tile.wasDamagedThisNight) || tile.hp <= 0) {
         continue;
       }
       const d = gridDist(from, tile.gridPos);
@@ -390,12 +395,12 @@ export function getTileSynergies(
       tags.push({ id: 'irrigated_berry', label: '+1 Berry · Creek' });
     }
   } else if (tileId === 'squirrel_belfry') {
-    const nearHearth = gridDist(pos, HEARTH_POS) <= 1.5 + 1e-6;
+    const onHighGround = (grid[pos.y]?.[pos.x]?.elevation ?? 0) >= HIGH_GROUND_ELEVATION;
     const nearOak = landmarks.some(
       (lm) => lm.landmarkId === 'ancient_hollow_oak' && gridDist(pos, lm.gridPos) <= 1.5 + 1e-6,
     );
-    if (nearHearth || nearOak) {
-      tags.push({ id: 'high_watch_belfry', label: 'Hearth or Oak: shoots farther!' });
+    if (onHighGround || nearOak) {
+      tags.push({ id: 'high_watch_belfry', label: 'High ground or Oak: shoots farther!' });
     }
   } else if (tileId === 'lantern_post') {
     const preview = previewPlacementLinks(grid, landmarks, pos, tileId, tetherRange);
@@ -438,6 +443,7 @@ export function canPlaceTile(
   grid: TileNode[][],
   pos: GridPos,
   cardTileId: CardTileKind,
+  frontierMode = false,
 ): { valid: boolean; reason?: string; willAutoBridge?: boolean } {
   if (!isInBounds(pos.x, pos.y)) {
     return { valid: false, reason: 'Out of bounds' };
@@ -447,6 +453,9 @@ export function canPlaceTile(
 
   if (tile.landmarkId) {
     return { valid: false, reason: "Can't build on a Landmark" };
+  }
+  if (tile.isCliff) {
+    return { valid: false, reason: 'Rocky cliff' };
   }
   if (tile.tileId === 'hearth') {
     return { valid: false, reason: "Can't cover the Hearth" };
@@ -475,8 +484,12 @@ export function canPlaceTile(
     return { valid: false, reason: 'Something is already here' };
   }
 
+  if (frontierMode && tile.terrain === 'creek') {
+    return { valid: false, reason: 'Needs dry ground' };
+  }
+
   if (tile.tileId === 'cobble_path') {
-    if (cardTileId === 'cobble_path') {
+    if (!frontierMode && cardTileId === 'cobble_path') {
       return { valid: false, reason: 'Path is already here' };
     }
     return { valid: true, reason: 'Replaces Stone Path' };

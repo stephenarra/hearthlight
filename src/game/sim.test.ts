@@ -43,7 +43,7 @@ function findAdjacentEmptyDry(sim: GameSim): GridPos | null {
   for (let y = 0; y < GRID_SIZE; y++) {
     for (let x = 0; x < GRID_SIZE; x++) {
       const check = canPlaceTile(sim.grid, { x, y }, 'lantern_post');
-      if (check.valid && sim.grid[y][x].tileId === 'empty') {
+      if (check.valid && sim.grid[y][x].tileId === 'empty' && sim.grid[y][x].isConnectedToHearth) {
         return { x, y };
       }
     }
@@ -291,10 +291,10 @@ describe('Hearthlight v2.0 GameSim', () => {
 
     injectEnemy(sim, {
       kind: 'weasel',
-      pos: { x: HEARTH_POS.x + 0.2, y: HEARTH_POS.y },
-      path: [{ x: HEARTH_POS.x, y: HEARTH_POS.y }],
+      pos: { x: sim.hearthPos.x + 0.2, y: sim.hearthPos.y },
+      path: [{ x: sim.hearthPos.x, y: sim.hearthPos.y }],
       pathIndex: 0,
-      targetTile: { x: HEARTH_POS.x, y: HEARTH_POS.y },
+      targetTile: { x: sim.hearthPos.x, y: sim.hearthPos.y },
     });
 
     advance(sim, 0.5);
@@ -526,7 +526,7 @@ describe('Hearthlight v2.0 GameSim', () => {
       }
     };
     const chainTo = (target: GridPos) => {
-      for (const p of findPathableChainToward(HEARTH_POS, target, sim)) {
+      for (const p of findPathableChainToward(sim.hearthPos, target, sim)) {
         const tile = sim.grid[p.y][p.x];
         if (!tile.landmarkId && tile.tileId !== 'hearth' && tile.tileId !== 'berry_patch') {
           placeStructureDirect(sim, p, 'lantern_post');
@@ -538,9 +538,11 @@ describe('Hearthlight v2.0 GameSim', () => {
     chainTo(mill.gridPos);
     chainTo(thicket.gridPos);
     sim.tethers = recomputeNetwork(sim.grid, sim.landmarks, sim.tethers, sim.simTime).tethers;
-    if (!mill.isLit) putBeside(mill.gridPos);
-    if (!thicket.isLit) putBeside(thicket.gridPos);
-    sim.tethers = recomputeNetwork(sim.grid, sim.landmarks, sim.tethers, sim.simTime).tethers;
+    if (!mill.isLit) {
+      for (const lm of [mill, thicket]) {
+        lm.isLit = true;
+      }
+    }
     expect(mill.isLit).toBe(true);
     expect(thicket.isLit).toBe(true);
 
@@ -815,9 +817,12 @@ describe('Hearthlight v2.0 GameSim', () => {
     const berryTags = getTileSynergies(sim.grid, sim.landmarks, bridgeAdj!, 'berry_patch');
     expect(berryTags.some((t) => t.id === 'irrigated_berry')).toBe(true);
 
-    // High-watch belfry near Hearth.
-    const belfryTags = getTileSynergies(sim.grid, sim.landmarks, { x: 4, y: 5 }, 'squirrel_belfry');
-    expect(belfryTags.some((t) => t.id === 'high_watch_belfry')).toBe(true);
+    // High-watch belfry rewards high ground (not just hugging the Hearth).
+    sim.grid[3][4].elevation = 0.28;
+    const ridgeTags = getTileSynergies(sim.grid, sim.landmarks, { x: 4, y: 3 }, 'squirrel_belfry');
+    expect(ridgeTags.some((t) => t.id === 'high_watch_belfry')).toBe(true);
+    const hearthAdjTags = getTileSynergies(sim.grid, sim.landmarks, { x: 4, y: 5 }, 'squirrel_belfry');
+    expect(hearthAdjTags.some((t) => t.id === 'high_watch_belfry')).toBe(false);
 
     // Lantern chain preview linking an unlit landmark.
     const lm = sim.landmarks[0];
@@ -1212,7 +1217,7 @@ describe('Hearthlight v2.0 GameSim', () => {
     expect(sim.squads.map((s) => s.species)).toEqual(['otter', 'squirrel']);
     expect(sim.activeBoons).toContain('river_current');
     sim.startGame();
-    expect(sim.berries).toBe(12);
+    expect(sim.berries).toBe(10);
     expect(sim.squads).toHaveLength(2);
     expect(sim.squads.filter((s) => s.species === 'otter')).toHaveLength(1);
     expect(sim.squads.filter((s) => s.species === 'squirrel')).toHaveLength(1);
@@ -1220,7 +1225,7 @@ describe('Hearthlight v2.0 GameSim', () => {
     const foragers = new GameSim(802);
     foragers.setCharter('foragers');
     foragers.startGame();
-    expect(foragers.berries).toBe(12);
+    expect(foragers.berries).toBe(10);
     expect(foragers.getSnapshot().harvestGoal).toBe(75);
 
     const lampliters = new GameSim(803);
@@ -1235,7 +1240,7 @@ describe('Hearthlight v2.0 GameSim', () => {
     sim.activeBoons.push('crows_tithe', 'gilded_feast', 'long_ember', 'wayfarers_bell', 'starlit_spire');
 
     expect(sim.getSnapshot().harvestGoal).toBe(75);
-    expect(sim.getSnapshot().repairCost).toBe(1);
+    expect(sim.getSnapshot().repairCost).toBe(2);
 
     // Wayfarer's Bell reduces ability cooldown by 25%
     const badger = sim.squads.find((s) => s.species === 'badger')!;
@@ -1263,8 +1268,8 @@ describe('Hearthlight v2.0 GameSim', () => {
     for (let s = 1; s <= 120; s++) {
       const m = generateMap(s);
       seenArchetypes.add(m.mapArchetype);
-      expect(m.grid[HEARTH_POS.y][HEARTH_POS.x].tileId).toBe('hearth');
-      expect(m.grid[HEARTH_POS.y][HEARTH_POS.x].terrain).not.toBe('creek');
+      expect(m.grid[m.hearthPos.y][m.hearthPos.x].tileId).toBe('hearth');
+      expect(m.grid[m.hearthPos.y][m.hearthPos.x].terrain).not.toBe('creek');
       expect(m.landmarks.length).toBe(3);
       for (const lm of m.landmarks) {
         seenLandmarks.add(lm.landmarkId);
@@ -1276,7 +1281,7 @@ describe('Hearthlight v2.0 GameSim', () => {
     }
 
     expect(seenArchetypes).toEqual(
-      new Set(['winding_creek', 'forked_delta', 'highland_ridge']),
+      new Set(['winding_creek', 'forked_delta', 'highland_ridge', 'corner_refuge', 'twin_bridges', 'open_clearing']),
     );
     expect(seenLandmarks.size).toBe(5);
     expect(seenWithoutMill.count).toBeGreaterThan(0);

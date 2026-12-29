@@ -15,6 +15,7 @@ import type {
   LandmarkNode,
   LightSource,
   SquadState,
+  TemporaryLight,
   TetherEdge,
   TileNode,
 } from './types';
@@ -24,6 +25,17 @@ const TILE_LIGHT_EPS = 0.05;
 const LANDMARK_LIGHT_EPS = 0.15;
 const SNAPPED_TETHER_RETENTION_SEC = 2.5;
 const LANDMARK_LIT_RADIUS = 1.85;
+
+/** Finds the Hearth tile on a grid (falls back to HEARTH_POS). */
+export function findHearthPos(grid: TileNode[][]): GridPos {
+  for (let y = 0; y < grid.length; y++) {
+    const row = grid[y];
+    for (let x = 0; x < row.length; x++) {
+      if (row[x].tileId === 'hearth') return row[x].gridPos;
+    }
+  }
+  return HEARTH_POS;
+}
 
 function comparePos(a: GridPos, b: GridPos): number {
   if (a.x !== b.x) return a.x - b.x;
@@ -72,6 +84,155 @@ export interface NetworkUpdateResult {
  * `TetherEdge` records. Note: `tile.currentLightRadius` is left untouched so
  * the simulation/renderer can smoothly tween watercolor bloom & drain.
  */
+export function distPointToSegment(
+  px: number,
+  py: number,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+): number {
+  return Math.sqrt(pointToSegDistSq(px, py, ax, ay, bx, by));
+}
+
+function pointToSegDistSq(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+  const vx = bx - ax;
+  const vy = by - ay;
+  const lenSq = vx * vx + vy * vy;
+  if (lenSq <= 1e-9) return (px - ax) * (px - ax) + (py - ay) * (py - ay);
+  const t = Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / lenSq));
+  const dx = px - (ax + t * vx);
+  const dy = py - (ay + t * vy);
+  return dx * dx + dy * dy;
+}
+
+function orient2d(ax: number, ay: number, bx: number, by: number, cx: number, cy: number): number {
+  return (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+}
+
+function segmentsIntersectOrTouch(
+  ax: number, ay: number, bx: number, by: number,
+  cx: number, cy: number, dx: number, dy: number,
+): boolean {
+  const eps = 1e-6;
+  const o1 = orient2d(ax, ay, bx, by, cx, cy);
+  const o2 = orient2d(ax, ay, bx, by, dx, dy);
+  const o3 = orient2d(cx, cy, dx, dy, ax, ay);
+  const o4 = orient2d(cx, cy, dx, dy, bx, by);
+  if ((o1 > eps && o2 < -eps || o1 < -eps && o2 > eps) && (o3 > eps && o4 < -eps || o3 < -eps && o4 > eps)) {
+    return true;
+  }
+  return (
+    (Math.abs(o1) <= eps && pointToSegDistSq(cx, cy, ax, ay, bx, by) <= 1e-6) ||
+    (Math.abs(o2) <= eps && pointToSegDistSq(dx, dy, ax, ay, bx, by) <= 1e-6) ||
+    (Math.abs(o3) <= eps && pointToSegDistSq(ax, ay, cx, cy, dx, dy) <= 1e-6) ||
+    (Math.abs(o4) <= eps && pointToSegDistSq(bx, by, cx, cy, dx, dy) <= 1e-6)
+  );
+}
+
+/**
+ * Computes which tiles lie inside or on the boundary of any closed loop (cycle)
+ * in the connected relay tether graph using 2-core pruning + boundary flood-fill.
+ */
+function markRingLitTiles(
+  grid: TileNode[][],
+  relayNodes: TileNode[],
+  adj: number[][],
+  visited: Uint8Array,
+): void {
+  const n = relayNodes.length;
+  const deg = new Int16Array(n);
+  const inCore = new Uint8Array(n);
+  const queue: number[] = [];
+  for (let i = 0; i < n; i++) {
+    if (!visited[i]) continue;
+    let d = 0;
+    for (const nb of adj[i]) if (visited[nb]) d++;
+    deg[i] = d;
+    inCore[i] = 1;
+    if (d <= 1) queue.push(i);
+  }
+  // Repeatedly peel degree-<=1 leaves to leave only nodes belonging to cycles (or paths between cycles).
+  let head = 0;
+  while (head < queue.length) {
+    const cur = queue[head++];
+    if (!inCore[cur]) continue;
+    inCore[cur] = 0;
+    for (const nb of adj[cur]) {
+      if (!inCore[nb]) continue;
+      deg[nb]--;
+      if (deg[nb] <= 1) queue.push(nb);
+    }
+  }
+  // Collect 2-core edges.
+  const coreEdges: { ax: number; ay: number; bx: number; by: number }[] = [];
+  for (let i = 0; i < n; i++) {
+    if (!inCore[i]) continue;
+    const ap = relayNodes[i].gridPos;
+    for (const j of adj[i]) {
+      if (j <= i || !inCore[j]) continue;
+      const bp = relayNodes[j].gridPos;
+      coreEdges.push({ ax: ap.x, ay: ap.y, bx: bp.x, by: bp.y });
+    }
+  }
+  if (coreEdges.length < 3) return;
+
+  const isOnCore = (x: number, y: number): boolean => {
+    for (let i = 0; i < coreEdges.length; i++) {
+      const e = coreEdges[i];
+      if (pointToSegDistSq(x, y, e.ax, e.ay, e.bx, e.by) <= 0.04) return true;
+    }
+    return false;
+  };
+  const stepCrossesCore = (x: number, y: number, nx: number, ny: number): boolean => {
+    for (let i = 0; i < coreEdges.length; i++) {
+      const e = coreEdges[i];
+      if (segmentsIntersectOrTouch(x, y, nx, ny, e.ax, e.ay, e.bx, e.by)) return true;
+    }
+    return false;
+  };
+
+  // Flood-fill from outer border tiles that are NOT on the 2-core boundary.
+  const exterior = new Uint8Array(GRID_SIZE * GRID_SIZE);
+  const flood: number[] = [];
+  for (let y = 0; y < GRID_SIZE; y++) {
+    for (let x = 0; x < GRID_SIZE; x++) {
+      if (x !== 0 && x !== GRID_SIZE - 1 && y !== 0 && y !== GRID_SIZE - 1) continue;
+      if (isOnCore(x, y)) continue;
+      const id = y * GRID_SIZE + x;
+      exterior[id] = 1;
+      flood.push(id);
+    }
+  }
+  const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  let fh = 0;
+  while (fh < flood.length) {
+    const id = flood[fh++];
+    const x = id % GRID_SIZE;
+    const y = (id - x) / GRID_SIZE;
+    for (let d = 0; d < 4; d++) {
+      const nx = x + dirs[d][0];
+      const ny = y + dirs[d][1];
+      if (nx < 0 || nx >= GRID_SIZE || ny < 0 || ny >= GRID_SIZE) continue;
+      const nid = ny * GRID_SIZE + nx;
+      if (exterior[nid]) continue;
+      if (isOnCore(nx, ny)) continue;
+      if (stepCrossesCore(x, y, nx, ny)) continue;
+      exterior[nid] = 1;
+      flood.push(nid);
+    }
+  }
+
+  // Every tile not reachable from the exterior is inside or on a closed lantern loop.
+  for (let y = 0; y < GRID_SIZE; y++) {
+    for (let x = 0; x < GRID_SIZE; x++) {
+      if (!exterior[y * GRID_SIZE + x]) {
+        grid[y][x].isInLightLoop = true;
+      }
+    }
+  }
+}
+
 export function recomputeNetwork(
   grid: TileNode[][],
   landmarks: LandmarkNode[],
@@ -79,6 +240,7 @@ export function recomputeNetwork(
   nowTime: number,
   tetherRange: number = TETHER_RANGE,
   lightRadiusMultiplier: number = 1.0,
+  detectLoops: boolean = false,
 ): NetworkUpdateResult {
   // 1. Reset network flags and gather active relay nodes.
   const relayNodes: TileNode[] = [];
@@ -86,6 +248,7 @@ export function recomputeNetwork(
     for (let x = 0; x < GRID_SIZE; x++) {
       const tile = grid[y][x];
       tile.isConnectedToHearth = false;
+      tile.isInLightLoop = false;
       tile.tetheredNeighbors = [];
       if (isLightSourceNode(tile)) {
         relayNodes.push(tile);
@@ -118,19 +281,23 @@ export function recomputeNetwork(
     }
   }
 
-  // 3. BFS starting from HEARTH_POS using index cursor (no shift, no string keys).
+  // 3. BFS starting from the Hearth tile using index cursor (no shift, no string keys).
   const connectedNodes: GridPos[] = [];
   const connectedRelayTiles: TileNode[] = [];
   const connectedRelayIndices: number[] = [];
   const visited = new Uint8Array(relayCount);
+  const hearthPos = findHearthPos(grid);
+  const queue: number[] = [];
 
-  const hearthIdx = isInBounds(HEARTH_POS.x, HEARTH_POS.y)
-    ? relayIdxByCell[HEARTH_POS.y * GRID_SIZE + HEARTH_POS.x]
+  const hearthIdx = isInBounds(hearthPos.x, hearthPos.y)
+    ? relayIdxByCell[hearthPos.y * GRID_SIZE + hearthPos.x]
     : -1;
-
   if (hearthIdx !== -1) {
     visited[hearthIdx] = 1;
-    const queue: number[] = [hearthIdx];
+    queue.push(hearthIdx);
+  }
+
+  if (queue.length > 0) {
     let head = 0;
 
     while (head < queue.length) {
@@ -169,6 +336,10 @@ export function recomputeNetwork(
       }
     }
     a.tetheredNeighbors.sort(comparePos);
+  }
+
+  if (detectLoops) {
+    markRingLitTiles(grid, relayNodes, adj, visited);
   }
 
   // 5. Mark passive tiles within any connected relay node's light radius as lit.
@@ -323,6 +494,7 @@ export function computeLightSources(
   squads: SquadState[],
   landmarks?: LandmarkNode[],
   lightRadiusMultiplier: number = 1.0,
+  tempLights?: TemporaryLight[],
 ): LightSource[] {
   const sources: LightSource[] = [];
 
@@ -380,6 +552,20 @@ export function computeLightSources(
     });
   }
 
+  if (tempLights) {
+    for (const tl of tempLights) {
+      if (tl.remaining <= 0 || tl.radius <= 0.01) continue;
+      const world = gridToWorld(tl.pos.x, tl.pos.y);
+      sources.push({
+        x: world.x,
+        y: 0.9,
+        z: world.z,
+        radius: tl.radius,
+        intensity: 1.0,
+      });
+    }
+  }
+
   sources.sort((a, b) => {
     if (b.radius !== a.radius) return b.radius - a.radius;
     return b.intensity - a.intensity;
@@ -406,6 +592,66 @@ export function isTileLitByPosition(
       if (dist <= squad.personalLightRadius + TILE_LIGHT_EPS) {
         return true;
       }
+    }
+  }
+
+  return false;
+}
+
+/**
+ * Deterministic check for whether continuous grid point (x, y) lies inside active light
+ * from the Hearth network, lit landmarks, or living squads with a personal lantern.
+ * Uses baseLightRadius * lightRadiusMultiplier (not animated currentLightRadius) so
+ * combat outcomes are independent of frame rate and game speed.
+ */
+export function isPointLit(
+  grid: TileNode[][],
+  landmarks: LandmarkNode[] | undefined,
+  squads: SquadState[] | undefined,
+  x: number,
+  y: number,
+  lightRadiusMultiplier = 1,
+  tempLights?: TemporaryLight[],
+): boolean {
+  for (let gy = 0; gy < GRID_SIZE; gy++) {
+    const row = grid[gy];
+    for (let gx = 0; gx < GRID_SIZE; gx++) {
+      const tile = row[gx];
+      if (!tile.isConnectedToHearth || tile.isSnuffed || tile.baseLightRadius <= 0.01) continue;
+      const radius = tile.baseLightRadius * lightRadiusMultiplier;
+      const dx = x - gx;
+      const dy = y - gy;
+      if (dx * dx + dy * dy <= radius * radius) return true;
+    }
+  }
+
+  if (landmarks) {
+    const lmRadius = LANDMARK_LIT_RADIUS * lightRadiusMultiplier;
+    const lmRadiusSq = lmRadius * lmRadius;
+    for (const lm of landmarks) {
+      if (!lm.isLit) continue;
+      const dx = x - lm.gridPos.x;
+      const dy = y - lm.gridPos.y;
+      if (dx * dx + dy * dy <= lmRadiusSq) return true;
+    }
+  }
+
+  if (squads) {
+    for (const squad of squads) {
+      if (squad.isKnockedOut || squad.personalLightRadius <= 0.01) continue;
+      const dx = x - squad.pos.x;
+      const dy = y - squad.pos.y;
+      const rad = squad.personalLightRadius;
+      if (dx * dx + dy * dy <= rad * rad) return true;
+    }
+  }
+
+  if (tempLights) {
+    for (const tl of tempLights) {
+      if (tl.remaining <= 0 || tl.radius <= 0.01) continue;
+      const dx = x - tl.pos.x;
+      const dy = y - tl.pos.y;
+      if (dx * dx + dy * dy <= tl.radius * tl.radius) return true;
     }
   }
 
@@ -462,6 +708,7 @@ export function previewPlacementLinks(
   pos: GridPos,
   tileId: CardTileKind,
   tetherRange: number = TETHER_RANGE,
+  lightRadius: number = LANTERN_LIGHT_RADIUS,
 ): { neighborPositions: GridPos[]; wouldLightLandmarks: string[] } {
   if (tileId !== 'lantern_post' || !isInBounds(pos.x, pos.y)) {
     return { neighborPositions: [], wouldLightLandmarks: [] };
@@ -491,7 +738,7 @@ export function previewPlacementLinks(
 
   const wouldLightLandmarks: string[] = [];
   if (neighborPositions.length > 0) {
-    const lmRad = LANTERN_LIGHT_RADIUS + LANDMARK_LIGHT_EPS;
+    const lmRad = lightRadius + LANDMARK_LIGHT_EPS;
     const lmRadSq = lmRad * lmRad;
     for (let i = 0; i < landmarks.length; i++) {
       const lm = landmarks[i];

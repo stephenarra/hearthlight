@@ -1,0 +1,19 @@
+{
+  "baseline": {
+    "name": "Deck draw (frontierMode: false)",
+    "rules": {
+      "frontierMode": false
+    }
+  },
+  "candidate": {
+    "name": "Persistent palette (frontierMode: true, live)",
+    "rules": {
+      "frontierMode": true
+    }
+  },
+  "seedSets": [
+    { "name": "primary", "baseSeed": 9001, "count": 6 },
+    { "name": "check", "baseSeed": 50001, "count": 6 }
+  ],
+  "seasons": ["autumn"]
+}

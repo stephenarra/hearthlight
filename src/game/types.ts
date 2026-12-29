@@ -1,3 +1,5 @@
+import type { DecisionOutcome, DecisionScenarioId } from './decisionScenarios';
+
 export type GamePhase =
   | 'TITLE'
   | 'DAY_PHASE'
@@ -41,6 +43,39 @@ export type CardTileKind =
   | 'berry_patch'
   | 'bee_hive';
 
+export type SpecialCardId =
+  | 'beacon_lantern'
+  | 'riverside_patch'
+  | 'lookout_belfry'
+  | 'watchfire_post'
+  | 'briar_hive'
+  | 'bramble_patch'
+  | 'prism_post';
+
+export type SpellCardId =
+  | 'signal_flare'
+  | 'bell_shock'
+  | 'creek_surge'
+  | 'kindle';
+
+export type DraftOption =
+  | { kind: 'structure'; id: SpecialCardId }
+  | { kind: 'spell'; id: SpellCardId };
+
+export interface TemporaryLight {
+  id: string;
+  pos: GridPos;
+  radius: number;
+  remaining: number;
+  duration: number;
+}
+
+export type SpecialCardPillar = 'light' | 'defense' | 'harvest';
+
+export type RunModifierId = 'crow_season' | 'long_nights' | 'wild_harvest' | 'trail_pack';
+
+export type StingKind = 'bee' | 'briar' | 'ember' | 'thorn';
+
 export type LandmarkKind =
   | 'abandoned_watermill'
   | 'ancient_hollow_oak'
@@ -49,6 +84,7 @@ export type LandmarkKind =
   | 'old_apiary';
 
 export type SquadSpecies = 'badger' | 'hare' | 'otter' | 'squirrel';
+export type SquadUpgrade = 'armor' | 'attack';
 
 export type EnemyKind = 'weasel' | 'stoat' | 'crow' | 'stoat_boss' | 'briarback_boss';
 
@@ -69,7 +105,13 @@ export type NightWeather = 'clear' | 'fog' | 'murmuration' | 'boss_night';
 
 export type SeasonTheme = 'autumn' | 'frost' | 'spring';
 
-export type MapArchetype = 'winding_creek' | 'forked_delta' | 'highland_ridge';
+export type MapArchetype =
+  | 'winding_creek'
+  | 'forked_delta'
+  | 'highland_ridge'
+  | 'corner_refuge'
+  | 'twin_bridges'
+  | 'open_clearing';
 
 export type SynergyKind =
   | 'irrigated_berry'
@@ -81,7 +123,6 @@ export interface SynergyTag {
   id: SynergyKind;
   label: string;
 }
-
 export interface BoonSpec {
   id: BoonId;
   name: string;
@@ -126,8 +167,14 @@ export interface TileNode {
   fireCooldown: number; // used by squirrel_belfry
   placedAtTime: number; // simulation/visual timestamp for drop-in bounce
   landmarkId?: LandmarkKind;
+  isCliff?: boolean;
+  tier?: 1 | 2;
   variant: number; // deterministic 0..1 visual seed
+  specialCardId?: SpecialCardId;
   wickSavedThisNight?: boolean; // Braided Wick boon guard per night
+  isInLightLoop?: boolean; // enclosed or bordered by a closed lantern tether loop
+  growthStacks?: number; // permanent +10% dmg stacks from surviving adjacent Berry Patches
+  isRichSoil?: boolean; // fertile outer clearing soil (+2 Dawn berries when lit & safe)
 }
 
 export interface LandmarkNode {
@@ -135,6 +182,7 @@ export interface LandmarkNode {
   landmarkId: LandmarkKind;
   name: string;
   description: string;
+  darkEffect?: string; // active enemy bonus while dark/unclaimed
   isLit: boolean;
   berryYield: number;
   fireCooldown: number; // Ancient Hollow Oak acts as 3.5-tile Squirrel Belfry while lit
@@ -155,7 +203,10 @@ export interface TileCard {
   tileId: CardTileKind;
   name: string;
   shortDesc: string;
-  cost: number; // 0 for free hand card, >0 if extra bought/special
+  cost: number;
+  specialCardId?: SpecialCardId;
+  spellCardId?: SpellCardId;
+  isPinned?: boolean;
 }
 
 export interface SquadState {
@@ -178,6 +229,8 @@ export interface SquadState {
   creekSpeedMultiplier: number;
   range: number; // in tiles (Squirrel = 2.5, melee = 0.85)
   level: number;
+  cardUpgrade?: SquadUpgrade;
+  hasArmorUpgrade?: boolean;
   isKnockedOut: boolean;
   // Ability state
   abilityName: string;
@@ -200,6 +253,8 @@ export interface SquadState {
 export interface EnemyState {
   id: string;
   kind: EnemyKind;
+  entryEdge?: EdgeSide;
+  routeTaken?: GridPos[];
   pos: { x: number; y: number }; // continuous grid coords
   path: GridPos[];
   pathIndex: number;
@@ -222,6 +277,8 @@ export interface EnemyState {
   stunTimer?: number;
   isBoss?: boolean;
   summonTimer?: number;
+  raidExit?: GridPos;
+  isRetreating?: boolean;
 }
 
 export interface Projectile {
@@ -244,9 +301,13 @@ export interface SpawnGroupPlan {
   spawnTile: GridPos;
   enemyCounts: Partial<Record<EnemyKind, number>>;
   previewPaths: Partial<Record<EnemyKind, GridPos[]>>;
+  previewTargets: Partial<Record<EnemyKind, GridPos>>;
 }
 
+export type WaveObjective = 'hearth' | 'lantern' | 'harvest';
+
 export interface WavePlan {
+  objective?: WaveObjective;
   day: number;
   groups: SpawnGroupPlan[];
   totalEnemies: number;
@@ -263,18 +324,30 @@ export interface DawnReport {
   baseBerryBonus: number;
   gildedFeastBonus?: number;
   starlitSpireBonus?: number;
+  cleanDefenseBonus?: number;
   berryPatchCount: number;
+  berryPatchesRaided?: number;
+  berryPatchesUnlit?: number;
   berryPatchYield: number;
   berryPatchBonus: number;
+  specialBerryBonus?: number;
   watermillYield: number;
   irrigatedBerryBonus: number;
   thicketHealed: boolean;
   recoveredSquads: string[];
   totalBerriesEarned: number;
   tethersLit: number;
+  /** Number of tether breaks over the whole night. */
   tethersSnapped: number;
   landmarksLit: number;
   boonChoicesOffered?: BoonId[];
+}
+
+export interface NightBreach {
+  kind: EnemyKind;
+  edge: EdgeSide;
+  path: GridPos[];
+  damage?: number;
 }
 
 export type SimEvent =
@@ -297,7 +370,7 @@ export type SimEvent =
   | { type: 'PROJECTILE_HIT'; pos: { x: number; y: number }; isVolley: boolean }
   | { type: 'ENEMY_HIT'; pos: { x: number; y: number }; damage: number; killed: boolean }
   | { type: 'ENEMY_BLOCKED'; pos: { x: number; y: number } }
-  | { type: 'HEARTH_DAMAGED'; hp: number; maxHp: number; pos: { x: number; y: number } }
+  | { type: 'HEARTH_DAMAGED'; hp: number; maxHp: number; pos: { x: number; y: number }; breach?: NightBreach }
   | { type: 'SQUAD_DAMAGED'; squadId: string; pos: { x: number; y: number }; damage: number; knockedOut: boolean }
   | { type: 'BERRY_TRAMPLED'; gridPos: GridPos }
   | { type: 'CARD_REROLL' }
@@ -310,8 +383,9 @@ export type SimEvent =
   | { type: 'BOON_CHOSEN'; boonId: BoonId }
   | { type: 'BOSS_SPAWNED'; kind: 'stoat_boss' | 'briarback_boss'; pos: GridPos }
   | { type: 'HEARTH_PULSE'; radius: number }
-  | { type: 'APIARY_STING'; from: GridPos; to: { x: number; y: number } }
+  | { type: 'APIARY_STING'; from: GridPos; to: { x: number; y: number }; kind?: StingKind }
   | { type: 'FEAST_OFFERED'; amount: number; total: number; goal: number }
+  | { type: 'SPELL_CAST'; spellId: SpellCardId; gridPos: GridPos; radius: number }
   | { type: 'GAME_VICTORY'; path?: VictoryPath }
   | { type: 'GAME_OVER' };
 
@@ -323,24 +397,70 @@ export interface LightSource {
   intensity: number; // 1.0 full warm glow, 0.0 off
 }
 
+export interface BuildingUpgradeInfo {
+  pos: GridPos;
+  tileId: CardTileKind;
+  name: string;
+  cost: number;
+  desc: string;
+}
+
 export interface HudSnapshot {
   phase: GamePhase;
+  frontierMode: boolean;
+  decisionScenarioId: DecisionScenarioId | null;
+  decisionOutcome: DecisionOutcome | null;
+  decisionCanContinue: boolean;
+  splitUpgrades: boolean;
+  squadUpgradesInDeck: boolean;
+  deckUpgradeCard: SquadUpgrade | null;
+  upgradeableSquadIds: string[];
+  squadUpgradesRepeatable: boolean;
+  armorDamageReductionPercent?: number;
+  armorThornsDamage?: number;
   day: number;
   maxDays: number;
+  shortCampaign?: boolean;
   hearthHp: number;
   hearthMaxHp: number;
   berries: number;
+  startingBerries: number;
   estimatedBerryIncome: number;
+  berryCardMode: boolean;
+  trainingAvailable: boolean;
+  trainingEnabled?: boolean;
+  buildingUpgradesEnabled?: boolean;
+  contestedStrongholdsEnabled?: boolean;
+  darkStrongholdCount?: number;
+  feastAvailable: boolean;
   placementsLeft: number;
   maxPlacementsPerDay: number;
   hand: TileCard[];
+  deckCount?: number;
+  discardCount?: number;
+  pendingDraftChoices?: DraftOption[];
+  draftCardNextHand?: boolean;
+  tempLights?: TemporaryLight[];
+  activeSpellCardUid?: string | null;
   selectedCardUid: string | null;
+  selectedTilePos: GridPos | null;
+  selectedTileUpgrade: BuildingUpgradeInfo | null;
+  selectedTileRepairCost: number | null;
+  repairCostPerTile: number;
+  brokenTileCount: number;
   selectedSquadId: string | null;
   armedAbilitySquadId: string | null;
+  reservedAbilityIds?: string[];
   charterId: CharterId;
   victoryPath: VictoryPath | null;
+  campaignVictoryPath?: VictoryPath | null;
   illuminationStreak: number;
   illuminationGoal: number;
+  harvestWinMode: 'feast' | 'dawn_streak' | 'off';
+  harvestStreak: number;
+  harvestDawnThreshold: number;
+  harvestDawnStreakGoal: number;
+  hearthPos?: GridPos;
   harvestOffered: number;
   harvestGoal: number;
   feastOfferingStep: number;
@@ -349,6 +469,10 @@ export interface HudSnapshot {
   enemiesRemaining: number;
   enemiesTotal: number;
   wavePlan: WavePlan;
+  nextWave?: WavePlan;
+  nightSummary?: string;
+  lastBreach?: NightBreach;
+  nightHearthDamage?: number;
   landmarks: LandmarkNode[];
   tethersLitCount: number;
   snuffedLanternCount: number;
@@ -364,6 +488,10 @@ export interface HudSnapshot {
     isSnuffed: boolean;
     hp: number;
     maxHp: number;
+    isCliff?: boolean;
+    isHighGround?: boolean;
+    tier?: 1 | 2;
+    specialCardId?: SpecialCardId;
     landmarkName?: string;
     landmarkLit?: boolean;
     canPlaceSelectedCard: boolean;
@@ -371,11 +499,19 @@ export interface HudSnapshot {
     willAutoBridge?: boolean;
     synergies?: SynergyTag[];
     wouldLightLandmarks?: string[];
+    isInLightLoop?: boolean;
+    wouldCloseLoop?: boolean;
+    isRichSoil?: boolean;
+    towerForecast?: { lit: boolean; edges: EdgeSide[]; crowEdges: EdgeSide[] };
   } | null;
   dawnReport: DawnReport | null;
   activeBoons: BoonId[];
   activePacts: PactId[];
+  runModifier: RunModifierId | null;
   pendingBoonChoices: BoonId[];
+  pendingSpecialChoices: SpecialCardId[];
+  specialCardCosts: Readonly<Record<SpecialCardId, number>>;
+  unlockedSpecialCards: SpecialCardId[];
   seasonTheme: SeasonTheme;
   mapArchetype?: MapArchetype;
   seed?: number;
@@ -386,6 +522,7 @@ export interface HudSnapshot {
   needsRepair: boolean;
   upgradeCost: number;
   squadUpgradeCosts: Record<string, number>;
+  squadTrainingPreviews: Record<string, { maxHp: number; damage: number }>;
   objectiveText: string;
   nightProgress: number; // 0..1
   muted: boolean;

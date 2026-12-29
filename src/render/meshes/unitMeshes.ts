@@ -1564,6 +1564,7 @@ export function buildEnemyVisual(shared: HearthlightUniforms, enemy: EnemyState)
 
 const NORMAL_ENEMY_COLOR = toSrgbColor(PALETTE.enemyCharcoal);
 const CHILLED_ENEMY_COLOR = toSrgbColor('#4A689C');
+const CLOAKED_ENEMY_COLOR = toSrgbColor('#171222');
 
 const WATCH_SECTORS = [0, -0.62, 0.70];
 
@@ -1808,7 +1809,8 @@ export function updateEnemyVisual(
   vis: CritterVisual,
   enemy: EnemyState,
   time: number,
-  dt = 1 / 60
+  dt = 1 / 60,
+  isInLight = true
 ): void {
   const { group, flashMats, eyeMats, critterNodes } = vis;
   const phase = (group.userData.phase as number) ?? 0;
@@ -1817,31 +1819,44 @@ export function updateEnemyVisual(
 
   const flash = Math.min(1, Math.max(0, enemy.hitFlashTimer * 6.5));
   const isSlowed = enemy.slowTimer > 0;
+  const isCloaked = !isInLight;
   const isStunned = Boolean(enemy.stunTimer && enemy.stunTimer > 0);
   const glbHolder = group.userData.glbHolder as THREE.Group | undefined;
   const chillTargets = glbHolder?.userData.chillTargets as THREE.ShaderMaterial[] | undefined;
+  const tintDirty = group.userData.slowTinted !== isSlowed || group.userData.cloakedInDark !== isCloaked;
 
   for (let i = 0; i < flashMats.length; i++) {
     const m = flashMats[i];
     m.uniforms.uFlash.value = flash;
-    if (!chillTargets && i === 0 && group.userData.slowTinted !== isSlowed) {
-      m.uniforms.uBaseColor.value.copy(isSlowed ? CHILLED_ENEMY_COLOR : NORMAL_ENEMY_COLOR);
+    if (!chillTargets && i === 0 && tintDirty) {
+      m.uniforms.uBaseColor.value.copy(
+        isCloaked ? CLOAKED_ENEMY_COLOR : isSlowed ? CHILLED_ENEMY_COLOR : NORMAL_ENEMY_COLOR
+      );
     }
   }
-  if (chillTargets && group.userData.slowTinted !== isSlowed) {
+  if (chillTargets && tintDirty) {
     for (const cm of chillTargets) {
       if (!cm.userData.baseColorCopy) {
         cm.userData.baseColorCopy = cm.uniforms.uBaseColor.value.clone();
       }
       cm.uniforms.uBaseColor.value.copy(
-        isSlowed ? CHILLED_ENEMY_COLOR : (cm.userData.baseColorCopy as THREE.Color)
+        isCloaked
+          ? CLOAKED_ENEMY_COLOR
+          : isSlowed
+            ? CHILLED_ENEMY_COLOR
+            : (cm.userData.baseColorCopy as THREE.Color)
       );
     }
   }
   group.userData.slowTinted = isSlowed;
+  group.userData.cloakedInDark = isCloaked;
 
   if (eyeMats) {
-    const eyeGlow = isStunned ? 0.55 + Math.sin(time * 12.0 + phase) * 0.35 : 1.55;
+    const eyeGlow = isStunned
+      ? 0.55 + Math.sin(time * 12.0 + phase) * 0.35
+      : isCloaked
+        ? 2.15
+        : 1.55;
     for (const em of eyeMats) {
       em.uniforms.uEmissiveStrength.value = eyeGlow;
     }

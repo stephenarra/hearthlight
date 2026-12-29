@@ -1,0 +1,11 @@
+{
+  "baseline": { "name": "Defense first", "botOpeningPriority": "tower", "rules": { "shortCampaign": true } },
+  "candidate": { "name": "Harvest first", "botOpeningPriority": "harvest", "rules": { "shortCampaign": true } },
+  "seedSets": [
+    { "name": "Twin Bridges", "seeds": [9021] },
+    { "name": "Open Clearing", "seeds": [9003] }
+  ],
+  "charters": ["hearthwardens"],
+  "seasons": ["autumn"],
+  "strategies": ["balanced"]
+}

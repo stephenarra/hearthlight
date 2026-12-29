@@ -326,7 +326,7 @@ void main() {
   float tRight  = coldPressTooth(gl_FragCoord.xy + vec2(2.2, 0.0));
   float tUp     = coldPressTooth(gl_FragCoord.xy + vec2(0.0, 2.2));
   vec2 wickGrad = vec2(tRight - tCenter, tUp - tCenter);
-  float wickPx = mix(1.05, 0.72, uNightFactor);
+  float wickPx = mix(0.78, 0.64, uNightFactor);
   vec2 wickUv = clamp(vUv + wickGrad * uTexelSize * wickPx, 0.0, 1.0);
 
   // Whisper-subtle edge chromatic aberration so dip-pen ink contours stay crisp
@@ -386,8 +386,8 @@ void main() {
   vec3 b1 = texture2D(uBloom1, vUv).rgb;
   vec3 b2 = texture2D(uBloom2, vUv).rgb;
   vec3 b3 = texture2D(uBloom3, vUv).rgb;
-  vec3 bloom = b1 * 0.56 + b2 * 0.30 + b3 * 0.14;
-  vec3 bloomTint = mix(vec3(1.04, 0.94, 0.80), vec3(1.08, 0.88, 0.68), uNightFactor);
+  vec3 bloom = b1 * 0.65 + b2 * 0.24 + b3 * 0.08;
+  vec3 bloomTint = mix(vec3(1.04, 0.96, 0.85), vec3(1.02, 0.95, 0.86), uNightFactor);
   baseCol += bloom * bloomTint * uBloomStrength;
 
   // Barely-there directional atmospheric warmth (no bleached corner wash)
@@ -410,7 +410,7 @@ void main() {
   vec3 dayShadowTint   = vec3(1.01, 0.97, 0.91);
   vec3 dayHighTint     = vec3(1.03, 1.00, 0.94);
   vec3 nightShadowTint = vec3(0.96, 0.92, 1.02);
-  vec3 nightHighTint   = vec3(1.04, 0.97, 0.89);
+  vec3 nightHighTint   = vec3(1.02, 0.99, 0.97);
   mapped *= mix(
     vec3(1.0),
     mix(dayShadowTint, nightShadowTint, uNightFactor),
@@ -425,7 +425,7 @@ void main() {
   // Soft storybook contrast & rich natural pigment saturation (never neon/plastic!)
   mapped = mix(mapped, mapped * mapped * (3.0 - 2.0 * mapped), mix(0.10, 0.14, uNightFactor));
   float sat = dot(mapped, vec3(0.2126, 0.7152, 0.0722));
-  mapped = mix(vec3(sat), mapped, mix(1.04, 0.98, uNightFactor));
+  mapped = mix(vec3(sat), mapped, 1.04);
 
   // Gentle parchment/storybook edge vignette framing the diorama clearing
   float vig = smoothstep(1.16, 0.36, length(centered * vec2(1.14, 1.04)));
@@ -439,8 +439,8 @@ void main() {
   // AFTER TAA, AO blur, and tone mapping so nothing can ever smooth it away!
   float tooth = tCenter;
   float midGran = smoothstep(0.08, 0.42, mLuma) * (1.0 - smoothstep(0.76, 0.97, mLuma));
-  float toothAmp = mix(0.068 + midGran * 0.038, 0.060 + midGran * 0.025, uNightFactor);
-  vec3 paperDimple = mix(vec3(1.0), vec3(0.94, 0.91, 0.85), clamp(-tooth * 1.65, 0.0, 1.0) * (1.0 - uNightFactor));
+  float toothAmp = mix(0.022 + midGran * 0.052, 0.040 + midGran * 0.025, uNightFactor);
+  vec3 paperDimple = mix(vec3(1.0), vec3(0.97, 0.95, 0.90), clamp(-tooth, 0.0, 1.0) * (1.0 - uNightFactor));
   srgb = srgb * paperDimple * (1.0 + tooth * toothAmp);
 
   // Tiny triangular dither prevents 8-bit OLED banding on soft washes

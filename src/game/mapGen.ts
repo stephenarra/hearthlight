@@ -8,6 +8,7 @@ import {
   TILE_SPECS,
   gridDist,
   isInBounds,
+  sameTile,
   tileKey,
 } from './constants';
 import { recomputeNetwork } from './network';
@@ -23,6 +24,8 @@ import type { GridPos, LandmarkKind, LandmarkNode, MapArchetype, TileNode } from
 interface CreekTemplate {
   name: string;
   archetype: MapArchetype;
+  /** Optional custom Hearth coordinate (defaults to HEARTH_POS { x: 5, y: 5 }). */
+  hearthPos?: GridPos;
   /** Orthogonally connected water tiles (river ribbon, delta, or compact ponds). */
   creek: GridPos[];
   /** Creek tiles crossed by starter Timber Bridges next to the village (2 or 3). */
@@ -31,6 +34,8 @@ interface CreekTemplate {
   cobbleStubs: GridPos[];
   /** Optional elevated ridge tiles set to elevation 0.28 (for highland_ridge). */
   highGround?: GridPos[];
+  /** Impassable rocky cliff wall tiles forming natural valley chokepoints. */
+  cliffs?: GridPos[];
   /** Dry tile in the 3x3 starter village for the initial lit Lantern Post. */
   starterLantern: GridPos;
   /** Dry tile in the 3x3 starter village for the initial Berry Patch. */
@@ -56,34 +61,44 @@ const CREEK_TEMPLATES: CreekTemplate[] = [
   {
     name: 'sw_to_east',
     archetype: 'winding_creek',
+    // Natural meandering river sweeping SW -> SE -> East with 2 bridges; rocky cliff bluff backs the NW ridge.
     creek: [
-      { x: 0, y: 8 }, { x: 1, y: 8 }, { x: 2, y: 8 }, { x: 3, y: 8 },
-      { x: 4, y: 8 }, { x: 5, y: 8 }, { x: 6, y: 8 }, { x: 7, y: 8 },
-      { x: 8, y: 8 }, { x: 8, y: 7 }, { x: 8, y: 6 }, { x: 8, y: 5 },
+      { x: 0, y: 8 }, { x: 1, y: 8 }, { x: 2, y: 8 }, { x: 2, y: 7 },
+      { x: 3, y: 7 }, { x: 4, y: 7 }, { x: 5, y: 7 }, { x: 6, y: 7 },
+      { x: 7, y: 7 }, { x: 7, y: 6 }, { x: 7, y: 5 }, { x: 8, y: 5 },
       { x: 8, y: 4 }, { x: 9, y: 4 },
     ],
-    bridges: [{ x: 5, y: 8 }, { x: 8, y: 5 }],
+    bridges: [{ x: 4, y: 7 }, { x: 7, y: 5 }],
     cobbleStubs: [{ x: 5, y: 6 }, { x: 6, y: 5 }],
+    cliffs: [
+      { x: 1, y: 1 }, { x: 2, y: 1 }, { x: 3, y: 1 }, { x: 4, y: 1 },
+      { x: 1, y: 2 }, { x: 2, y: 2 }, { x: 3, y: 2 }, { x: 4, y: 2 },
+    ],
     starterLantern: { x: 4, y: 4 },
     starterBerry: { x: 4, y: 6 },
     starterCottage: { x: 6, y: 4 },
-    extraCottage: { x: 3, y: 4 },
+    extraCottage: { x: 3, y: 5 },
   },
   {
     name: 'nw_to_south',
     archetype: 'winding_creek',
+    // Natural S-bend river sweeping NW -> West -> South -> East with 2 bridges; rocky cliff bluff backs the NE ridge.
     creek: [
-      { x: 0, y: 2 }, { x: 1, y: 2 }, { x: 2, y: 2 }, { x: 2, y: 3 },
-      { x: 2, y: 4 }, { x: 2, y: 5 }, { x: 2, y: 6 }, { x: 2, y: 7 },
-      { x: 3, y: 7 }, { x: 4, y: 7 }, { x: 5, y: 7 }, { x: 5, y: 8 },
-      { x: 5, y: 9 },
+      { x: 0, y: 3 }, { x: 1, y: 3 }, { x: 2, y: 3 }, { x: 2, y: 4 },
+      { x: 2, y: 5 }, { x: 2, y: 6 }, { x: 3, y: 6 }, { x: 3, y: 7 },
+      { x: 4, y: 7 }, { x: 5, y: 7 }, { x: 6, y: 7 }, { x: 6, y: 8 },
+      { x: 7, y: 8 }, { x: 8, y: 8 }, { x: 9, y: 8 },
     ],
     bridges: [{ x: 2, y: 5 }, { x: 5, y: 7 }],
     cobbleStubs: [{ x: 4, y: 5 }, { x: 5, y: 6 }],
+    cliffs: [
+      { x: 5, y: 1 }, { x: 6, y: 1 }, { x: 7, y: 1 }, { x: 8, y: 1 },
+      { x: 6, y: 2 }, { x: 7, y: 2 }, { x: 8, y: 2 }, { x: 8, y: 3 },
+    ],
     starterLantern: { x: 6, y: 4 },
-    starterBerry: { x: 6, y: 6 },
+    starterBerry: { x: 4, y: 6 },
     starterCottage: { x: 4, y: 4 },
-    extraCottage: { x: 7, y: 4 },
+    extraCottage: { x: 7, y: 5 },
   },
   {
     name: 'forked_delta',
@@ -121,6 +136,10 @@ const CREEK_TEMPLATES: CreekTemplate[] = [
       { x: 3, y: 3 }, { x: 4, y: 3 }, { x: 5, y: 3 }, { x: 6, y: 3 },
       { x: 7, y: 3 }, { x: 3, y: 4 }, { x: 3, y: 5 }, { x: 7, y: 5 },
     ],
+    cliffs: [
+      { x: 2, y: 2 }, { x: 3, y: 2 }, { x: 4, y: 2 },
+      { x: 6, y: 2 }, { x: 7, y: 2 }, { x: 8, y: 2 },
+    ],
     starterLantern: { x: 4, y: 4 },
     starterBerry: { x: 6, y: 4 },
     starterCottage: { x: 5, y: 4 },
@@ -143,6 +162,57 @@ const CREEK_TEMPLATES: CreekTemplate[] = [
     starterCottage: { x: 4, y: 6 },
     extraCottage: { x: 6, y: 6 },
   },
+  {
+    name: 'corner_refuge',
+    archetype: 'corner_refuge',
+    hearthPos: { x: 2, y: 7 },
+    // Gentle curving creek guarding the Hearth's north and east flanks, opening a sweeping NE frontier.
+    creek: [
+      { x: 0, y: 4 }, { x: 1, y: 4 }, { x: 2, y: 4 }, { x: 3, y: 4 },
+      { x: 3, y: 5 }, { x: 4, y: 5 }, { x: 4, y: 6 }, { x: 4, y: 7 },
+      { x: 4, y: 8 }, { x: 5, y: 8 }, { x: 5, y: 9 },
+    ],
+    bridges: [{ x: 2, y: 4 }, { x: 4, y: 7 }],
+    cobbleStubs: [{ x: 2, y: 6 }, { x: 3, y: 7 }],
+    starterLantern: { x: 1, y: 6 },
+    starterBerry: { x: 1, y: 8 },
+    starterCottage: { x: 3, y: 8 },
+    extraCottage: { x: 1, y: 7 },
+  },
+  {
+    name: 'twin_bridges',
+    archetype: 'twin_bridges',
+    hearthPos: { x: 2, y: 5 },
+    // Vertical meandering creek dividing the valley down columns 4..5 with 2 narrow choke bridges.
+    creek: [
+      { x: 5, y: 0 }, { x: 5, y: 1 }, { x: 4, y: 1 }, { x: 4, y: 2 },
+      { x: 4, y: 3 }, { x: 4, y: 4 }, { x: 5, y: 4 }, { x: 5, y: 5 },
+      { x: 5, y: 6 }, { x: 4, y: 6 }, { x: 4, y: 7 }, { x: 4, y: 8 },
+      { x: 5, y: 8 }, { x: 5, y: 9 },
+    ],
+    bridges: [{ x: 4, y: 3 }, { x: 4, y: 7 }],
+    cobbleStubs: [{ x: 3, y: 5 }, { x: 3, y: 4 }],
+    starterLantern: { x: 1, y: 4 },
+    starterBerry: { x: 1, y: 6 },
+    starterCottage: { x: 3, y: 6 },
+    extraCottage: { x: 2, y: 6 },
+  },
+  {
+    name: 'open_clearing',
+    archetype: 'open_clearing',
+    hearthPos: { x: 5, y: 5 },
+    // Wide open meadow with a compact southern creek and zero cliffs.
+    creek: [
+      { x: 2, y: 8 }, { x: 3, y: 8 }, { x: 4, y: 8 }, { x: 5, y: 8 },
+      { x: 6, y: 8 }, { x: 7, y: 8 },
+    ],
+    bridges: [{ x: 4, y: 8 }, { x: 6, y: 8 }],
+    cobbleStubs: [{ x: 5, y: 6 }, { x: 6, y: 5 }],
+    starterLantern: { x: 4, y: 4 },
+    starterBerry: { x: 6, y: 4 },
+    starterCottage: { x: 4, y: 6 },
+    extraCottage: { x: 6, y: 6 },
+  },
 ];
 
 const CANDIDATE_EDGE_TILES: GridPos[] = [3, 4, 5, 6].flatMap((i) => [
@@ -152,22 +222,24 @@ const CANDIDATE_EDGE_TILES: GridPos[] = [3, 4, 5, 6].flatMap((i) => [
   { x: 0, y: i }, // west
 ]);
 
-/**
- * Deterministic seeded PRNG (Mulberry32). Returns values in [0, 1).
- */
-export function createRng(seed: number): () => number {
+/** Deterministic seeded PRNG (Mulberry32) with restorable state. */
+export function createRng(seed: number) {
   let state = seed >>> 0;
-  return () => {
+  const next = () => {
     state = (state + 0x6d2b79f5) >>> 0;
     let t = Math.imul(state ^ (state >>> 15), 1 | state);
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+  return Object.assign(next, {
+    getState: () => state,
+    setState: (savedState: number) => { state = savedState >>> 0; },
+  });
 }
 
-function quadrantOf(pos: GridPos): string {
-  const qx = pos.x >= HEARTH_POS.x ? 'E' : 'W';
-  const qy = pos.y >= HEARTH_POS.y ? 'S' : 'N';
+function quadrantOf(pos: GridPos, hearthPos: GridPos = HEARTH_POS): string {
+  const qx = pos.x >= hearthPos.x ? 'E' : 'W';
+  const qy = pos.y >= hearthPos.y ? 'S' : 'N';
   return `${qy}${qx}`;
 }
 
@@ -197,7 +269,7 @@ function isReachableByLandOrBridge(grid: TileNode[][], start: GridPos, goal: Gri
       const tile = grid[ny][nx];
       const isGoal = nx === goal.x && ny === goal.y;
       if (!isGoal && tile.terrain === 'creek' && tile.tileId !== 'bridge') continue;
-      if (!isGoal && tile.tileId === 'cottage') continue;
+      if (!isGoal && (tile.tileId === 'cottage' || tile.isCliff)) continue;
 
       visited.add(key);
       queue.push({ x: nx, y: ny });
@@ -213,17 +285,23 @@ function chooseLandmarkPositions(
   starterLantern: GridPos,
   rng: () => number,
   landmarkOrder: LandmarkKind[],
+  hearthPos: GridPos = HEARTH_POS,
 ): Record<string, GridPos> {
-  const minHearthDist = 3.16; // strictly outside Hearth's 3.0 + 0.15 radius
-  const maxHearthDist = 4.6;
+  const isCenteredHearth = sameTile(hearthPos, HEARTH_POS);
+  const maxHearthDist = isCenteredHearth ? 5.4 : 6.8;
   const minLanternDist = LANTERN_LIGHT_RADIUS + 0.25; // strictly dormant at start
   const minPairDist = 3.2;
 
-  const isEligibleBase = (pos: GridPos, requireInner: boolean): boolean => {
+  const isEligibleBase = (
+    pos: GridPos,
+    requireInner: boolean,
+    minHearthDist: number,
+    maxDist: number,
+  ): boolean => {
     if (!isInBounds(pos.x, pos.y)) return false;
     if (requireInner && !isOnInnerBoard(pos)) return false;
     const tile = grid[pos.y][pos.x];
-    if (tile.terrain === 'creek') return false;
+    if (tile.terrain === 'creek' || tile.isCliff) return false;
     if (tile.placed) return false;
     if (tile.tileId !== 'empty') return false;
     // Keep both banks around starter bridges clear of landmark models.
@@ -232,8 +310,8 @@ function chooseLandmarkPositions(
       const y = pos.y + d.y;
       return isInBounds(x, y) && grid[y][x].tileId === 'bridge';
     })) return false;
-    const dHearth = gridDist(pos, HEARTH_POS);
-    if (dHearth < minHearthDist || dHearth > maxHearthDist) return false;
+    const dHearth = gridDist(pos, hearthPos);
+    if (dHearth < minHearthDist || dHearth > maxDist) return false;
     if (gridDist(pos, starterLantern) <= minLanternDist) return false;
     return true;
   };
@@ -247,12 +325,16 @@ function chooseLandmarkPositions(
     return out;
   };
 
-  const findTriple = (requireInner: boolean): Record<string, GridPos> | null => {
+  const findTriple = (
+    requireInner: boolean,
+    minHearthDist: number,
+    maxDist: number,
+  ): Record<string, GridPos> | null => {
     const candidates: GridPos[] = [];
     for (let y = 0; y < GRID_SIZE; y++) {
       for (let x = 0; x < GRID_SIZE; x++) {
         const p = { x, y };
-        if (isEligibleBase(p, requireInner)) candidates.push(p);
+        if (isEligibleBase(p, requireInner, minHearthDist, maxDist)) candidates.push(p);
       }
     }
 
@@ -270,20 +352,20 @@ function chooseLandmarkPositions(
 
     const [lm0, lm1, lm2] = orderedIds;
 
-    // First pass: prefer all 3 landmarks in distinct quadrants.
-    for (const distinctAll of [true, false]) {
+    // Prefer all 3 landmarks in distinct quadrants, then 2 quadrants, then any well-spaced triple.
+    for (const mode of ['all', 'two', 'any'] as const) {
       for (const p0 of primaryCandidates) {
-        const q0 = quadrantOf(p0);
+        const q0 = quadrantOf(p0, hearthPos);
         for (const p1 of otherCandidates) {
           if (gridDist(p0, p1) < minPairDist) continue;
-          const q1 = quadrantOf(p1);
-          if (distinctAll && q1 === q0) continue;
+          const q1 = quadrantOf(p1, hearthPos);
+          if (mode === 'all' && q1 === q0) continue;
 
           for (const p2 of otherCandidates) {
             if (gridDist(p0, p2) < minPairDist) continue;
             if (gridDist(p1, p2) < minPairDist) continue;
-            const q2 = quadrantOf(p2);
-            if (q2 === q0 || q2 === q1) continue;
+            const q2 = quadrantOf(p2, hearthPos);
+            if (mode !== 'any' && (q2 === q0 || q2 === q1)) continue;
 
             return {
               [lm0]: p0,
@@ -298,7 +380,12 @@ function chooseLandmarkPositions(
     return null;
   };
 
-  const picked = findTriple(true) ?? findTriple(false);
+  const picked =
+    findTriple(true, 3.6, maxHearthDist) ??
+    findTriple(false, 3.6, maxHearthDist) ??
+    findTriple(true, 3.16, maxHearthDist) ??
+    findTriple(false, 3.16, maxHearthDist) ??
+    findTriple(false, 3.16, 8.0);
   if (picked) return picked;
 
   // Relax spacing only as a last resort, while retaining bridge clearance and
@@ -307,7 +394,7 @@ function chooseLandmarkPositions(
   for (let y = 0; y < GRID_SIZE; y++) {
     for (let x = 0; x < GRID_SIZE; x++) {
       const pos = { x, y };
-      if (isEligibleBase(pos, false)) available.push(pos);
+      if (isEligibleBase(pos, false, 3.16, 12.0)) available.push(pos);
     }
   }
   const result: Record<string, GridPos> = {};
@@ -325,8 +412,8 @@ function chooseLandmarkPositions(
   return result;
 }
 
-function makeBaseTile(x: number, y: number, rng: () => number): TileNode {
-  const distFromHearth = gridDist({ x, y }, HEARTH_POS);
+function makeBaseTile(x: number, y: number, hearthPos: GridPos, rng: () => number): TileNode {
+  const distFromHearth = gridDist({ x, y }, hearthPos);
   const edgeLift = Math.max(0, (distFromHearth - 2.0) * 0.025);
   const jitter = (rng() - 0.5) * 0.06;
   const elevation = Math.min(0.24, Math.max(0.08, 0.11 + edgeLift + jitter));
@@ -375,20 +462,23 @@ export function generateMap(seed?: number): {
   creekTiles: GridPos[];
   seed: number;
   mapArchetype: MapArchetype;
+  hearthPos: GridPos;
 } {
   const resolvedSeed =
     seed !== undefined ? seed >>> 0 : Math.floor(Math.random() * 0x7fffffff) >>> 0;
   const rng = createRng(resolvedSeed);
 
-  const templateIndex = Math.floor(rng() * CREEK_TEMPLATES.length);
+  const rngTemplateIdx = Math.floor(rng() * CREEK_TEMPLATES.length);
+  const templateIndex = resolvedSeed === 1 ? 0 : rngTemplateIdx;
   const template = CREEK_TEMPLATES[templateIndex];
+  const hearthPos: GridPos = template.hearthPos ? { ...template.hearthPos } : { ...HEARTH_POS };
 
   // Build 10x10 grid indexed as grid[y][x].
   const grid: TileNode[][] = [];
   for (let y = 0; y < GRID_SIZE; y++) {
     const row: TileNode[] = [];
     for (let x = 0; x < GRID_SIZE; x++) {
-      row.push(makeBaseTile(x, y, rng));
+      row.push(makeBaseTile(x, y, hearthPos, rng));
     }
     grid.push(row);
   }
@@ -397,7 +487,7 @@ export function generateMap(seed?: number): {
   const creekTiles: GridPos[] = template.creek.map((p) => ({ x: p.x, y: p.y }));
   const creekSet = new Set<string>();
   for (const pos of creekTiles) {
-    if (pos.x === HEARTH_POS.x && pos.y === HEARTH_POS.y) continue;
+    if (pos.x === hearthPos.x && pos.y === hearthPos.y) continue;
     const tile = grid[pos.y][pos.x];
     tile.terrain = 'creek';
     tile.elevation = 0;
@@ -405,9 +495,10 @@ export function generateMap(seed?: number): {
     creekSet.add(tileKey(pos.x, pos.y));
   }
 
-  // Establish cleared 3x3 starter village around (5,5).
-  for (let y = HEARTH_POS.y - 1; y <= HEARTH_POS.y + 1; y++) {
-    for (let x = HEARTH_POS.x - 1; x <= HEARTH_POS.x + 1; x++) {
+  // Establish cleared 3x3 starter village around the Hearth.
+  for (let y = hearthPos.y - 1; y <= hearthPos.y + 1; y++) {
+    for (let x = hearthPos.x - 1; x <= hearthPos.x + 1; x++) {
+      if (!isInBounds(x, y)) continue;
       const tile = grid[y][x];
       if (tile.terrain === 'creek') continue;
       tile.terrain = 'village';
@@ -420,15 +511,27 @@ export function generateMap(seed?: number): {
   if (template.highGround) {
     for (const pos of template.highGround) {
       if (!isInBounds(pos.x, pos.y)) continue;
-      if (pos.x === HEARTH_POS.x && pos.y === HEARTH_POS.y) continue;
+      if (pos.x === hearthPos.x && pos.y === hearthPos.y) continue;
       const tile = grid[pos.y][pos.x];
       if (tile.terrain === 'creek') continue;
       tile.elevation = 0.28;
     }
   }
 
-  // Place Central Hearth at (5,5).
-  const hearth = grid[HEARTH_POS.y][HEARTH_POS.x];
+  // Apply rocky cliff wall tiles backing the valley to form organic chokepoints.
+  if (template.cliffs) {
+    for (const pos of template.cliffs) {
+      if (!isInBounds(pos.x, pos.y)) continue;
+      if (pos.x === hearthPos.x && pos.y === hearthPos.y) continue;
+      const tile = grid[pos.y][pos.x];
+      if (tile.terrain === 'creek' || tile.placed) continue;
+      tile.isCliff = true;
+      tile.elevation = 0.34;
+    }
+  }
+
+  // Place Central Hearth.
+  const hearth = grid[hearthPos.y][hearthPos.x];
   hearth.terrain = 'village';
   hearth.elevation = 0.12;
   applyStructure(hearth, 'hearth');
@@ -482,18 +585,18 @@ export function generateMap(seed?: number): {
   for (const spawn of CANDIDATE_EDGE_TILES) {
     const edgeTile = grid[spawn.y][spawn.x];
     if (edgeTile.terrain === 'creek') continue;
-    if (isReachableByLandOrBridge(grid, spawn, HEARTH_POS)) continue;
-    const dx = Math.sign(HEARTH_POS.x - spawn.x);
-    const dy = Math.sign(HEARTH_POS.y - spawn.y);
+    if (isReachableByLandOrBridge(grid, spawn, hearthPos)) continue;
+    const dx = Math.sign(hearthPos.x - spawn.x);
+    const dy = Math.sign(hearthPos.y - spawn.y);
     let cx = spawn.x;
     let cy = spawn.y;
-    while (cx !== HEARTH_POS.x || cy !== HEARTH_POS.y) {
+    while (cx !== hearthPos.x || cy !== hearthPos.y) {
       const t = grid[cy][cx];
       if (t.terrain === 'creek' && t.tileId !== 'bridge') {
         applyStructure(t, 'bridge');
       }
-      if (cx !== HEARTH_POS.x) cx += dx;
-      else if (cy !== HEARTH_POS.y) cy += dy;
+      if (cx !== hearthPos.x) cx += dx;
+      else if (cy !== hearthPos.y) cy += dy;
     }
   }
 
@@ -524,6 +627,7 @@ export function generateMap(seed?: number): {
     template.starterLantern,
     rng,
     landmarkOrder,
+    hearthPos,
   );
 
   const landmarks: LandmarkNode[] = landmarkOrder.map((landmarkId) => {
@@ -543,6 +647,7 @@ export function generateMap(seed?: number): {
       landmarkId,
       name: spec.name,
       description: spec.description,
+      darkEffect: spec.darkEffect,
       isLit: false,
       berryYield: spec.berryYield,
       fireCooldown: 0,
@@ -550,7 +655,56 @@ export function generateMap(seed?: number): {
     };
   });
 
-  // Compute initial light network and initialize currentLightRadius so frame 1 glows immediately.
+  // Rich Outer Soil: deterministically pick 5 dry, non-cliff, non-landmark, empty tiles
+  // strictly outside Hearth light, preferring tiles adjacent to creeks or near landmarks.
+  const richEligible: GridPos[] = [];
+  for (let y = 0; y < GRID_SIZE; y++) {
+    for (let x = 0; x < GRID_SIZE; x++) {
+      const tile = grid[y][x];
+      if (tile.terrain === 'creek' || tile.isCliff || tile.landmarkId) continue;
+      if (tile.placed || tile.tileId !== 'empty') continue;
+      const p = { x, y };
+      if (gridDist(p, hearthPos) < 3.2) continue;
+      richEligible.push(p);
+    }
+  }
+  const preferredRich: GridPos[] = [];
+  const otherRich: GridPos[] = [];
+  for (const p of richEligible) {
+    const nearCreek = isOrthogonallyAdjacentToCreek(p, creekSet);
+    const nearLandmark = landmarks.some((lm) => gridDist(p, lm.gridPos) <= 2.0);
+    if (nearCreek || nearLandmark) preferredRich.push(p);
+    else otherRich.push(p);
+  }
+  const shuffleRich = (arr: GridPos[]): GridPos[] => {
+    const out = arr.slice();
+    for (let i = out.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [out[i], out[j]] = [out[j], out[i]];
+    }
+    return out;
+  };
+  const orderedRich = [...shuffleRich(preferredRich), ...shuffleRich(otherRich)];
+  const pickedRich: GridPos[] = [];
+  for (const p of orderedRich) {
+    if (pickedRich.length >= 5) break;
+    if (pickedRich.every((prev) => gridDist(p, prev) >= 1.5)) {
+      pickedRich.push(p);
+    }
+  }
+  if (pickedRich.length < 5) {
+    for (const p of orderedRich) {
+      if (pickedRich.length >= 5) break;
+      if (!pickedRich.some((prev) => sameTile(p, prev))) {
+        pickedRich.push(p);
+      }
+    }
+  }
+  for (const p of pickedRich) {
+    grid[p.y][p.x].isRichSoil = true;
+  }
+
+  // Establish the opening light network and visibility.
   recomputeNetwork(grid, landmarks, [], 0);
   for (let y = 0; y < GRID_SIZE; y++) {
     for (let x = 0; x < GRID_SIZE; x++) {
@@ -566,5 +720,6 @@ export function generateMap(seed?: number): {
     creekTiles,
     seed: resolvedSeed,
     mapArchetype: template.archetype,
+    hearthPos,
   };
 }

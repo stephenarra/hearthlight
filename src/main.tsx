@@ -1,4 +1,4 @@
-import { StrictMode, lazy, Suspense } from 'react';
+import { StrictMode, lazy, Suspense, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import './index.css';
@@ -22,6 +22,35 @@ const initialStudioAsset =
 const AssetStudio = lazy(() =>
   import('./demo/AssetStudio').then((m) => ({ default: m.AssetStudio }))
 );
+const ExpeditionMode = lazy(() => import('./ExpeditionMode'));
+const TrailcraftMode = lazy(() => import('./TrailcraftMode'));
+
+function Game() {
+  const [expeditionOpen, setExpeditionOpen] = useState(demoParam === 'expedition');
+  const [trailcraftOpen, setTrailcraftOpen] = useState(demoParam === 'trailcraft');
+  const [shortCampaignOpen, setShortCampaignOpen] = useState(false);
+  if (trailcraftOpen) {
+    return (
+      <Suspense fallback={<div className="sr-only" role="status">Opening Trailcraft…</div>}>
+        <TrailcraftMode onExit={() => setTrailcraftOpen(false)} />
+      </Suspense>
+    );
+  }
+  if (shortCampaignOpen) {
+    return <App key="short" shortCampaign onExitShortCampaign={() => setShortCampaignOpen(false)} />;
+  }
+  return expeditionOpen ? (
+    <Suspense fallback={<div className="sr-only" role="status">Opening the expedition…</div>}>
+      <ExpeditionMode onExit={() => setExpeditionOpen(false)} />
+    </Suspense>
+  ) : (
+    <App
+      key="standard"
+      onOpenShortCampaign={() => setShortCampaignOpen(true)}
+      onOpenTrailcraft={() => setTrailcraftOpen(true)}
+    />
+  );
+}
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
@@ -30,7 +59,7 @@ createRoot(document.getElementById('root')!).render(
         <AssetStudio initialAsset={initialStudioAsset} initialLineup={lineupParam} />
       </Suspense>
     ) : (
-      <App />
+      <Game />
     )}
   </StrictMode>
 );

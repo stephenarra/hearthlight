@@ -1,0 +1,20 @@
+{
+  "baseline": {
+    "name": "Current live",
+    "rules": {}
+  },
+  "candidate": {
+    "name": "Coherence core + baseBerryBonus 2",
+    "rules": {
+      "acornTargetsFlying": false,
+      "lookoutRequiresCrew": true,
+      "requireLitSafePatchForYield": false,
+      "baseBerryBonus": 2
+    }
+  },
+  "seedSets": [
+    { "name": "primary", "baseSeed": 9001, "count": 6 },
+    { "name": "check", "baseSeed": 50001, "count": 6 }
+  ],
+  "seasons": ["autumn"]
+}

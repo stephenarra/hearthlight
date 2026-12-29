@@ -1,5 +1,6 @@
 import React from 'react';
-import type { BoonId, CardTileKind, CharterId } from '../game/types';
+import { ALL_BOON_IDS, BOON_SPECS, CHARTER_SPECS, SPELL_CARD_IDS, SPELL_CARD_SPECS, TILE_SPECS } from '../game/constants';
+import type { BoonId, CardTileKind, CharterId, SpecialCardPillar, SpellCardId } from '../game/types';
 
 export type KeywordTone = 'light' | 'nature' | 'water' | 'dmg' | 'num';
 
@@ -12,85 +13,88 @@ export interface CopyToken {
 export interface TileCardCopySpec {
   typeLabel: string;
   typeClass: 'path' | 'light' | 'tower' | 'harvest' | 'defense';
-  /** What you get right away (plain kid-friendly language). */
   benefit: CopyToken[];
-  /** Where to put it / placement decision. */
   tip: CopyToken[];
+}
+
+const needsLight = { text: 'Needs light.', tone: 'light' } as const;
+
+function tileEffects(tileId: CardTileKind, tone: KeywordTone): Pick<TileCardCopySpec, 'benefit' | 'tip'> {
+  const [lead, ...details] = TILE_SPECS[tileId].shortDesc.split(/(?<=\.)\s+/);
+  const benefit: CopyToken[] = [{ text: lead, tone }];
+  const tip: CopyToken[] = [];
+  for (const sentence of details) {
+    if (sentence === needsLight.text) {
+      benefit.push({ text: ' ' }, needsLight);
+    } else {
+      tip.push({ text: tip.length > 0 ? ` ${sentence}` : sentence });
+    }
+  }
+  return { benefit, tip };
 }
 
 export const TILE_CARD_COPY: Record<CardTileKind, TileCardCopySpec> = {
   cobble_path: {
     typeLabel: 'Path',
     typeClass: 'path',
-    benefit: [
-      { text: 'Team runs ' },
-      { text: 'faster', tone: 'nature', bold: true },
-    ],
-    tip: [
-      { text: 'Creek → ' },
-      { text: 'Bridge', tone: 'water', bold: true },
-      { text: ' · Steers raiders' },
-    ],
+    benefit: [{ text: TILE_SPECS.cobble_path.shortDesc }],
+    tip: [],
   },
   lantern_post: {
     typeLabel: 'Light',
     typeClass: 'light',
-    benefit: [
-      { text: 'Powers ' },
-      { text: 'towers & goals', tone: 'light', bold: true },
-    ],
-    tip: [
-      { text: 'From Hearth · Fixes ' },
-      { text: 'Out', tone: 'dmg', bold: true },
-    ],
+    ...tileEffects('lantern_post', 'light'),
   },
   squirrel_belfry: {
     typeLabel: 'Attack',
     typeClass: 'tower',
-    benefit: [
-      { text: 'Hits ground & air · ' },
-      { text: 'Best against ground', tone: 'dmg', bold: true },
-    ],
-    tip: [
-      { text: 'Shoots farther near Hearth or Oak' },
-    ],
+    ...tileEffects('squirrel_belfry', 'dmg'),
   },
   berry_patch: {
     typeLabel: 'Harvest',
     typeClass: 'harvest',
-    benefit: [
-      { text: '+2 berries', tone: 'nature', bold: true },
-      { text: ' every morning' },
-    ],
-    tip: [
-      { text: '+1', tone: 'light', bold: true },
-      { text: ' in Light · ' },
-      { text: '+1', tone: 'water', bold: true },
-      { text: ' by Creek' },
-    ],
+    ...tileEffects('berry_patch', 'nature'),
   },
   bee_hive: {
     typeLabel: 'Attack',
     typeClass: 'tower',
-    benefit: [
-      { text: 'Hits ground & air · ' },
-      { text: 'Best against air', tone: 'dmg', bold: true },
-    ],
-    tip: [
-      { text: 'Stings twice', tone: 'nature', bold: true },
-      { text: ' next to a Berry Patch (corners count)' },
-    ],
+    ...tileEffects('bee_hive', 'dmg'),
   },
 };
+
+export interface SpellCardCopySpec {
+  typeLabel: 'Spell';
+  typeClass: 'spell';
+  name: string;
+  cost: number;
+  pillar: SpecialCardPillar;
+  accent: string;
+  shortDesc: string;
+}
+
+export const SPELL_CARD_COPY: Record<SpellCardId, SpellCardCopySpec> = Object.fromEntries(
+  SPELL_CARD_IDS.map((id) => {
+    const spec = SPELL_CARD_SPECS[id];
+    return [
+      id,
+      {
+        typeLabel: 'Spell',
+        typeClass: 'spell',
+        name: spec.name,
+        cost: spec.cost,
+        pillar: spec.pillar,
+        accent: spec.accent,
+        shortDesc: spec.shortDesc,
+      },
+    ];
+  }),
+) as Record<SpellCardId, SpellCardCopySpec>;
 
 function renderTokens(tokens: CopyToken[]): React.ReactNode {
   return tokens.map((tok, ti) => {
     if (!tok.tone && !tok.bold) return <React.Fragment key={ti}>{tok.text}</React.Fragment>;
     return (
-      <strong
-        key={ti}
-        className={tok.tone ? `hl-kw hl-kw--${tok.tone}` : 'hl-kw'}
-      >
+      <strong key={ti} className={tok.tone ? `hl-kw hl-kw--${tok.tone}` : 'hl-kw'}>
         {tok.text}
       </strong>
     );
@@ -105,226 +109,70 @@ export const TileCardEffects: React.FC<{ tileId: CardTileKind; className?: strin
   return (
     <span className={className ? `hl-tile-effects ${className}` : 'hl-tile-effects'}>
       <span className="hl-tile-line hl-tile-benefit">{renderTokens(spec.benefit)}</span>
-      <span className="hl-tile-line hl-tile-tip">{renderTokens(spec.tip)}</span>
+      {spec.tip.length > 0 && <span className="hl-tile-line hl-tile-tip">{renderTokens(spec.tip)}</span>}
     </span>
   );
 };
 
-export const BOON_CARD_COPY: Record<BoonId, CopyToken[][]> = {
-  braided_wick: [
-    [
-      { text: 'Lanterns take ' },
-      { text: 'less damage', tone: 'nature', bold: true },
-    ],
-    [
-      { text: 'Survive 1st knockout at ' },
-      { text: '1 HP', tone: 'dmg', bold: true },
-    ],
-  ],
-  stained_glass: [
-    [
-      { text: 'Light lines reach ' },
-      { text: 'much farther', tone: 'light', bold: true },
-    ],
-    [
-      { text: 'Lanterns are ' },
-      { text: 'easier to break', tone: 'dmg', bold: true },
-    ],
-  ],
-  briar_apiaries: [
-    [
-      { text: 'Lit', tone: 'light', bold: true },
-      { text: ' Berry Patches send bees' },
-    ],
-    [
-      { text: 'to chase nearby ' },
-      { text: 'Crows', tone: 'dmg', bold: true },
-    ],
-  ],
-  river_current: [
-    [
-      { text: 'Otters are ' },
-      { text: 'faster & stronger', tone: 'water', bold: true },
-    ],
-    [
-      { text: '+15% HP', tone: 'nature', bold: true },
-      { text: ' · Heal fast in ' },
-      { text: 'Creek', tone: 'water', bold: true },
-    ],
-  ],
-  twin_bellringers: [
-    [
-      { text: 'Towers & Oak shoot ' },
-      { text: '2 acorns', tone: 'dmg', bold: true },
-    ],
-    [
-      { text: 'inside Hare ' },
-      { text: 'Light', tone: 'light', bold: true },
-    ],
-  ],
-  hearth_embers: [
-    [
-      { text: 'Hearth zaps ' },
-      { text: 'nearby raiders', tone: 'dmg', bold: true },
-    ],
-    [
-      { text: '& fixes nearby tiles' },
-    ],
-  ],
-  crows_tithe: [
-    [
-      { text: 'Every ' },
-      { text: 'Crow', tone: 'dmg', bold: true },
-      { text: ' you stop' },
-    ],
-    [
-      { text: 'gives ' },
-      { text: '+2 berries', tone: 'nature', bold: true },
-    ],
-  ],
-  gilded_feast: [
-    [
-      { text: 'Feast goal is ' },
-      { text: '15 lower', tone: 'nature', bold: true },
-    ],
-    [
-      { text: '+2 berries', tone: 'light', bold: true },
-      { text: ' each morning after' },
-    ],
-  ],
-  long_ember: [
-    [
-      { text: 'Fixes & relights cost ' },
-      { text: '1 berry', tone: 'nature', bold: true },
-    ],
-    [
-      { text: 'Lanterns are ' },
-      { text: 'tougher (+40%)', tone: 'light', bold: true },
-    ],
-  ],
-  wayfarers_bell: [
-    [
-      { text: 'Animal powers recharge' },
-    ],
-    [
-      { text: '25% faster', tone: 'water', bold: true },
-    ],
-  ],
-  starlit_spire: [
-    [
-      { text: 'Each ' },
-      { text: 'Lit', tone: 'light', bold: true },
-      { text: ' Landmark gives' },
-    ],
-    [
-      { text: '+2 berries', tone: 'nature', bold: true },
-      { text: ' every morning' },
-    ],
-  ],
-};
+export const BOON_CARD_COPY = Object.fromEntries(
+  ALL_BOON_IDS.map(id => [id, [[{ text: BOON_SPECS[id].description }]]]),
+) as Record<BoonId, CopyToken[][]>;
 
 export const BoonCardEffects: React.FC<{ boonId: BoonId; className?: string }> = ({
   boonId,
   className,
-}) => {
-  const lines = BOON_CARD_COPY[boonId];
-  return (
-    <span className={className ? `hl-boon-effects ${className}` : 'hl-boon-effects'}>
-      {lines.map((line, li) => (
-        <span key={li} className="hl-boon-line">
-          {renderTokens(line)}
-        </span>
-      ))}
-    </span>
-  );
-};
+}) => (
+  <span className={className ? `hl-boon-effects ${className}` : 'hl-boon-effects'}>
+    {BOON_CARD_COPY[boonId].map((line, li) => (
+      <span key={li} className="hl-boon-line">{renderTokens(line)}</span>
+    ))}
+  </span>
+);
 
 export const KEYWORD_GLOSSARY: Array<{ term: string; tone: KeywordTone; def: string }> = [
-  { term: 'Light / Lit', tone: 'light', def: 'Connected to the Hearth by a light line.' },
-  { term: 'Out', tone: 'dmg', def: "Lantern went dark! Relight it with a Lantern card or Hares' dash." },
-  { term: 'Bridge', tone: 'water', def: 'Put a Stone Path on a Creek to cross it.' },
-  { term: 'Creek', tone: 'water', def: 'Boosts nearby Berry Patches (+1) and heals River Friends Otters.' },
-  { term: 'Landmark', tone: 'light', def: 'Special map spots that give big bonuses when Lit.' },
+  { term: 'Connected post', tone: 'light', def: 'A post linked to the Hearth or to another lit post extends the chain.' },
+  { term: 'Lit tile', tone: 'light', def: 'A tile in reach of the Hearth, a connected post or temporary Hare light.' },
+  { term: 'Hare light', tone: 'light', def: 'Hares carry light as they move. It can power a tower without extending the lantern chain.' },
+  { term: 'Dark post', tone: 'dmg', def: 'Use Relight on a snuffed post. Lantern Dash can relight it during battle.' },
+  { term: 'Bridge', tone: 'water', def: TILE_SPECS.bridge.shortDesc },
 ];
 
 export const KeywordGlossaryStrip: React.FC = () => (
-  <div className="hl-keyword-glossary" aria-label="Keyword glossary">
+  <dl className="hl-keyword-glossary" aria-label="Light and terrain">
     {KEYWORD_GLOSSARY.map((item) => (
       <div key={item.term} className="hl-glossary-chip">
-        <strong className={`hl-kw hl-kw--${item.tone}`}>{item.term}</strong>
-        <span>{item.def}</span>
+        <dt className={`hl-kw hl-kw--${item.tone}`}>{item.term}</dt>
+        <dd>{item.def}</dd>
       </div>
     ))}
-  </div>
+  </dl>
 );
 
-export const CHARTER_CARD_COPY: Record<CharterId, { frameClass: string; lines: CopyToken[][] }> = {
-  hearthwardens: {
-    frameClass: 'tower',
-    lines: [
-      [
-        { text: 'Fixes & relights cost ' },
-        { text: '1 berry', tone: 'nature', bold: true },
-      ],
-      [
-        { text: 'Lanterns are ' },
-        { text: 'tougher (+40%)', tone: 'light', bold: true },
-      ],
-    ],
-  },
-  riverfolk: {
-    frameClass: 'river',
-    lines: [
-      [
-        { text: 'Otters: ' },
-        { text: 'faster, tougher & stronger', tone: 'water', bold: true },
-      ],
-      [
-        { text: 'Heal fast in the ' },
-        { text: 'Creek', tone: 'water', bold: true },
-      ],
-    ],
-  },
-  foragers: {
-    frameClass: 'defense',
-    lines: [
-      [
-        { text: 'Feast goal ' },
-        { text: '−15 berries', tone: 'nature', bold: true },
-      ],
-      [
-        { text: '+2 berries', tone: 'light', bold: true },
-        { text: ' each morning after' },
-      ],
-    ],
-  },
-  lampliters: {
-    frameClass: 'light',
-    lines: [
-      [
-        { text: 'Light lines reach ' },
-        { text: 'much farther', tone: 'light', bold: true },
-      ],
-      [
-        { text: 'Lanterns are ' },
-        { text: 'easier to break', tone: 'dmg', bold: true },
-      ],
-    ],
-  },
+const CHARTER_FRAME_CLASSES: Record<CharterId, string> = {
+  hearthwardens: 'tower',
+  riverfolk: 'river',
+  foragers: 'defense',
+  lampliters: 'light',
 };
+
+export const CHARTER_CARD_COPY: Record<CharterId, { frameClass: string; lines: CopyToken[][] }> =
+  Object.fromEntries(
+    Object.entries(CHARTER_SPECS).map(([id, spec]) => [
+      id,
+      {
+        frameClass: CHARTER_FRAME_CLASSES[spec.id],
+        lines: spec.startingBoon ? BOON_CARD_COPY[spec.startingBoon] : [[{ text: spec.description }]],
+      },
+    ]),
+  ) as Record<CharterId, { frameClass: string; lines: CopyToken[][] }>;
 
 export const CharterCardEffects: React.FC<{ charterId: CharterId; className?: string }> = ({
   charterId,
   className,
-}) => {
-  const lines = CHARTER_CARD_COPY[charterId].lines;
-  return (
-    <span className={className ? `hl-tile-effects ${className}` : 'hl-tile-effects'}>
-      {lines.map((line, li) => (
-        <span key={li} className="hl-tile-line">
-          {renderTokens(line)}
-        </span>
-      ))}
-    </span>
-  );
-};
+}) => (
+  <span className={className ? `hl-tile-effects ${className}` : 'hl-tile-effects'}>
+    {CHARTER_CARD_COPY[charterId].lines.map((line, li) => (
+      <span key={li} className="hl-tile-line">{renderTokens(line)}</span>
+    ))}
+  </span>
+);

@@ -1,0 +1,15 @@
+{
+  "baseline": {
+    "name": "Live (dark/damaged patch = 0)",
+    "rules": { "requireLitSafePatchForYield": true }
+  },
+  "candidate": {
+    "name": "Patch pays base yield outside harvest raids",
+    "rules": { "requireLitSafePatchForYield": false }
+  },
+  "seedSets": [
+    { "name": "primary", "baseSeed": 9001, "count": 6 },
+    { "name": "check", "baseSeed": 50001, "count": 6 }
+  ],
+  "seasons": ["autumn"]
+}

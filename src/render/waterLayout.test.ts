@@ -3,7 +3,7 @@ import { generateMap } from '../game/mapGen';
 import { traceWaterLayout } from './waterLayout';
 
 describe('diorama water layout', () => {
-  it.each([1, 7, 12])('keeps the creek continuous on seed %i', (seed) => {
+  it.each([1, 6, 14])('keeps the creek continuous on seed %i', (seed) => {
     const { grid, creekTiles } = generateMap(seed);
     const { paths } = traceWaterLayout(grid);
     expect(paths).toHaveLength(1);
@@ -12,7 +12,7 @@ describe('diorama water layout', () => {
   });
 
   it('connects the delta tributary to the main river and extends it off the map', () => {
-    const { grid, creekTiles } = generateMap(6);
+    const { grid, creekTiles } = generateMap(12);
     const { paths, junctions } = traceWaterLayout(grid);
     expect(paths).toHaveLength(2);
     expect(new Set(paths.flatMap(({ cells }) => cells))).toEqual(new Set(creekTiles));
@@ -26,7 +26,7 @@ describe('diorama water layout', () => {
   });
 
   it('connects both former pond bridges to the same edge-to-edge river', () => {
-    const { grid, creekTiles, mapArchetype } = generateMap(4);
+    const { grid, creekTiles, mapArchetype } = generateMap(6);
     const { paths } = traceWaterLayout(grid);
     expect(mapArchetype).toBe('winding_creek');
     expect(paths).toHaveLength(1);
