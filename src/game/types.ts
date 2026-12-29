@@ -170,6 +170,8 @@ export interface TileNode {
   tier?: 1 | 2;
   variant: number; // deterministic 0..1 visual seed
   specialCardId?: SpecialCardId;
+  trailSpecialId?: string;
+  specialLabel?: string;
   wickSavedThisNight?: boolean; // Braided Wick boon guard per night
   isInLightLoop?: boolean; // enclosed or bordered by a closed lantern tether loop
   growthStacks?: number; // permanent +10% dmg stacks from surviving adjacent Berry Patches

@@ -1158,6 +1158,7 @@ export class EffectsManager {
   private tetherLayer = new THREE.Group();
   private previewLayer = new THREE.Group();
   private waveLayer = new THREE.Group();
+  private dormantLayer = new THREE.Group();
   private projectileLayer = new THREE.Group();
   private particleLayer = new THREE.Group();
   private textLayer = new THREE.Group();
@@ -1339,6 +1340,7 @@ export class EffectsManager {
   private spellPreviewRing: THREE.Mesh;
 
   private lastPreviewKey = '';
+  private lastDormantKey = '';
   private lastAbilityKey = '';
   private lastPatrolRangeKey = '';
   private lastBuildingHoverKey = '';
@@ -1347,6 +1349,7 @@ export class EffectsManager {
     this.group.name = 'effects_manager';
     this.group.add(
       this.waveLayer,
+      this.dormantLayer,
       this.previewLayer,
       this.tetherLayer,
       this.projectileLayer,
@@ -1950,6 +1953,74 @@ export class EffectsManager {
     portrait.onload = () => draw(portrait);
     portrait.src = `./art/enemies/portraits/${kind}.png`;
     return marker;
+  }
+
+  public updateDormantTrailheads(
+    heads: { pos: GridPos; activatesOnDay: number }[],
+    grid: TileNode[][],
+    visible: boolean,
+    time: number
+  ): void {
+    this.dormantLayer.visible = visible && heads.length > 0;
+    if (!this.dormantLayer.visible) return;
+    const key = heads.map((h) => `${h.pos.x},${h.pos.y}:${h.activatesOnDay}`).join(';');
+    if (key !== this.lastDormantKey) {
+      this.lastDormantKey = key;
+      this.clearGroup(this.dormantLayer);
+      for (const h of heads) {
+        const canvas = document.createElement('canvas');
+        canvas.width = 256;
+        canvas.height = 96;
+        const ctx = canvas.getContext('2d')!;
+        // Rounded parchment tag with dashed sepia border so it reads clearly on unlit ink terrain.
+        ctx.fillStyle = 'rgba(246, 236, 214, 0.94)';
+        ctx.strokeStyle = 'rgba(104, 76, 52, 0.85)';
+        ctx.lineWidth = 4;
+        ctx.setLineDash([10, 7]);
+        const rx = 20, ry = 14, rw = 216, rh = 68, rad = 16;
+        ctx.beginPath();
+        ctx.moveTo(rx + rad, ry);
+        ctx.lineTo(rx + rw - rad, ry);
+        ctx.quadraticCurveTo(rx + rw, ry, rx + rw, ry + rad);
+        ctx.lineTo(rx + rw, ry + rh - rad);
+        ctx.quadraticCurveTo(rx + rw, ry + rh, rx + rw - rad, ry + rh);
+        ctx.lineTo(rx + rad, ry + rh);
+        ctx.quadraticCurveTo(rx, ry + rh, rx, ry + rh - rad);
+        ctx.lineTo(rx, ry + rad);
+        ctx.quadraticCurveTo(rx, ry, rx + rad, ry);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.font = 'bold 38px Georgia, serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#4f3827';
+        ctx.fillText(`Day ${h.activatesOnDay}`, 128, 49);
+
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        const mat = new THREE.SpriteMaterial({
+          map: tex,
+          transparent: true,
+          depthTest: false,
+          depthWrite: false,
+        });
+        const sprite = new THREE.Sprite(mat);
+        const w = gridToWorld(h.pos.x, h.pos.y);
+        const baseY = this.getTileTopY(grid, h.pos.x, h.pos.y) + 0.72;
+        sprite.position.set(w.x, baseY, w.z);
+        sprite.scale.set(1.18, 0.44, 1);
+        sprite.userData.baseY = baseY;
+        sprite.renderOrder = 22;
+        this.dormantLayer.add(sprite);
+      }
+    }
+    // Gentle idle bob
+    this.dormantLayer.children.forEach((child, idx) => {
+      const baseY = (child.userData.baseY as number | undefined) ?? child.position.y;
+      child.position.y = baseY + Math.sin(time * 2.1 + idx) * 0.035;
+    });
   }
 
   public hitWavePreview(raycaster: THREE.Raycaster): EnemyKind | null {
@@ -3789,11 +3860,13 @@ export class EffectsManager {
     this.darkStrongholdMat.dispose();
     this.clearGroup(this.previewLayer);
     this.clearGroup(this.waveLayer);
+    this.clearGroup(this.dormantLayer);
     this.clearGroup(this.projectileLayer);
     this.clearGroup(this.particleLayer);
     this.clearGroup(this.ambientLayer);
     this.clearGroup(this.textLayer);
     this.lastPreviewKey = '';
+    this.lastDormantKey = '';
     this.lastAbilityKey = '';
     this.lastPatrolRangeKey = '';
     this.projectilePool = [];

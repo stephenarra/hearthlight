@@ -16,6 +16,7 @@ import {
   TRAIL_GOLDEN_TETHER_LOOP_BONUS,
   TRAIL_GOLDEN_TETHER_MAX_LOOPS,
   TRAIL_HARE_TETHER_RANGE,
+  TRAIL_LOOKOUT_SHOT_MULT,
   TRAIL_MAX_DAYS,
   TRAIL_POCKET_COST,
   TRAIL_SKIP_BASE_COST,
@@ -28,7 +29,7 @@ import {
   getTrailSkipCost,
 } from './trailRules';
 import { TrailSim } from './trailSim';
-import type { GridPos } from './types';
+import type { EnemyState, GridPos } from './types';
 import type { TrailCard } from './trailTypes';
 
 function findValidPos(sim: TrailSim, card: TrailCard): GridPos | null {
@@ -208,12 +209,58 @@ describe('TrailSim rules & initialization', () => {
     expect(sim.grid[creekTile.y][creekTile.x].tileId).toBe('bridge');
     expect(sim.stats.bridgesBuilt).toBeGreaterThanOrEqual(1);
 
-    // Corner counting: add a 90° turn
+    // Adjacent creek tiles cannot become a second bridge beside the first.
+    const adjCreekPos = { x: 5, y: 7 };
+    expect(sim.grid[adjCreekPos.y][adjCreekPos.x].terrain).toBe('creek');
+    const adjBridgeCard: TrailCard = { uid: 'b2', kind: 'trail', name: 'Trail', shortDesc: '', tileId: 'cobble_path' };
+    sim.dayQueue.unshift(adjBridgeCard);
+    expect(sim.canPlaceTrailCard(adjCreekPos, adjBridgeCard)).toEqual({
+      valid: false,
+      reason: "Can't build beside another bridge",
+    });
+    expect(sim.placeActiveCardAt(adjCreekPos)).toBe(false);
+    sim.dayQueue.shift();
+
+    // Diagonal creek tiles touching a bridge corner are also blocked.
+    const diagCreekPos = { x: 3, y: 8 };
+    const diagOrigTerrain = sim.grid[diagCreekPos.y][diagCreekPos.x].terrain;
+    sim.grid[diagCreekPos.y][diagCreekPos.x].terrain = 'creek';
+    sim.grid[diagCreekPos.y][diagCreekPos.x].tileId = 'empty';
+    expect(sim.canPlaceTrailCard(diagCreekPos, adjBridgeCard)).toEqual({
+      valid: false,
+      reason: "Can't build beside another bridge",
+    });
+    sim.grid[diagCreekPos.y][diagCreekPos.x].terrain = diagOrigTerrain;
+
+    // Corner counting: add a 90° turn onto dry ground.
     const turnPos = { x: 5, y: 7 };
+    sim.grid[turnPos.y][turnPos.x].terrain = 'wilderness';
     sim.grid[turnPos.y][turnPos.x].tileId = 'empty';
     sim.dayQueue.unshift({ uid: 't_turn', kind: 'trail', name: 'Trail', shortDesc: '', tileId: 'cobble_path' });
     sim.placeActiveCardAt(turnPos);
     expect(sim.trailheads[0].corners).toBeGreaterThanOrEqual(1);
+  });
+
+  it('starts trailheads on dry land and rejects bridges on creek bends', () => {
+    for (const seed of [1, 2, 6, 14, 20, 44, 9003, 9021]) {
+      const sim = new TrailSim(seed, 'badger');
+      for (const th of sim.trailheads) {
+        for (const p of th.tiles) {
+          expect(sim.grid[p.y][p.x].terrain, `seed ${seed} trailhead tile (${p.x},${p.y})`).not.toBe('creek');
+          expect(sim.grid[p.y][p.x].tileId, `seed ${seed} trailhead tile (${p.x},${p.y})`).not.toBe('bridge');
+        }
+      }
+    }
+
+    // Seed 1's creek bends at (7,5) with creek to the east (8,5) and south (7,6).
+    const sim = new TrailSim(1, 'badger');
+    sim.trailheads[0].tiles = [{ x: 6, y: 5 }, { x: 5, y: 5 }];
+    sim.grid[5][6].tileId = 'cobble_path';
+    const card: TrailCard = { uid: 'bend_test', kind: 'trail', name: 'Trail', shortDesc: '', tileId: 'cobble_path' };
+    expect(sim.canPlaceTrailCard({ x: 7, y: 5 }, card)).toEqual({
+      valid: false,
+      reason: 'Bridge needs a straight creek',
+    });
   });
 
   it('supports anti-softlock branching when all trailheads are sealed', () => {
@@ -239,6 +286,216 @@ describe('TrailSim rules & initialization', () => {
     const prevCount = sim.trailheads.length;
     expect(sim.placeActiveCardAt(branchPos!)).toBe(true);
     expect(sim.trailheads.length).toBe(prevCount + 1);
+  });
+
+  it('preserves dormant schedule on anti-softlock branches and reports dormant trailheads', () => {
+    const sim = new TrailSim(9003, 'badger');
+    const dormant = sim.trailheads.find((th) => !th.active)!;
+    expect(dormant).toBeDefined();
+    expect(sim.getDormantTrailheads()).toEqual([
+      { pos: dormant.tiles[0], activatesOnDay: dormant.activatesOnDay },
+    ]);
+
+    // Seal all trailheads so only anti-softlock branching is legal.
+    for (const th of sim.trailheads) {
+      const head = th.tiles[0];
+      for (const d of CARDINAL_DIRS) {
+        const nx = head.x + d.x;
+        const ny = head.y + d.y;
+        if (!isInBounds(nx, ny)) continue;
+        if (sameTile({ x: nx, y: ny }, th.tiles[1]) || sameTile({ x: nx, y: ny }, sim.hearthPos)) continue;
+        sim.grid[ny][nx].isCliff = true;
+      }
+    }
+    (sim as any).recomputeTrailheadStats();
+
+    // Find a branch tile adjacent ONLY to the dormant trailhead's interior tile.
+    const activeSet = new Set(
+      sim.trailheads.filter((th) => th.active).flatMap((th) => th.tiles.map((p) => `${p.x},${p.y}`)),
+    );
+    let dormantBranchPos: GridPos | null = null;
+    for (const t of dormant.tiles) {
+      for (const d of CARDINAL_DIRS) {
+        const p = { x: t.x + d.x, y: t.y + d.y };
+        if (!sim.canPlaceTrailCard(p, sim.activeCard!).valid) continue;
+        const adjActive = CARDINAL_DIRS.some((nd) => activeSet.has(`${p.x + nd.x},${p.y + nd.y}`));
+        if (!adjActive) {
+          dormantBranchPos = p;
+          break;
+        }
+      }
+      if (dormantBranchPos) break;
+    }
+    if (dormantBranchPos) {
+      const prevCount = sim.trailheads.length;
+      expect(sim.placeActiveCardAt(dormantBranchPos)).toBe(true);
+      expect(sim.trailheads.length).toBe(prevCount + 1);
+      const spawned = sim.trailheads[sim.trailheads.length - 1];
+      expect(spawned.active).toBe(false);
+      expect(spawned.activatesOnDay).toBe(dormant.activatesOnDay);
+    }
+  });
+
+  it('sets special visual metadata on placement and carries it on Hare lantern move', () => {
+    const sim = new TrailSim(1, 'hare');
+    const prismCard: TrailCard = {
+      uid: 'sp_prism',
+      kind: 'lantern',
+      specialId: 'prism_post',
+      name: 'Prism Post',
+      shortDesc: '',
+      tileId: 'lantern_post',
+    };
+    sim.dayQueue.unshift(prismCard);
+    const pos = findValidPos(sim, prismCard)!;
+    expect(sim.placeActiveCardAt(pos)).toBe(true);
+    expect(sim.grid[pos.y][pos.x].specialCardId).toBe('prism_post');
+    expect(sim.grid[pos.y][pos.x].trailSpecialId).toBe('prism_post');
+    expect(sim.grid[pos.y][pos.x].specialLabel).toBe('Prism Post');
+
+    // Move lantern with Hare perk and verify metadata transfers cleanly.
+    let target: GridPos | null = null;
+    for (let y = 0; y < GRID_SIZE && !target; y++) {
+      for (let x = 0; x < GRID_SIZE && !target; x++) {
+        if (!sameTile({ x, y }, pos) && sim.canMoveLanternTo(pos, { x, y })) {
+          target = { x, y };
+        }
+      }
+    }
+    expect(target).not.toBeNull();
+    expect(sim.moveLantern(pos, target!)).toBe(true);
+    expect(sim.grid[pos.y][pos.x].trailSpecialId).toBeUndefined();
+    expect(sim.grid[target!.y][target!.x].specialCardId).toBe('prism_post');
+    expect(sim.grid[target!.y][target!.x].trailSpecialId).toBe('prism_post');
+    expect(sim.grid[target!.y][target!.x].specialLabel).toBe('Prism Post');
+  });
+
+  it('gives Hare a starter Watchfire and Badger an Iron Wick burst on snuff', () => {
+    const hare = new TrailSim(1, 'hare');
+    const allHareCards = [...hare.dayQueue, ...hare.deck];
+    expect(allHareCards.some((c) => c.specialId === 'watchfire')).toBe(true);
+
+    const badger = new TrailSim(1, 'badger');
+    const lanternCard: TrailCard = {
+      uid: 'b_l',
+      kind: 'lantern',
+      name: 'Lantern',
+      shortDesc: '',
+      tileId: 'lantern_post',
+    };
+    badger.dayQueue.unshift(lanternCard);
+    const lPos = findValidPos(badger, lanternCard)!;
+    expect(badger.placeActiveCardAt(lPos)).toBe(true);
+    const enemy: EnemyState = {
+      id: 'stoat_test',
+      kind: 'stoat',
+      entryEdge: 'west',
+      pos: { x: lPos.x + 0.5, y: lPos.y },
+      path: [{ ...lPos }],
+      pathIndex: 0,
+      hp: 60,
+      maxHp: 60,
+      damage: 10,
+      moveSpeed: 1,
+      attackCooldown: 0,
+      attackInterval: 1,
+      targetTile: null,
+      targetSquadId: null,
+      slowTimer: 0,
+      slowFactor: 1,
+      facingAngle: 0,
+      attackAnimTimer: 0,
+      hitFlashTimer: 0,
+      isFlying: false,
+      knockbackTimer: 0,
+      knockbackVel: { x: 0, y: 0 },
+      stunTimer: 0,
+    };
+    badger.enemies.push(enemy);
+    (badger as any).snuffLanternAt(lPos);
+    expect(badger.grid[lPos.y][lPos.x].isSnuffed).toBe(true);
+    expect(enemy.hp).toBeLessThan(60);
+    expect(enemy.stunTimer).toBeGreaterThan(0);
+  });
+
+  it('fires two scaled acorns from Lookout Tower beside a trail corner', () => {
+    const sim = new TrailSim(1, 'squirrel');
+    const lookoutCard: TrailCard = {
+      uid: 'lk_test',
+      kind: 'acorn',
+      specialId: 'lookout',
+      name: 'Lookout Tower',
+      shortDesc: '',
+      tileId: 'squirrel_belfry',
+    };
+    sim.dayQueue.unshift(lookoutCard);
+    // Find a valid lit tile adjacent to a trail corner or on high ground.
+    let pos: GridPos | null = null;
+    for (let y = 0; y < GRID_SIZE && !pos; y++) {
+      for (let x = 0; x < GRID_SIZE && !pos; x++) {
+        if (!sim.canPlaceTrailCard({ x, y }, lookoutCard).valid) continue;
+        if (
+          sim.grid[y][x].elevation >= HIGH_GROUND_ELEVATION ||
+          (sim as any).isAdjacentToTrailCorner8({ x, y })
+        ) {
+          pos = { x, y };
+        }
+      }
+    }
+    if (!pos) {
+      // Extend trail once with a 90° bend so a corner exists inside Hearth light.
+      const th = sim.trailheads[0];
+      const [tip, prev] = th.tiles;
+      const dx = tip.x - prev.x;
+      const dy = tip.y - prev.y;
+      const turn = { x: tip.x - dy, y: tip.y + dx };
+      if (isInBounds(turn.x, turn.y)) {
+        sim.dayQueue.unshift({ uid: 'tr_c', kind: 'trail', name: 'Trail', shortDesc: '', tileId: 'cobble_path' });
+        sim.placeActiveCardAt(turn);
+      }
+      for (let y = 0; y < GRID_SIZE && !pos; y++) {
+        for (let x = 0; x < GRID_SIZE && !pos; x++) {
+          if (sim.canPlaceTrailCard({ x, y }, lookoutCard).valid && (sim as any).isAdjacentToTrailCorner8({ x, y })) {
+            pos = { x, y };
+          }
+        }
+      }
+    }
+    expect(pos).not.toBeNull();
+    expect(sim.placeActiveCardAt(pos!)).toBe(true);
+    const tile = sim.grid[pos!.y][pos!.x];
+    tile.fireCooldown = 0;
+    const enemy: EnemyState = {
+      id: 'w_test',
+      kind: 'weasel',
+      entryEdge: 'west',
+      pos: { x: pos!.x + 0.8, y: pos!.y },
+      path: [{ ...pos! }],
+      pathIndex: 0,
+      hp: 200,
+      maxHp: 200,
+      damage: 1,
+      moveSpeed: 0,
+      attackCooldown: 0,
+      attackInterval: 1,
+      targetTile: null,
+      targetSquadId: null,
+      slowTimer: 0,
+      slowFactor: 1,
+      facingAngle: 0,
+      attackAnimTimer: 0,
+      hitFlashTimer: 0,
+      isFlying: false,
+      knockbackTimer: 0,
+      knockbackVel: { x: 0, y: 0 },
+    };
+    sim.enemies.push(enemy);
+    (sim as any).updateDefenses(0.05);
+    expect(sim.projectiles.length).toBe(2);
+    const expectedBase = sim.grid[pos!.y][pos!.x].elevation >= HIGH_GROUND_ELEVATION
+      ? 24 * 1.25
+      : 24;
+    expect(sim.projectiles[0].damage).toBeCloseTo(expectedBase * TRAIL_LOOKOUT_SHOT_MULT, 2);
   });
 
   it('handles pocket/swap, escalating skip costs, and free skip when unplaceable', () => {
@@ -641,7 +898,7 @@ describe('TrailSim keepers, synergies, and combat', () => {
       tileId: 'lantern_post',
     });
     sim.setHoveredTile(bellPos);
-    expect(sim.getTrailSnapshot().hoverInfo?.hints.some((h) => h.includes('+35% speed'))).toBe(true);
+    expect(sim.getTrailSnapshot().hoverInfo?.hints.some((h) => h.includes('+35% fire rate'))).toBe(true);
     expect(sim.placeActiveCardAt(bellPos)).toBe(true);
     const boostedRate = (sim as any).getFireRateMultiplier(towerPos);
     expect(boostedRate).toBeCloseTo(baseRate + 0.35, 2);
@@ -666,6 +923,39 @@ describe('TrailSim keepers, synergies, and combat', () => {
     }
     expect(loopSpot).not.toBeNull();
     sim.setHoveredTile(loopSpot!);
-    expect(sim.getTrailSnapshot().hoverInfo?.hints.some((h) => h.includes('Light Loop'))).toBe(true);
+    expect(sim.getTrailSnapshot().hoverInfo?.hints.some((h) => h.includes('Light Loop') && h.includes('+30% fire rate'))).toBe(true);
+  });
+
+  it('guards buyExtraCard when no deck card is placeable and heals Hearth with lit Blackberry Bush', () => {
+    const sim = new TrailSim(1, 'badger');
+    sim.berries = 20;
+    // Block every empty tile with cliffs so no card in deck/discard is placeable.
+    for (let y = 0; y < GRID_SIZE; y++) {
+      for (let x = 0; x < GRID_SIZE; x++) {
+        const t = sim.grid[y][x];
+        if (t.tileId === 'empty' && !t.landmarkId && t.terrain !== 'creek') {
+          t.isCliff = true;
+        }
+      }
+    }
+    expect(sim.hasPlaceableDeckCard()).toBe(false);
+    expect(sim.getTrailSnapshot().canBuyCard).toBe(false);
+    expect(sim.buyExtraCard()).toBe(false);
+    expect(sim.berries).toBe(20);
+
+    // Blackberry Bush heals +1 Hearth HP on even Dawns while lit (capped at max HP).
+    const bushSim = new TrailSim(1, 'badger');
+    const bush = bushSim.landmarks.find((l) => l.landmarkId === 'wild_blackberry_thicket')!;
+    expect(bush).toBeDefined();
+    bush.isLit = true;
+    bushSim.hearthHp = 8;
+    bushSim.day = 1;
+    (bushSim as any).resolveDawn();
+    expect(bushSim.hearthHp).toBe(8);
+    expect(bushSim.dawnReport?.hearthHealed).toBe(0);
+    bushSim.day = 2;
+    (bushSim as any).resolveDawn();
+    expect(bushSim.hearthHp).toBe(9);
+    expect(bushSim.dawnReport?.hearthHealed).toBe(1);
   });
 });

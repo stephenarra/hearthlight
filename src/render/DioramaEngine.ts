@@ -115,6 +115,7 @@ export interface DioramaSim {
     specialCardId?: SpecialCardId
   ): { neighborPositions: GridPos[]; wouldLightLandmarks: string[] };
   getWavePlanPreview?(pos: GridPos, card: TileCard): WavePlan | null;
+  getDormantTrailheads?(): { pos: GridPos; activatesOnDay: number }[];
   castSpellAt?(pos: GridPos): boolean;
   step(realDt: number): void;
   drainEvents(): SimEvent[];
@@ -924,6 +925,65 @@ export class DioramaEngine {
       }
     }
 
+    // Trailcraft-specific silhouettes
+    if (tile.trailSpecialId === 'prism_post') {
+      const crystal = createHearthlightMaterial(this.sharedUniforms, {
+        color: 0xffd27a, emissive: '#ffbe55', emissiveStrength: 0.78, alwaysLit: true,
+      });
+      const brass = createHearthlightMaterial(this.sharedUniforms, {
+        color: 0xc29342, unlitTint: 0xc8b28d, roughness: 0.42, metalness: 0.45, inkBias: 0.1,
+      });
+      const collar = add(new THREE.TorusGeometry(0.125, 0.018, 6, 12), brass, 0, 0.72, 0);
+      collar.rotation.x = Math.PI / 2;
+      const prism = add(new THREE.OctahedronGeometry(0.135, 0), crystal, 0, 0.90, 0);
+      prism.scale.set(0.95, 1.35, 0.95);
+      prism.castShadow = false;
+      beacon = prism;
+    } else if (tile.trailSpecialId === 'bell_post') {
+      const brass = createHearthlightMaterial(this.sharedUniforms, {
+        color: 0xd9ab4c, unlitTint: 0xc8b48c, roughness: 0.38, metalness: 0.5, inkBias: 0.1,
+      });
+      const arm = add(new THREE.BoxGeometry(0.28, 0.038, 0.038), wood, 0.11, 0.84, 0);
+      arm.rotation.z = 0.08;
+      add(new THREE.ConeGeometry(0.105, 0.135, 10), brass, 0.21, 0.74, 0);
+      add(new THREE.SphereGeometry(0.032, 6, 6), brass, 0.21, 0.65, 0);
+    } else if (tile.trailSpecialId === 'barricade') {
+      const stakeMat = createHearthlightMaterial(this.sharedUniforms, {
+        color: 0x6e4d33, unlitTint: 0xa8927c, roughness: 0.9, inkBias: 0.16,
+      });
+      for (const sx of [-0.24, 0.24]) {
+        const post = add(new THREE.CylinderGeometry(0.034, 0.044, 0.34, 6), stakeMat, sx, topY + 0.15, 0);
+        post.rotation.z = sx < 0 ? 0.16 : -0.16;
+      }
+      const beam1 = add(new THREE.BoxGeometry(0.68, 0.06, 0.048), stakeMat, 0, topY + 0.18, 0.05);
+      beam1.rotation.z = 0.22;
+      const beam2 = add(new THREE.BoxGeometry(0.68, 0.06, 0.048), stakeMat, 0, topY + 0.18, -0.05);
+      beam2.rotation.z = -0.22;
+    } else if (tile.trailSpecialId === 'bramble_gate') {
+      const vine = createHearthlightMaterial(this.sharedUniforms, {
+        color: 0x3b5c42, unlitTint: 0x7b8c7e, roughness: 0.9, inkBias: 0.16,
+      });
+      const thorn = createHearthlightMaterial(this.sharedUniforms, {
+        color: 0x3b2a3f, unlitTint: 0x7d6e82, roughness: 0.88, inkBias: 0.16,
+      });
+      add(new THREE.TorusGeometry(0.30, 0.036, 6, 14, Math.PI), vine, 0, topY + 0.06, 0);
+      for (let i = 0; i < 5; i++) {
+        const a = Math.PI * (0.16 + i * 0.17);
+        const spk = add(new THREE.ConeGeometry(0.024, 0.10, 5), thorn, Math.cos(a) * 0.31, topY + 0.06 + Math.sin(a) * 0.31, 0);
+        spk.rotation.z = a - Math.PI / 2;
+      }
+    } else if (tile.trailSpecialId === 'lantern_bridge') {
+      const glow = createHearthlightMaterial(this.sharedUniforms, {
+        color: 0xffe49c, emissive: PALETTE.amberGlow, emissiveStrength: 0.78, alwaysLit: true,
+      });
+      for (const side of [-0.31, 0.31]) {
+        add(new THREE.CylinderGeometry(0.024, 0.032, 0.42, 6), wood, side, topY + 0.21, side * 0.45);
+        const bulb = add(new THREE.SphereGeometry(0.062, 8, 6), glow, side, topY + 0.44, side * 0.45);
+        bulb.castShadow = false;
+        beacon = bulb;
+      }
+    }
+
     // Tier 2 vertical upgrade language (shared crisp gold trim + raised crown, stacks with Special Cards)
     if (tile.tier === 2) {
       const gold = createHearthlightMaterial(this.sharedUniforms, {
@@ -965,7 +1025,7 @@ export class DioramaEngine {
         const lm = this.getLandmarkAt(x, y);
         const bridgeRotKey =
           tile.tileId === 'bridge' ? Math.round(getBridgeRotationY(x, y, grid) * 100) : 0;
-        const key = `${tile.tileId}|${tile.placed ? 1 : 0}|${tile.landmarkId ?? ''}|${tile.specialCardId ?? ''}|${tile.isCliff ? 1 : 0}|${tile.tier ?? 1}|${bridgeRotKey}`;
+        const key = `${tile.tileId}|${tile.placed ? 1 : 0}|${tile.landmarkId ?? ''}|${tile.specialCardId ?? ''}|${tile.trailSpecialId ?? ''}|${tile.isCliff ? 1 : 0}|${tile.tier ?? 1}|${bridgeRotKey}`;
         const cacheId = `${x},${y}`;
         let entry = this.tileCache.get(cacheId);
 
@@ -982,7 +1042,7 @@ export class DioramaEngine {
           }
           const visual = buildTileMesh(this.sharedUniforms, tile, lm, grid);
           if (tile.isCliff) this.addCliff(visual.group, tile);
-          const beaconGlow = tile.tier === 2 || tile.specialCardId
+          const beaconGlow = tile.tier === 2 || tile.specialCardId || tile.trailSpecialId
             ? this.addUpgradeSilhouette(tile, visual.animRefs.hitGroup ?? visual.group)
             : undefined;
           // Keep empty meadow calm like a watercolor painting — matching spots illuminate when a card is selected.
@@ -1819,6 +1879,12 @@ export class DioramaEngine {
       this.elapsedTime,
       Boolean(this.sim.getWavePlanPreview)
     );
+    this.effects.updateDormantTrailheads(
+      this.sim.getDormantTrailheads?.() ?? [],
+      this.sim.grid,
+      this.sim.phase === 'DAY_PHASE',
+      this.elapsedTime
+    );
 
     const selectedSquad = this.sim.squads.find((s) => s.id === this.sim.selectedSquadId) ?? null;
     const isArmed = Boolean(selectedSquad && this.sim.armedAbilitySquadId === selectedSquad.id);
@@ -2367,6 +2433,7 @@ export class DioramaEngine {
       if (tile.elevation >= HIGH_GROUND_ELEVATION) return 'High ground';
       return 'Meadow';
     }
+    if (tile.specialLabel) return tile.specialLabel;
     if (tile.specialCardId) {
       const specialName = SPECIAL_CARD_SPECS[tile.specialCardId].name;
       return tile.tier === 2 ? `${specialName} · Tier 2` : specialName;

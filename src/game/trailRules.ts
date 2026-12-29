@@ -60,13 +60,22 @@ export const TRAIL_GOLDEN_TETHER_MAX_LOOPS = 3;
 export const TRAIL_MILLWHEEL_MAX_BONUS = 4;
 export const TRAIL_BRIAR_HIVE_SPEED_MULT = 0.65; // 35% slow
 export const TRAIL_BADGER_LANTERN_HP_MULT = 1.4;
+export const TRAIL_BADGER_SNUFF_DAMAGE = 25;
+export const TRAIL_BADGER_SNUFF_STUN = 1.2;
+export const TRAIL_BADGER_SNUFF_RADIUS = 1.8;
+export const TRAIL_LOOKOUT_SHOT_MULT = 0.7;
 export const TRAIL_SQUIRREL_RANGE_BONUS = 0.4;
 export const TRAIL_SQUIRREL_HG_DMG_MULT = 1.25;
 
 export const TRAIL_DEFAULT_SEEDS: readonly { seed: number; label: string }[] = [
   { seed: 1, label: 'Winding Creek' },
-  { seed: 9003, label: 'Open Clearing' },
+  { seed: 8, label: 'S-Bend Creek' },
+  { seed: 6, label: 'North Valley' },
+  { seed: 12, label: 'Forked Delta' },
+  { seed: 14, label: 'Highland Ridge' },
+  { seed: 2, label: 'Corner Refuge' },
   { seed: 9021, label: 'Twin Bridges' },
+  { seed: 9003, label: 'Open Clearing' },
 ];
 
 export const TRAIL_KEEPER_IDS: TrailKeeperId[] = ['badger', 'hare', 'otter', 'squirrel'];
@@ -79,14 +88,14 @@ export const TRAIL_KEEPERS: Record<
     id: 'badger',
     name: 'Badger',
     tagline: 'Iron Wick',
-    shortDesc: 'Lanterns +40% HP, relight costs 1, starts with 1 Barricade.',
+    shortDesc: 'Lanterns +40% HP, relight costs 1, burst 25 dmg on snuff. Starts with Barricade.',
     accent: '#C97B32',
   },
   hare: {
     id: 'hare',
     name: 'Hare',
     tagline: 'Long Reach',
-    shortDesc: 'Tether range 3.1, 1 free Lantern move/day, starts with +1 Lantern.',
+    shortDesc: 'Tether range 3.1, 1 free Lantern move/day. Starts with Watchfire.',
     accent: '#D8A24A',
   },
   otter: {
@@ -192,7 +201,7 @@ export const TRAIL_SPECIAL_SPECS: Record<
     id: 'lookout',
     cardKind: 'acorn',
     name: 'Lookout Tower',
-    shortDesc: 'Fires double shots on High Ground or beside a trail corner.',
+    shortDesc: 'Fires 2 acorns (70% dmg each) on High Ground or beside a trail corner.',
     tileId: 'squirrel_belfry',
   },
   lantern_bridge: {

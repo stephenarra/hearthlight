@@ -170,7 +170,7 @@ const CREEK_TEMPLATES: CreekTemplate[] = [
     creek: [
       { x: 0, y: 4 }, { x: 1, y: 4 }, { x: 2, y: 4 }, { x: 3, y: 4 },
       { x: 3, y: 5 }, { x: 4, y: 5 }, { x: 4, y: 6 }, { x: 4, y: 7 },
-      { x: 4, y: 8 }, { x: 5, y: 8 }, { x: 5, y: 9 },
+      { x: 4, y: 8 }, { x: 4, y: 9 },
     ],
     bridges: [{ x: 2, y: 4 }, { x: 4, y: 7 }],
     cobbleStubs: [{ x: 2, y: 6 }, { x: 3, y: 7 }],
