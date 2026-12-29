@@ -69,6 +69,7 @@ export interface TrailDawnReport {
   crowTitheBonus: number;
   patchesRaided: number;
   patchesUnlit: number;
+  hearthHealed?: number;
   totalEarned: number;
   lanternsSnuffed: number;
   bridgesBuilt: number;
@@ -103,6 +104,7 @@ export interface TrailSnapshot {
   skipCost: number;
   pocketCost: number;
   buyTileCost: number;
+  canBuyCard: boolean;
   relightCost: number;
   draftSkipBonus: number;
   /** Active card currently being placed (top of today's queue). */

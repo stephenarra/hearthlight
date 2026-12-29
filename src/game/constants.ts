@@ -428,7 +428,7 @@ export const LANDMARK_SPECS: Record<
   },
   wild_blackberry_thicket: {
     name: 'Blackberry Bush',
-    description: 'Heals all animals at Dawn & +8% max HP while Lit.',
+    description: 'Restores +1 Hearth HP on even Dawns (Days 2, 4, 6, 8) while Lit.',
     darkEffect: 'Raiders near it heal 4 HP/s while dark.',
     berryYield: 0,
   },

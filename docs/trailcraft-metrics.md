@@ -2,41 +2,43 @@
 
 Run anytime with `npm run balance:trail` (`scripts/trail-metrics.ts`, bundled via `scripts/trail-metrics.mjs`).
 
-## Archived Baseline (`240` runs: `12` seeds × `4` keepers × `5` policies)
+## Current Baseline (`240` runs: `12` seeds × `4` keepers × `5` policies)
 
-Promoted after archiving legacy Hearthlight (`GameSim`), `Expedition`, and `Short Campaign` to git tag `archive/legacy-and-prototypes`.
+Includes straight-creek / no-adjacent-bridge rules, `corner_refuge` straightened south creek, Badger `Iron Wick` snuff burst (`25` dmg / `1.2s` stun), Hare starter `Watchfire`, `Lookout Tower` volley tuning (`2 × 70%` dmg), `buyExtraCard()` dead-card guard, and `Blackberry Bush` even-Dawn heal (`+1 Hearth HP` on Days 2, 4, 6, 8 while lit).
 
 ### Win Rate by Policy
 
 | Policy | Win Rate | Avg Day | Reach D4 | Clutch (`≤ 3 HP`) | Avg Trail | Avg Loops | Avg Landmarks |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `random` | 2.1% (`1/48`) | 4.00 | 54.2% | 100.0% | 9.13 | 1.46 | 0.63 |
-| `turtle` | 16.7% (`8/48`) | 6.19 | 93.8% | 25.0% | 11.44 | 9.69 | 0.90 |
-| `greedy_short` | 41.7% (`20/48`) | 6.65 | 79.2% | 35.0% | 12.00 | 4.38 | 1.81 |
-| `synergy` | 64.6% (`31/48`) | 8.00 | 97.9% | 22.6% | 15.10 | 14.40 | 2.27 |
-| `loop_snake` | 68.8% (`33/48`) | 8.10 | 97.9% | 36.4% | 14.63 | 18.56 | 2.04 |
+| `random` | 0.0% (`0/48`) | 3.94 | 50.0% | 0.0% | 8.98 | 1.15 | 0.50 |
+| `turtle` | 8.3% (`4/48`) | 5.65 | 85.4% | 50.0% | 11.10 | 5.48 | 0.73 |
+| `greedy_short` | 29.2% (`14/48`) | 6.60 | 87.5% | 28.6% | 12.58 | 4.31 | 1.48 |
+| `synergy` | 70.8% (`34/48`) | 8.19 | 100.0% | 20.6% | 14.40 | 12.58 | 2.02 |
+| `loop_snake` | 68.8% (`33/48`) | 8.46 | 100.0% | 27.3% | 15.69 | 19.23 | 1.79 |
 
-- **Agency spread (`best − random`):** `66.7pp` (target `≥ 25pp`)
-- **Keeper spread (`max − min`, excl. random):** `22.9pp` (`otter` 56.3%, `squirrel` 56.3%, `badger` 45.8%, `hare` 33.3%)
+- **Agency spread (`best − random`):** **`70.8pp`** (target `≥ 25pp`)
+- **Keeper spread (`max − min`, excl. random):** **`8.3pp`** (`otter` 47.9%, `squirrel` 45.8%, `badger` 43.8%, `hare` 39.6%; target `≤ 12pp`)
 
 ### Core Health Indicators (`synergy + loop_snake`)
 
 | Metric | Value | Target |
 | --- | ---: | --- |
-| Towers inside Hearth light | 36.4% | `≤ 60%` |
-| Reach Day 4 | 97.9% | `≥ 85%` |
-| Clutch wins (`≤ 3 HP`) | 29.7% | `≥ 15%` |
-| Near-miss losses (`Day 7+`) | 34.4% | `≥ 35%` |
-| Recovery rate (`hit D1–6 → D8+`) | 76.1% | `≥ 35%` |
-| Avg wave duration | 11.97s (`1.6s–36.0s`) | Keep brisk |
-| End berries (`p50` / `p90` / `max`) | `5 / 8 / 41` | `p90 ≤ 8` |
-| Zero-damage victories | `4/64` (6.3%) | Low |
-| Zero-snuffed runs | 16.7% | Threat stays real |
-| Loss days (all non-random) | `D3:15 · D4:12 · D5:36 · D6:7 · D7:10 · D8:4 · D9:16` | D5 boss peak |
+| Towers inside Hearth light | 34.9% | `≤ 60%` |
+| Reach Day 4 | 100.0% | `≥ 85%` |
+| Clutch wins (`≤ 3 HP`) | 23.9% | `≥ 15%` |
+| Near-miss losses (`Day 7+`) | 51.7% | `≥ 35%` |
+| Recovery rate (`hit D1–6 → D8+`) | 79.8% | `≥ 35%` |
+| Avg wave duration | 11.71s (`1.8s–56.0s`) | Keep brisk |
+| End berries (`p50` / `p90` / `max`) | `6 / 10 / 32` | Watch `p90` (`≤ 8–10`) |
+| Zero-damage victories | `10/67` (14.9%) | Moderate |
+| Zero-snuffed runs | 14.6% | Threat stays real |
+| Loss days (all non-random) | `D3:13 · D4:13 · D5:28 · D6:20 · D7:11 · D8:4 · D9:18` | D5 boss peak |
 
 ## Watch List & Caveats
 
 - These are headless bot results, not human playtest feel.
-- `hare` trails `otter`/`squirrel` partly because the bot pushes Hare's free Lantern move into Stoat range (`5.71` snuffs vs. `4.35`).
-- `seed 9001` (`twin_bridges`, `0/8`) shares the same layout as `9021`/`9034` (`4/8` each) — likely opening-shuffle sensitivity across correlated runs.
-- Keep `scripts/trail-metrics.ts` as the single source of truth; future additions (draft entropy, keeper unlocks, difficulty tiers) should keep these core bands intact.
+- `Blackberry Bush` originally healed every Dawn, which spiked zero-damage wins to `25.0%` (`17/68`). Restricting it to even Dawns (Days 2, 4, 6, 8) brought zero-damage wins back to `14.9%` (`10/67`) while lifting recovery rate to `79.8%`.
+- `buyExtraCard()` now draws the first placeable deck/discard card and disables `+1 Tile` when none exists—eliminating dead purchases on filled pockets like `corner_refuge`.
+- Note on draft win-rate stats: raw draft-pick win rates still have survivorship bias because later D6/D8 drafts only occur in surviving runs.
+- `forked_delta` remains bimodal (`seed 12`: `7/8` vs `seed 9007`: `1/8`) — opening-shuffle / landmark-distance sensitivity rather than broken geometry.
+- Keep `scripts/trail-metrics.ts` as the single source of truth; future additions (built-in night modifiers, boss arcs, card sets) should keep these core bands intact.

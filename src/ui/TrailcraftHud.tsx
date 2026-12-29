@@ -6,10 +6,18 @@ import {
   TRAIL_RELIC_SPECS,
   TRAIL_SPECIAL_SPECS,
 } from '../game/trailRules';
-import type { TrailKeeperId, TrailSnapshot } from '../game/trailTypes';
+import type {
+  TrailCardKind,
+  TrailKeeperId,
+  TrailRelicId,
+  TrailSnapshot,
+  TrailSpecialId,
+} from '../game/trailTypes';
+import type { BoonId } from '../game/types';
 import {
   BellIcon,
   BerryIcon,
+  BoonCardArt,
   HearthIcon,
   PauseIcon,
   PlayIcon,
@@ -47,13 +55,40 @@ export interface TrailcraftHudProps {
   onBackToTitle: () => void;
 }
 
-const CARD_KIND_LABELS: Record<string, string> = {
+const CARD_KIND_LABELS: Record<TrailCardKind, string> = {
   trail: 'Trail',
   lantern: 'Lantern',
-  acorn: 'Acorn',
+  acorn: 'Tower',
   hive: 'Hive',
   patch: 'Patch',
 };
+
+const RELIC_ART_MAP: Record<TrailRelicId, BoonId> = {
+  short_wick: 'hearth_embers',
+  winding_curse: 'wayfarers_bell',
+  crows_tithe: 'crows_tithe',
+  golden_tether: 'braided_wick',
+  overgrowth: 'briar_apiaries',
+  river_song: 'river_current',
+};
+
+function cardFrameClass(kind: TrailCardKind, specialId?: TrailSpecialId): string {
+  if (specialId === 'lantern_bridge') return 'hl-card-frame--river';
+  if (specialId === 'bramble_gate' || specialId === 'barricade') return 'hl-card-frame--defense';
+  if (specialId === 'bell_post') return 'hl-card-frame--support';
+  switch (kind) {
+    case 'trail':
+      return 'hl-card-frame--path';
+    case 'lantern':
+      return 'hl-card-frame--light';
+    case 'acorn':
+      return 'hl-card-frame--tower';
+    case 'hive':
+      return 'hl-card-frame--defense';
+    case 'patch':
+      return 'hl-card-frame--harvest';
+  }
+}
 
 export const TrailcraftHud: React.FC<TrailcraftHudProps> = ({
   snap,
@@ -96,104 +131,149 @@ export const TrailcraftHud: React.FC<TrailcraftHudProps> = ({
   const waveTitle = snap.wavePlan.nightTitle ?? snap.wavePlan.forecastTag ?? `Night ${snap.day}`;
   const nightPct = Math.max(0, Math.min(100, Math.round(snap.nightProgress * 100)));
 
+  const currentSeedIndex = selectedSeed === null
+    ? -1
+    : TRAIL_DEFAULT_SEEDS.findIndex((entry) => entry.seed === selectedSeed);
+  const currentMapLabel = selectedSeed === null
+    ? 'Random map'
+    : (TRAIL_DEFAULT_SEEDS[currentSeedIndex]?.label ?? 'Custom map');
+  const selectedKeeperSpec = TRAIL_KEEPERS[selectedKeeper];
+
+  const cycleMap = (delta: -1 | 1) => {
+    const count = TRAIL_DEFAULT_SEEDS.length;
+    if (count === 0) return;
+    if (currentSeedIndex === -1) {
+      const next = delta === 1 ? 0 : count - 1;
+      onSelectSeed(TRAIL_DEFAULT_SEEDS[next].seed);
+      return;
+    }
+    const next = (currentSeedIndex + delta + count) % count;
+    onSelectSeed(TRAIL_DEFAULT_SEEDS[next].seed);
+  };
+
   return (
     <div className={`tc-hud-layer${isNight ? ' is-night' : ''}`}>
       {/* ========================= TITLE OVERLAY ========================= */}
       {isTitle && (
         <div className="tc-title-overlay">
-          <div className="tc-title-crest">
+          <div className="tc-title-crest hl-wash-cluster">
+            <span className="tc-title-eyebrow">Hearthlight</span>
             <h1>Trailcraft</h1>
+            <span className="tc-briar-rule" aria-hidden="true" />
             <p className="tc-title-tagline">Light the woods. Carve the trail.</p>
           </div>
 
-          <div className="tc-title-dock tc-paper">
-            <div className="tc-keeper-grid" role="radiogroup" aria-label="Choose a Keeper">
-              {TRAIL_KEEPER_IDS.map((id) => {
-                const spec = TRAIL_KEEPERS[id];
-                const selected = selectedKeeper === id;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    role="radio"
-                    aria-checked={selected}
-                    className={`tc-keeper-card${selected ? ' is-selected' : ''}`}
-                    style={{ '--keeper-accent': spec.accent } as React.CSSProperties}
-                    onClick={() => onSelectKeeper(id)}
-                  >
-                    <span className="tc-keeper-portrait">
-                      <SquadPortrait species={id} active={selected} size={42} />
-                    </span>
-                    <span className="tc-keeper-name">{spec.name}</span>
-                    <span className="tc-keeper-tag">{spec.tagline}</span>
-                    <span className="tc-keeper-desc">{spec.shortDesc}</span>
-                  </button>
-                );
-              })}
-            </div>
+          <div className="tc-title-footer">
+            <div className="tc-title-bar parchment-panel">
+              <div className="tc-keeper-row" role="radiogroup" aria-label="Choose a Keeper">
+                {TRAIL_KEEPER_IDS.map((id) => {
+                  const spec = TRAIL_KEEPERS[id];
+                  const selected = selectedKeeper === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      className={`tc-keeper-medallion${selected ? ' is-selected' : ''}`}
+                      style={{ '--keeper-accent': spec.accent } as React.CSSProperties}
+                      onClick={() => onSelectKeeper(id)}
+                    >
+                      <SquadPortrait species={id} active={selected} size={44} />
+                      <span className="tc-keeper-medallion-name">{spec.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
 
-            <div className="tc-title-row">
-              <div className="tc-seed-strip" role="group" aria-label="Choose map">
-                <span className="tc-seed-label">Map</span>
-                {TRAIL_DEFAULT_SEEDS.map((entry) => (
-                  <button
-                    key={entry.seed}
-                    type="button"
-                    className={`tc-seed-btn${selectedSeed === entry.seed ? ' is-selected' : ''}`}
-                    onClick={() => onSelectSeed(entry.seed)}
-                  >
-                    {entry.label}
-                  </button>
-                ))}
+              <span className="tc-title-sep" aria-hidden="true" />
+
+              <div className="tc-map-picker" role="group" aria-label="Choose map">
                 <button
                   type="button"
-                  className={`tc-seed-btn${selectedSeed === null ? ' is-selected' : ''}`}
-                  onClick={() => onSelectSeed(null)}
+                  className="tc-map-arrow"
+                  aria-label="Previous map"
+                  onClick={() => cycleMap(-1)}
                 >
-                  Random
+                  ‹
+                </button>
+                <span className="tc-map-name" aria-live="polite">
+                  {currentMapLabel}
+                </span>
+                <button
+                  type="button"
+                  className="tc-map-arrow"
+                  aria-label="Next map"
+                  onClick={() => cycleMap(1)}
+                >
+                  ›
+                </button>
+                <button
+                  type="button"
+                  className={`tc-map-random${selectedSeed === null ? ' is-selected' : ''}`}
+                  aria-pressed={selectedSeed === null}
+                  title="Pick a random map on Play"
+                  onClick={() => onSelectSeed(selectedSeed === null ? TRAIL_DEFAULT_SEEDS[0].seed : null)}
+                >
+                  <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <rect x="3" y="3" width="14" height="14" rx="2.5" />
+                    <circle cx="7" cy="7" r="1" fill="currentColor" stroke="none" />
+                    <circle cx="13" cy="13" r="1" fill="currentColor" stroke="none" />
+                    <circle cx="10" cy="10" r="1" fill="currentColor" stroke="none" />
+                  </svg>
+                  <span>Random</span>
                 </button>
               </div>
 
+              <span className="tc-title-sep" aria-hidden="true" />
+
               <div className="tc-title-actions">
-                <button type="button" className="tc-btn tc-btn-primary tc-btn-play" onClick={onPlay}>
+                <button type="button" className="storybook-btn storybook-btn--bell tc-btn-play" onClick={onPlay}>
                   Play
                 </button>
                 {onExit && (
-                  <button type="button" className="tc-btn tc-btn-ghost" onClick={onExit}>
+                  <button type="button" className="storybook-btn tc-btn-slip" onClick={onExit}>
                     Back
                   </button>
                 )}
               </div>
             </div>
+
+            <p className="tc-title-perk hl-wash-cluster" aria-live="polite">
+              <strong>{selectedKeeperSpec.name} · {selectedKeeperSpec.tagline}:</strong>{' '}
+              {selectedKeeperSpec.shortDesc}
+            </p>
           </div>
         </div>
       )}
 
-      {/* ==================== TOP BAR (DAY & NIGHT) ==================== */}
+      {/* ==================== TOP BAR (DAY / NIGHT / DAWN) ==================== */}
       {(isDay || isNight || isDawn) && (
         <div className="tc-top-bar">
-          <div className="tc-stats-strip tc-paper tc-adaptive">
+          <div className="tc-stats-strip hl-wash-cluster">
             <span className="tc-stat tc-stat-day">
               Day {snap.day} / {snap.maxDays}
             </span>
             <span className="tc-stat" title="Hearth HP">
               <HearthIcon size={17} />
-              <span>
+              <span className="hl-tnum">
                 {snap.hearthHp}/{snap.hearthMaxHp}
               </span>
             </span>
             <span className="tc-stat" title={isDay ? 'Berries (estimated dawn income)' : 'Berries'}>
               <BerryIcon size={17} />
-              <span>{snap.berries}</span>
+              <span className="hl-tnum">{snap.berries}</span>
               {isDay && snap.estimatedIncome > 0 && (
-                <span className="tc-stat-income">+{snap.estimatedIncome}</span>
+                <span className="tc-stat-income hl-tnum">+{snap.estimatedIncome}</span>
               )}
             </span>
             <span className="tc-stat" title="Total trail length">
-              <span className="tc-stat-muted">Trail</span> {snap.totalTrailLength}
+              <span className="tc-stat-muted">Trail</span>{' '}
+              <span className="hl-tnum">{snap.totalTrailLength}</span>
             </span>
-            <span className="tc-stat" title="Loops closed">
-              <span className="tc-stat-muted">Loops</span> {snap.loopCount}
+            <span className="tc-stat" title="Light loops closed">
+              <span className="tc-stat-muted">Loops</span>{' '}
+              <span className="hl-tnum">{snap.loopCount}</span>
             </span>
             {snap.snuffedLanternCount > 0 && (
               <span
@@ -205,12 +285,13 @@ export const TrailcraftHud: React.FC<TrailcraftHudProps> = ({
             )}
           </div>
 
-          <div className="tc-top-right">
-            <div className="tc-keeper-chip tc-paper tc-adaptive" title={`${activeKeeper.name}: ${activeKeeper.shortDesc}`}>
-              <span className="tc-keeper-chip-portrait">
-                <SquadPortrait species={snap.keeperId} size={24} />
-              </span>
-              <span>{activeKeeper.name}</span>
+          <div className="tc-top-right hl-wash-cluster hl-wash-cluster--right">
+            <div
+              className="tc-keeper-chip"
+              title={`${activeKeeper.name}: ${activeKeeper.shortDesc}`}
+            >
+              <SquadPortrait species={snap.keeperId} size={28} />
+              <span className="tc-keeper-chip-name">{activeKeeper.name}</span>
             </div>
 
             {snap.relics.map((relicId) => {
@@ -226,7 +307,7 @@ export const TrailcraftHud: React.FC<TrailcraftHudProps> = ({
               {isNight && (
                 <button
                   type="button"
-                  className="tc-btn tc-btn-icon tc-adaptive"
+                  className="hl-stationery-icon-btn tc-ctrl-text"
                   onClick={onToggleSpeed}
                   title="Toggle speed (1 or 2)"
                 >
@@ -235,25 +316,25 @@ export const TrailcraftHud: React.FC<TrailcraftHudProps> = ({
               )}
               <button
                 type="button"
-                className="tc-btn tc-btn-icon tc-adaptive"
+                className="hl-stationery-icon-btn"
                 onClick={onResetCamera}
                 title="Reset camera"
                 aria-label="Reset camera"
               >
-                <ResetCameraIcon size={16} />
+                <ResetCameraIcon size={17} />
               </button>
               <button
                 type="button"
-                className="tc-btn tc-btn-icon tc-adaptive"
+                className="hl-stationery-icon-btn"
                 onClick={onToggleMute}
                 title={snap.muted ? 'Unmute audio' : 'Mute audio'}
                 aria-label={snap.muted ? 'Unmute audio' : 'Mute audio'}
               >
-                {snap.muted ? <SoundOffIcon size={16} /> : <SoundOnIcon size={16} />}
+                {snap.muted ? <SoundOffIcon size={17} /> : <SoundOnIcon size={17} />}
               </button>
               <button
                 type="button"
-                className="tc-btn tc-btn-icon tc-adaptive"
+                className="hl-stationery-icon-btn tc-ctrl-text"
                 onClick={onRestart}
                 title="Restart this map"
               >
@@ -261,7 +342,7 @@ export const TrailcraftHud: React.FC<TrailcraftHudProps> = ({
               </button>
               <button
                 type="button"
-                className="tc-btn tc-btn-icon tc-adaptive"
+                className="hl-stationery-icon-btn tc-ctrl-text"
                 onClick={onBackToTitle}
                 title="Back to Title"
               >
@@ -279,7 +360,7 @@ export const TrailcraftHud: React.FC<TrailcraftHudProps> = ({
             <>
               <div className="tc-hint-row">
                 {snap.movingLanternFrom && (
-                  <div className="tc-hint-pill is-lantern-perk">
+                  <div className="tc-hint-pill parchment-ribbon is-lantern-perk">
                     <span>Moving Lantern — click a lit or tethered tile (Esc cancels)</span>
                     <button type="button" className="tc-hint-cancel" onClick={onCancelLanternMove}>
                       Cancel
@@ -287,12 +368,14 @@ export const TrailcraftHud: React.FC<TrailcraftHudProps> = ({
                   </div>
                 )}
                 {!snap.movingLanternFrom && snap.freeLanternMovesLeft > 0 && (
-                  <div className="tc-hint-pill is-lantern-perk">
+                  <div className="tc-hint-pill parchment-ribbon is-lantern-perk">
                     Free Lantern move ready
                   </div>
                 )}
                 {snap.hoverInfo && (
-                  <div className={`tc-hint-pill${snap.hoverInfo.valid ? '' : ' is-invalid'}`}>
+                  <div
+                    className={`tc-hint-pill parchment-ribbon${snap.hoverInfo.valid ? '' : ' is-invalid'}`}
+                  >
                     {snap.hoverInfo.valid
                       ? snap.hoverInfo.hints.join(' · ')
                       : snap.hoverInfo.reason ?? 'Cannot place here'}
@@ -300,59 +383,76 @@ export const TrailcraftHud: React.FC<TrailcraftHudProps> = ({
                 )}
               </div>
 
-              <div className="tc-day-dock tc-paper">
-                {/* Active Card */}
+              <div className="tc-day-dock">
+                {/* Active textured storybook card */}
                 {snap.activeCard ? (
-                  <div className={`tc-active-card${snap.activeCard.specialId ? ' is-special' : ''}`}>
-                    <div className="tc-active-art">
-                      <TileCardArt tileId={snap.activeCard.tileId} size={56} />
-                    </div>
-                    <div className="tc-active-copy">
-                      <div className="tc-card-kind-row">
-                        <span className={`tc-kind-badge${snap.activeCard.specialId ? ' is-special' : ''}`}>
-                          {snap.activeCard.specialId ? 'Special' : CARD_KIND_LABELS[snap.activeCard.kind] ?? snap.activeCard.kind}
-                        </span>
-                        <span className="tc-queue-pips">
-                          {placedCount} / {snap.queueTotal} placed
-                        </span>
+                  <div
+                    className={`hl-tile-card tc-active-card is-selected${snap.activeCard.specialId ? ' is-special' : ''}`}
+                  >
+                    <div
+                      className={`hl-card-frame ${cardFrameClass(snap.activeCard.kind, snap.activeCard.specialId)}`}
+                    >
+                      <div className="hl-card-art-window tc-active-art">
+                        <TileCardArt tileId={snap.activeCard.tileId} size={112} />
                       </div>
-                      <span className="tc-card-title">{snap.activeCard.name}</span>
-                      <span className="tc-card-desc">{snap.activeCard.shortDesc}</span>
+                      <div className="tc-active-copy">
+                        <span className="hl-card-name-ribbon tc-card-title">
+                          {snap.activeCard.name}
+                        </span>
+                        <span className="tc-card-desc">{snap.activeCard.shortDesc}</span>
+                        <div className="tc-card-meta-row">
+                          <span
+                            className={`tc-stamp${snap.activeCard.specialId ? ' is-special' : ''}`}
+                          >
+                            {snap.activeCard.specialId
+                              ? 'Special'
+                              : CARD_KIND_LABELS[snap.activeCard.kind]}
+                          </span>
+                          <span className="tc-queue-pips hl-tnum">
+                            {placedCount} / {snap.queueTotal}
+                          </span>
+                        </div>
+                      </div>
                     </div>
                   </div>
                 ) : (
-                  <div className="tc-active-card is-empty">
-                    <span>All tiles placed — Ring the Bell!</span>
+                  <div className="parchment-ribbon tc-active-empty">
+                    <span className="tc-empty-title">All tiles placed</span>
+                    <span className="tc-empty-sub">Ring the bell when ready.</span>
                   </div>
                 )}
 
-                {/* Upcoming Queue Peek (all remaining cards today) */}
+                {/* Upcoming queue cards (deckled smaller slips) */}
                 {snap.upcomingCards.length > 0 && (
                   <div className="tc-upcoming-strip" aria-label="Upcoming cards today">
-                    <span className="tc-next-label">Next</span>
+                    <span className="tc-next-label">Next in hand</span>
                     <div className="tc-upcoming-list">
                       {snap.upcomingCards.map((card, idx) => (
                         <div
                           key={card.uid}
-                          className={`tc-next-peek${idx === 0 ? ' is-first' : ''}${card.specialId ? ' is-special' : ''}`}
+                          className={`hl-tile-card tc-next-peek${idx === 0 ? ' is-first' : ''}${card.specialId ? ' is-special' : ''}`}
                           title={`${card.name} — ${card.shortDesc}`}
                         >
-                          <div className="tc-active-art is-next">
-                            <TileCardArt tileId={card.tileId} size={34} />
+                          <div
+                            className={`hl-card-frame ${cardFrameClass(card.kind, card.specialId)}`}
+                          >
+                            <div className="hl-card-art-window tc-next-art">
+                              <TileCardArt tileId={card.tileId} size={64} />
+                            </div>
+                            <span className="hl-card-name-ribbon tc-next-name">{card.name}</span>
                           </div>
-                          <span className="tc-next-name">{card.name}</span>
                         </div>
                       ))}
                     </div>
                   </div>
                 )}
 
-                {/* Actions: Pocket, Skip, +1 Tile, Ring Bell */}
-                <div className="tc-dock-actions">
+                {/* Actions dock (Pocket, Skip, +1 Tile, Bell) */}
+                <div className="tc-dock-actions parchment-panel">
                   <div className="tc-action-stack">
                     <button
                       type="button"
-                      className={`tc-btn tc-btn-pocket${snap.pocketCard ? ' has-card' : ''}`}
+                      className={`storybook-btn tc-btn-slip tc-btn-pocket${snap.pocketCard ? ' has-card' : ''}`}
                       onClick={onPocket}
                       disabled={(!snap.activeCard && !snap.pocketCard) || !canAffordPocket}
                       title={
@@ -372,7 +472,7 @@ export const TrailcraftHud: React.FC<TrailcraftHudProps> = ({
                     <div className="tc-action-subrow">
                       <button
                         type="button"
-                        className={`tc-btn tc-btn-skip${snap.activeCardUnplaceable ? ' is-free' : ''}`}
+                        className={`storybook-btn tc-btn-slip tc-btn-skip${snap.activeCardUnplaceable ? ' is-free' : ''}`}
                         onClick={onSkip}
                         disabled={!snap.activeCard || !canAffordSkip}
                         title={
@@ -389,10 +489,14 @@ export const TrailcraftHud: React.FC<TrailcraftHudProps> = ({
 
                       <button
                         type="button"
-                        className="tc-btn tc-btn-buy"
+                        className="storybook-btn tc-btn-slip tc-btn-buy"
                         onClick={onBuyTile}
-                        disabled={snap.berries < snap.buyTileCost}
-                        title={`Draw 1 extra tile into today's queue (${snap.buyTileCost} berries)`}
+                        disabled={snap.berries < snap.buyTileCost || !snap.canBuyCard}
+                        title={
+                          !snap.canBuyCard
+                            ? 'No legal spots left for cards in your deck'
+                            : `Draw 1 extra tile into today's queue (${snap.buyTileCost} berries)`
+                        }
                       >
                         <span>+1 Tile ({snap.buyTileCost})</span>
                         <span className="tc-hotkey">B</span>
@@ -402,12 +506,16 @@ export const TrailcraftHud: React.FC<TrailcraftHudProps> = ({
 
                   <button
                     type="button"
-                    className={`tc-btn tc-btn-primary tc-btn-bell${queueDone ? ' is-ready' : ''}`}
+                    className={`storybook-btn storybook-btn--bell tc-btn-bell${queueDone ? ' is-ready' : ''}`}
                     onClick={onRingBell}
                     disabled={!queueDone}
-                    title={queueDone ? 'Ring the bell to start Night (Space)' : 'Place or skip remaining cards first'}
+                    title={
+                      queueDone
+                        ? 'Ring the bell to start Night (Space)'
+                        : 'Place or skip remaining cards first'
+                    }
                   >
-                    <BellIcon size={22} />
+                    <BellIcon size={21} />
                     <span>Ring Bell</span>
                     {!queueDone && <span className="tc-bell-sub">{snap.queueRemaining} left</span>}
                   </button>
@@ -417,11 +525,11 @@ export const TrailcraftHud: React.FC<TrailcraftHudProps> = ({
           )}
 
           {isNight && (
-            <div className="tc-night-bar tc-paper tc-adaptive">
+            <div className="tc-night-bar parchment-panel">
               <div className="tc-night-meta">
                 <div className="tc-night-title-row">
                   <span className="tc-night-title">{waveTitle}</span>
-                  <span className="tc-night-count">
+                  <span className="tc-night-count hl-tnum">
                     {snap.enemiesRemaining} / {snap.enemiesTotal}
                   </span>
                 </div>
@@ -433,16 +541,16 @@ export const TrailcraftHud: React.FC<TrailcraftHudProps> = ({
               <div className="tc-night-controls">
                 <button
                   type="button"
-                  className="tc-btn tc-btn-icon tc-adaptive"
+                  className="hl-stationery-icon-btn"
                   onClick={onTogglePause}
                   title={snap.isPaused ? 'Resume (Space)' : 'Pause (Space)'}
                   aria-label={snap.isPaused ? 'Resume' : 'Pause'}
                 >
-                  {snap.isPaused ? <PlayIcon size={14} /> : <PauseIcon size={14} />}
+                  {snap.isPaused ? <PlayIcon size={15} /> : <PauseIcon size={15} />}
                 </button>
                 <button
                   type="button"
-                  className="tc-btn tc-btn-icon tc-adaptive"
+                  className="hl-stationery-icon-btn tc-ctrl-text"
                   onClick={onToggleSpeed}
                   title="Toggle speed (1 or 2)"
                 >
@@ -457,9 +565,10 @@ export const TrailcraftHud: React.FC<TrailcraftHudProps> = ({
       {/* ==================== DAWN REPORT & DRAFT ==================== */}
       {isDawn && snap.dawnReport && (
         <div className="tc-overlay-backdrop">
-          <div className={`tc-sheet tc-paper${snap.draftChoices.length > 0 ? ' has-draft' : ''}`}>
+          <div className={`tc-sheet parchment-panel${snap.draftChoices.length > 0 ? ' has-draft' : ''}`}>
             <div className="tc-sheet-head">
               <h2>Dawn after Night {snap.dawnReport.dayCompleted}</h2>
+              <span className="tc-briar-rule" aria-hidden="true" />
               <p>Harvest tallied from lit trails and berry patches.</p>
             </div>
 
@@ -504,6 +613,12 @@ export const TrailcraftHud: React.FC<TrailcraftHudProps> = ({
                   <strong>+{snap.dawnReport.crowTitheBonus}</strong>
                 </div>
               )}
+              {(snap.dawnReport.hearthHealed ?? 0) > 0 && (
+                <div className="tc-ledger-row">
+                  <span>Blackberry Bush</span>
+                  <strong>+{snap.dawnReport.hearthHealed} HP</strong>
+                </div>
+              )}
               {snap.dawnReport.patchesRaided > 0 && (
                 <div className="tc-ledger-row is-warn">
                   <span>Patches raided</span>
@@ -536,44 +651,59 @@ export const TrailcraftHud: React.FC<TrailcraftHudProps> = ({
                 <div className="tc-draft-grid">
                   {snap.draftChoices.map((choice, idx) => {
                     const isRelic = choice.kind === 'relic';
-                    const cardSpec = choice.kind === 'card' ? TRAIL_SPECIAL_SPECS[choice.specialId] : null;
+                    const cardSpec =
+                      choice.kind === 'card' ? TRAIL_SPECIAL_SPECS[choice.specialId] : null;
+                    const frameClass =
+                      choice.kind === 'card'
+                        ? cardFrameClass(choice.cardKind, choice.specialId)
+                        : 'hl-card-frame--support';
                     return (
                       <button
                         key={isRelic ? choice.relicId : choice.specialId}
                         type="button"
-                        className={`tc-draft-card${isRelic ? ' is-relic' : ''}`}
+                        className={`hl-tile-card tc-draft-card${isRelic ? ' is-relic' : ' is-special'}`}
                         onClick={() => onPickDraft(idx)}
                       >
-                        <div className="tc-card-kind-row">
-                          <span className={`tc-kind-badge${isRelic ? ' is-relic' : ' is-special'}`}>
-                            {isRelic ? 'Relic' : CARD_KIND_LABELS[choice.cardKind] ?? choice.cardKind}
-                          </span>
-                        </div>
-                        {cardSpec && (
-                          <div className="tc-active-art is-draft">
-                            <TileCardArt tileId={cardSpec.tileId} size={42} />
+                        <div className={`hl-card-frame ${frameClass}`}>
+                          <div className="hl-card-art-window tc-draft-art">
+                            {isRelic ? (
+                              <BoonCardArt boonId={RELIC_ART_MAP[choice.relicId]} size={96} />
+                            ) : (
+                              cardSpec && <TileCardArt tileId={cardSpec.tileId} size={96} />
+                            )}
                           </div>
-                        )}
-                        <span className="tc-draft-name">{choice.name}</span>
-                        <span className="tc-draft-desc">{choice.shortDesc}</span>
-                        <span className="tc-draft-meta">
-                          {isRelic
-                            ? 'Relic — active all run'
-                            : `Adds ${choice.copies} copies (1 tomorrow)`}
-                        </span>
+                          <span className="hl-card-name-ribbon tc-draft-name">{choice.name}</span>
+                          <span className="tc-draft-desc">{choice.shortDesc}</span>
+                          <div className="tc-card-meta-row">
+                            <span className={`tc-stamp${isRelic ? ' is-relic' : ' is-special'}`}>
+                              {isRelic ? 'Relic' : CARD_KIND_LABELS[choice.cardKind]}
+                            </span>
+                            <span className="tc-draft-meta">
+                              {isRelic ? 'All run' : `${choice.copies} copies · 1 next day`}
+                            </span>
+                          </div>
+                        </div>
                       </button>
                     );
                   })}
                 </div>
                 <div className="tc-sheet-actions">
-                  <button type="button" className="tc-btn tc-btn-ghost" onClick={onSkipDraft}>
+                  <button
+                    type="button"
+                    className="storybook-btn tc-btn-slip"
+                    onClick={onSkipDraft}
+                  >
                     Skip (+{snap.draftSkipBonus} berries)
                   </button>
                 </div>
               </div>
             ) : (
               <div className="tc-sheet-actions">
-                <button type="button" className="tc-btn tc-btn-primary" onClick={onContinueDawn}>
+                <button
+                  type="button"
+                  className="storybook-btn storybook-btn--bell tc-btn-play"
+                  onClick={onContinueDawn}
+                >
                   Next Day
                 </button>
               </div>
@@ -585,9 +715,10 @@ export const TrailcraftHud: React.FC<TrailcraftHudProps> = ({
       {/* ==================== VICTORY / GAME OVER ==================== */}
       {(isVictory || isGameOver) && (
         <div className={`tc-overlay-backdrop${isVictory ? ' is-victory' : ' is-defeat'}`}>
-          <div className="tc-sheet tc-paper">
+          <div className="tc-sheet parchment-panel">
             <div className="tc-sheet-head">
               <h2>{isVictory ? 'Hearth Held!' : 'The Hearth Went Dark'}</h2>
+              <span className="tc-briar-rule" aria-hidden="true" />
               <p>{snap.resultSummary}</p>
             </div>
 
@@ -621,17 +752,21 @@ export const TrailcraftHud: React.FC<TrailcraftHudProps> = ({
             </div>
 
             <div className="tc-sheet-actions">
-              <button type="button" className="tc-btn tc-btn-primary" onClick={onReplayMap}>
+              <button
+                type="button"
+                className="storybook-btn storybook-btn--bell tc-btn-play"
+                onClick={onReplayMap}
+              >
                 Replay Map
               </button>
-              <button type="button" className="tc-btn" onClick={onNewRun}>
+              <button type="button" className="storybook-btn tc-btn-slip" onClick={onNewRun}>
                 New Run
               </button>
-              <button type="button" className="tc-btn tc-btn-ghost" onClick={onBackToTitle}>
-                Back to Title
+              <button type="button" className="storybook-btn tc-btn-slip" onClick={onBackToTitle}>
+                Title
               </button>
               {onExit && (
-                <button type="button" className="tc-btn tc-btn-ghost" onClick={onExit}>
+                <button type="button" className="storybook-btn tc-btn-slip" onClick={onExit}>
                   Main Menu
                 </button>
               )}

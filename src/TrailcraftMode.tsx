@@ -336,9 +336,122 @@ export const TrailcraftMode: React.FC<TrailcraftModeProps> = ({ onExit }) => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [handleBuyTile, handleContinueDawn, handlePocket, handleRingBell, handleSkip, handleTogglePause, syncSnap]);
 
+  const isNight = trailSnap.phase === 'NIGHT_PHASE';
+
   return (
     <div className="tc-shell">
-      <div ref={containerRef} className="tc-canvas" />
+      <svg
+        width="0"
+        height="0"
+        style={{ position: 'absolute', pointerEvents: 'none' }}
+        aria-hidden="true"
+        focusable="false"
+      >
+        <defs>
+          <filter id="hl-deckle" x="-3%" y="-3%" width="106%" height="106%">
+            <feTurbulence
+              type="fractalNoise"
+              baseFrequency="0.032"
+              numOctaves="3"
+              seed="17"
+              result="noise"
+            />
+            <feDisplacementMap
+              in="SourceGraphic"
+              in2="noise"
+              scale="1.85"
+              xChannelSelector="R"
+              yChannelSelector="G"
+            />
+          </filter>
+          <filter id="hl-ink-wobble" x="-4%" y="-4%" width="108%" height="108%">
+            <feTurbulence
+              type="fractalNoise"
+              baseFrequency="0.055"
+              numOctaves="2"
+              seed="9"
+              result="noise"
+            />
+            <feDisplacementMap
+              in="SourceGraphic"
+              in2="noise"
+              scale="1.15"
+              xChannelSelector="R"
+              yChannelSelector="G"
+            />
+          </filter>
+          <filter id="hl-wash-bleed" x="-35%" y="-35%" width="170%" height="170%">
+            <feTurbulence
+              type="fractalNoise"
+              baseFrequency="0.011 0.016"
+              numOctaves="4"
+              seed="14"
+              result="macroNoise"
+            />
+            <feTurbulence
+              type="fractalNoise"
+              baseFrequency="0.036"
+              numOctaves="3"
+              seed="27"
+              result="cloudNoise"
+            />
+            <feDisplacementMap
+              in="SourceGraphic"
+              in2="macroNoise"
+              scale="46"
+              xChannelSelector="R"
+              yChannelSelector="G"
+              result="warped"
+            />
+            <feDisplacementMap
+              in="warped"
+              in2="cloudNoise"
+              scale="12"
+              xChannelSelector="R"
+              yChannelSelector="G"
+              result="disp"
+            />
+            <feColorMatrix
+              in="cloudNoise"
+              type="matrix"
+              values="0 0 0 0 1
+                      0 0 0 0 1
+                      0 0 0 0 1
+                      0.95 0 0 0 0.42"
+              result="cloudMask"
+            />
+            <feComposite in="disp" in2="cloudMask" operator="in" result="cloudyWash" />
+            <feGaussianBlur in="cloudyWash" stdDeviation="4.2" result="softWash" />
+            <feGaussianBlur in="disp" stdDeviation="1.6" result="midSoft" />
+            <feMorphology in="midSoft" operator="erode" radius="4" result="inner" />
+            <feComposite in="midSoft" in2="inner" operator="out" result="edgeRing" />
+            <feComposite in="edgeRing" in2="cloudMask" operator="in" result="brokenEdge" />
+            <feColorMatrix
+              in="brokenEdge"
+              type="matrix"
+              values="0.58 0 0 0 0
+                      0 0.54 0 0 0
+                      0 0 0.46 0 0
+                      0 0 0 0.14 0"
+              result="faintRim"
+            />
+            <feGaussianBlur in="faintRim" stdDeviation="2.2" result="softRim" />
+            <feMerge>
+              <feMergeNode in="softWash" />
+              <feMergeNode in="softRim" />
+            </feMerge>
+          </filter>
+        </defs>
+      </svg>
+
+      <div
+        ref={containerRef}
+        className="tc-canvas"
+        role="application"
+        aria-label="Hearthlight Trailcraft 3D Woodland Diorama"
+      />
+      <div className={`paper-grain-overlay${isNight ? ' is-night' : ''}`} aria-hidden="true" />
+      <div className={`vignette-overlay${isNight ? ' is-night' : ''}`} aria-hidden="true" />
       <TrailcraftHud
         snap={trailSnap}
         selectedSeed={selectedSeed}
