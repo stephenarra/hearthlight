@@ -1192,6 +1192,32 @@
 /* =========================================================================
  * Responsive
  * ========================================================================= */
+.tc-night-mod {
+  font-family: var(--font-body);
+  font-size: 14px;
+  font-weight: 700;
+  color: #f3c979;
+}
+
+.tc-mod-pill {
+  color: #5b3714;
+  border-color: rgba(180, 115, 31, 0.55);
+  background: rgba(248, 229, 186, 0.94);
+}
+
+.tc-dawn-forecast {
+  margin: 2px 0 4px;
+  padding: 6px 12px;
+  border: 1px dashed rgba(154, 98, 29, 0.52);
+  border-radius: 6px;
+  background: rgba(242, 220, 172, 0.42);
+  color: var(--ink-brown);
+  font-family: var(--font-body);
+  font-size: 13.5px;
+  font-weight: 600;
+  text-align: center;
+}
+
 @media (max-width: 760px) {
   .tc-title-bar {
     flex-wrap: wrap;

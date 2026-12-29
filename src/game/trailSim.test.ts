@@ -958,4 +958,42 @@ describe('TrailSim keepers, synergies, and combat', () => {
     expect(bushSim.hearthHp).toBe(9);
     expect(bushSim.dawnReport?.hearthHealed).toBe(1);
   });
+
+  it('rolls deterministic Night modifiers on Days 3, 6, 8 and applies their effects', () => {
+    const a = new TrailSim(42, 'badger');
+    const b = new TrailSim(42, 'otter');
+    for (const day of [3, 6, 8]) {
+      expect(a.getNightModifier(day)).not.toBeNull();
+      expect(a.getNightModifier(day)).toBe(b.getNightModifier(day));
+    }
+    expect(a.getNightModifier(1)).toBeNull();
+    expect(a.getNightModifier(5)).toBeNull();
+    // Unique modifiers within one run
+    const picked = new Set([a.getNightModifier(3), a.getNightModifier(6), a.getNightModifier(8)]);
+    expect(picked.size).toBe(3);
+
+    // Forecast exposed on Dawn before Day 3
+    a.day = 2;
+    expect(a.getTrailSnapshot().nextNightModifier).toBe(a.getNightModifier(3));
+
+    // Fog Bank shrinks light source radius during Night
+    (a as any).nightModifiers[3] = 'fog_bank';
+    a.day = 3;
+    a.phase = 'DAY_PHASE';
+    const dayRadii = a.getLightSources().map((l) => l.radius);
+    a.phase = 'NIGHT_PHASE';
+    const fogRadii = a.getLightSources().map((l) => l.radius);
+    expect(fogRadii[0]).toBeLessThan(dayRadii[0]);
+
+    // New Moon boosts lit outer Berry Patches
+    (a as any).nightModifiers[3] = 'new_moon';
+    const outer = findDryEmptyTile(a, false);
+    const t = a.grid[outer.y][outer.x];
+    t.tileId = 'berry_patch';
+    t.placed = true;
+    t.isConnectedToHearth = true;
+    t.wasDamagedThisNight = false;
+    const withMoon = a.computeIncomeBreakdown().newMoonBonus ?? 0;
+    expect(withMoon).toBeGreaterThanOrEqual(1);
+  });
 });

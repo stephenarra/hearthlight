@@ -28,6 +28,13 @@ export type TrailRelicId =
   | 'overgrowth'
   | 'river_song';
 
+export type TrailNightModifierId =
+  | 'fog_bank'
+  | 'heavy_rain'
+  | 'murmuration'
+  | 'lantern_hunters'
+  | 'new_moon';
+
 export interface TrailCard {
   uid: string;
   kind: TrailCardKind;
@@ -67,6 +74,7 @@ export interface TrailDawnReport {
   watermillBonus: number;
   millwheelBonus: number;
   crowTitheBonus: number;
+  newMoonBonus?: number;
   patchesRaided: number;
   patchesUnlit: number;
   hearthHealed?: number;
@@ -132,6 +140,8 @@ export interface TrailSnapshot {
   loopCount: number;
   snuffedLanternCount: number;
   relics: TrailRelicId[];
+  nightModifier: TrailNightModifierId | null;
+  nextNightModifier: TrailNightModifierId | null;
   draftChoices: TrailDraftOption[];
   dawnReport: TrailDawnReport | null;
   landmarks: LandmarkNode[];

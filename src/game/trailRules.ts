@@ -2,6 +2,7 @@ import type {
   TrailCard,
   TrailCardKind,
   TrailKeeperId,
+  TrailNightModifierId,
   TrailRelicId,
   TrailSpecialId,
 } from './trailTypes';
@@ -10,6 +11,13 @@ export const TRAIL_MAX_DAYS = 9;
 export const TRAIL_STARTING_HEARTH_HP = 10;
 export const TRAIL_STARTING_BERRIES = 4;
 export const TRAIL_DRAFT_DAYS: readonly number[] = [2, 4, 6, 8];
+export const TRAIL_MODIFIER_DAYS: readonly number[] = [3, 6, 8];
+export const TRAIL_FOG_LIGHT_MULT = 0.8;
+export const TRAIL_HEAVY_RAIN_BRIDGE_MULT = 0.5;
+export const TRAIL_HEAVY_RAIN_DRY_MULT = 1.1;
+export const TRAIL_MURMURATION_EXTRA_CROWS = 3;
+export const TRAIL_HUNTERS_EXTRA_STOATS = 2;
+export const TRAIL_NEW_MOON_PATCH_BONUS = 1;
 export const TRAIL_DRAFT_SKIP_BONUS = 4;
 export const TRAIL_POCKET_COST = 1;
 export const TRAIL_SKIP_BASE_COST = 2;
@@ -151,6 +159,60 @@ export const TRAIL_RELIC_SPECS: Record<
 };
 
 export const TRAIL_RELIC_IDS: TrailRelicId[] = Object.keys(TRAIL_RELIC_SPECS) as TrailRelicId[];
+
+export const TRAIL_NIGHT_MODIFIERS: Record<
+  TrailNightModifierId,
+  { id: TrailNightModifierId; name: string; shortDesc: string }
+> = {
+  fog_bank: {
+    id: 'fog_bank',
+    name: 'Fog Bank',
+    shortDesc: 'Light radius −20% during tonight’s wave.',
+  },
+  heavy_rain: {
+    id: 'heavy_rain',
+    name: 'Heavy Rain',
+    shortDesc: 'Bridges slow 50%; dry trails +10% faster.',
+  },
+  murmuration: {
+    id: 'murmuration',
+    name: 'Murmuration',
+    shortDesc: `+${TRAIL_MURMURATION_EXTRA_CROWS} extra Crows raid tonight.`,
+  },
+  lantern_hunters: {
+    id: 'lantern_hunters',
+    name: 'Lantern Hunters',
+    shortDesc: `+${TRAIL_HUNTERS_EXTRA_STOATS} extra Stoats hunt Lanterns tonight.`,
+  },
+  new_moon: {
+    id: 'new_moon',
+    name: 'New Moon',
+    shortDesc: `Outer Berry Patches earn +${TRAIL_NEW_MOON_PATCH_BONUS} extra Berry at Dawn.`,
+  },
+};
+
+export const TRAIL_NIGHT_MODIFIER_IDS: TrailNightModifierId[] = Object.keys(
+  TRAIL_NIGHT_MODIFIERS,
+) as TrailNightModifierId[];
+
+/** Deterministic per-seed schedule for built-in Night modifiers (does not consume gameplay RNG). */
+export function rollTrailNightModifiers(seed: number): Record<number, TrailNightModifierId> {
+  const pool = TRAIL_NIGHT_MODIFIER_IDS.slice();
+  let s = ((seed >>> 0) ^ 0x9e3779b9) >>> 0;
+  const next = () => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(next() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  const out: Record<number, TrailNightModifierId> = {};
+  TRAIL_MODIFIER_DAYS.forEach((day, idx) => {
+    if (pool[idx]) out[day] = pool[idx];
+  });
+  return out;
+}
 
 export const TRAIL_SPECIAL_SPECS: Record<
   TrailSpecialId,
