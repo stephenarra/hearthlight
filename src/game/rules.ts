@@ -12,16 +12,56 @@ import type {
   NightModifierId,
   Rarity,
   RelicId,
+  RunRuleId,
   SpecialId,
+  TonightEffectKind,
 } from './runTypes';
 
 export const GAME_TITLE = 'Painted Light';
 export const GAME_TAGLINE = 'Shape the paths. Keep the warmth.';
 export const RUN_MAX_DAYS = 9;
 export const RUN_STARTING_FIRE_HP = 10;
-export const RUN_STARTING_BERRIES = 4;
-export const RUN_DRAFT_DAYS: readonly number[] = [2, 4, 6, 8];
-export const RUN_MODIFIER_DAYS: readonly number[] = [3, 6, 8];
+export const RUN_STARTING_BERRIES = 5;
+export const RUN_BUILD_COST = 2;
+export const RUN_LANTERN_BUILD_COST = 1;
+export const RUN_DRAFT_DAYS: readonly number[] = [1, 3, 5, 7];
+export const RUN_MODIFIER_DAYS: readonly number[] = [2, 4, 6, 8];
+export const RUN_HAND_SIZE = 4;
+export const RUN_PLAYS_PER_DAY = 2;
+export const RUN_EXTRA_PLAY_BASE_COST = 3;
+export const RUN_EXTRA_PLAY_STEP = 1;
+
+// Run-defining rule constants (single source of truth).
+export const RUN_EMPTY_PATH_BRAMBLE_DPS = 6;
+export const RUN_CROSSFIRE_RANGE = 5.0;
+export const RUN_CROSSFIRE_DAMAGE_MULT = 0.78;
+export const RUN_LAST_LIGHT_BLAST_DAMAGE = 70;
+export const RUN_LAST_LIGHT_BLAST_RADIUS = 2.8;
+export const RUN_LAST_LIGHT_BLAST_STUN = 2.5;
+export const RUN_LAST_LIGHT_TRIGGER_RADIUS = 1.75;
+export const RUN_LAST_LIGHT_ARM_PER_DAY = 1;
+export const RUN_LAST_LIGHT_ARM_LATE_PER_DAY = 2;
+export const RUN_LAST_LIGHT_BLAST_BERRIES = 3;
+
+export function getLastLightArmsForDay(day: number): number {
+  return day >= 4 ? RUN_LAST_LIGHT_ARM_LATE_PER_DAY : RUN_LAST_LIGHT_ARM_PER_DAY;
+}
+
+// Dual-use "Tonight" temporary card effect constants.
+export const RUN_TEMP_FIRELINE_DPS = 26;
+export const RUN_TEMP_FIRELINE_HALF_LEN = 1; // up to 3 contiguous straight tiles
+export const RUN_TEMP_VOLLEY_DAMAGE = 48;
+export const RUN_TEMP_VOLLEY_RANGE = 5.5;
+export const RUN_TEMP_BAIT_SLOW_MULT = 0.35;
+export const RUN_TEMP_BAIT_SLOW_DUR = 3.0;
+export const RUN_TEMP_BAIT_RADIUS = 1.05;
+export const RUN_TEMP_BAIT_CHARGES = 5;
+export const RUN_TEMP_SWARM_DAMAGE = 24;
+export const RUN_TEMP_SWARM_INTERVAL = 0.9;
+export const RUN_TEMP_BELL_STUN = 2.2;
+export const RUN_TEMP_BELL_DAMAGE = 18;
+export const RUN_TEMP_BELL_RADIUS = 1.9;
+export const RUN_TEMP_BELL_CHARGES = 4;
 export const RUN_FOG_LIGHT_MULT = 0.8;
 export const RUN_HEAVY_RAIN_BRIDGE_MULT = 0.5;
 export const RUN_HEAVY_RAIN_DRY_MULT = 1.1;
@@ -38,7 +78,7 @@ export const RUN_TOWER_MOVE_COST = 4;
 export const RUN_TARGET_RANGE_EPS = 0.04;
 export const RUN_FIRST_ENEMY_ARRIVAL = 1.15;
 export const RUN_INTRO_WEASEL_INTERVAL = 0.85;
-export const RUN_BASE_DAWN_INCOME = 1;
+export const RUN_BASE_DAWN_INCOME = 2;
 export const RUN_LINK_RANGE = 2.5;
 export const RUN_HARE_LINK_RANGE = 3.1;
 
@@ -417,34 +457,138 @@ export const RUN_CARD_SPECS: Record<
   path: {
     kind: 'path',
     name: 'Path',
-    shortDesc: 'Extend a path into light or unlit ground. Cross a straight creek to build a Bridge.',
+    shortDesc: 'Extend a path for free. Cross a straight creek to build a Bridge.',
     tileId: 'path',
   },
   lantern: {
     kind: 'lantern',
     name: 'Lantern',
-    shortDesc: 'Place in reach of the Fire or a lit Lantern to light new ground.',
+    shortDesc: 'Permanent. Link to light new ground and close Light Loops.',
     tileId: 'lantern',
   },
   acorn: {
     kind: 'acorn',
     name: 'Acorn Tower',
-    shortDesc: 'Place in light to shoot lit raiders. Reaches farther on high ground.',
+    shortDesc: 'Permanent. Shoots lit ground raiders (24 dmg/shot, ~23 DPS).',
     tileId: 'acorn_tower',
   },
   hive: {
     kind: 'hive',
     name: 'Beehive',
-    shortDesc: 'Hunts Crows first and chips ground raiders. Stings twice next to a Berry Patch.',
+    shortDesc: 'Permanent. Hunts Crows first (24 dmg) and chips ground (6 dmg). Twice beside a Patch.',
     tileId: 'beehive',
   },
   patch: {
     kind: 'patch',
     name: 'Berry Patch',
-    shortDesc: 'Place in light to earn berries at Dawn. Earns more by the creek or in a Light Loop.',
+    shortDesc: 'Permanent. Earns +1 berry/Dawn (+2 by creek, +1 in a Light Loop).',
     tileId: 'berry_patch',
   },
+  tactic: {
+    kind: 'tactic',
+    name: 'Tactic',
+    shortDesc: 'Free one-night effect played onto an active path tile.',
+    tileId: 'path',
+  },
 };
+
+export const RUN_RULE_SPECS: Record<
+  RunRuleId,
+  { id: RunRuleId; name: string; tagline: string; shortDesc: string; accent: string }
+> = {
+  empty_path: {
+    id: 'empty_path',
+    name: 'The Empty Path',
+    tagline: 'Wild brambles',
+    shortDesc: `Empty dry tiles beside a path grow brambles each night (${RUN_EMPTY_PATH_BRAMBLE_DPS} damage/sec per empty tile). Buildings prevent growth.`,
+    accent: '#6E9A54',
+  },
+  crossfire: {
+    id: 'crossfire',
+    name: 'The Crossfire',
+    tagline: 'Piercing lanes',
+    shortDesc: `Acorn Towers fire piercing shots straight down rows and columns (${RUN_CROSSFIRE_RANGE} tiles), hitting every lit raider in the line.`,
+    accent: '#D8963C',
+  },
+  last_light: {
+    id: 'last_light',
+    name: 'The Last Light',
+    tagline: 'Exploding lanterns',
+    shortDesc: `Lanterns explode when put out (${RUN_LAST_LIGHT_BLAST_DAMAGE} damage, ${RUN_LAST_LIGHT_BLAST_STUN}s stun, +${RUN_LAST_LIGHT_BLAST_BERRIES} berries at Dawn). Arm ${RUN_LAST_LIGHT_ARM_PER_DAY} lit Lantern/day (${RUN_LAST_LIGHT_ARM_LATE_PER_DAY} on Day 4+) as a trap that relights at Dawn.`,
+    accent: '#C95A3A',
+  },
+};
+
+export const RUN_RULE_IDS: RunRuleId[] = ['empty_path', 'crossfire', 'last_light'];
+
+export const RUN_TONIGHT_EFFECT_SPECS: Record<
+  TonightEffectKind,
+  { kind: TonightEffectKind; name: string; shortDesc: string; color: string; tileId: Card['tileId']; badge: string }
+> = {
+  fireline: {
+    kind: 'fireline',
+    name: 'Fireline',
+    shortDesc: `All night · Ground only. Burns up to 3 straight path tiles (${RUN_TEMP_FIRELINE_DPS} DPS).`,
+    color: '#E07D32',
+    tileId: 'lantern',
+    badge: 'All night',
+  },
+  acorn_volley: {
+    kind: 'acorn_volley',
+    name: 'Acorn Volley',
+    shortDesc: `1× trigger · Ground & air. First raider fires a piercing line down ${RUN_TEMP_VOLLEY_RANGE} tiles (${RUN_TEMP_VOLLEY_DAMAGE} dmg).`,
+    color: '#C78F42',
+    tileId: 'acorn_tower',
+    badge: '1× trigger',
+  },
+  berry_bait: {
+    kind: 'berry_bait',
+    name: 'Berry Bait',
+    shortDesc: `${RUN_TEMP_BAIT_CHARGES} raiders · Ground only. Slows raiders crossing this tile ${Math.round((1 - RUN_TEMP_BAIT_SLOW_MULT) * 100)}% for ${RUN_TEMP_BAIT_SLOW_DUR}s.`,
+    color: '#B84A5E',
+    tileId: 'berry_patch',
+    badge: `${RUN_TEMP_BAIT_CHARGES} raiders`,
+  },
+  loose_swarm: {
+    kind: 'loose_swarm',
+    name: 'Loose Swarm',
+    shortDesc: `All night · Air first. Chases lit raiders anywhere in your light (${RUN_TEMP_SWARM_DAMAGE} dmg).`,
+    color: '#D8B43C',
+    tileId: 'beehive',
+    badge: 'All night',
+  },
+  bell_stun: {
+    kind: 'bell_stun',
+    name: 'Stun Bell',
+    shortDesc: `${RUN_TEMP_BELL_CHARGES} tolls · Ground & air. Stuns nearby raiders ${RUN_TEMP_BELL_STUN}s (${RUN_TEMP_BELL_DAMAGE} dmg).`,
+    color: '#6CA6B0',
+    tileId: 'lantern',
+    badge: `${RUN_TEMP_BELL_CHARGES} tolls`,
+  },
+};
+
+export const RUN_TACTIC_IDS: TonightEffectKind[] = [
+  'fireline',
+  'acorn_volley',
+  'berry_bait',
+  'loose_swarm',
+  'bell_stun',
+];
+
+export function getCardBerryCost(card: Card): number {
+  if (card.kind === 'path' || card.kind === 'tactic') return 0;
+  if (card.kind === 'lantern') return RUN_LANTERN_BUILD_COST;
+  return RUN_BUILD_COST;
+}
+
+export function getTonightEffectForCard(card: Card): TonightEffectKind | null {
+  if (card.kind === 'tactic' && card.tacticId) return card.tacticId;
+  return null;
+}
+
+export function getExtraPlayCost(extraPlaysToday: number): number {
+  return RUN_EXTRA_PLAY_BASE_COST + Math.max(0, extraPlaysToday) * RUN_EXTRA_PLAY_STEP;
+}
 
 export function getQueueSize(day: number): number {
   return day <= 3 ? 3 : 4;

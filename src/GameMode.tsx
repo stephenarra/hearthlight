@@ -88,14 +88,14 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
 
   const plan = useCallback((action: PlanAction) => {
     if (!activeRun.current || !journal.current || sim.phase !== 'DAY_PHASE') return false;
-    if (action.type === 'cancel' && !(sim.movingLanternFrom || sim.towerMode || sim.selectedPathIndex !== null)) return false;
+    if (action.type === 'cancel' && !(sim.movingLanternFrom || sim.towerMode || sim.armingLantern || sim.selectedPathIndex !== null)) return false;
     const before = action.type === 'tile' ? sim.getLoopBeneficiaries().length : 0;
     const ok = playAction(sim, action);
     if (ok) {
       journal.current.entries.push(action);
       save();
       setEnemyInfo('');
-      if (action.type !== 'tile') audio.playUi(action.type === 'draw' ? 'extra_tile' : 'select');
+      if (action.type !== 'tile') audio.playUi(action.type === 'draw' || action.type === 'extra_play' ? 'extra_tile' : 'select');
       else if (sim.getLoopBeneficiaries().length > before) audio.playProductiveLoop();
     } else audio.playUi('invalid');
     sync();
@@ -263,11 +263,12 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
         if (key === 'z') undo();
         else if (key === 'n') setHeld(true);
         else if (key === 'escape') plan({ type: 'cancel' });
-        else if (key === ' ' && !sim.activeCard) bell();
+        else if (key === ' ' && sim.runRuleChoices.length === 0) bell();
         else if (key === 'p') plan({ type: 'pocket' });
         else if (key === 's' && sim.isActiveCardUnplaceable()) plan({ type: 'skip' });
         else if (key === 't') plan({ type: 'trade' });
         else if (key === 'b') plan({ type: 'draw' });
+        else if (key === 'e') plan({ type: 'extra_play' });
         else return;
       } else if (sim.phase === 'NIGHT_PHASE') {
         if (key === ' ') pause();
@@ -452,6 +453,11 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
         onPocket={() => plan({ type: 'pocket' })}
         onSkip={() => plan({ type: 'skip' })}
         onTrade={() => plan({ type: 'trade' })}
+        onPickRunRule={ruleId => plan({ type: 'rule', ruleId })}
+        onSelectCard={uid => plan({ type: 'card', uid })}
+        onSetPlayMode={mode => plan({ type: 'mode', mode })}
+        onBuyExtraPlay={() => plan({ type: 'extra_play' })}
+        onToggleArmLantern={() => plan({ type: 'arm_lantern', active: !sim.armingLantern })}
         onSelectPath={(index, redraw = false) => plan({ type: 'path', index, redraw })}
         onTowerMode={mode => plan({ type: 'tower', mode })}
         onBuyTile={() => plan({ type: 'draw' })}

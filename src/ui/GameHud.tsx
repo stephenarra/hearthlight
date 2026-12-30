@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { ENEMY_SPECS } from '../game/constants';
 import {
-  GAME_TAGLINE, GAME_TITLE, RUN_DEFAULT_SEEDS, RUN_KEEPERS, RUN_KEEPER_IDS, RUN_MAX_DAYS, RUN_NIGHT_MODIFIERS,
+  GAME_TAGLINE, GAME_TITLE, RUN_DEFAULT_SEEDS, RUN_KEEPERS, RUN_KEEPER_IDS, RUN_MAX_DAYS,
+  RUN_NIGHT_MODIFIERS, RUN_RULE_SPECS,
 } from '../game/rules';
-import type { KeeperId, Snapshot } from '../game/runTypes';
+import type { CardPlayMode, KeeperId, RunRuleId, Snapshot } from '../game/runTypes';
 import type { EnemyKind } from '../game/types';
 import { BerryIcon, EnemyGlyph, FireIcon, JournalIcon, PauseIcon, PlayIcon, ResetCameraIcon,
   SoundOffIcon, SoundOnIcon, KeeperPortrait, LinkIcon } from './icons';
@@ -22,6 +23,11 @@ export interface GameHudProps {
   onPocket: () => void;
   onSkip: () => void;
   onTrade: () => void;
+  onPickRunRule: (ruleId: RunRuleId) => void;
+  onSelectCard: (uid: string) => void;
+  onSetPlayMode: (mode: CardPlayMode) => void;
+  onBuyExtraPlay: () => void;
+  onToggleArmLantern: () => void;
   onSelectPath: (index: number | null, redraw?: boolean) => void;
   onTowerMode: (mode: 'move' | 'priority' | null) => void;
   onBuyTile: () => void;
@@ -272,10 +278,14 @@ function NightStrip({ snap, onTogglePause, onToggleSpeed }: GameHudProps) {
 
 export function GameHud(props: GameHudProps) {
   const [menu, setMenu] = useState(false);
+  const [viewingRuleBoard, setViewingRuleBoard] = useState(false);
+  const [ruleOpen, setRuleOpen] = useState(false);
   const { snap } = props;
   const night = snap.phase === 'NIGHT_PHASE';
   const day = snap.phase === 'DAY_PHASE';
   const final = snap.day === snap.maxDays;
+  const pickingRule = day && snap.runRuleChoices.length > 0;
+  const activeRuleSpec = snap.runRule ? RUN_RULE_SPECS[snap.runRule] : null;
   const openMenu = (open: boolean) => {
     setMenu(open);
     props.onMenuChange(open);
@@ -293,6 +303,26 @@ export function GameHud(props: GameHudProps) {
                 <BerryIcon /><span className="sr-only">Berries </span>{snap.berries}
                 {day && !final && <span className="hud-stat-income">+{snap.estimatedIncome}</span>}
               </span>
+              {activeRuleSpec && (
+                <div className="hud-rule-wrap">
+                  <button
+                    className="hud-rule-chip"
+                    style={{ '--rule-accent': activeRuleSpec.accent } as React.CSSProperties}
+                    aria-expanded={ruleOpen}
+                    title={activeRuleSpec.shortDesc}
+                    onClick={() => setRuleOpen(v => !v)}
+                  >
+                    {activeRuleSpec.name.replace(/^The /, '')}
+                  </button>
+                  {ruleOpen && (
+                    <div className="hud-rule-popover parchment-panel" role="tooltip">
+                      <strong>{activeRuleSpec.name}</strong>
+                      <p>{activeRuleSpec.shortDesc}</p>
+                      <button className="hud-text" onClick={() => setRuleOpen(false)}>Close</button>
+                    </div>
+                  )}
+                </div>
+              )}
               {day && <button className="hud-loops" onClick={props.onToggleNetwork} aria-pressed={props.networkVisible}
                 title="Show light links (hold N)" aria-label={'Show light links (' + snap.loopCount + (snap.loopCount === 1 ? ' loop)' : ' loops)')}>
                 <LinkIcon /><span>Loops </span>{snap.loopCount}
@@ -310,7 +340,49 @@ export function GameHud(props: GameHudProps) {
               </button>
             </div>
           </header>
-          {day ? <PlanningDock key={snap.day} {...props} /> : <NightStrip {...props} />}
+          {day ? (
+            pickingRule && !viewingRuleBoard ? (
+              <Sheet
+                title="Choose this run’s rule"
+                subtitle={`Day 1 · ${RUN_KEEPERS[snap.keeperId].name}`}
+                className="has-draft hud-rule-sheet"
+                close={() => setViewingRuleBoard(true)}
+              >
+                <p>Each rule changes how you shape paths, place buildings, and value cards for all {snap.maxDays} nights.</p>
+                <div className="hud-rule-grid">
+                  {snap.runRuleChoices.map(ruleId => {
+                    const spec = RUN_RULE_SPECS[ruleId];
+                    return (
+                      <button
+                        key={ruleId}
+                        className="ui-tile-card hud-rule-card"
+                        style={{ '--rule-accent': spec.accent } as React.CSSProperties}
+                        onClick={() => {
+                          setViewingRuleBoard(false);
+                          props.onPickRunRule(ruleId);
+                        }}
+                      >
+                        <span className="hud-rule-card-bar" aria-hidden="true" />
+                        <span className="ui-card-name-ribbon hud-draft-name">{spec.name}</span>
+                        <span className="hud-rule-tagline">{spec.tagline}</span>
+                        <span className="hud-draft-desc">{spec.shortDesc}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="hud-sheet-actions">
+                  <button className="storybook-btn hud-btn-slip" onClick={() => setViewingRuleBoard(true)}>View map first</button>
+                </div>
+              </Sheet>
+            ) : pickingRule && viewingRuleBoard ? (
+              <div className="hud-inspect-bar parchment-panel">
+                <span>Inspect the woodland, then pick your opening rule.</span>
+                <button className="storybook-btn storybook-btn--bell hud-btn-play" onClick={() => setViewingRuleBoard(false)}>Choose rule</button>
+              </div>
+            ) : (
+              <PlanningDock key={snap.day} {...props} />
+            )
+          ) : <NightStrip {...props} />}
           {menu && <Menu {...props} close={() => openMenu(false)} />}
         </>
       ) : <AfterNight key={snap.phase} {...props} />}
