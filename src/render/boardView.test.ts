@@ -3,6 +3,7 @@ import { GRID_SIZE } from '../game/constants';
 import { Sim } from '../game/sim';
 import type { TileNode } from '../game/types';
 import {
+  getBoardViewport,
   getPathBadgeOffset,
   projectPathToMapEdge,
   resolvePathBadgeAnchor,
@@ -112,5 +113,32 @@ describe('projectPathToMapEdge', () => {
         expect(lead, `seed ${seed} ${th.id} lead ${lead}`).toBeLessThanOrEqual(PATH_BADGE_LEAD_TILES + 0.01);
       }
     }
+  });
+});
+
+describe('board space around the HUD', () => {
+  function hud(boxes: Record<string, Partial<DOMRect>>) {
+    return {
+      querySelector: (selector: string) => boxes[selector] && ({ getBoundingClientRect: () => boxes[selector] }),
+    } as unknown as ParentNode;
+  }
+
+  it('keeps playable tiles above the hand on a phone', () => {
+    const viewport = getBoardViewport(390, 844, hud({
+      '.hud-top-bar': { bottom: 101 },
+      '.hud-day-dock': { top: 536 },
+    }));
+    expect(viewport.top).toBeGreaterThan(101);
+    expect(844 - viewport.bottom).toBeLessThan(536);
+    expect(viewport.left).toBe(viewport.right);
+  });
+
+  it('reclaims the landscape hand area when night begins', () => {
+    const day = getBoardViewport(844, 390, hud({ '.hud-day-dock': { left: 490 } }));
+    const night = getBoardViewport(844, 390, hud({ '.hud-night-bar': { top: 310 } }));
+    expect(844 - day.right).toBeLessThan(490);
+    expect(day.bottom).toBeLessThan(night.bottom);
+    expect(390 - night.bottom).toBeLessThan(310);
+    expect(night.left).toBe(night.right);
   });
 });

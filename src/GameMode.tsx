@@ -120,7 +120,7 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
 
   const plan = useCallback((action: PlanAction) => {
     if (!activeRun.current || !journal.current || sim.phase !== 'DAY_PHASE') return false;
-    if (action.type === 'cancel' && !(sim.movingLanternFrom || sim.towerMode || sim.armingLantern || sim.selectedPathIndex !== null)) return false;
+    if (action.type === 'cancel' && !(sim.movingLanternFrom || sim.towerMode || sim.armingLantern || sim.pendingActionFrom || sim.redrawingPath || sim.selectedPathIndex !== null)) return false;
     const before = action.type === 'tile' ? sim.getLoopBeneficiaries().length : 0;
     const ok = playAction(sim, action);
     if (ok) {
@@ -169,6 +169,19 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
   useEffect(() => {
     engineRef.current?.setNetworkVisible(networkVisible);
   }, [networkVisible]);
+
+  useEffect(() => {
+    if (status !== 'ready' || runSnap.phase !== 'TITLE') return;
+    const shell = containerRef.current?.parentElement;
+    const crest = shell?.querySelector('.hud-title-crest');
+    const bar = shell?.querySelector('.hud-title-bar');
+    if (!shell || !crest || !bar) return;
+    const observer = new ResizeObserver(() => {
+      engineRef.current?.setCoverWindow(crest.getBoundingClientRect().bottom, bar.getBoundingClientRect().top);
+    });
+    for (const element of [shell, crest, bar]) observer.observe(element);
+    return () => observer.disconnect();
+  }, [status, runSnap.phase]);
 
   const changeSound = (settings: SoundSettings) => {
     setSound(settings);
@@ -303,19 +316,24 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
   useEffect(() => {
     const keyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey || event.shiftKey ||
-        status !== 'ready' || inspecting.current || document.querySelector('dialog[open]')) return;
+        status !== 'ready' || inspecting.current || document.querySelector('dialog[open], :popover-open')) return;
       const el = event.target;
       if (el instanceof HTMLElement && el.closest('input, textarea, select, [contenteditable]')) return;
       const key = event.key.toLowerCase();
       if ((event.metaKey || event.ctrlKey) && key !== 'z') return;
       if (key === ' ' && el instanceof HTMLElement && el.closest('button, a')) return;
       if (sim.phase === 'DAY_PHASE') {
+        if (sim.runRuleChoices.length) return;
+        if (sim.pendingActionFrom || sim.movingLanternFrom || sim.armingLantern) {
+          if (key !== 'escape' && key !== 'z' && key !== 'n') return;
+        }
         if (key === 'z') undo();
         else if (key === 'n') setHeld(true);
         else if (key === 'escape') plan({ type: 'cancel' });
-        else if (key === ' ' && sim.runRuleChoices.length === 0) bell();
+        else if (key === ' ') bell();
         else if (key === 'p') plan({ type: 'pocket' });
-        else if (key === 's' && sim.isActiveCardUnplaceable()) plan({ type: 'skip' });
+        else if (key === 's' && !sim.redrawingPath && sim.selectedPathIndex === null &&
+          (sim.playsLeft || sim.activeCard?.kind === 'path') && sim.isActiveCardUnplaceable()) plan({ type: 'skip' });
         else if (key === 'e') plan({ type: 'extra_play' });
         else return;
       } else if (sim.phase === 'NIGHT_PHASE') {
@@ -346,7 +364,14 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
   const isNight = runSnap.phase === 'NIGHT_PHASE';
 
   return (
-    <div className="hud-shell">
+    <div className="hud-shell" onClick={event => {
+      // A pointer click on a planning control shouldn't make Space buy another
+      // play. Keep normal button focus for Tab and keyboard activation.
+      if (event.detail && event.target instanceof Element &&
+          event.target.closest('.hud-day-dock button, .hud-night-bar button')) {
+        containerRef.current?.querySelector('canvas')?.focus({ preventScroll: true });
+      }
+    }}>
       <svg
         width="0"
         height="0"
@@ -459,6 +484,9 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
       />
       <div className={`paper-grain-overlay${isNight ? ' is-night' : ''}`} aria-hidden="true" />
       <div className={`vignette-overlay${isNight ? ' is-night' : ''}`} aria-hidden="true" />
+      {status === 'ready' && runSnap.phase === 'TITLE' && (
+        <div className="cover-margin" aria-hidden="true"><div /><div /></div>
+      )}
       <div className="sr-only" role="status" aria-live="polite">{announcement}</div>
       {notice && <div role="alert" className="hud-save-notice">{notice}</div>}
       {status !== 'ready' ? (
@@ -494,7 +522,6 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
         canUndo={!!journal.current && undoIndex(journal.current.entries) >= 0}
         onUndo={undo}
         onPlay={() => start(selectedSeed ?? randomSeed())}
-        onPlaySeed={start}
         dailySeed={dailySeed}
         dailyLabel={dailyLabel}
         bestRuns={bestRuns}
@@ -512,7 +539,7 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
         onPickDraft={dawn}
         onSkipDraft={() => dawn('skip')}
         onStartEndless={startEndless}
-        onCancelLanternMove={() => plan({ type: 'cancel' })}
+        onCancelPlan={() => plan({ type: 'cancel' })}
         onToggleSpeed={() => speed(runSnap.speedPreference === 1 ? 2 : 1)}
         onTogglePause={pause}
         onToggleMute={() => changeSound({ ...sound, muted: !sound.muted })}

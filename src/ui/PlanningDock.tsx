@@ -1,54 +1,54 @@
-import React, { useState } from 'react';
+import React, { useLayoutEffect, useRef } from 'react';
 import {
-  RUN_ACTION_SPECS, RUN_EXTRA_PLAY_BASE_COST, RUN_TONIGHT_EFFECT_SPECS, getCardBerryCost,
+  getCardBerryCost,
+  getCardCategoryMeta,
+  getCardFamily,
+  getCardShortDesc,
+  type CardFamily,
 } from '../game/rules';
-import type { Card, CardKind, Snapshot, TonightEffect } from '../game/runTypes';
+import type { Card, Snapshot } from '../game/runTypes';
 import type { GameHudProps } from './GameHud';
 import { ActionCardArt, BellIcon, BerryIcon, TacticCardArt, TileCardArt } from './icons';
 
-export type CardFamily = 'path' | 'building' | 'tactic' | 'action';
-
-export function getCardFamily(kind: CardKind): CardFamily {
-  if (kind === 'path') return 'path';
-  if (kind === 'tactic') return 'tactic';
-  if (kind === 'action') return 'action';
-  return 'building';
-}
+export { getCardFamily, type CardFamily };
 
 function Cost({ amount }: { amount: number }) {
-  return <span className="hud-cost"><BerryIcon size={15} />{amount}<span className="sr-only"> berries</span></span>;
+  return <span className="hud-cost"><BerryIcon size={15} />{amount}<span className="sr-only">{amount === 1 ? ' berry' : ' berries'}</span></span>;
 }
 
 export function CardCostPill({
   family,
   cost,
-  floating = false,
 }: {
   family: CardFamily;
   cost: number;
-  floating?: boolean;
 }) {
-  const cls = `hud-cost-pill is-${family}${floating ? ' is-floating' : ''}`;
-  if (family === 'path') return <span className={cls} title="Free — doesn’t use a hand play">Bonus</span>;
+  const cls = `hud-cost-pill is-${family}`;
+  if (family === 'path') {
+    return <span className={cls} title="Permanent path · Free, doesn’t use a hand play">Bonus</span>;
+  }
   if (family === 'building') {
     return (
-      <span className={cls} aria-label={`${cost} ${cost === 1 ? 'berry' : 'berries'}`}>
-        <BerryIcon size={10} />{cost}
+      <span className={cls} title={`Permanent building · ${cost} ${cost === 1 ? 'berry' : 'berries'}`} aria-label={`${cost} ${cost === 1 ? 'berry' : 'berries'}`}>
+        <BerryIcon size={16} />{cost}
       </span>
     );
   }
-  return <span className={cls}>Free</span>;
+  if (family === 'tactic') {
+    return <span className={cls} title="Temporary tactic · Free, lasts tonight only" aria-label="Free, lasts tonight">Tonight</span>;
+  }
+  return <span className={cls} title="Board action · Free, modifies a built tile" aria-label="Free action">Action</span>;
 }
 
 export function CardMetaBadges({
   family,
   duration,
-  targetTag,
+  placement,
   rare = false,
 }: {
   family: CardFamily | 'relic';
   duration: string;
-  targetTag?: string;
+  placement?: string;
   rare?: boolean;
 }) {
   const familyLabel =
@@ -61,29 +61,10 @@ export function CardMetaBadges({
     <span className="hud-meta-badges">
       <span className={`hud-micro-pill is-family is-${family}`}>{familyLabel}</span>
       <span className="hud-micro-pill is-duration">{duration}</span>
-      {targetTag && <span className="hud-micro-pill is-target">{targetTag}</span>}
+      {placement && <span className="hud-micro-pill is-target">{placement}</span>}
       {rare && <span className="hud-micro-pill is-rare">Rare</span>}
     </span>
   );
-}
-
-export function getCardBadges(card: Card): {
-  family: CardFamily;
-  cost: number;
-  duration: string;
-  targetTag?: string;
-} {
-  const family = getCardFamily(card.kind);
-  const cost = getCardBerryCost(card);
-  if (card.kind === 'tactic' && card.tacticId) {
-    const spec = RUN_TONIGHT_EFFECT_SPECS[card.tacticId];
-    return { family, cost, duration: spec.badge, targetTag: spec.targetTag };
-  }
-  if (card.kind === 'action' && card.actionId) {
-    const spec = RUN_ACTION_SPECS[card.actionId];
-    return { family, cost, duration: spec.badge, targetTag: spec.targetTag };
-  }
-  return { family, cost, duration: 'Forever' };
 }
 
 function CardPicture({ card, size }: { card: Card; size: number }) {
@@ -101,334 +82,175 @@ function CardPicture({ card, size }: { card: Card; size: number }) {
   );
 }
 
-const ARMED_SHORT_LABELS: Record<TonightEffect['kind'], string> = {
-  fireline: 'Fireline',
-  acorn_volley: 'Volley',
-  berry_bait: 'Bait',
-  loose_swarm: 'Swarm',
-  bell_stun: 'Stun Bell',
-};
-
-function formatArmedChip(effect: TonightEffect): { label: string; color: string; title: string } {
-  const spec = RUN_TONIGHT_EFFECT_SPECS[effect.kind];
-  const short = ARMED_SHORT_LABELS[effect.kind] ?? effect.name;
-  const chargeSuffix = effect.chargesLeft && effect.chargesLeft > 0 ? ` ×${effect.chargesLeft}` : '';
-  return {
-    label: `${short}${chargeSuffix}`,
-    color: spec?.color ?? '#9e6b2e',
-    title: `${spec?.name ?? effect.name} — ${spec?.shortDesc ?? ''}`,
-  };
-}
-
 function isEchoUnavailable(s: Snapshot, card: Card): boolean {
   return card.kind === 'action' && card.actionId === 'echo_tactic' && !s.lastTacticId;
 }
 
-function activeRule(s: Snapshot, card: Card) {
-  if (s.pendingActionFrom) return 'Pick a lit empty tile to place your shifted Tower.';
-  if (isEchoUnavailable(s, card)) return 'Play a Tactic first to echo it.';
-  if (s.redrawingPath) return 'Use this tile to move a path tip. Its trap moves with it.';
-  if (card.kind === 'path') return card.specialId ? card.shortDesc : 'Extend a path through light or ink. Cross a straight creek for a Bridge.';
-  if (card.kind === 'patch' && s.day === s.maxDays) return 'Draws Crows away from the Fire, or helps a nearby Beehive sting twice.';
-  return card.shortDesc;
-}
-
-function teaching(s: Snapshot) {
-  if (s.activeCard && isEchoUnavailable(s, s.activeCard)) {
-    return 'Play a Tactic first to echo it.';
+function instruction(s: Snapshot, card: Card) {
+  if (card.kind !== 'path' && !s.playsLeft) {
+    if (s.pathCard) return 'You still have a free path tile.';
+    return s.pocketCard || s.berries < s.pocketCost ? 'Ready for night.' : 'Save a card or start the night.';
   }
-  if (s.activeCardUnplaceable && s.activeCard) {
-    const cost = getCardBerryCost(s.activeCard);
-    if (cost > 0 && s.berries < cost) return `Need ${cost} berries to build. Pick a free Tactic or Action first.`;
-    return 'No spots for this card. Pick another or skip for free.';
+  if (isEchoUnavailable(s, card)) return 'Play a Tactic first.';
+  if (s.activeCardUnplaceable) {
+    if (s.berries < getCardBerryCost(card)) return 'Not enough berries.';
+    if (s.selectedPathIndex !== null || s.redrawingPath) return 'No spots here. Try another path.';
+    if (card.specialId === 'lantern_bridge' && s.playsLeft) {
+      const relay = s.handCards.find(c => c.kind === 'lantern' && s.berries >= getCardBerryCost(c));
+      if (relay) return `Try ${relay.name} near a path tip first.`;
+    }
+    return 'No valid spots. Skip for free.';
   }
-  if (s.day === 1 && s.pathCard && s.selectedCardUid === s.pathCard.uid) {
-    return 'Extend a path (bonus, doesn’t use a play), then play 2 cards from your hand.';
+  if (s.redrawingPath) return 'Move the tip to a marked tile.';
+  if (card.kind === 'path') return s.selectedPathIndex === null ? 'Pick a mark by a path tip.' : `Extend Path ${s.selectedPathIndex + 1}.`;
+  if (card.kind === 'lantern') return 'Link to your Fire or a Lantern.';
+  if (card.kind === 'tactic' || card.actionId === 'echo_tactic') {
+    const tactic = card.tacticId ?? s.lastTacticId;
+    return tactic === 'loose_swarm' ? 'Choose a path or lit tile.' : 'Choose an active path tile.';
   }
-  if (s.day === 1 && s.playsLeft > 0) {
-    return 'Buildings cost berries and last forever. Tactics and Actions are free.';
+  if (card.kind === 'action') {
+    if (card.actionId === 'shift_fire') return 'Choose a Tower or Beehive.';
+    return card.actionId === 'snuff_draw' ? 'Choose a lit Lantern.' : 'Choose a lit Berry Patch.';
   }
-  if (s.day === 1) return 'Ring the bell when ready, or spend berries for +1 play.';
-  if (s.wavePlan.bossKind === 'stoat_boss') return 'The Lantern Thief takes the shortest path and puts out Lanterns.';
-  if (s.wavePlan.bossKind === 'briarback_boss') return 'The Pale Stag takes the shortest path. Keep the Fire lit to win!';
-  if (s.wavePlan.bossKind === 'crow_boss') return 'The Crow Matriarch flies toward the Fire with a flock.';
-  if (s.wavePlan.bossKind === 'gale_boss') return 'The Gale Warden sweeps over paths toward the Fire.';
-  if (s.wavePlan.bossKind === 'brute_boss') return 'The Rootbound Brute marches slowly down the shortest path.';
-  if (s.day === 2 && s.wavePlan.groups.some(g => g.enemyCounts.crow)) {
-    return 'Crows fly tonight. Build a Beehive, play Loose Swarm, or save berries.';
-  }
-  if (s.day === 3 && s.wavePlan.groups.some(g => g.enemyCounts.stoat)) {
-    return 'A Stoat hunts your Lanterns tonight. Guard or trap its path.';
-  }
-  if (s.freeLanternMovesLeft > 0) return 'You can move 1 Lantern for free today. Click a lit Lantern to pick it up.';
-  return '';
-}
-
-function modeNote(s: Snapshot) {
-  if (s.pendingActionFrom) return 'Pick a lit empty tile to place your shifted Tower.';
-  if (s.armingLantern) return 'Click a lit Lantern to arm it — explodes when raiders pass near or destroy it.';
-  if (s.movingLanternFrom) return 'Pick a new spot within reach of the Fire or another lit Lantern.';
-  if (s.redrawingPath) return 'Pick a new spot for the path tip.';
-  if (s.selectedPathIndex !== null) return 'Adding to Path ' + (s.selectedPathIndex + 1);
-  return '';
+  return 'Place on an empty lit tile.';
 }
 
 function PathControls({ snap: s, onSelectPath }: GameHudProps) {
   const selected = s.selectedPathIndex;
-  const redraw = s.redrawingPath;
   return (
-    <div className="hud-route">
+    <div className="hud-route" role="group" aria-label="Path options">
       <span>Path</span>
       {s.pathheads.map((head, i) => (
         <button key={head.id} aria-label={'Path ' + (i + 1)} aria-pressed={selected === i}
-          disabled={redraw && !s.redrawPathIndices.includes(i)}
+          disabled={s.redrawingPath && !s.redrawPathIndices.includes(i)}
           title={(head.active ? 'Active tonight' : 'Opens Day ' + head.activatesOnDay) + ' · ' + head.tiles.length + ' tiles'}
-          onClick={() => onSelectPath(selected === i ? null : i, redraw)}>{i + 1}</button>
+          onClick={() => onSelectPath(selected === i ? null : i, s.redrawingPath)}>{i + 1}</button>
       ))}
-      <button className="hud-redraw" title="Move a path tip instead of making the path longer"
-        aria-pressed={redraw} disabled={!redraw && !s.redrawPathIndices.length}
-        onClick={() => onSelectPath(selected !== null && s.redrawPathIndices.includes(selected) ? selected : null, !redraw)}>
-        Redraw
-      </button>
+      {s.redrawPathIndices.length > 0 &&
+        <button title="Move a path tip instead of extending the path" aria-pressed={s.redrawingPath}
+          onClick={() => onSelectPath(selected !== null && s.redrawPathIndices.includes(selected) ? selected : null, !s.redrawingPath)}>
+          Redraw
+        </button>}
     </div>
   );
 }
 
+function Hand({ snap: s, onSelectCard }: GameHudProps) {
+  const list = useRef<HTMLDivElement>(null);
+  const cards = s.pathCard ? [s.pathCard, ...s.handCards] : s.handCards;
+  useLayoutEffect(() => {
+    const hand = list.current;
+    if (hand && hand.scrollWidth > hand.clientWidth) {
+      hand.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  }, [s.selectedCardUid, cards.length]);
+
+  const hasDivider = Boolean(s.pathCard && s.handCards.length > 0);
+
+  return <div ref={list} className="hud-hand-list" role="group" aria-label="Daily path and hand">
+    {cards.map((c, idx) => {
+      const selected = s.activeCard?.uid === c.uid;
+      const family = getCardFamily(c.kind);
+      const cost = getCardBerryCost(c);
+      const unavailable = isEchoUnavailable(s, c) || s.berries < cost || (family !== 'path' && !s.playsLeft);
+      return (
+        <React.Fragment key={c.uid}>
+          <button
+            className={`ui-tile-card hud-hand-card is-${family}${unavailable ? ' is-unavailable' : ''}`}
+            aria-pressed={selected} onClick={() => onSelectCard(c.uid)} title={getCardShortDesc(c)}>
+            <CardCostPill family={family} cost={cost} />
+            <CardPicture card={c} size={88} />
+            <span className="hud-hand-name">{c.name}</span>
+          </button>
+          {hasDivider && idx === 0 && <span className="hud-hand-divider" aria-hidden="true" />}
+        </React.Fragment>
+      );
+    })}
+    {!cards.length && <span className="empty-hand">No cards left today</span>}
+  </div>;
+}
+
 export function PlanningDock(props: GameHudProps) {
-  const {
-    snap: s, onSelectCard, onSkip, onPocket,
-    onBuyExtraPlay, onToggleArmLantern, onRingBell, onUndo,
-  } = props;
-  const [dismissed, setDismissed] = useState('');
-  const [tip, setTip] = useState('');
+  const { snap: s, onSkip, onPocket, onBuyExtraPlay, onToggleArmLantern, onRingBell, onUndo } = props;
   const card = s.activeCard;
-  const pathCard = s.pathCard;
   const saved = s.pocketCard;
-  const isPathSelected = Boolean(pathCard && card && pathCard.uid === card.uid);
-  const free = s.activeCardUnplaceable;
-  const mode = modeNote(s);
-  const manipulating = Boolean(s.movingLanternFrom || s.armingLantern || s.pendingActionFrom);
-  const tutorial = teaching(s);
+  const path = card?.kind === 'path';
+  const swapping = saved && card && !path;
+  const mode = s.movingLanternFrom ? 'Choose a new spot in reach of a light.' :
+    s.pendingActionFrom ? 'Choose an empty lit tile for this tower.' :
+    s.armingLantern ? 'Choose a lit Lantern to turn into a trap.' : '';
   const info = s.hoverInfo;
-  const hover = info?.hints.join(' · ') || info?.reason;
-  const network = props.networkVisible
-    ? s.loopBeneficiaries + (s.loopBeneficiaries === 1 ? ' building boosted' : ' buildings boosted') + ' · Loop bonus counts once per building.'
-    : '';
-  const detail = tip || props.enemyInfo || hover || network || mode;
-  const note = detail || (dismissed !== tutorial ? tutorial : '');
-  const danger = Boolean(!tip && !props.enemyInfo && info?.reason && !info.valid && !info.hints.length);
-  const pocket = saved
-    ? (card && !isPathSelected ? 'Swap with ' : 'Take ') + saved.name + ' (free).'
-    : `Save the selected hand card for tomorrow (${s.pocketCost} ${s.pocketCost === 1 ? 'berry' : 'berries'}).`;
-  const explain = (text: string) => ({
-    title: text,
-    onPointerEnter: (e: React.PointerEvent) => { if (e.pointerType === 'mouse') setTip(text); },
-    onPointerLeave: () => setTip(''),
-    onFocus: (e: React.FocusEvent) => { if (e.currentTarget.matches(':focus-visible')) setTip(text); },
-    onBlur: () => setTip(''),
-    onClickCapture: () => setTip(''),
-  });
-
-  const armedChips = [
-    ...s.tonightEffects.map(formatArmedChip),
-    ...(s.armedLanterns.length > 0 ? [{
-      label: `${s.armedLanterns.length === 1 ? 'Trap' : 'Traps'} ×${s.armedLanterns.length}`,
-      color: '#C95A3A',
-      title: 'Armed Lantern traps burst, stun, and pay berries when triggered tonight.',
-    }] : []),
-  ];
-
-  const selectedBadges = card ? getCardBadges(card) : null;
-  const showArmTrap = s.armLanternsLeft > 0 || s.armingLantern;
-
+  const hint = props.enemyInfo || (props.networkVisible ?
+    `${s.loopBeneficiaries} ${s.loopBeneficiaries === 1 ? 'building' : 'buildings'} boosted by Light Loops` :
+    info?.hints.join(' · ') || (s.playsLeft || path || mode ? info?.reason : '')) ||
+    (!mode && s.freeLanternMovesLeft ? 'Select a Lantern on the map to move it for free.' : '');
+  const selectedPath = s.redrawingPath || s.selectedPathIndex !== null;
+  const canSkip = s.activeCardUnplaceable && !selectedPath && (path || s.playsLeft > 0);
+  const showPocket = saved || (card && !path);
+  const extra = s.handCards.length > s.playsLeft;
   return (
     <div className="hud-bottom-zone is-planning">
-      <div className="hud-hint-row" aria-live="polite">
-        {armedChips.length > 0 && (
-          <div className="hud-armed-strip parchment-ribbon" aria-label="Armed for tonight">
-            <span className="hud-armed-label">Tonight</span>
-            {armedChips.map((chip, idx) => (
-              <span
-                key={`${chip.label}-${idx}`}
-                className="hud-armed-chip"
-                style={{ '--armed-color': chip.color } as React.CSSProperties}
-                title={chip.title}
-              >
-                <span className="hud-armed-dot" aria-hidden="true" />
-                {chip.label}
-              </span>
-            ))}
-          </div>
-        )}
-        {note && <div className={'hud-hint-pill parchment-ribbon' + (danger ? ' is-invalid' : '')}>
-          <span>{note}</span>
-          {mode ? <button className="hud-hint-cancel" onClick={props.onCancelLanternMove}>Cancel</button> :
-            !detail && <button className="hud-hint-cancel" aria-label="Dismiss hint" onClick={() => setDismissed(tutorial)}>×</button>}
-        </div>}
-      </div>
-
-      <div className="hud-day-dock hud-day-dock--hand">
-        {pathCard && (
-          <div className="hud-path-slot">
-            <span className="hud-next-label">Daily path</span>
-            <button
-              className={'ui-tile-card hud-hand-card hud-path-card is-path' + (isPathSelected ? ' is-selected' : '')}
-              onClick={() => onSelectCard(pathCard.uid)}
-              aria-pressed={isPathSelected}
-              title={pathCard.shortDesc}
-            >
-              <CardCostPill family="path" cost={0} floating />
-              <CardPicture card={pathCard} size={50} />
-              <span className="hud-hand-name">{pathCard.name}</span>
-            </button>
-          </div>
-        )}
-
-        <div
-          className={
-            'ui-tile-card hud-active-card hud-selected-panel' +
-            (card?.specialId ? ' is-special' : '') +
-            (selectedBadges ? ` is-${selectedBadges.family}` : '')
-          }
-        >
-          {card && selectedBadges ? (
-            <>
-              <CardPicture card={card} size={74} />
-              <div className="hud-active-copy">
-                <div className="hud-selected-head">
-                  <span className="ui-card-name-ribbon hud-card-title">{card.name}</span>
-                  <CardCostPill family={selectedBadges.family} cost={selectedBadges.cost} />
+      {(hint || info?.valid) && <div role="status" className={'map-note paper' + (!hint ? ' touch-only' : hint === info?.reason ? ' hud-danger' : '')}>
+        {hint}
+        {info?.valid && !props.enemyInfo && <span className="touch-confirm">Tap again to confirm</span>}
+      </div>}
+      <div className="hud-day-dock paper">
+        <Hand {...props} />
+        <section className="card-detail" aria-label="Selected card">
+          {mode ? <>
+            <strong>{s.armingLantern ? 'Arm trap' : s.pendingActionFrom ? 'Move tower' : 'Move Lantern'}</strong>
+            <p>{mode}</p>
+            <button className="storybook-btn" onClick={props.onCancelPlan}>Cancel</button>
+          </> : <>
+            {card && (() => {
+              const meta = getCardCategoryMeta(card);
+              return <>
+                <div className="card-heading" aria-live="polite">
+                  <strong>{card.name}</strong>
+                  <CardMetaBadges
+                    family={meta.family}
+                    duration={meta.duration}
+                    placement={meta.placement}
+                    rare={card.rarity === 'rare'}
+                  />
                 </div>
-                <CardMetaBadges
-                  family={selectedBadges.family}
-                  duration={selectedBadges.duration}
-                  targetTag={selectedBadges.targetTag}
-                  rare={card.rarity === 'rare'}
-                />
-                <span className="hud-card-desc">{activeRule(s, card)}</span>
-                {card.kind === 'path' && !manipulating && <PathControls {...props} />}
-              </div>
-            </>
-          ) : (
-            <div className="hud-active-copy">
-              <strong>Ready for night</strong>
-              <span className="hud-card-desc">
-                {s.playsLeft === 0 ? 'Spend berries for +1 play or ring the bell.' : 'Pick a card or ring the bell.'}
-              </span>
+                <p>{getCardShortDesc(card)}</p>
+                <p className={s.activeCardUnplaceable && (path || s.playsLeft > 0) ? 'hud-danger' : 'target-note'}>{instruction(s, card)}</p>
+              </>;
+            })()}
+            {!card && <strong>Ready for night</strong>}
+            <div className="card-options">
+              {path && <PathControls {...props} />}
+              {selectedPath && <button className="hud-text cancel-path" onClick={props.onCancelPlan} aria-label="Cancel path selection"><span>Cancel</span></button>}
+              {showPocket && <button className="storybook-btn" disabled={!saved && s.berries < s.pocketCost}
+                onClick={onPocket} title={saved ? 'Return the saved card to your hand (P)' : 'Keep this card for tomorrow (P)'}>
+                {saved ? (swapping ? 'Swap for ' : 'Take ') + saved.name : <>Save for later <Cost amount={s.pocketCost} /></>}
+              </button>}
+              {canSkip && <button className="storybook-btn" onClick={onSkip} title="Discard for free (S)">Skip</button>}
             </div>
-          )}
-        </div>
-
-        <div className="hud-hand-strip" aria-label="Hand">
-          <div className="hud-hand-header">
-            <span className="hud-next-label">Hand</span>
-            <span className={'hud-plays-badge' + (s.playsLeft === 0 ? ' is-empty' : '')}>
-              {s.playsLeft} / {s.playsMax} {s.playsMax === 1 ? 'play' : 'plays'}
-            </span>
+          </>}
+        </section>
+        <section className="turn-actions" aria-label="Day controls">
+          <div className="play-counter">
+            <strong>{s.playsLeft} {s.playsLeft === 1 ? 'play' : 'plays'}<span> left</span></strong>
+            {extra && <button className="storybook-btn" disabled={!!mode || s.berries < s.extraPlayCost}
+              onClick={onBuyExtraPlay} title="Buy another hand play for today (E)" aria-label={`Buy one extra play for ${s.extraPlayCost} berries`}>+1<span> play</span> <Cost amount={s.extraPlayCost} /></button>}
           </div>
-          <div className="hud-hand-list">
-            {s.handCards.map(c => {
-              const selected = card?.uid === c.uid;
-              const family = getCardFamily(c.kind);
-              const cost = getCardBerryCost(c);
-              const cantAfford = cost > 0 && s.berries < cost;
-              const echoLocked = isEchoUnavailable(s, c);
-              const spent = s.playsLeft <= 0 && !selected;
-              const costTitle = family === 'path' ? 'Bonus (free, no play used)' : cost === 0 ? 'Free' : `${cost} ${cost === 1 ? 'berry' : 'berries'}`;
-              const cardTitle = echoLocked
-                ? `${c.name} — Play a Tactic first to echo it.`
-                : `${c.name} (${costTitle}) — ${c.shortDesc}`;
-              return (
-                <button
-                  key={c.uid}
-                  className={
-                    `ui-tile-card hud-hand-card is-${family}` +
-                    (selected ? ' is-selected' : '') +
-                    (c.specialId ? ' is-special' : '') +
-                    (cantAfford ? ' is-unaffordable' : '') +
-                    (echoLocked ? ' is-unplayable' : '') +
-                    (spent ? ' is-spent' : '')
-                  }
-                  aria-pressed={selected}
-                  onClick={() => onSelectCard(c.uid)}
-                  title={cardTitle}
-                >
-                  <CardCostPill family={family} cost={cost} floating />
-                  <CardPicture card={c} size={46} />
-                  <span className="hud-hand-name">{c.name}</span>
-                </button>
-              );
-            })}
-            {saved && (
-              <button
-                className={`ui-tile-card hud-hand-card hud-saved-card is-${getCardFamily(saved.kind)}`}
-                disabled={manipulating}
-                onClick={onPocket}
-                {...explain(pocket + ' (P)')}
-              >
-                <span className="hud-saved-tag">Saved</span>
-                <CardPicture card={saved} size={44} />
-                <span className="hud-hand-name">{saved.name}</span>
-              </button>
-            )}
+          <div className="day-tools">
+            <button onClick={onUndo} disabled={!props.canUndo} title="Undo your last move (Z)" aria-label="Undo">
+              <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M7 3 2 8l5 5M3 8h9a5 5 0 0 1 0 10H9"/>
+              </svg>
+              <span>Undo</span>
+            </button>
+            {s.armLanternsLeft > 0 && !mode &&
+              <button onClick={onToggleArmLantern} title="Turn a lit Lantern into a trap">Arm trap ({s.armLanternsLeft})</button>}
           </div>
-        </div>
-
-        <div className="hud-dock-actions parchment-panel">
-          <div className="hud-action-stack">
-            <div className="hud-action-subrow">
-              <button
-                className="storybook-btn hud-btn-buy"
-                disabled={manipulating || s.handCards.length === 0 || s.playsLeft >= s.handCards.length || s.berries < s.extraPlayCost}
-                onClick={onBuyExtraPlay}
-                {...explain(s.playsLeft >= s.handCards.length ? 'You already have enough plays for every card in hand' : `Buy 1 extra card play today — cost resets to ${RUN_EXTRA_PLAY_BASE_COST} tomorrow (E)`)}
-              >
-                <span>+1 play <Cost amount={s.extraPlayCost} /></span>
-              </button>
-              <button
-                className={'storybook-btn hud-btn-pocket' + (saved ? ' has-card' : '')}
-                disabled={manipulating || (!saved && (!card || isPathSelected || s.berries < s.pocketCost))}
-                onClick={onPocket}
-                {...explain(pocket + ' (P)')}
-              >
-                {saved ? (card && !isPathSelected ? 'Swap' : 'Take') : <>Save <Cost amount={s.pocketCost} /></>}
-              </button>
-              {free && card && (
-                <button
-                  className="storybook-btn hud-btn-skip is-free"
-                  disabled={manipulating}
-                  onClick={onSkip}
-                  {...explain('Skip this unplayable card for free. (S)')}
-                >
-                  Skip
-                </button>
-              )}
-            </div>
-            <div className="hud-tools">
-              <button className="hud-undo" onClick={onUndo} disabled={!props.canUndo} {...explain('Undo your last move (Z)')}>↶ Undo</button>
-              {showArmTrap && (
-                <button
-                  className="hud-arm-trap-btn"
-                  aria-pressed={s.armingLantern}
-                  onClick={onToggleArmLantern}
-                  {...explain('Arm 1 lit Lantern — explodes when raiders pass near or destroy it')}
-                >
-                  Arm trap ({s.armLanternsLeft})
-                </button>
-              )}
-              <span className="hud-key-tip">E +1 Play · P Save · Z Undo · Space Bell</span>
-            </div>
-          </div>
-          <button
-            className={'storybook-btn storybook-btn--bell hud-btn-bell' + (s.playsLeft === 0 ? ' is-ready' : '')}
-            disabled={manipulating}
-            onClick={onRingBell}
-            title={s.playsLeft > 0 ? 'End day and start the night (unplayed cards are discarded)' : 'Start the night (Space)'}
-          >
-            <BellIcon size={23} /><span>Ring bell</span>
-            {s.playsLeft > 0 && <small>{s.playsLeft} left</small>}
+          <button className="storybook-btn storybook-btn--bell hud-btn-bell"
+            disabled={!!mode} onClick={onRingBell} title="Discard unplayed cards and begin the night (Space)">
+            <BellIcon size={25} />Start night
           </button>
-        </div>
+        </section>
       </div>
     </div>
   );

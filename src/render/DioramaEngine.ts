@@ -44,7 +44,7 @@ import type {
   TileNode,
   WavePlan,
 } from '../game/types';
-import type { Card, KeeperId, PathheadState, TonightEffectKind } from '../game/runTypes';
+import type { Card, KeeperId, NetworkPreview, PathheadState, TonightEffectKind } from '../game/runTypes';
 import {
   RUN_CROSSFIRE_RANGE,
   RUN_LAST_LIGHT_BLAST_RADIUS,
@@ -65,6 +65,7 @@ import { LIGHTMAP_WORLD_HALF, LightMapField } from './lightmap';
 import { PostProcessPipeline, type QualityTier } from './PostProcessPipeline';
 import { ShadowMapPass } from './ShadowMapPass';
 import { FIRE_PROP_OFFSET, bridgeDeckHeight, getSquadStandingPoint, getStructureGathering, structureClearance } from './villageLayout';
+import { StoryCritters } from './storyCritters';
 import { clearSharedGlbMaterials, getGlbAttachVersion } from './meshes/glbLoader';
 import {
   buildDioramaBase,
@@ -107,6 +108,11 @@ export interface DioramaSim {
   isPlanningPointLit?(pos: GridPos): boolean;
   runRule?: string | null;
   armingLantern?: boolean;
+  canMoveLanternTo?(from: GridPos, to: GridPos): boolean;
+  selectedPathIndex?: number | null;
+  redrawingPath?: boolean;
+  playsLeft?: number;
+  berries?: number;
   activeCard?: Card | null;
   pendingActionFrom?: GridPos | null;
   lastTacticId?: TonightEffectKind | null;
@@ -147,9 +153,7 @@ export interface DioramaSim {
     pos: GridPos,
     tileId: CardTileKind,
     specialCardId?: SpecialCardId
-  ): { neighborPositions: GridPos[]; wouldLightLandmarks: string[];
-    loopEdges?: LightLink[]; loopBeneficiaries?: GridPos[]; loopGround?: GridPos[];
-    darkenedPositions?: GridPos[]; litPositions?: GridPos[] };
+  ): NetworkPreview;
   getWavePlanPreview?(pos: GridPos, card: TileCard): WavePlan | null;
   getDormantPathheads?(): { pos: GridPos; activatesOnDay: number }[];
   castSpellAt?(pos: GridPos): boolean;
@@ -235,6 +239,8 @@ export class DioramaEngine {
   private dioramaBase: THREE.Group | null = null;
   private tileGroup = new THREE.Group();
   private unitGroup = new THREE.Group();
+  private storyCritters: StoryCritters;
+  private victoryWashRadius = 0;
   private effects: EffectsManager;
   private markLayer = new THREE.Group();
   private marks = {
@@ -280,6 +286,7 @@ export class DioramaEngine {
   private camZoom = 1.0;
   private camPan = new THREE.Vector2(0, 0);
   private boardFit: ReturnType<typeof fitBoard> | null = null;
+  private coverWindow: { top: number; bottom: number } | null = null;
   private boardWidth = 1;
   private boardHeight = 1;
   private fitRevision = '';
@@ -463,6 +470,7 @@ export class DioramaEngine {
     }
     bindInkLightMap(this.lightMap.texture);
     this.effects = new EffectsManager();
+    this.storyCritters = new StoryCritters(this.sharedUniforms);
 
     this.tileGroup.name = 'tile_layer';
     this.unitGroup.name = 'unit_layer';
@@ -473,7 +481,7 @@ export class DioramaEngine {
     this.cliffLayer.name = 'painterly_cliff_layer';
     this.pathheadArchLayer.name = 'pathhead_arch_layer';
     this.previewEnemyLayer.name = 'wave_preview_enemy_layer';
-    this.scene.add(this.tileGroup, this.terrainAccents, this.cliffLayer, this.pathheadArchLayer, this.unitGroup, this.previewEnemyLayer, this.effects.group);
+    this.scene.add(this.tileGroup, this.terrainAccents, this.cliffLayer, this.pathheadArchLayer, this.unitGroup, this.storyCritters.group, this.previewEnemyLayer, this.effects.group);
 
     this.rebuildWorld();
     this.updateCameraTransform(0);
@@ -613,9 +621,20 @@ export class DioramaEngine {
     this.forceSnapshot();
   }
 
+  public setCoverWindow(top: number, bottom: number): void {
+    this.coverWindow = { top, bottom };
+  }
+
   private getBaseCameraDistance(): number {
     if (this.sim.phase !== 'TITLE' && this.boardFit) return this.boardFit.distance;
     const aspect = Math.max(0.42, this.camera.aspect);
+    if (this.sim.phase === 'TITLE') {
+      // Frame the clearing within the gap, even when a long Keeper note wraps.
+      const gap = this.coverWindow ? this.coverWindow.bottom - this.coverWindow.top : this.boardHeight;
+      const fitHeight = 10 * this.boardHeight / Math.max(1, gap);
+      const fitWidth = aspect < 0.85 ? 24 / aspect : 30 / aspect;
+      return Math.min(56, Math.max(25, fitWidth, fitHeight));
+    }
     if (aspect < 0.85) {
       const desiredWidth = 9.2;
       const tanHalfFov = Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5));
@@ -625,14 +644,24 @@ export class DioramaEngine {
     return Math.min(48, 33.2 * scale);
   }
 
+  // Selection alone doesn't change when choosing a rule, redrawing, buying a
+  // play, or picking up a tower. All of these change which tiles are legal.
+  private get placementRevision(): string {
+    const s = this.sim;
+    const from = s.pendingActionFrom ?? s.movingLanternFrom;
+    return [this.worldRevision, s.day, s.selectedCardUid, s.runRule, s.playsLeft, s.berries,
+      s.selectedPathIndex, s.redrawingPath, s.armingLantern, s.towerMode, from?.x, from?.y].join('|');
+  }
+
   private updateBoardFit(width: number, height: number): void {
     this.boardWidth = width;
     this.boardHeight = height;
     const portraitBlend = THREE.MathUtils.clamp((0.85 - this.camera.aspect) / 0.35, 0, 1);
     this.tempOffsetDir.copy(ISO_OFFSET_DIR).lerp(PORTRAIT_OFFSET_DIR, portraitBlend).normalize();
-    const { grid, wavePlan, hand } = this.sim;
+    const { grid, wavePlan } = this.sim;
+    const card = this.sim.phase === 'DAY_PHASE' ? this.getSelectedCard() : undefined;
     const points = getBoardBounds(grid, wavePlan, pos =>
-      Boolean(this.sim.isPlanningPointLit?.(pos) || hand.some(card => card.uid === this.sim.selectedCardUid && this.sim.getCardPlacement?.(pos, card).valid)));
+      Boolean(this.sim.isPlanningPointLit?.(pos) || (card && this.checkPlacement(pos, card).valid)));
     const viewport = getBoardViewport(width, height, this.container.parentElement ?? document);
     this.boardFit = fitBoard(points, this.tempOffsetDir, this.camera.fov, width, height, viewport);
   }
@@ -719,8 +748,8 @@ export class DioramaEngine {
         this.entryTarget.copy(this.cameraTarget);
       }
     }
-    if (this.sim.phase === 'DAY_PHASE') {
-      const revision = `${this.worldRevision}:${this.sim.day}:${this.sim.selectedCardUid}`;
+    if (this.sim.phase === 'DAY_PHASE' || this.sim.phase === 'NIGHT_PHASE') {
+      const revision = this.sim.phase === 'DAY_PHASE' ? this.placementRevision : 'night';
       if (revision !== this.fitRevision && this.camZoom === 1 && this.camPan.lengthSq() === 0) {
         if (this.cameraPhase === 'DAY_PHASE' && !this.reducedMotion) {
           this.entryStart = time;
@@ -771,7 +800,10 @@ export class DioramaEngine {
     }
     const { boardWidth: width, boardHeight: height } = this;
     const shiftX = isTitle ? 0 : THREE.MathUtils.lerp(this.entryShift.x, this.boardFit?.viewShiftX ?? 0, entryProgress);
-    const shift = isTitle ? 0 : THREE.MathUtils.lerp(this.entryShift.y, this.boardFit?.viewShiftY ?? 0, entryProgress);
+    // On the cover, center the Fire between the lettering and the Keeper panel.
+    const shift = isTitle
+      ? (this.coverWindow ? (height - this.coverWindow.top - this.coverWindow.bottom) / 2 : 0)
+      : THREE.MathUtils.lerp(this.entryShift.y, this.boardFit?.viewShiftY ?? 0, entryProgress);
     if (shiftX !== (this.camera.view?.offsetX ?? 0) || shift !== (this.camera.view?.offsetY ?? 0) || width !== this.camera.view?.width || height !== this.camera.view?.height) {
       this.camera.setViewOffset(width, height, shiftX, shift, width, height);
     }
@@ -2446,6 +2478,7 @@ export class DioramaEngine {
           this.lightMap.triggerRipple(w.x, w.z, ev.tileId === 'lantern' ? 2.4 : 1.5, 0.85);
           if (ev.tileId === 'lantern') {
             this.effects.spawnBloomRing(ev.gridPos, 2.5, PALETTE.amberGlow);
+            this.storyCritters.notifyLanternAction(ev.gridPos, false);
           } else if (ev.isAutoBridge) {
             this.effects.spawnSplashRing(ev.gridPos);
           }
@@ -2460,6 +2493,7 @@ export class DioramaEngine {
           const w = gridToWorld(ev.gridPos.x, ev.gridPos.y);
           this.lightMap.triggerRipple(w.x, w.z, 3.2, 0.95);
           this.effects.spawnRelightBurst(ev.gridPos);
+          this.storyCritters.notifyLanternAction(ev.gridPos, true);
           this.effects.spawnFloatingText(
             { ...w, y: 1.05 },
             'Relit!',
@@ -2472,12 +2506,14 @@ export class DioramaEngine {
           this.effects.spawnBloomRing(ev.gridPos, 2.2, PALETTE.amberGlow);
           this.effects.spawnHitSparks({ x: w.x, y: 0.72, z: w.z }, PALETTE.amberWarm, 16, [PALETTE.amberGlow, PALETTE.amberWarm, '#FFE8B0']);
           this.effects.spawnInkSplatter({ x: w.x, y: 0.85, z: w.z }, 12);
+          this.storyCritters.notifyLanternPutOut();
           break;
         }
         case 'LANDMARK_LIT': {
           const w = gridToWorld(ev.gridPos.x, ev.gridPos.y);
           this.lightMap.triggerRipple(w.x, w.z, 3.8, 1.1);
           this.effects.spawnBloomRing(ev.gridPos, 3.0, PALETTE.goldHighlight);
+          this.storyCritters.notifyLandmarkLit();
           this.effects.spawnFloatingText(
             { ...w, y: 1.25 },
             ev.name,
@@ -2521,6 +2557,7 @@ export class DioramaEngine {
           }
           this.effects.spawnHitSparks({ x: w.x, y: 0.55, z: w.z }, '#FF6B5B', 14);
           this.effects.spawnFloatingText({ x: w.x, y: 1.25, z: w.z }, `-${dmg}`, '#FF6B5B');
+          this.storyCritters.notifyFireDamaged();
           break;
         }
         case 'DAWN_CHIME': {
@@ -2528,6 +2565,14 @@ export class DioramaEngine {
           const hw = gridToWorld(hp.x, hp.y);
           this.lightMap.triggerRipple(hw.x, hw.z, 8.5, 1.4);
           this.lastFireHp = this.sim.getSnapshot().fireHp;
+          this.storyCritters.notifyDawn();
+          break;
+        }
+        case 'GAME_VICTORY': {
+          const hp = this.sim.firePos ?? FIRE_POS;
+          const hw = gridToWorld(hp.x, hp.y);
+          this.lightMap.triggerRipple(hw.x, hw.z, 13.0, 2.2);
+          this.storyCritters.notifyDawn();
           break;
         }
         case 'DUSK_BELL':
@@ -2673,9 +2718,42 @@ export class DioramaEngine {
     }
     const tAfterSim = perf ? performance.now() : 0;
 
+    const selectedCard = this.getSelectedCard() ?? null;
+    const activeSpell = this.sim.phase === 'NIGHT_PHASE' && selectedCard?.spellCardId ? selectedCard : null;
+
+    const hover = this.sim.hoveredTile;
+    const lanternMode = this.sim.armingLantern || this.sim.movingLanternFrom;
+    const placementCheck = !lanternMode && this.sim.phase === 'DAY_PHASE' && selectedCard && hover
+      ? this.checkPlacement(hover, selectedCard)
+      : null;
+
+    // Use the same proposed network for the dotted links and the pale wash.
+    const previewLinks = hover && this.sim.phase === 'DAY_PHASE' && this.sim.movingLanternFrom
+      ? this.sim.getPreviewLinks?.(hover, 'lantern')
+      : hover && selectedCard && placementCheck?.valid
+        ? this.sim.getPreviewLinks?.(hover, selectedCard.tileId, selectedCard.specialCardId)
+        : undefined;
+    const previewWash = hover && previewLinks?.relayRadius
+      ? { ...gridToWorld(hover.x, hover.y), radius: previewLinks.relayRadius }
+      : undefined;
+
     // Update baked 128x128 lightmap & shared shader uniforms ONCE per frame
     const lights = this.sim.getLightSources();
-    this.lightMap.update(lights, this.elapsedTime, realDt);
+    let lightMapLights = lights;
+    if (this.sim.phase === 'VICTORY') {
+      this.victoryWashRadius = this.reducedMotion
+        ? 18
+        : Math.min(18, this.victoryWashRadius + realDt * 7.5);
+      const fp = this.sim.firePos ?? FIRE_POS;
+      const fw = gridToWorld(fp.x, fp.y);
+      lightMapLights = [
+        ...lights,
+        { x: fw.x, y: 0.4, z: fw.z, radius: this.victoryWashRadius, intensity: 1.0 },
+      ];
+    } else {
+      this.victoryWashRadius = 0;
+    }
+    this.lightMap.update(lightMapLights, this.elapsedTime, realDt, previewWash);
     const uLights = this.sharedUniforms.uLights.value;
     const count = Math.min(MAX_LIGHTS, lights.length);
     for (let i = 0; i < MAX_LIGHTS; i++) {
@@ -2700,21 +2778,30 @@ export class DioramaEngine {
     this.syncTiles(this.elapsedTime);
     this.syncSquads(this.elapsedTime, realDt);
     this.syncEnemies(this.elapsedTime, realDt);
+    this.storyCritters.update(
+      {
+        keeperId: this.sim.keeperId ?? 'badger',
+        phase: this.sim.phase,
+        firePos: this.sim.firePos ?? FIRE_POS,
+        grid: this.sim.grid,
+        landmarks: this.sim.landmarks,
+        links: this.sim.links,
+        nightFactor: this.sim.nightFactor,
+        fireHp: this.lastFireHp,
+        fireMaxHp: 10,
+        reducedMotion: this.reducedMotion,
+        getElevation: (gx, gy) => this.getElevationAtContinuous(gx, gy),
+      },
+      this.elapsedTime,
+      realDt,
+    );
     const tAfterSync = perf ? performance.now() : 0;
-
-    const selectedCard = this.sim.hand.find((c) => c.uid === this.sim.selectedCardUid) ?? null;
-    const activeSpell = this.sim.phase === 'NIGHT_PHASE' && selectedCard?.spellCardId ? selectedCard : null;
-
-    const hover = this.sim.hoveredTile;
-    const placementCheck = this.sim.phase === 'DAY_PHASE' && selectedCard && hover
-      ? this.sim.getCardPlacement?.(hover, selectedCard) ?? canPlaceTile(this.sim.grid, hover, selectedCard.tileId, Boolean(this.sim.isFrontierMode?.()))
-      : null;
 
     // Live path preview when hovering a valid Cobble Path (or auto-bridge) placement
     let displayWavePlan = this.sim.wavePlan;
     if (selectedCard?.tileId === 'path' && hover && placementCheck) {
       if (placementCheck.valid) {
-        const previewKey = `${this.sim.wavePlan.day}|${hover.x},${hover.y}|${placementCheck.willAutoBridge ? 1 : 0}`;
+        const previewKey = `${this.placementRevision}|${hover.x},${hover.y}|${placementCheck.willAutoBridge ? 1 : 0}`;
         if (
           this.hoverPreviewSourcePlan !== this.sim.wavePlan ||
           this.hoverPreviewKey !== previewKey ||
@@ -2780,9 +2867,9 @@ export class DioramaEngine {
 
     const selectedSquad = this.sim.squads.find((s) => s.id === this.sim.selectedSquadId) ?? null;
     const isArmed = Boolean(selectedSquad && this.sim.armedAbilitySquadId === selectedSquad.id);
-    if (this.sim.phase === 'DAY_PHASE' && selectedCard) {
+    if (this.sim.phase === 'DAY_PHASE' && (selectedCard || lanternMode)) {
       const frontier = Boolean(this.sim.isFrontierMode?.());
-      const overlayKey = `${this.worldRevision}|${selectedCard.uid}|${selectedCard.tileId}|${this.sim.links.length}|${this.sim.wavePlan.day}|${frontier ? 1 : 0}`;
+      const overlayKey = `${this.placementRevision}|${selectedCard?.tileId}|${this.sim.links.length}|${this.sim.wavePlan.day}|${frontier ? 1 : 0}`;
       if (overlayKey !== this.validTilesCacheKey) {
         this.validTilesCacheKey = overlayKey;
         this.cachedValidTiles.length = 0;
@@ -2791,10 +2878,14 @@ export class DioramaEngine {
         for (let gy = 0; gy < GRID_SIZE; gy++) {
           for (let gx = 0; gx < GRID_SIZE; gx++) {
             const p = { x: gx, y: gy };
-            const check = this.sim.getCardPlacement
-              ? this.sim.getCardPlacement(p, selectedCard)
-              : canPlaceTile(this.sim.grid, p, selectedCard.tileId, frontier);
-            if (!check.valid) continue;
+            if (lanternMode) {
+              const from = this.sim.movingLanternFrom;
+              if (from ? this.sim.canMoveLanternTo?.(from, p) : this.sim.canArmLanternAt?.(p)) {
+                this.cachedValidTiles.push(p);
+              }
+              continue;
+            }
+            if (!selectedCard || !this.checkPlacement(p, selectedCard).valid) continue;
             const tile = this.sim.grid[gy][gx];
             if (isRunMode && selectedCard.tileId === 'path') {
               // Path extension tips are often in unlit ink — always highlight them boldly.
@@ -2864,9 +2955,6 @@ export class DioramaEngine {
 
     if (selectedCard && !selectedCard.spellCardId && this.sim.activeCard?.kind !== 'tactic' && hover && placementCheck) {
       const linkRange = this.sim.getLinkRange ? this.sim.getLinkRange() : LINK_RANGE;
-      const previewLinks = placementCheck.valid
-        ? this.sim.getPreviewLinks?.(hover, selectedCard.tileId, selectedCard.specialCardId)
-        : undefined;
       this.effects.updatePlacementPreview(
         hover,
         selectedCard.tileId,
@@ -3304,7 +3392,7 @@ export class DioramaEngine {
       } catch {
         // ignore capture errors on synthetic events
       }
-      this.touchPlacement = this.sim.phase === 'DAY_PHASE' && Boolean(this.sim.selectedCardUid || this.sim.towerMode || this.sim.movingLanternFrom || this.sim.movingTowerFrom);
+      this.touchPlacement = this.sim.phase === 'DAY_PHASE' && Boolean(this.sim.selectedCardUid || this.sim.armingLantern || this.sim.towerMode || this.sim.movingLanternFrom || this.sim.movingTowerFrom);
       this.touchDragged = false;
       this.touchTarget = null;
       if (this.touchPlacement) this.previewTouchPlacement(e);
@@ -3470,7 +3558,7 @@ export class DioramaEngine {
       this.previewTouchPlacement(e);
       const tile = this.touchTarget;
       const uid = this.sim.selectedCardUid;
-      const mode = this.sim.towerMode ?? null;
+      const mode = this.placementRevision;
       const previous = this.pendingTouch;
       const commit = this.touchDragged || Boolean(tile && previous && previous.uid === uid &&
         previous.mode === mode && sameTile(previous.pos, tile));
@@ -3577,7 +3665,7 @@ export class DioramaEngine {
 
   private onKeyDown = (e: KeyboardEvent): void => {
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || this.mapInputBlocked()) return;
-    if (!PLAYING_PHASES.has(this.sim.phase)) return;
+    if (!PLAYING_PHASES.has(this.sim.phase) || document.querySelector(':popover-open')) return;
     const target = e.target instanceof HTMLElement ? e.target : null;
     if (target?.closest(BOARD_TOOLS_SELECTOR)) return;
     const k = e.key.toLowerCase();
@@ -3624,9 +3712,10 @@ export class DioramaEngine {
   private keepTileInView(pos: GridPos): void {
     const { x, z } = gridToWorld(pos.x, pos.y);
     const projected = this.squadSightTarget.set(x, this.getElevationAtContinuous(pos.x, pos.y) + 0.08, z).project(this.camera);
-    const { top, bottom } = getBoardViewport(this.boardWidth, this.boardHeight);
+    const { top, bottom, left, right } = getBoardViewport(this.boardWidth, this.boardHeight, this.container.parentElement ?? document);
+    const screenX = (1 + projected.x) * 0.5 * this.boardWidth;
     const screenY = (1 - projected.y) * 0.5 * this.boardHeight;
-    if (Math.abs(projected.x) > 0.93 || screenY < top || screenY > this.boardHeight - bottom) {
+    if (screenX < left || screenX > this.boardWidth - right || screenY < top || screenY > this.boardHeight - bottom) {
       this.resetCamera();
       this.updateCameraTransform(this.elapsedTime);
     }
@@ -3729,6 +3818,7 @@ export class DioramaEngine {
     this.tileCache.clear();
     this.squadVisuals.clear();
     this.enemyVisuals.clear();
+    this.storyCritters.dispose();
     disposeObject3D(this.terrainAccents);
     this.clearCliffLayer();
     disposeObject3D(this.pathheadArchLayer);

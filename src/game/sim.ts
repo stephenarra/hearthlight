@@ -4130,7 +4130,7 @@ export class Sim implements DioramaSim {
     const empty: NetworkPreview = { neighborPositions: [], wouldLightLandmarks: [] };
     const from = this.movingLanternFrom;
     const active = this.activeCard;
-    if (active?.kind === 'tactic') return empty;
+    if (!from && (active?.kind === 'tactic' || active?.kind === 'action')) return empty;
     const redraw = active?.kind === 'path' ? this.getPathPlacement(pos)?.removed : undefined;
     const oldSpecial = redraw ? this.pathSpecials.get(tileKey(redraw.x, redraw.y)) : undefined;
     const bridge = tileId === 'path' && (oldSpecial ?? active?.specialId) === 'lantern_bridge';
@@ -4179,6 +4179,7 @@ export class Sim implements DioramaSim {
       return !old.isConnectedToFire || !old.isInLightLoop;
     };
     return {
+      relayRadius: tile.isConnectedToFire ? tile.baseLightRadius : undefined,
       neighborPositions: neighbors,
       wouldLightLandmarks: landmarks.filter((landmark, i) => landmark.isLit && !this.landmarks[i].isLit)
         .map((landmark) => landmark.name),

@@ -358,7 +358,7 @@ export const RUN_SPECIAL_SPECS: Record<
     id: 'prism_post',
     cardKind: 'lantern',
     name: 'Prism Post',
-    shortDesc: `Lit links touching this Lantern burn ground raiders (${RUN_PRISM_WIRE_DPS} damage/sec).`,
+    shortDesc: `Its lit links burn ground raiders (${RUN_PRISM_WIRE_DPS} DPS).`,
     tileId: 'lantern',
     rarity: 'common',
   },
@@ -366,7 +366,7 @@ export const RUN_SPECIAL_SPECS: Record<
     id: 'millwheel',
     cardKind: 'patch',
     name: 'Millwheel Patch',
-    shortDesc: `Extra +1 berry per Bridge on the map at Dawn (up to +${RUN_MILLWHEEL_MAX_BONUS}) while lit and not raided.`,
+    shortDesc: `+1 berry per Bridge at Dawn (max +${RUN_MILLWHEEL_MAX_BONUS}) while lit.`,
     tileId: 'berry_patch',
     rarity: 'common',
   },
@@ -374,7 +374,7 @@ export const RUN_SPECIAL_SPECS: Record<
     id: 'bramble_gate',
     cardKind: 'path',
     name: 'Bramble Gate',
-    shortDesc: `Extends a path. Hurts each raider once (${RUN_BRAMBLE_GATE_DAMAGE} damage) and slows them ${Math.round((1 - RUN_BRAMBLE_GATE_SPEED_MULT) * 100)}%.`,
+    shortDesc: `Hurts each raider once (${RUN_BRAMBLE_GATE_DAMAGE} dmg) and slows ${Math.round((1 - RUN_BRAMBLE_GATE_SPEED_MULT) * 100)}%.`,
     tileId: 'path',
     rarity: 'common',
   },
@@ -382,7 +382,7 @@ export const RUN_SPECIAL_SPECS: Record<
     id: 'briar_hive',
     cardKind: 'hive',
     name: 'Briar Hive',
-    shortDesc: `Hunts Crows first, hits harder, slows raiders ${Math.round((1 - RUN_BRIAR_HIVE_SPEED_MULT) * 100)}%, and stings twice next to a Berry Patch.`,
+    shortDesc: `Hunts Crows first, slows ${Math.round((1 - RUN_BRIAR_HIVE_SPEED_MULT) * 100)}%, double shot beside a Patch.`,
     tileId: 'beehive',
     rarity: 'common',
   },
@@ -390,7 +390,7 @@ export const RUN_SPECIAL_SPECS: Record<
     id: 'watchfire',
     cardKind: 'lantern',
     name: 'Watchfire',
-    shortDesc: `Burns lit ground raiders within ${RUN_WATCHFIRE_RANGE} tiles while lit (${RUN_WATCHFIRE_DAMAGE} damage).`,
+    shortDesc: `Burns nearby lit ground raiders (${RUN_WATCHFIRE_DAMAGE} dmg).`,
     tileId: 'lantern',
     rarity: 'common',
   },
@@ -398,7 +398,7 @@ export const RUN_SPECIAL_SPECS: Record<
     id: 'lookout',
     cardKind: 'acorn',
     name: 'Lookout Tower',
-    shortDesc: `Shoots 2 acorns (${Math.round(RUN_LOOKOUT_SHOT_MULT * 100)}% damage each) on high ground or next to a path corner.`,
+    shortDesc: `Fires 2 acorns (${Math.round(RUN_LOOKOUT_SHOT_MULT * 100)}% dmg) on high ground or by a corner.`,
     tileId: 'acorn_tower',
     rarity: 'common',
   },
@@ -406,7 +406,7 @@ export const RUN_SPECIAL_SPECS: Record<
     id: 'lantern_bridge',
     cardKind: 'path',
     name: 'Lantern Bridge',
-    shortDesc: 'Extends a path on water or dry ground. Must link to your light, and lights new ground like a Lantern.',
+    shortDesc: 'Crosses water or land. Links to light and shines like a Lantern.',
     tileId: 'path',
     rarity: 'common',
   },
@@ -414,7 +414,7 @@ export const RUN_SPECIAL_SPECS: Record<
     id: 'barricade',
     cardKind: 'path',
     name: 'Barricade',
-    shortDesc: `Extends a path. Slows raiders ${Math.round((1 - RUN_BARRICADE_SPEED_MULT) * 100)}% and hurts each once (${RUN_BARRICADE_DAMAGE} damage).`,
+    shortDesc: `Slows raiders ${Math.round((1 - RUN_BARRICADE_SPEED_MULT) * 100)}% and hurts each once (${RUN_BARRICADE_DAMAGE} dmg).`,
     tileId: 'path',
     rarity: 'common',
   },
@@ -422,7 +422,7 @@ export const RUN_SPECIAL_SPECS: Record<
     id: 'bell_post',
     cardKind: 'lantern',
     name: 'Bell Post',
-    shortDesc: `Lit towers within ${RUN_BELL_POST_RANGE} tiles shoot ${Math.round(RUN_BELL_POST_FIRE_RATE_BONUS * 100)}% faster.`,
+    shortDesc: `Nearby lit towers shoot ${Math.round(RUN_BELL_POST_FIRE_RATE_BONUS * 100)}% faster.`,
     tileId: 'lantern',
     rarity: 'common',
   },
@@ -430,7 +430,7 @@ export const RUN_SPECIAL_SPECS: Record<
     id: 'flare_post',
     cardKind: 'lantern',
     name: 'Flare Post',
-    shortDesc: `Relights itself once per night ${RUN_FLARE_RELIGHT_DELAY}s after going out, dealing ${RUN_FLARE_BLAST_DAMAGE} damage and stunning nearby raiders.`,
+    shortDesc: `Relights once per night after ${RUN_FLARE_RELIGHT_DELAY}s, blasting raiders (${RUN_FLARE_BLAST_DAMAGE} dmg, stun).`,
     tileId: 'lantern',
     rarity: 'rare',
   },
@@ -438,7 +438,7 @@ export const RUN_SPECIAL_SPECS: Record<
     id: 'spark_lantern',
     cardKind: 'lantern',
     name: 'Spark Lantern',
-    shortDesc: `When inside a Light Loop, all Loop links burn ground raiders (${RUN_ARC_CONDUIT_BASE_DPS} + ${RUN_ARC_CONDUIT_PER_LOOP_DPS} damage/sec per Loop, up to ${RUN_ARC_CONDUIT_MAX_LOOPS}).`,
+    shortDesc: `In a Loop, all Loop links burn raiders (${RUN_ARC_CONDUIT_BASE_DPS} + ${RUN_ARC_CONDUIT_PER_LOOP_DPS} DPS per Loop, max ${RUN_ARC_CONDUIT_MAX_LOOPS}).`,
     tileId: 'lantern',
     rarity: 'rare',
   },
@@ -446,7 +446,7 @@ export const RUN_SPECIAL_SPECS: Record<
     id: 'thorn_orchard',
     cardKind: 'patch',
     name: 'Thorn Orchard',
-    shortDesc: `Gives 0 base berries. Fires thorns while lit and not raided (${RUN_THORN_ORCHARD_BASE_DAMAGE} + ${RUN_THORN_ORCHARD_PER_PATCH_DAMAGE} damage per lit safe Patch, up to ${RUN_THORN_ORCHARD_MAX_PATCHES}).`,
+    shortDesc: `0 base berries. Fires thorns (${RUN_THORN_ORCHARD_BASE_DAMAGE} + ${RUN_THORN_ORCHARD_PER_PATCH_DAMAGE} dmg per lit Patch, max ${RUN_THORN_ORCHARD_MAX_PATCHES}).`,
     tileId: 'berry_patch',
     rarity: 'rare',
   },
@@ -454,7 +454,7 @@ export const RUN_SPECIAL_SPECS: Record<
     id: 'corner_trap',
     cardKind: 'path',
     name: 'Corner Trap',
-    shortDesc: `Extends a path. Hits each raider once (${RUN_SWITCHBACK_BASE_DAMAGE} + ${RUN_SWITCHBACK_PER_CORNER_DAMAGE} per corner on this path, up to ${RUN_SWITCHBACK_MAX_CORNERS}) and stuns ${RUN_SWITCHBACK_STUN}s.`,
+    shortDesc: `Hits each raider once (${RUN_SWITCHBACK_BASE_DAMAGE} + ${RUN_SWITCHBACK_PER_CORNER_DAMAGE} per corner, max ${RUN_SWITCHBACK_MAX_CORNERS}) and stuns ${RUN_SWITCHBACK_STUN}s.`,
     tileId: 'path',
     rarity: 'rare',
   },
@@ -469,43 +469,43 @@ export const RUN_CARD_SPECS: Record<
   path: {
     kind: 'path',
     name: 'Path',
-    shortDesc: 'Extend a path for free. Cross a straight creek to build a Bridge.',
+    shortDesc: 'Cross a straight creek to build a Bridge.',
     tileId: 'path',
   },
   lantern: {
     kind: 'lantern',
     name: 'Lantern',
-    shortDesc: 'Permanent. Link to light new ground and close Light Loops.',
+    shortDesc: 'Lights new ground and closes Light Loops.',
     tileId: 'lantern',
   },
   acorn: {
     kind: 'acorn',
     name: 'Acorn Tower',
-    shortDesc: 'Permanent. Shoots lit ground raiders (24 dmg/shot, ~23 DPS).',
+    shortDesc: 'Shoots lit ground raiders (24 dmg).',
     tileId: 'acorn_tower',
   },
   hive: {
     kind: 'hive',
     name: 'Beehive',
-    shortDesc: 'Permanent. Hunts Crows first (24 dmg) and chips ground (6 dmg). Twice beside a Patch.',
+    shortDesc: 'Hunts Crows (24 dmg) and ground (6 dmg). Double shot beside a Patch.',
     tileId: 'beehive',
   },
   patch: {
     kind: 'patch',
     name: 'Berry Patch',
-    shortDesc: 'Permanent. Earns +1 berry/Dawn (+2 by creek, +1 in a Light Loop).',
+    shortDesc: 'Earns +1 berry at Dawn (+1 by creek, +1 in a Loop).',
     tileId: 'berry_patch',
   },
   tactic: {
     kind: 'tactic',
     name: 'Tactic',
-    shortDesc: 'One-night effect on an active path tile.',
+    shortDesc: 'One-night effect on a path tile.',
     tileId: 'path',
   },
   action: {
     kind: 'action',
     name: 'Action',
-    shortDesc: 'Reshape or cash in what you already built.',
+    shortDesc: 'Modify a tile you already built.',
     tileId: 'lantern',
   },
 };
@@ -660,7 +660,7 @@ export const RUN_TONIGHT_EFFECT_SPECS: Record<TonightEffectKind, TonightEffectSp
   acorn_volley: {
     kind: 'acorn_volley',
     name: 'Acorn Volley',
-    shortDesc: `First raider fires a piercing ${RUN_TEMP_VOLLEY_RANGE}-tile shot (${RUN_TEMP_VOLLEY_DAMAGE} dmg).`,
+    shortDesc: `First raider triggers a piercing shot (${RUN_TEMP_VOLLEY_DAMAGE} dmg).`,
     color: '#C78F42',
     tileId: 'acorn_tower',
     badge: '1×',
@@ -678,7 +678,7 @@ export const RUN_TONIGHT_EFFECT_SPECS: Record<TonightEffectKind, TonightEffectSp
   loose_swarm: {
     kind: 'loose_swarm',
     name: 'Loose Swarm',
-    shortDesc: `Place on any lit spot. Chases lit raiders anywhere in your light (${RUN_TEMP_SWARM_DAMAGE} dmg).`,
+    shortDesc: `Chases lit raiders anywhere in your light (${RUN_TEMP_SWARM_DAMAGE} dmg).`,
     color: '#D8B43C',
     tileId: 'beehive',
     badge: 'All night',
@@ -718,7 +718,7 @@ export const RUN_ACTION_SPECS: Record<ActionId, ActionSpec> = {
   harvest_patch: {
     id: 'harvest_patch',
     name: 'Early Harvest',
-    shortDesc: 'Collect a lit Patch’s berries now (+2 min). Skips Dawn berries & thorns tonight.',
+    shortDesc: 'Harvest a lit Patch now (min +2). Skips Dawn yield.',
     badge: 'Instant',
     targetTag: 'Patch',
     color: '#3F8B8A',
@@ -728,7 +728,7 @@ export const RUN_ACTION_SPECS: Record<ActionId, ActionSpec> = {
   shift_fire: {
     id: 'shift_fire',
     name: 'Shift & Charge',
-    shortDesc: `Move a Tower for free and boost its fire rate +${Math.round(RUN_SHIFT_FIRE_RATE_BONUS * 100)}% tonight.`,
+    shortDesc: `Move a Tower free and boost fire rate +${Math.round(RUN_SHIFT_FIRE_RATE_BONUS * 100)}% tonight.`,
     badge: 'Tonight',
     targetTag: 'Tower',
     color: '#4B7FA3',
@@ -738,7 +738,7 @@ export const RUN_ACTION_SPECS: Record<ActionId, ActionSpec> = {
   snuff_draw: {
     id: 'snuff_draw',
     name: 'Snuff & Draw',
-    shortDesc: 'Extinguish 1 lit Lantern to draw 2 cards and gain +1 play today.',
+    shortDesc: 'Put out a lit Lantern to draw 2 cards and gain +1 play.',
     badge: 'Instant',
     targetTag: 'Lantern',
     color: '#8E5A4C',
@@ -748,7 +748,7 @@ export const RUN_ACTION_SPECS: Record<ActionId, ActionSpec> = {
   echo_tactic: {
     id: 'echo_tactic',
     name: 'Echo Tactic',
-    shortDesc: 'Replay your last Tactic onto an active path tile.',
+    shortDesc: 'Replay your last Tactic on a path tile.',
     badge: 'Tonight',
     targetTag: 'Path',
     color: '#5D7D94',
@@ -763,6 +763,87 @@ export const RUN_ACTION_IDS: ActionId[] = [
   'snuff_draw',
   'echo_tactic',
 ];
+
+export type CardFamily = 'path' | 'building' | 'tactic' | 'action';
+
+export interface CardCategoryMeta {
+  family: CardFamily;
+  familyLabel: string;
+  duration: string;
+  placement: string;
+  isTemporary: boolean;
+}
+
+export function getCardFamily(kind: CardKind): CardFamily {
+  if (kind === 'path') return 'path';
+  if (kind === 'tactic') return 'tactic';
+  if (kind === 'action') return 'action';
+  return 'building';
+}
+
+export function getCardCategoryMeta(input: {
+  kind: CardKind;
+  tacticId?: TonightEffectKind;
+  actionId?: ActionId;
+}): CardCategoryMeta {
+  const family = getCardFamily(input.kind);
+  if (family === 'path') {
+    return {
+      family,
+      familyLabel: 'Path',
+      duration: 'Permanent',
+      placement: 'Path tip',
+      isTemporary: false,
+    };
+  }
+  if (family === 'tactic') {
+    const spec = input.tacticId ? RUN_TONIGHT_EFFECT_SPECS[input.tacticId] : null;
+    const duration = spec && spec.badge !== 'All night' ? `Tonight (${spec.badge})` : 'Tonight';
+    const placement = input.tacticId === 'loose_swarm' ? 'Path or lit' : 'On path';
+    return {
+      family,
+      familyLabel: 'Tactic',
+      duration,
+      placement,
+      isTemporary: true,
+    };
+  }
+  if (family === 'action') {
+    const spec = input.actionId ? RUN_ACTION_SPECS[input.actionId] : null;
+    const placement =
+      input.actionId === 'harvest_patch' ? 'On Patch'
+        : input.actionId === 'shift_fire' ? 'On Tower'
+          : input.actionId === 'snuff_draw' ? 'On Lantern'
+            : 'On path';
+    return {
+      family,
+      familyLabel: 'Action',
+      duration: spec?.badge ?? 'Instant',
+      placement,
+      isTemporary: true,
+    };
+  }
+  return {
+    family: 'building',
+    familyLabel: 'Building',
+    duration: 'Permanent',
+    placement: input.kind === 'lantern' ? 'Links to light' : 'Lit tile',
+    isTemporary: false,
+  };
+}
+
+export function getCardShortDesc(card: Card): string {
+  if (card.specialId && RUN_SPECIAL_SPECS[card.specialId]) {
+    return RUN_SPECIAL_SPECS[card.specialId].shortDesc;
+  }
+  if (card.tacticId && RUN_TONIGHT_EFFECT_SPECS[card.tacticId]) {
+    return RUN_TONIGHT_EFFECT_SPECS[card.tacticId].shortDesc;
+  }
+  if (card.actionId && RUN_ACTION_SPECS[card.actionId]) {
+    return RUN_ACTION_SPECS[card.actionId].shortDesc;
+  }
+  return RUN_CARD_SPECS[card.kind]?.shortDesc ?? card.shortDesc;
+}
 
 export function getCardBerryCost(card: Card): number {
   if (card.kind === 'path' || card.kind === 'tactic' || card.kind === 'action') return 0;
