@@ -1344,10 +1344,18 @@
   outline-offset: -2px;
 }
 
-.ui-stationery-icon-btn.hud-book-link {
+.hud-title-top-left {
   position: fixed;
   top: max(12px, env(safe-area-inset-top));
   left: max(16px, env(safe-area-inset-left));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  z-index: 25;
+}
+
+.ui-stationery-icon-btn.hud-book-link {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -1358,7 +1366,22 @@
   color: var(--ink-brown);
   width: auto;
   height: auto;
-  z-index: 25;
+}
+
+.hud-best-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(164, 108, 34, 0.58);
+  background: rgba(251, 240, 211, 0.9);
+  color: #5b3714;
+  font-family: var(--font-body);
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  box-shadow: 0 2px 6px rgba(56, 38, 22, 0.12);
+  pointer-events: auto;
 }
 
 .hud-title-perk strong::after {
@@ -2397,18 +2420,44 @@ dialog.hud-sheet.is-victory::backdrop {
 
 /* === Roguelite Hand, Dual-Use Mode & Opening Rule Selector === */
 
+.hud-map-links button.hud-map-daily {
+  border-style: solid;
+  border-color: rgba(180, 115, 31, 0.58);
+  background: rgba(248, 229, 186, 0.72);
+  color: #593511;
+}
+
+.hud-map-links button.hud-map-daily:hover {
+  border-color: #9e6318;
+  background: rgba(244, 214, 148, 0.92);
+}
+
+.hud-forecast-top-row {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
 .hud-rule-chip {
   display: inline-flex;
   align-items: center;
-  padding: 2px 8px;
+  gap: 4px;
+  padding: 2px 9px 2px 6px;
   border-radius: 999px;
   font-family: var(--font-display);
   font-size: 12px;
   font-weight: 700;
   color: var(--ink-brown);
-  background: color-mix(in srgb, var(--rule-accent, #c97b32) 22%, #fbf3e2);
+  background: color-mix(in srgb, var(--rule-accent, #c97b32) 18%, #fbf3e2);
   border: 1.5px solid var(--rule-accent, #c97b32);
-  cursor: help;
+  cursor: pointer;
+  transition: transform 0.1s ease, background-color 0.12s ease;
+}
+
+.hud-rule-chip:hover {
+  background: color-mix(in srgb, var(--rule-accent, #c97b32) 28%, #fbf3e2);
 }
 
 .hud-rule-grid {
@@ -2418,13 +2467,92 @@ dialog.hud-sheet.is-victory::backdrop {
   margin: 8px 0 6px;
 }
 
+.hud-boss-arc-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--arc-accent, #8e2b4e) 12%, #fbf3e2);
+  border: 1.5px solid color-mix(in srgb, var(--arc-accent, #8e2b4e) 48%, #c9b595);
+  margin: 0 auto 2px;
+}
+
+.hud-boss-arc-name {
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  font-weight: 800;
+  color: color-mix(in srgb, var(--arc-accent, #8e2b4e) 82%, #2e1d12);
+  margin-right: 2px;
+}
+
+.hud-arc-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.hud-arc-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1.5px solid color-mix(in srgb, var(--arc-accent, #8e2b4e) 65%, transparent);
+  background: color-mix(in srgb, var(--arc-accent, #8e2b4e) 14%, #fbf3e2);
+  color: color-mix(in srgb, var(--arc-accent, #8e2b4e) 84%, #2c1b12);
+  font-family: var(--font-body);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.hud-arc-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 40;
+  width: min(230px, 80vw);
+  padding: 9px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12.5px;
+  text-align: left;
+}
+
+.hud-arc-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hud-arc-menu-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  border-radius: 9px;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 800;
+  color: #fff8eb;
+  background: var(--arc-accent, #8e2b4e);
+  border: 1.5px solid rgba(52, 36, 27, 0.45);
+}
+
 .hud-rule-card {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   text-align: left;
-  gap: 6px;
-  padding: 12px 13px 14px;
+  gap: 7px;
+  padding: 11px 13px 13px;
   border: 2px solid color-mix(in srgb, var(--rule-accent, #804d23) 72%, #3a2618);
   border-radius: var(--radius-card);
   background-image: var(--paper-grain), linear-gradient(174deg, #fcf6e8, #f2e4c9);
@@ -2443,16 +2571,56 @@ dialog.hud-sheet.is-victory::backdrop {
   height: 5px;
   border-radius: 999px;
   background: var(--rule-accent, #804d23);
-  margin-bottom: 2px;
+  margin-bottom: 1px;
+}
+
+.hud-rule-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.hud-rule-icon-badge {
+  display: inline-grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--rule-accent, #c97b32) 15%, #fffaf0);
+  border: 1.5px solid color-mix(in srgb, var(--rule-accent, #c97b32) 55%, #8a6c4c);
+}
+
+.hud-rule-card-title {
+  display: block;
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.05;
+  text-align: left;
 }
 
 .hud-rule-tagline {
+  display: block;
   font-family: var(--font-body);
-  font-size: 11.5px;
-  font-weight: 700;
+  font-size: 10.5px;
+  font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: color-mix(in srgb, var(--rule-accent, #804d23) 82%, #2e1d12);
+}
+
+.hud-rule-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.hud-rule-popover-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .hud-day-dock--hand {
@@ -2643,42 +2811,135 @@ dialog.hud-sheet.is-victory::backdrop {
   }
 }
 
-/* === B+C: Distinct Buildings (paid) vs Tactics (free) === */
+/* === Unified Badge System: Cost Pills, Family/Duration/Target Micro-Badges === */
 
-.hud-card-cost-pill {
-  position: absolute;
-  top: -7px;
-  right: -5px;
+.hud-cost-pill {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  padding: 0 5px;
-  min-height: 16px;
+  padding: 1px 6px;
+  min-height: 17px;
   border-radius: 999px;
   font-family: var(--font-body);
   font-size: 10px;
   font-weight: 800;
   line-height: 1;
-  border: 1.5px solid #6b4c2e;
-  box-shadow: 0 1px 2px rgba(34, 20, 10, 0.25);
-  z-index: 2;
+  white-space: nowrap;
+  border: 1.5px solid transparent;
+  box-shadow: 0 1px 2px rgba(34, 20, 10, 0.2);
 }
 
-.hud-card-cost-pill.is-free {
-  background: #dcecd8;
-  border-color: #4f7f4c;
-  color: #264823;
+.hud-cost-pill.is-floating {
+  position: absolute;
+  top: -7px;
+  right: -6px;
+  z-index: 3;
 }
 
-.hud-card-cost-pill.is-paid {
-  background: #f6e0ae;
+.hud-cost-pill.is-path {
+  background: #f0e6d2;
+  border-color: #8c7a62;
+  color: #46392a;
+}
+
+.hud-cost-pill.is-building {
+  background: linear-gradient(170deg, #f9e4b4, #ecc77e);
   border-color: #8c5c1d;
   color: #45280a;
 }
 
+.hud-cost-pill.is-tactic {
+  background: #dcecd8;
+  border-color: #4f7f4c;
+  color: #244721;
+}
+
+.hud-cost-pill.is-action {
+  background: #d8eaee;
+  border-color: #3f6e82;
+  color: #1f4150;
+}
+
+.hud-meta-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+}
+
+.hud-micro-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-family: var(--font-body);
+  font-size: 9.5px;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  border: 1px solid rgba(74, 54, 38, 0.26);
+  background: rgba(255, 250, 238, 0.72);
+  color: #4c3b2e;
+}
+
+.hud-micro-pill.is-family.is-path {
+  background: rgba(186, 166, 134, 0.28);
+  border-color: rgba(114, 94, 68, 0.48);
+  color: #493b2a;
+}
+
+.hud-micro-pill.is-family.is-building {
+  background: rgba(235, 198, 128, 0.34);
+  border-color: rgba(154, 102, 34, 0.5);
+  color: #6b4114;
+}
+
+.hud-micro-pill.is-family.is-tactic {
+  background: rgba(144, 194, 136, 0.3);
+  border-color: rgba(71, 120, 68, 0.5);
+  color: #265023;
+}
+
+.hud-micro-pill.is-family.is-action {
+  background: rgba(132, 180, 196, 0.3);
+  border-color: rgba(58, 108, 128, 0.5);
+  color: #1f4857;
+}
+
+.hud-micro-pill.is-family.is-relic {
+  background: rgba(226, 188, 114, 0.36);
+  border-color: rgba(150, 102, 28, 0.56);
+  color: #5b3a0e;
+}
+
+.hud-micro-pill.is-rare {
+  background: rgba(244, 198, 86, 0.45);
+  border-color: rgba(176, 116, 18, 0.72);
+  color: #6c3e05;
+}
+
+.hud-micro-pill.is-rule {
+  background: color-mix(in srgb, var(--rule-accent, #c97b32) 15%, #fffaf0);
+  border-color: color-mix(in srgb, var(--rule-accent, #c97b32) 48%, #a69074);
+  color: color-mix(in srgb, var(--rule-accent, #804d23) 82%, #2e1d12);
+}
+
+/* Hand card & inspector family edge tinting */
+.ui-tile-card.hud-hand-card.is-path {
+  border-color: #8c7a62;
+  background-image: var(--paper-grain), linear-gradient(174deg, #faf4e7, #ece1cd);
+}
+
+.ui-tile-card.hud-hand-card.is-building {
+  border-color: #9e703a;
+  background-image: var(--paper-grain), linear-gradient(174deg, #fdf6e6, #f2e2c2);
+}
+
 .ui-tile-card.hud-hand-card.is-tactic {
   border-color: #4f7f4c;
-  background-image: var(--paper-grain), linear-gradient(174deg, #f3faf0, #e3eee0);
+  background-image: var(--paper-grain), linear-gradient(174deg, #f2faf0, #e1eee0);
 }
 
 .ui-tile-card.hud-hand-card.is-tactic.is-selected {
@@ -2686,38 +2947,76 @@ dialog.hud-sheet.is-victory::backdrop {
   box-shadow: 0 0 0 2.5px rgba(102, 163, 94, 0.55), var(--card-shadow-lift);
 }
 
-.ui-tile-card.hud-hand-card.is-unaffordable:not(.is-selected) {
-  opacity: 0.65;
+.ui-tile-card.hud-hand-card.is-action {
+  border-color: #3f6e82;
+  background-image: var(--paper-grain), linear-gradient(174deg, #eff6f8, #d9e7ec);
+}
+
+.ui-tile-card.hud-hand-card.is-action.is-selected {
+  border-color: #2b586b;
+  box-shadow: 0 0 0 2.5px rgba(74, 138, 164, 0.52), var(--card-shadow-lift);
+}
+
+.ui-tile-card.hud-hand-card.is-unaffordable:not(.is-selected),
+.ui-tile-card.hud-hand-card.is-unplayable:not(.is-selected) {
+  opacity: 0.62;
+}
+
+.ui-tile-card.hud-active-card.is-path {
+  border-color: #806c53;
+  background-image: var(--paper-grain), linear-gradient(174deg, #faf4e7, #ece1cd);
 }
 
 .ui-tile-card.hud-active-card.is-tactic {
   border-color: #4f7f4c;
-  background-image: var(--paper-grain), linear-gradient(174deg, #f3faf0, #e4eee0);
+  background-image: var(--paper-grain), linear-gradient(174deg, #f2faf0, #e2eee0);
 }
 
-.hud-card-kind-tag {
-  font-family: var(--font-body);
-  font-size: 10.5px;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-  color: #7c5222;
+.ui-tile-card.hud-active-card.is-action {
+  border-color: #3f6e82;
+  background-image: var(--paper-grain), linear-gradient(174deg, #eff6f8, #dae8ed);
 }
 
-.hud-card-kind-tag.is-tactic {
-  color: #2f612b;
+.hud-art-tactic { background: rgba(112, 164, 102, 0.16); }
+.hud-art-action { background: rgba(79, 134, 156, 0.16); }
+
+/* Dawn Draft card family tints */
+.ui-tile-card.hud-draft-card {
+  position: relative;
+  overflow: visible;
 }
 
-/* === Rule Popover & Armed Tonight Strip === */
+.ui-tile-card.hud-draft-card.is-tactic {
+  border-color: #4f7f4c;
+  background-image: var(--paper-grain), linear-gradient(175deg, #f2faf0, #e0eee0);
+}
+
+.ui-tile-card.hud-draft-card.is-action {
+  border-color: #3f6e82;
+  background-image: var(--paper-grain), linear-gradient(175deg, #eff6f8, #d8e7ec);
+}
+
+.ui-tile-card.hud-draft-card.is-building {
+  border-color: #9e703a;
+  background-image: var(--paper-grain), linear-gradient(175deg, #fdf6e6, #f0dfc0);
+}
+
+.ui-tile-card.hud-draft-card.is-relic {
+  border-color: #8c6b2e;
+  background-image: var(--paper-grain), linear-gradient(175deg, #fcf4df, #edd9ae);
+}
+
+.ui-tile-card.hud-draft-card .hud-draft-copy {
+  align-items: center;
+  gap: 4px;
+}
+
+/* === Rule Popover & Armed Tonight Colored Chips === */
 
 .hud-rule-wrap {
   position: relative;
   display: inline-flex;
   align-items: center;
-}
-
-.hud-rule-chip {
-  cursor: pointer;
 }
 
 .hud-rule-popover {
@@ -2729,7 +3028,7 @@ dialog.hud-sheet.is-victory::backdrop {
   padding: 10px 13px;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
   font-size: 12.5px;
   line-height: 1.35;
   text-align: left;
@@ -2742,12 +3041,63 @@ dialog.hud-sheet.is-victory::backdrop {
 
 .hud-armed-strip {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 5px;
-  padding: 3px 10px;
-  font-size: 12px;
+  padding: 3px 9px;
+  font-size: 11.5px;
   font-weight: 700;
   color: #3a2618;
-  border-color: #9e6b2e;
-  margin-right: 6px;
+  border-color: rgba(158, 107, 46, 0.55);
+  margin-right: 4px;
+}
+
+.hud-armed-label {
+  font-size: 10.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #6b523e;
+  margin-right: 1px;
+}
+
+.hud-armed-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.25;
+  color: #2f1f14;
+  background: color-mix(in srgb, var(--armed-color, #9e6b2e) 22%, #fffaf0);
+  border: 1.5px solid color-mix(in srgb, var(--armed-color, #9e6b2e) 76%, #4a3018);
+}
+
+.hud-armed-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--armed-color, #9e6b2e);
+  flex-shrink: 0;
+}
+
+/* Boss enemy emblem crown wrapper */
+.hud-enemy-boss-emblem {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 2px solid #8e2b4e;
+  box-shadow: 0 1px 4px rgba(34, 20, 10, 0.28);
+  flex-shrink: 0;
+}
+
+.hud-enemy-boss-crown {
+  position: absolute;
+  top: -5px;
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
 }

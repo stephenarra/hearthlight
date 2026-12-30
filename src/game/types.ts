@@ -85,7 +85,9 @@ export type LandmarkKind =
 export type SquadSpecies = 'badger' | 'hare' | 'otter' | 'squirrel';
 export type SquadUpgrade = 'armor' | 'attack';
 
-export type EnemyKind = 'weasel' | 'stoat' | 'crow' | 'stoat_boss' | 'briarback_boss';
+export type BossEnemyKind = 'stoat_boss' | 'briarback_boss' | 'crow_boss' | 'gale_boss' | 'brute_boss';
+
+export type EnemyKind = 'weasel' | 'stoat' | 'crow' | BossEnemyKind;
 
 export type BoonId =
   | 'sturdy_flame'
@@ -110,7 +112,12 @@ export type MapArchetype =
   | 'high_hill'
   | 'corner_refuge'
   | 'twin_bridges'
-  | 'open_clearing';
+  | 'open_clearing'
+  | 'twin_isles'
+  | 'stone_gorge'
+  | 'ancient_causeway'
+  | 'mire_pools'
+  | 'third_path';
 
 export type SynergyKind =
   | 'irrigated_berry'
@@ -175,6 +182,9 @@ export interface TileNode {
   wickSavedThisNight?: boolean; // Braided Wick boon guard per night
   isInLightLoop?: boolean; // enclosed or bordered by a closed lantern link loop
   growthStacks?: number; // permanent +10% dmg stacks from surviving adjacent Berry Patches
+  isCauseway?: boolean; // pre-built neutral stone road tile (Ancient Causeway map)
+  isOverchargedTonight?: boolean; // Shift & Fire boosted tower for tonight
+  exhaustedThisNight?: boolean; // Early Harvest rested patch for tonight
 }
 
 export interface LandmarkNode {
@@ -317,7 +327,8 @@ export interface WavePlan {
   flavorText: string;
   weather: NightWeather;
   nightTitle?: string;
-  bossKind?: 'stoat_boss' | 'briarback_boss';
+  bossKind?: BossEnemyKind;
+  bossCount?: number;
   crowTargets?: GridPos[];
   archetype?: WaveArchetype;
   forecastTag?: string;

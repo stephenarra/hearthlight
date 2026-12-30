@@ -158,7 +158,14 @@ describe('Sim rules & initialization', () => {
   it('supports all RUN_DEFAULT_SEEDS cleanly', () => {
     for (const entry of RUN_DEFAULT_SEEDS) {
       const sim = readySim(entry.seed, 'badger');
-      expect(sim.pathheads).toHaveLength(2);
+      if (entry.seed === 705) {
+        expect(sim.pathheads).toHaveLength(3);
+        expect(sim.pathheads.map((th) => th.activatesOnDay)).toEqual([1, 4, 7]);
+        expect(sim.pathheads[2].id).toBe('th_3');
+        expect(sim.pathheads[2].active).toBe(false);
+      } else {
+        expect(sim.pathheads).toHaveLength(2);
+      }
       expect(sim.handCards).toHaveLength(4);
       expect(sim.pathCard?.kind).toBe('path');
       expect(sim.activeCard?.kind).toBe('path');
@@ -964,7 +971,25 @@ describe('Sim keepers, synergies, and combat', () => {
   });
 
   it('matches boss forecast to shortest active path, supports trade/redraw/tower move, and drops income rewards on Day 8 draft', () => {
-    const sim = readySim(1, 'badger');
+    // Siege arc (seed 1): Twin Stoats split across both active paths.
+    const siegeSim = readySim(1, 'badger');
+    siegeSim.day = 5;
+    siegeSim.pathheads[0].active = true;
+    siegeSim.pathheads[0].activatesOnDay = 1;
+    siegeSim.pathheads[1].active = true;
+    siegeSim.pathheads[1].activatesOnDay = 4;
+    while (siegeSim.pathheads[0].tiles.length <= siegeSim.pathheads[1].tiles.length) {
+      siegeSim.pathheads[0].tiles.push({ ...siegeSim.pathheads[0].tiles[siegeSim.pathheads[0].tiles.length - 1] });
+    }
+    const siegePlan = (siegeSim as any).buildWavePlan(5);
+    const twinBossGroups = siegePlan.groups.filter((g: any) => g.enemyCounts.stoat_boss);
+    expect(siegeSim.bossArc).toBe('siege');
+    expect(twinBossGroups).toHaveLength(2);
+    expect(new Set(twinBossGroups.map((g: any) => g.pathIndex))).toEqual(new Set([0, 1]));
+
+    // Classic arc (seed 7): single Lantern Thief takes the shortest active path.
+    const sim = readySim(7, 'badger');
+    expect(sim.bossArc).toBe('classic');
     sim.day = 5;
     sim.pathheads[0].active = true;
     sim.pathheads[0].activatesOnDay = 1;
@@ -975,8 +1000,9 @@ describe('Sim keepers, synergies, and combat', () => {
       sim.pathheads[0].tiles.push({ ...sim.pathheads[0].tiles[sim.pathheads[0].tiles.length - 1] });
     }
     const plan = (sim as any).buildWavePlan(5);
-    const bossGroup = plan.groups.find((g: any) => g.enemyCounts.stoat_boss);
-    expect(bossGroup?.pathIndex).toBe(1);
+    const bossGroups = plan.groups.filter((g: any) => g.enemyCounts.stoat_boss);
+    expect(bossGroups).toHaveLength(1);
+    expect(bossGroups[0].pathIndex).toBe(1);
 
     // Trade once per day
     sim.berries = 20;

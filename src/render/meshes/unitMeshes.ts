@@ -1117,11 +1117,17 @@ export function buildEnemyVisual(shared: PainterlyUniforms, enemy: EnemyState): 
   const eyeColor =
     enemy.kind === 'crow'
       ? '#FFD166'
-      : enemy.kind === 'stoat_boss'
-        ? '#FF7E3D'
-        : enemy.kind === 'briarback_boss'
-          ? '#FFA94D'
-          : PALETTE.enemyEye;
+      : enemy.kind === 'crow_boss'
+        ? '#FFE285'
+        : enemy.kind === 'gale_boss'
+          ? '#9FF2F2'
+          : enemy.kind === 'brute_boss'
+            ? '#FFB454'
+            : enemy.kind === 'stoat_boss'
+              ? '#FF7E3D'
+              : enemy.kind === 'briarback_boss'
+                ? '#FFA94D'
+                : PALETTE.enemyEye;
   const eyeMat = createPainterlyMaterial(shared, {
     color: eyeColor,
     emissive: eyeColor,
@@ -1408,6 +1414,303 @@ export function buildEnemyVisual(shared: PainterlyUniforms, enemy: EnemyState): 
     group.add(unit);
     critterNodes.push(unit);
     group.add(buildGroundShadowDisc(0.72, 0.36));
+  } else if (enemy.kind === 'crow_boss') {
+    // Crow Matriarch: enlarged regal indigo-plum raven with gilded crown plumes.
+    const indigoMat = createPainterlyMaterial(shared, {
+      color: '#2B223C',
+      isEnemy: true,
+      inkBias: 0.10,
+    });
+    const plumMat = createPainterlyMaterial(shared, {
+      color: '#51396D',
+      emissive: '#704B96',
+      emissiveStrength: 0.24,
+      isEnemy: true,
+      inkBias: 0.09,
+    });
+    const goldMat = createPainterlyMaterial(shared, {
+      color: '#E0B758',
+      emissive: '#C99034',
+      emissiveStrength: 0.28,
+      alwaysLit: true,
+    });
+    const beakMat = createPainterlyMaterial(shared, { color: '#F0DCB2', alwaysLit: true });
+    flashMats.length = 0;
+    flashMats.push(indigoMat, plumMat, goldMat, beakMat);
+
+    const bodyGroup = new THREE.Group();
+    bodyGroup.position.y = 1.18;
+
+    const torso = makeMesh(wobbleGeo(new THREE.SphereGeometry(0.165, 11, 9), 0.006, 14, 1.7), indigoMat, 0.025, enemyInk);
+    torso.scale.set(0.92, 0.86, 1.42);
+    bodyGroup.add(torso);
+
+    const collar = makeMesh(wobbleGeo(new THREE.TorusGeometry(0.125, 0.028, 6, 12), 0.004, 16, 2.4), goldMat, 0.017, enemyInk);
+    collar.rotation.x = Math.PI * 0.5;
+    collar.position.set(0, 0.04, 0.095);
+    bodyGroup.add(collar);
+
+    const head = makeMesh(wobbleGeo(new THREE.SphereGeometry(0.118, 10, 8), 0.005, 15, 2.9), indigoMat, 0.023, enemyInk);
+    head.position.set(0, 0.088, 0.175);
+    bodyGroup.add(head);
+
+    // Gilded crest / crown feathers fanning across the brow
+    for (const [cx, cy, rz, h] of [
+      [0, 0.215, 0, 0.13],
+      [-0.068, 0.195, 0.34, 0.105],
+      [0.068, 0.195, -0.34, 0.105],
+    ] as Array<[number, number, number, number]>) {
+      const plume = makeMesh(new THREE.ConeGeometry(0.028, h, 5), goldMat, 0.016, enemyInk);
+      plume.position.set(cx, cy, 0.155);
+      plume.rotation.z = rz;
+      plume.rotation.x = -0.24;
+      bodyGroup.add(plume);
+    }
+
+    const beak = makeMesh(new THREE.ConeGeometry(0.042, 0.145, 5), beakMat, 0.018, enemyInk);
+    beak.rotation.x = Math.PI * 0.55;
+    beak.position.set(0, 0.068, 0.295);
+    bodyGroup.add(beak);
+
+    for (const s of [-1, 1]) {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.026, 6, 5), eyeMat);
+      eye.position.set(s * 0.056, 0.11, 0.252);
+      bodyGroup.add(eye);
+    }
+
+    const tailFan = makeMesh(new THREE.BoxGeometry(0.28, 0.024, 0.26), plumMat, 0.019, enemyInk);
+    tailFan.position.set(0, -0.01, -0.26);
+    tailFan.rotation.x = 0.22;
+    bodyGroup.add(tailFan);
+
+    const makeMatriarchWing = (sign: 1 | -1): THREE.ExtrudeGeometry => {
+      const shape = new THREE.Shape();
+      shape.moveTo(0, 0.09);
+      shape.quadraticCurveTo(sign * 0.22, 0.14, sign * 0.49, 0.05);
+      shape.lineTo(sign * 0.55, 0.012);
+      shape.lineTo(sign * 0.44, -0.036);
+      shape.lineTo(sign * 0.47, -0.088);
+      shape.lineTo(sign * 0.34, -0.112);
+      shape.lineTo(sign * 0.28, -0.155);
+      shape.quadraticCurveTo(sign * 0.13, -0.125, 0, -0.088);
+      shape.closePath();
+      const geo = new THREE.ExtrudeGeometry(shape, {
+        depth: 0.022,
+        bevelEnabled: true,
+        bevelThickness: 0.004,
+        bevelSize: 0.003,
+        bevelSegments: 1,
+      });
+      geo.rotateX(Math.PI * 0.5);
+      geo.translate(0, 0.011, 0);
+      return geo;
+    };
+
+    const leftWing = new THREE.Group();
+    leftWing.position.set(0.08, 0.04, 0.02);
+    leftWing.add(makeMesh(makeMatriarchWing(1), plumMat, 0.022, enemyInk));
+    const lTrim = makeMesh(new THREE.BoxGeometry(0.28, 0.016, 0.032), goldMat, 0.012, enemyInk);
+    lTrim.position.set(0.24, 0.018, 0.07);
+    lTrim.rotation.y = 0.08;
+    leftWing.add(lTrim);
+    bodyGroup.add(leftWing);
+
+    const rightWing = new THREE.Group();
+    rightWing.position.set(-0.08, 0.04, 0.02);
+    rightWing.add(makeMesh(makeMatriarchWing(-1), plumMat, 0.022, enemyInk));
+    const rTrim = makeMesh(new THREE.BoxGeometry(0.28, 0.016, 0.032), goldMat, 0.012, enemyInk);
+    rTrim.position.set(-0.24, 0.018, 0.07);
+    rTrim.rotation.y = -0.08;
+    rightWing.add(rTrim);
+    bodyGroup.add(rightWing);
+
+    group.add(bodyGroup);
+    group.userData.crowBody = bodyGroup;
+    critterNodes.push(leftWing, rightWing);
+    group.add(buildGroundShadowDisc(0.46, 0.28));
+  } else if (enemy.kind === 'gale_boss') {
+    // Gale Warden: sleek slate-teal sentinel with pale-cyan wingtips & swirling feather tail.
+    const slateMat = createPainterlyMaterial(shared, {
+      color: '#2A454E',
+      isEnemy: true,
+      inkBias: 0.10,
+    });
+    const tealMat = createPainterlyMaterial(shared, {
+      color: '#3F6C75',
+      emissive: '#4C8B94',
+      emissiveStrength: 0.22,
+      isEnemy: true,
+      inkBias: 0.09,
+    });
+    const cyanTipMat = createPainterlyMaterial(shared, {
+      color: '#9BE0E3',
+      emissive: '#6ED0D6',
+      emissiveStrength: 0.34,
+      alwaysLit: true,
+    });
+    flashMats.length = 0;
+    flashMats.push(slateMat, tealMat, cyanTipMat);
+
+    const bodyGroup = new THREE.Group();
+    bodyGroup.position.y = 1.12;
+
+    const torso = makeMesh(wobbleGeo(new THREE.CapsuleGeometry(0.115, 0.34, 6, 10), 0.005, 13, 2.2), slateMat, 0.024, enemyInk);
+    torso.rotation.x = Math.PI * 0.5;
+    bodyGroup.add(torso);
+
+    const head = makeMesh(wobbleGeo(new THREE.ConeGeometry(0.102, 0.24, 7), 0.004, 15, 3.1), slateMat, 0.022, enemyInk);
+    head.rotation.x = Math.PI * 0.48;
+    head.position.set(0, 0.052, 0.24);
+    bodyGroup.add(head);
+
+    const crest = makeMesh(new THREE.ConeGeometry(0.032, 0.16, 5), cyanTipMat, 0.014, enemyInk);
+    crest.rotation.x = -0.78;
+    crest.position.set(0, 0.13, 0.14);
+    bodyGroup.add(crest);
+
+    for (const s of [-1, 1]) {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.024, 6, 5), eyeMat);
+      eye.position.set(s * 0.048, 0.072, 0.245);
+      bodyGroup.add(eye);
+    }
+
+    // Sweeping tapered raptor wings with pale-cyan leading/tip feathers
+    const makeGaleWing = (sign: 1 | -1): THREE.ExtrudeGeometry => {
+      const shape = new THREE.Shape();
+      shape.moveTo(0, 0.08);
+      shape.quadraticCurveTo(sign * 0.24, 0.12, sign * 0.54, -0.02);
+      shape.lineTo(sign * 0.60, -0.075);
+      shape.quadraticCurveTo(sign * 0.34, -0.045, sign * 0.18, -0.11);
+      shape.lineTo(0, -0.065);
+      shape.closePath();
+      const geo = new THREE.ExtrudeGeometry(shape, {
+        depth: 0.018,
+        bevelEnabled: true,
+        bevelThickness: 0.003,
+        bevelSize: 0.002,
+        bevelSegments: 1,
+      });
+      geo.rotateX(Math.PI * 0.5);
+      geo.translate(0, 0.009, 0);
+      return geo;
+    };
+
+    const leftWing = new THREE.Group();
+    leftWing.position.set(0.07, 0.03, 0.03);
+    leftWing.add(makeMesh(makeGaleWing(1), tealMat, 0.021, enemyInk));
+    const lTip = makeMesh(new THREE.ConeGeometry(0.048, 0.22, 4), cyanTipMat, 0.014, enemyInk);
+    lTip.rotation.z = -Math.PI * 0.52;
+    lTip.rotation.y = -0.35;
+    lTip.position.set(0.49, 0.01, -0.045);
+    leftWing.add(lTip);
+    bodyGroup.add(leftWing);
+
+    const rightWing = new THREE.Group();
+    rightWing.position.set(-0.07, 0.03, 0.03);
+    rightWing.add(makeMesh(makeGaleWing(-1), tealMat, 0.021, enemyInk));
+    const rTip = makeMesh(new THREE.ConeGeometry(0.048, 0.22, 4), cyanTipMat, 0.014, enemyInk);
+    rTip.rotation.z = Math.PI * 0.52;
+    rTip.rotation.y = 0.35;
+    rTip.position.set(-0.49, 0.01, -0.045);
+    rightWing.add(rTip);
+    bodyGroup.add(rightWing);
+
+    // Three swirling trailing ribbon tail feathers
+    const tailGroup = new THREE.Group();
+    for (let i = -1; i <= 1; i++) {
+      const curve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(i * 0.045, 0, -0.18),
+        new THREE.Vector3(i * 0.11, -0.03 + Math.abs(i) * 0.02, -0.36),
+        new THREE.Vector3(i * 0.04, 0.02, -0.56),
+      ]);
+      const ribbon = makeMesh(new THREE.TubeGeometry(curve, 8, 0.022, 5, false), i === 0 ? cyanTipMat : tealMat, 0.014, enemyInk);
+      tailGroup.add(ribbon);
+    }
+    bodyGroup.add(tailGroup);
+
+    group.add(bodyGroup);
+    group.userData.crowBody = bodyGroup;
+    group.userData.tailGroup = tailGroup;
+    critterNodes.push(leftWing, rightWing);
+    group.add(buildGroundShadowDisc(0.42, 0.26));
+  } else if (enemy.kind === 'brute_boss') {
+    // Rootbound Brute: hulking moss-and-bark giant with massive upward shoulder roots/antlers.
+    const barkMat = createPainterlyMaterial(shared, {
+      color: '#392920',
+      isEnemy: true,
+      inkBias: 0.11,
+    });
+    const mossMat = createPainterlyMaterial(shared, {
+      color: '#5B7849',
+      isEnemy: true,
+      inkBias: 0.09,
+    });
+    const rootMat = createPainterlyMaterial(shared, {
+      color: '#4E3727',
+      isEnemy: true,
+      inkBias: 0.10,
+    });
+    flashMats.length = 0;
+    flashMats.push(barkMat, mossMat, rootMat);
+
+    const unit = new THREE.Group();
+    const torso = makeMesh(wobbleGeo(new THREE.SphereGeometry(0.32, 12, 10), 0.018, 9, 1.5), barkMat, 0.028, enemyInk);
+    torso.scale.set(1.22, 1.18, 0.96);
+    torso.position.set(0, 0.56, 0);
+    unit.add(torso);
+
+    // Mossy shoulder mantles & hunched back ridge
+    for (const s of [-1, 1]) {
+      const pauldron = makeMesh(wobbleGeo(new THREE.SphereGeometry(0.18, 9, 7), 0.014, 11, 2.4 + s), mossMat, 0.024, enemyInk);
+      pauldron.scale.set(1.12, 0.72, 1.04);
+      pauldron.position.set(s * 0.30, 0.80, -0.02);
+      unit.add(pauldron);
+
+      // Massive sweeping upward shoulder root / antler
+      const mainRoot = makeMesh(wobbleGeo(new THREE.CylinderGeometry(0.032, 0.068, 0.62, 6), 0.008, 12, 4.1 + s), rootMat, 0.021, enemyInk);
+      mainRoot.position.set(s * 0.36, 1.12, -0.06);
+      mainRoot.rotation.z = -s * 0.32;
+      mainRoot.rotation.x = -0.14;
+      unit.add(mainRoot);
+
+      const prong = makeMesh(new THREE.ConeGeometry(0.036, 0.28, 5), mossMat, 0.016, enemyInk);
+      prong.position.set(s * 0.48, 1.24, 0.02);
+      prong.rotation.z = -s * 0.68;
+      unit.add(prong);
+
+      // Heavy pillar-like lumbering arms
+      const arm = makeMesh(wobbleGeo(new THREE.CapsuleGeometry(0.095, 0.38, 6, 8), 0.011, 11, 5.2 + s), barkMat, 0.023, enemyInk);
+      arm.position.set(s * 0.39, 0.42, 0.10);
+      arm.rotation.z = s * 0.12;
+      arm.rotation.x = -0.22;
+      unit.add(arm);
+
+      // Thick root legs
+      const leg = makeMesh(wobbleGeo(new THREE.CylinderGeometry(0.11, 0.14, 0.34, 7), 0.009, 11, 6.2 + s), barkMat, 0.022, enemyInk);
+      leg.position.set(s * 0.17, 0.16, -0.02);
+      unit.add(leg);
+    }
+
+    // Sunken bark head with mossy brow & glowing amber eyes
+    const head = makeMesh(wobbleGeo(new THREE.SphereGeometry(0.175, 10, 8), 0.01, 12, 7.1), barkMat, 0.024, enemyInk);
+    head.scale.set(1.06, 0.94, 0.98);
+    head.position.set(0, 0.80, 0.20);
+    unit.add(head);
+
+    const brow = makeMesh(wobbleGeo(new THREE.BoxGeometry(0.28, 0.068, 0.12), 0.008, 14, 7.8), mossMat, 0.018, enemyInk);
+    brow.position.set(0, 0.87, 0.30);
+    unit.add(brow);
+
+    for (const s of [-1, 1]) {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.034, 6, 5), eyeMat);
+      eye.position.set(s * 0.068, 0.80, 0.345);
+      unit.add(eye);
+    }
+
+    unit.scale.setScalar(1.24);
+    group.add(unit);
+    critterNodes.push(unit);
+    group.add(buildGroundShadowDisc(0.76, 0.38));
   } else {
     // 'crow' — sweeping raven with articulated left/right feathered wings
     const beakMat = createPainterlyMaterial(shared, { color: '#E2B44E', alwaysLit: true });
@@ -1486,13 +1789,19 @@ export function buildEnemyVisual(shared: PainterlyUniforms, enemy: EnemyState): 
   const hpBarY =
     enemy.kind === 'briarback_boss'
       ? 2.25
-      : enemy.kind === 'stoat_boss'
-        ? 1.25
-        : enemy.kind === 'stoat'
-          ? 0.78
-          : enemy.kind === 'crow'
-            ? 1.38
-            : 0.58;
+      : enemy.kind === 'brute_boss'
+        ? 2.08
+        : enemy.kind === 'crow_boss'
+          ? 1.72
+          : enemy.kind === 'gale_boss'
+            ? 1.66
+            : enemy.kind === 'stoat_boss'
+              ? 1.25
+              : enemy.kind === 'stoat'
+                ? 0.78
+                : enemy.kind === 'crow'
+                  ? 1.38
+                  : 0.58;
   const hpBar = makeHpBar(hpBarY, false);
   group.add(hpBar.sprite);
   group.userData.hpBar = hpBar;
@@ -1503,19 +1812,27 @@ export function buildEnemyVisual(shared: PainterlyUniforms, enemy: EnemyState): 
   const hitR =
     enemy.kind === 'briarback_boss'
       ? 0.72
-      : enemy.kind === 'stoat_boss'
-        ? 0.58
-        : enemy.kind === 'stoat'
-          ? 0.42
-          : 0.34;
+      : enemy.kind === 'brute_boss'
+        ? 0.68
+        : enemy.kind === 'stoat_boss'
+          ? 0.58
+          : enemy.kind === 'crow_boss' || enemy.kind === 'gale_boss'
+            ? 0.54
+            : enemy.kind === 'stoat'
+              ? 0.42
+              : 0.34;
   const hitH =
     enemy.kind === 'briarback_boss'
       ? 2.1
-      : enemy.kind === 'stoat_boss'
-        ? 1.25
-        : enemy.kind === 'crow'
-          ? 1.35
-          : 0.65;
+      : enemy.kind === 'brute_boss'
+        ? 1.98
+        : enemy.kind === 'crow_boss' || enemy.kind === 'gale_boss'
+          ? 1.62
+          : enemy.kind === 'stoat_boss'
+            ? 1.25
+            : enemy.kind === 'crow'
+              ? 1.35
+              : 0.65;
   const hitBox = makeHitBox(hitR, hitH, {
     enemyId: enemy.id,
   });
@@ -1526,28 +1843,34 @@ export function buildEnemyVisual(shared: PainterlyUniforms, enemy: EnemyState): 
   group.add(glbHolder);
   group.userData.glbHolder = glbHolder;
 
-  const fallbackNodes: THREE.Object3D[] =
-    enemy.kind === 'crow' && group.userData.crowBody
-      ? [group.userData.crowBody as THREE.Object3D]
-      : critterNodes;
-  const enemyScale =
-    enemy.kind === 'stoat_boss'
-      ? 1.32
-      : enemy.kind === 'briarback_boss'
-        ? 1.22
-        : enemy.kind === 'crow'
+  const hasGlb =
+    enemy.kind !== 'crow_boss' &&
+    enemy.kind !== 'gale_boss' &&
+    enemy.kind !== 'brute_boss';
+  if (hasGlb) {
+    const fallbackNodes: THREE.Object3D[] =
+      enemy.kind === 'crow' && group.userData.crowBody
+        ? [group.userData.crowBody as THREE.Object3D]
+        : critterNodes;
+    const enemyScale =
+      enemy.kind === 'stoat_boss'
+        ? 1.32
+        : enemy.kind === 'briarback_boss'
           ? 1.22
-          : 1.0;
-  attachEnemyUnitGlb(
-    enemy.kind,
-    glbHolder,
-    fallbackNodes,
-    shared,
-    flashMats,
-    eyeMats,
-    enemyScale,
-    group.userData.phase as number
-  );
+          : enemy.kind === 'crow'
+            ? 1.22
+            : 1.0;
+    attachEnemyUnitGlb(
+      enemy.kind,
+      glbHolder,
+      fallbackNodes,
+      shared,
+      flashMats,
+      eyeMats,
+      enemyScale,
+      group.userData.phase as number
+    );
+  }
 
   return {
     group,
@@ -1829,8 +2152,15 @@ export function updateEnemyVisual(
     const m = flashMats[i];
     m.uniforms.uFlash.value = flash;
     if (!chillTargets && i === 0 && tintDirty) {
+      if (!m.userData.baseColorCopy) {
+        m.userData.baseColorCopy = m.uniforms.uBaseColor.value.clone();
+      }
       m.uniforms.uBaseColor.value.copy(
-        isCloaked ? CLOAKED_ENEMY_COLOR : isSlowed ? CHILLED_ENEMY_COLOR : NORMAL_ENEMY_COLOR
+        isCloaked
+          ? CLOAKED_ENEMY_COLOR
+          : isSlowed
+            ? CHILLED_ENEMY_COLOR
+            : (m.userData.baseColorCopy as THREE.Color) ?? NORMAL_ENEMY_COLOR
       );
     }
   }
@@ -1901,16 +2231,35 @@ export function updateEnemyVisual(
   const dizzyZ = isStunned ? Math.sin(time * 11.0 + phase) * 0.24 : 0;
   const dizzyX = isStunned ? Math.cos(time * 9.0 + phase) * 0.14 : 0;
 
-  if (enemy.kind === 'crow') {
+  if (enemy.kind === 'crow' || enemy.kind === 'crow_boss' || enemy.kind === 'gale_boss') {
     const crowBody = group.userData.crowBody as THREE.Group | undefined;
+    const baseY = enemy.kind === 'crow_boss' ? 1.18 : enemy.kind === 'gale_boss' ? 1.12 : 1.05;
+    const bobRate = enemy.kind === 'crow_boss' ? 3.8 : enemy.kind === 'gale_boss' ? 4.4 : 4.8;
+    const bank = enemy.kind === 'gale_boss' && !isStunned ? Math.sin(time * 3.1 + phase) * 0.14 : 0;
     if (crowBody) {
-      crowBody.position.y = 1.05 + Math.sin(time * 4.8 + phase) * 0.09 - atk * 0.18;
-      crowBody.rotation.set(0.12 + atk * 0.35 + dizzyX, 0, dizzyZ);
+      crowBody.position.y = baseY + Math.sin(time * bobRate + phase) * 0.09 - atk * 0.18;
+      crowBody.rotation.set(0.12 + atk * 0.35 + dizzyX, 0, bank + dizzyZ);
+    }
+    const tailGroup = group.userData.tailGroup as THREE.Group | undefined;
+    if (tailGroup) {
+      tailGroup.rotation.y = Math.sin(time * 5.2 + phase) * 0.14;
+      tailGroup.rotation.x = Math.cos(time * 3.9 + phase) * 0.08;
     }
     if (critterNodes.length >= 2) {
-      const flap = isStunned ? Math.sin(time * 4.5 + phase) * 0.2 : Math.sin(time * 13.5 + phase) * 0.62;
+      const flapSpeed = enemy.kind === 'crow_boss' ? 9.2 : enemy.kind === 'gale_boss' ? 11.4 : 13.5;
+      const flapAmp = enemy.kind === 'crow_boss' ? 0.68 : enemy.kind === 'gale_boss' ? 0.44 : 0.62;
+      const flap = isStunned ? Math.sin(time * 4.5 + phase) * 0.2 : Math.sin(time * flapSpeed + phase) * flapAmp;
       critterNodes[0].rotation.z = flap;
       critterNodes[1].rotation.z = -flap;
+    }
+  } else if (enemy.kind === 'brute_boss') {
+    const unit = critterNodes[0];
+    if (unit) {
+      const rate = isStunned ? 0 : isSlowed ? 1.8 : 2.6;
+      const stomp = isStunned ? 0 : Math.abs(Math.sin(time * rate + phase)) * 0.048;
+      const sway = isStunned ? 0 : Math.sin(time * rate + phase) * 0.085;
+      unit.position.set(0, stomp, atk * 0.24);
+      unit.rotation.set(atk * 0.22 + dizzyX * 0.5, 0, sway + dizzyZ * 0.5);
     }
   } else if (enemy.kind === 'stoat' || enemy.kind === 'stoat_boss') {
     const unit = critterNodes[0];

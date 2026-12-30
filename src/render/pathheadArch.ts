@@ -8,6 +8,7 @@ import {
 export interface PathheadArchOptions {
   active: boolean;
   accentHex?: string;
+  activatesOnDay?: number;
 }
 
 /**
@@ -17,16 +18,17 @@ export interface PathheadArchOptions {
  */
 export function buildPathheadArch(
   shared: PainterlyUniforms,
-  { active, accentHex = '#B24232' }: PathheadArchOptions,
+  { active, accentHex = '#B24232', activatesOnDay }: PathheadArchOptions,
 ): THREE.Group {
+  const isLateDormant = !active && (activatesOnDay ?? 4) >= 7;
   const group = new THREE.Group();
-  group.name = active ? 'pathhead_arch_active' : 'pathhead_arch_dormant';
+  group.name = active ? 'pathhead_arch_active' : isLateDormant ? 'pathhead_arch_dormant_late' : 'pathhead_arch_dormant';
 
   const woodMat = createPainterlyMaterial(shared, {
-    color: active ? 0x6b472d : 0x76685d,
-    unlitTint: active ? 0xa38b74 : 0xb5aa9e,
+    color: active ? 0x6b472d : isLateDormant ? 0x625f58 : 0x76685d,
+    unlitTint: active ? 0xa38b74 : isLateDormant ? 0xa2a09a : 0xb5aa9e,
     roughness: 0.9,
-    inkBias: active ? 0.11 : 0.07,
+    inkBias: active ? 0.11 : isLateDormant ? 0.11 : 0.07,
   });
   const stoneMat = createPainterlyMaterial(shared, {
     color: 0x878177,
@@ -97,12 +99,12 @@ export function buildPathheadArch(
         roughness: 0.25,
       })
     : createPainterlyMaterial(shared, {
-        color: 0x5c534c,
-        unlitTint: 0x8d857d,
+        color: isLateDormant ? 0x4f565d : 0x5c534c,
+        unlitTint: isLateDormant ? 0x82898f : 0x8d857d,
         roughness: 0.85,
-        inkBias: 0.12,
+        inkBias: isLateDormant ? 0.14 : 0.12,
       });
-  add(new THREE.CylinderGeometry(0.036, 0.030, 0.075, 6), bulbMat, 0.21, 0.56, 0, 0.010, false);
+  add(new THREE.CylinderGeometry(0.036, 0.030, 0.075, 6), bulbMat, 0.21, 0.56, 0, isLateDormant ? 0.012 : 0.010, false);
 
   if (active) {
     // Open entry: cloth warning pennant fluttering slightly on the left post.
@@ -125,15 +127,19 @@ export function buildPathheadArch(
   } else {
     // Dormant entry: crossed wooden bars closing the gap until its opening day.
     const barMat = createPainterlyMaterial(shared, {
-      color: 0x827164,
-      unlitTint: 0xbab0a4,
+      color: isLateDormant ? 0x67645e : 0x827164,
+      unlitTint: isLateDormant ? 0xa3a098 : 0xbab0a4,
       roughness: 0.92,
-      inkBias: 0.07,
+      inkBias: isLateDormant ? 0.11 : 0.07,
     });
-    const b1 = add(new THREE.BoxGeometry(0.74, 0.055, 0.04), barMat, 0, 0.38, 0.024, 0.008);
+    const b1 = add(new THREE.BoxGeometry(0.74, 0.055, 0.04), barMat, 0, 0.38, 0.024, isLateDormant ? 0.010 : 0.008);
     b1.rotation.z = 0.38;
-    const b2 = add(new THREE.BoxGeometry(0.74, 0.055, 0.04), barMat, 0, 0.38, -0.024, 0.008);
+    const b2 = add(new THREE.BoxGeometry(0.74, 0.055, 0.04), barMat, 0, 0.38, -0.024, isLateDormant ? 0.010 : 0.008);
     b2.rotation.z = -0.38;
+    if (isLateDormant) {
+      // Extra slate-ochre cross brace for Day 7+ long-sealed gates.
+      add(new THREE.BoxGeometry(0.72, 0.042, 0.036), barMat, 0, 0.22, 0.0, 0.009);
+    }
   }
 
   return group;

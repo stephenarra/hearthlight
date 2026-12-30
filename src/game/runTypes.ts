@@ -10,7 +10,18 @@ export type CardKind =
   | 'acorn'
   | 'hive'
   | 'patch'
-  | 'tactic';
+  | 'tactic'
+  | 'action';
+
+export type ActionId =
+  | 'harvest_patch'
+  | 'shift_fire'
+  | 'snuff_draw'
+  | 'echo_tactic'
+  | 'patch_to_hive'
+  | 'reclaim_building';
+
+export type BossArcId = 'classic' | 'sky' | 'siege';
 
 export type SpecialId =
   | 'prism_post'
@@ -47,7 +58,13 @@ export type NightModifierId =
   | 'lantern_hunters'
   | 'new_moon';
 
-export type RunRuleId = 'empty_path' | 'crossfire' | 'last_light';
+export type RunRuleId =
+  | 'empty_path'
+  | 'crossfire'
+  | 'last_light'
+  | 'burning_road'
+  | 'thorn_garden'
+  | 'great_swarm';
 
 export type CardPlayMode = 'build' | 'tonight';
 
@@ -74,10 +91,11 @@ export interface Card {
   kind: CardKind;
   specialId?: SpecialId;
   tacticId?: TonightEffectKind;
+  actionId?: ActionId;
   rarity?: Rarity;
   name: string;
   shortDesc: string;
-  /** Berry cost to play this card (0 for Path & Tactic cards, RUN_BUILD_COST for permanent Buildings). */
+  /** Berry cost to play this card (0 for Path, Tactic & free Action cards, RUN_BUILD_COST for permanent Buildings). */
   cost?: number;
   /** Underlying 3D diorama tile mesh used when placing this card. */
   tileId: Extract<TileKind, 'path' | 'lantern' | 'acorn_tower' | 'beehive' | 'berry_patch'>;
@@ -86,6 +104,7 @@ export interface Card {
 export type DraftOption =
   | { kind: 'card'; specialId: SpecialId; rarity: Rarity; copies: number; name: string; shortDesc: string; cardKind: CardKind }
   | { kind: 'tactic'; tacticId: TonightEffectKind; rarity: Rarity; copies: number; name: string; shortDesc: string }
+  | { kind: 'action'; actionId: ActionId; rarity: Rarity; copies: number; name: string; shortDesc: string }
   | { kind: 'relic'; relicId: RelicId; rarity: Rarity; name: string; shortDesc: string };
 
 export interface PathheadState {
@@ -200,6 +219,14 @@ export interface Snapshot {
   runRule: RunRuleId | null;
   /** Opening rule choices awaiting selection before Day 1 begins. */
   runRuleChoices: RunRuleId[];
+  /** Rotating Day 5 / Day 9 boss arc rolled for this run. */
+  bossArc: BossArcId;
+  /** True after continuing past Night 9 Victory into Endless Nights. */
+  isEndless: boolean;
+  /** First-click source tile while aiming a 2-step Action card (e.g., Shift & Fire). */
+  pendingActionFrom: GridPos | null;
+  /** Most recent Tactic played this run (used by Echo Tactic). */
+  lastTacticId: TonightEffectKind | null;
   /** One-night path/board effects queued for tonight. */
   tonightEffects: TonightEffect[];
   /** Armed lantern traps (used by Last Light rule). */

@@ -274,6 +274,163 @@ export const ENEMY_GLYPHS: Record<EnemyKind, EnemyGlyphSpec> = {
       },
     ],
   },
+
+  // Crow Matriarch (boss): regal indigo-plum raven silhouette with gilded feathered crest.
+  crow_boss: {
+    viewBox: '0 0 64 64',
+    layers: [
+      // Wide dramatic spread wings in deep indigo-plum
+      {
+        d: 'M32 22 C24 19 15 10 2 6 C7 19 11 28 19 35 C10 37 6 41 4 46 C14 43 22 40 27 42 L22 57 C27 54 30 53 32 60 C34 53 37 54 42 57 L37 42 C42 40 50 43 60 46 C58 41 54 37 45 35 C53 28 57 19 62 6 C49 10 40 19 32 22 Z',
+        fill: '#2C213D',
+      },
+      // Plum inner wing feather wash
+      {
+        d: 'M10 13 C18 17 24 23 27 30 C19 27 13 21 10 13 Z',
+        fill: '#563D73',
+      },
+      {
+        d: 'M54 13 C46 17 40 23 37 30 C45 27 51 21 54 13 Z',
+        fill: '#563D73',
+      },
+      // Rounded regal head
+      {
+        d: 'M24.5 25 C24.5 19.5 27.8 16 32 16 C36.2 16 39.5 19.5 39.5 25 C39.5 28.5 36.2 31 32 31 C27.8 31 24.5 28.5 24.5 25 Z',
+        fill: '#2C213D',
+      },
+      // Gilded crown / crest plumes
+      {
+        d: 'M22 19 L25 9 L29 16 L32 5 L35 16 L39 9 L42 19 C38 17 26 17 22 19 Z',
+        fill: '#E5BD62',
+        stroke: '#3A281A',
+        strokeWidth: 1.1,
+      },
+      // Pale ivory beak
+      {
+        d: 'M27.8 20.5 L32 12 L36.2 20.5 Z',
+        fill: '#F1DFB6',
+      },
+      // Warm glowing amber eye dot
+      {
+        d: 'M32 22 C33.8 22 35.1 23.3 35.1 25 C35.1 26.7 33.8 28 32 28 C30.2 28 28.9 26.7 28.9 25 C28.9 23.3 30.2 22 32 22 Z',
+        fill: '#FFE285',
+      },
+      // Gilded wing-edge collar band
+      {
+        d: 'M17 29 C23 32 27 34 32 34 C37 34 41 32 47 29 C42 36 37 38 32 38 C27 38 22 36 17 29 Z',
+        fill: '#CFA24E',
+      },
+    ],
+  },
+
+  // Gale Warden (boss): sleek slate-teal winged sentinel with sweeping pale-cyan wingtips & tail.
+  gale_boss: {
+    viewBox: '0 0 64 64',
+    layers: [
+      // Trailing swirling ribbon tail feathers
+      {
+        d: 'M28 34 C25 43 19 48 16 58 C23 54 28 48 31 40 C33 49 39 54 46 58 C43 49 39 43 36 34 Z',
+        fill: '#2C4B54',
+      },
+      // Sleek swept-back slate-teal wings
+      {
+        d: 'M32 20 C24 14 14 9 3 15 C11 20 17 26 22 34 L32 30 L42 34 C47 26 53 20 61 15 C50 9 40 14 32 20 Z',
+        fill: '#2E515C',
+      },
+      // Sweeping pale-cyan wingtips
+      {
+        d: 'M3 15 C10 12 17 13 24 17 C16 17 10 19 5 22 Z',
+        fill: '#9AD8DC',
+      },
+      {
+        d: 'M61 15 C54 12 47 13 40 17 C48 17 54 19 59 22 Z',
+        fill: '#9AD8DC',
+      },
+      // Streamlined torso & hooded crest head
+      {
+        d: 'M26 22 C26 14 29 9 32 6 C35 9 38 14 38 22 C38 30 35.5 36 32 42 C28.5 36 26 30 26 22 Z',
+        fill: '#254049',
+      },
+      // Pale-cyan wind crest & chest chevron
+      {
+        d: 'M27.5 29 L32 36 L36.5 29 L32 32 Z',
+        fill: '#8ED0D6',
+      },
+      {
+        d: 'M29.4 17 L32 10.5 L34.6 17 Z',
+        fill: '#DFF4F4',
+      },
+      // Glowing cyan eyes
+      {
+        d: 'M27.5 20.5 L31 22 L28.2 23.8 Z',
+        fill: '#A6F2F2',
+      },
+      {
+        d: 'M36.5 20.5 L33 22 L35.8 23.8 Z',
+        fill: '#A6F2F2',
+      },
+    ],
+  },
+
+  // Rootbound Brute (boss): hulking moss-and-bark giant with massive upward shoulder roots.
+  brute_boss: {
+    viewBox: '0 0 64 64',
+    layers: [
+      // Massive asymmetric sweeping shoulder roots / antlers
+      {
+        d: 'M19 28 C12 24 8 15 6 5 L12 11 L13 4 L17 15 L23 19 L25 28 Z',
+        fill: '#4C3627',
+        stroke: '#261A12',
+        strokeWidth: 1.1,
+      },
+      {
+        d: 'M45 28 C52 24 56 15 58 5 L52 11 L51 4 L47 15 L41 19 L39 28 Z',
+        fill: '#4C3627',
+        stroke: '#261A12',
+        strokeWidth: 1.1,
+      },
+      // Hulking broad-shouldered bark torso
+      {
+        d: 'M10 58 C10 42 12 31 19 26 C24 22 40 22 45 26 C52 31 54 42 54 58 Z',
+        fill: '#3B2B21',
+      },
+      // Mossy shoulder mantles
+      {
+        d: 'M12 36 C12 27 19 23 26 25 C25 31 21 35 12 36 Z',
+        fill: '#5E7C4B',
+      },
+      {
+        d: 'M52 36 C52 27 45 23 38 25 C39 31 43 35 52 36 Z',
+        fill: '#5E7C4B',
+      },
+      // Sunken bark crown head
+      {
+        d: 'M22 39 C21 29 25 23 32 23 C39 23 43 29 42 39 C40 44 24 44 22 39 Z',
+        fill: '#2E2119',
+      },
+      // Heavy mossy brow ridge
+      {
+        d: 'M22 29 C27 26 37 26 42 29 L40 33 C34 31 30 31 24 33 Z',
+        fill: '#6E8F56',
+      },
+      // Glowing warm amber eyes under brow
+      {
+        d: 'M25.5 34.5 L30.2 35.8 L26.4 38 Z',
+        fill: '#FFB652',
+      },
+      {
+        d: 'M38.5 34.5 L33.8 35.8 L37.6 38 Z',
+        fill: '#FFB652',
+      },
+      // Vertical bark rib crevices
+      {
+        d: 'M23 47 L26 57 M32 45 L32 57 M41 47 L38 57',
+        fill: 'none',
+        stroke: '#241912',
+        strokeWidth: 2,
+      },
+    ],
+  },
 };
 
 let grainPatternCanvas: HTMLCanvasElement | null = null;

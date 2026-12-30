@@ -1,13 +1,13 @@
 import './GameMode.css';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AudioEngine } from './game/audio';
-import { getDailySeed } from './game/constants';
-import { leaveDawn, newCheckpoint, playAction, replayCheckpoint, undoIndex, type PlanAction } from './game/journal';
+import { getDailyLabel, getDailySeed } from './game/constants';
+import { leaveDawn, newCheckpoint, playAction, replayCheckpoint, undoIndex, type Checkpoint, type PlanAction } from './game/journal';
 import { GAME_TITLE, RUN_DEFAULT_SEEDS, RUN_KEEPERS } from './game/rules';
 import { Sim } from './game/sim';
 import type { KeeperId } from './game/runTypes';
 import { DioramaEngine } from './render/DioramaEngine';
-import { readRun, readSound, readWins, writeLocal, type SoundSettings } from './storage';
+import { readBestRuns, readRun, readSound, readWins, recordBestRun, writeLocal, type SoundSettings } from './storage';
 import { downloadPostcard, mapName } from './ui/postcard';
 import { ENEMY_NAMES, GameHud } from './ui/GameHud';
 
@@ -28,8 +28,12 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
   const [sound, setSound] = useState(readSound);
   const [saved, setSaved] = useState(readRun);
   const journal = useRef(saved);
+  const completedJournal = useRef<Checkpoint | null>(null);
   const [wins, setWins] = useState(readWins);
   const winBook = useRef(wins);
+  const [bestRuns, setBestRuns] = useState(readBestRuns);
+  const dailySeed = getDailySeed();
+  const dailyLabel = getDailyLabel();
   const [selectedSeed, setSelectedSeed] = useState<number | null>(DEFAULT_SEED);
   const [selectedKeeper, setSelectedKeeper] = useState<KeeperId>('badger');
   const [sim] = useState(() => {
@@ -68,23 +72,51 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
     if (activeRun.current && pendingNight.current && sim.phase === 'DAWN_PHASE') {
       pendingNight.current = false;
       journal.current!.entries.push({ type: 'night' });
+      if (sim.isEndless) {
+        const nextBest = recordBestRun({
+          day: sim.day,
+          fireHp: sim.fireHp,
+          won: false,
+          keeperId: sim.keeperId,
+          dailyKey: sim.seed === dailySeed ? dailyLabel : undefined,
+        });
+        setBestRuns(nextBest);
+      }
       save();
     }
     if (activeRun.current && (sim.phase === 'GAME_OVER' || sim.phase === 'VICTORY')) {
+      const wasPendingNight = pendingNight.current;
       activeRun.current = pendingNight.current = false;
-      if (sim.phase === 'VICTORY') {
+      const won = sim.phase === 'VICTORY';
+      if (won) {
+        const entries = journal.current
+          ? (wasPendingNight ? [...journal.current.entries, { type: 'night' as const }] : [...journal.current.entries])
+          : [];
+        completedJournal.current = journal.current
+          ? { ...journal.current, entries }
+          : null;
         const key = `${sim.seed}:${sim.keeperId}`;
         const book = { ...winBook.current, [key]: (winBook.current[key] ?? 0) + 1 };
         winBook.current = book;
         setWins(book);
         writeLocal('wins', book);
+      } else {
+        completedJournal.current = null;
       }
+      const nextBest = recordBestRun({
+        day: sim.day,
+        fireHp: sim.fireHp,
+        won,
+        keeperId: sim.keeperId,
+        dailyKey: sim.seed === dailySeed ? dailyLabel : undefined,
+      });
+      setBestRuns(nextBest);
       journal.current = null;
       save();
     }
     setRunSnap(sim.getRunSnapshot());
     audio.setState({ phase: sim.phase, isPaused: sim.isPaused, isSlowMo: false });
-  }, [audio, sim, save]);
+  }, [audio, dailyLabel, dailySeed, sim, save]);
 
   const plan = useCallback((action: PlanAction) => {
     if (!activeRun.current || !journal.current || sim.phase !== 'DAY_PHASE') return false;
@@ -160,6 +192,7 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
 
   const start = (seed: number, keeper = selectedKeeper) => {
     resetControls();
+    completedJournal.current = null;
     audio.playUi('click');
     sim.startGame(seed, keeper);
     setSelectedKeeper(keeper);
@@ -172,6 +205,7 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
 
   const title = () => {
     activeRun.current = false;
+    completedJournal.current = null;
     resetControls();
     audio.playUi('click');
     sim.startNewRun(selectedSeed ?? DEFAULT_SEED, selectedKeeper);
@@ -232,6 +266,22 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
     journal.current.day = sim.day;
     save();
     audio.playUi(typeof reward === 'number' ? 'extra_tile' : 'click');
+    sync();
+  };
+
+  const startEndless = () => {
+    if (!sim.startEndless()) return;
+    inspecting.current = false;
+    activeRun.current = true;
+    pendingNight.current = false;
+    const base = completedJournal.current ?? newCheckpoint(sim);
+    completedJournal.current = null;
+    base.entries.push({ type: 'dawn', reward: null, endless: true });
+    base.day = sim.day;
+    base.endless = true;
+    journal.current = base;
+    save();
+    audio.playUi('click');
     sync();
   };
 
@@ -447,7 +497,9 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
         onUndo={undo}
         onPlay={() => start(selectedSeed ?? randomSeed())}
         onPlaySeed={start}
-        dailySeed={getDailySeed()}
+        dailySeed={dailySeed}
+        dailyLabel={dailyLabel}
+        bestRuns={bestRuns}
         wins={wins}
         onExit={onExit}
         onPocket={() => plan({ type: 'pocket' })}
@@ -465,6 +517,7 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
         onContinueDawn={() => dawn(null)}
         onPickDraft={dawn}
         onSkipDraft={() => dawn('skip')}
+        onStartEndless={startEndless}
         onCancelLanternMove={() => plan({ type: 'cancel' })}
         onToggleSpeed={() => speed(runSnap.speedPreference === 1 ? 2 : 1)}
         onTogglePause={pause}
