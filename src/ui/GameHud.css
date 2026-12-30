@@ -2394,3 +2394,360 @@ dialog.hud-sheet.is-victory::backdrop {
     transition: none;
   }
 }
+
+/* === Roguelite Hand, Dual-Use Mode & Opening Rule Selector === */
+
+.hud-rule-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-brown);
+  background: color-mix(in srgb, var(--rule-accent, #c97b32) 22%, #fbf3e2);
+  border: 1.5px solid var(--rule-accent, #c97b32);
+  cursor: help;
+}
+
+.hud-rule-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 8px 0 6px;
+}
+
+.hud-rule-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  gap: 6px;
+  padding: 12px 13px 14px;
+  border: 2px solid color-mix(in srgb, var(--rule-accent, #804d23) 72%, #3a2618);
+  border-radius: var(--radius-card);
+  background-image: var(--paper-grain), linear-gradient(174deg, #fcf6e8, #f2e4c9);
+  cursor: pointer;
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+
+.hud-rule-card:hover,
+.hud-rule-card:focus-visible {
+  transform: translateY(-2px);
+  box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--rule-accent, #d8963c) 55%, transparent), var(--card-shadow-lift);
+}
+
+.hud-rule-card-bar {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--rule-accent, #804d23);
+  margin-bottom: 2px;
+}
+
+.hud-rule-tagline {
+  font-family: var(--font-body);
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: color-mix(in srgb, var(--rule-accent, #804d23) 82%, #2e1d12);
+}
+
+.hud-day-dock--hand {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.hud-path-slot,
+.hud-hand-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.hud-hand-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.hud-plays-badge {
+  font-family: var(--font-body);
+  font-size: 11.5px;
+  font-weight: 800;
+  padding: 1px 7px;
+  border-radius: 999px;
+  color: #34241b;
+  background: rgba(244, 194, 94, 0.88);
+  border: 1.5px solid #8c5a20;
+}
+
+.hud-plays-badge.is-empty {
+  color: #6b5d58;
+  background: rgba(230, 224, 227, 0.9);
+  border-color: #9e9188;
+}
+
+.hud-hand-list {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.ui-tile-card.hud-hand-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 68px;
+  padding: 5px 4px 4px;
+  border: 2px solid #806349;
+  border-radius: 9px;
+  background-image: var(--paper-grain), linear-gradient(174deg, #fcf6e8, #f2e4c9);
+  cursor: pointer;
+  transform: none;
+  transition: transform 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.ui-tile-card.hud-hand-card::before {
+  display: none;
+}
+
+.ui-tile-card.hud-hand-card:hover {
+  transform: translateY(-3px);
+}
+
+.ui-tile-card.hud-hand-card.is-selected {
+  transform: translateY(-5px);
+  border-color: #b46a1a;
+  box-shadow: 0 0 0 2.5px rgba(244, 185, 86, 0.65), var(--card-shadow-lift);
+}
+
+.ui-tile-card.hud-hand-card.is-special {
+  border-color: #b4731f;
+}
+
+.ui-tile-card.hud-hand-card.is-spent {
+  opacity: 0.6;
+}
+
+.ui-tile-card.hud-hand-card .ui-card-art-window {
+  width: 48px;
+  height: 48px;
+  border-radius: 6px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+}
+
+.ui-tile-card.hud-hand-card .ui-watercolor-art {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.hud-hand-name {
+  font-family: var(--font-display);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.05;
+  text-align: center;
+  color: var(--ink-brown);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hud-saved-card {
+  border-style: dashed !important;
+}
+
+.hud-saved-tag {
+  position: absolute;
+  top: -8px;
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #e8c78a;
+  border: 1px solid #7f5524;
+  color: #34241b;
+}
+
+.hud-selected-panel {
+  min-width: 248px;
+  max-width: 312px;
+}
+
+.hud-selected-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+}
+
+.hud-mode-toggle {
+  display: inline-flex;
+  border: 1.5px solid #804d23;
+  border-radius: 999px;
+  overflow: hidden;
+  background: #eadbc1;
+  flex-shrink: 0;
+}
+
+.hud-mode-toggle button {
+  border: none;
+  background: transparent;
+  color: #5c4330;
+  font-family: var(--font-body);
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 8px;
+  cursor: pointer;
+}
+
+.hud-mode-toggle button[aria-pressed='true'] {
+  background: #b86f24;
+  color: #fff8eb;
+}
+
+.hud-arm-trap-btn {
+  border: 1.5px solid #c95a3a !important;
+  background: rgba(201, 90, 58, 0.16) !important;
+  color: #7d2c15 !important;
+  font-weight: 800 !important;
+}
+
+.hud-arm-trap-btn[aria-pressed='true'] {
+  background: #c95a3a !important;
+  color: #fff8eb !important;
+}
+
+@media (max-width: 960px) {
+  .hud-rule-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .hud-day-dock--hand {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+}
+
+/* === B+C: Distinct Buildings (paid) vs Tactics (free) === */
+
+.hud-card-cost-pill {
+  position: absolute;
+  top: -7px;
+  right: -5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 5px;
+  min-height: 16px;
+  border-radius: 999px;
+  font-family: var(--font-body);
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+  border: 1.5px solid #6b4c2e;
+  box-shadow: 0 1px 2px rgba(34, 20, 10, 0.25);
+  z-index: 2;
+}
+
+.hud-card-cost-pill.is-free {
+  background: #dcecd8;
+  border-color: #4f7f4c;
+  color: #264823;
+}
+
+.hud-card-cost-pill.is-paid {
+  background: #f6e0ae;
+  border-color: #8c5c1d;
+  color: #45280a;
+}
+
+.ui-tile-card.hud-hand-card.is-tactic {
+  border-color: #4f7f4c;
+  background-image: var(--paper-grain), linear-gradient(174deg, #f3faf0, #e3eee0);
+}
+
+.ui-tile-card.hud-hand-card.is-tactic.is-selected {
+  border-color: #356633;
+  box-shadow: 0 0 0 2.5px rgba(102, 163, 94, 0.55), var(--card-shadow-lift);
+}
+
+.ui-tile-card.hud-hand-card.is-unaffordable:not(.is-selected) {
+  opacity: 0.65;
+}
+
+.ui-tile-card.hud-active-card.is-tactic {
+  border-color: #4f7f4c;
+  background-image: var(--paper-grain), linear-gradient(174deg, #f3faf0, #e4eee0);
+}
+
+.hud-card-kind-tag {
+  font-family: var(--font-body);
+  font-size: 10.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: #7c5222;
+}
+
+.hud-card-kind-tag.is-tactic {
+  color: #2f612b;
+}
+
+/* === Rule Popover & Armed Tonight Strip === */
+
+.hud-rule-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.hud-rule-chip {
+  cursor: pointer;
+}
+
+.hud-rule-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 40;
+  width: min(280px, 82vw);
+  padding: 10px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12.5px;
+  line-height: 1.35;
+  text-align: left;
+}
+
+.hud-rule-popover strong {
+  font-family: var(--font-display);
+  font-size: 14px;
+}
+
+.hud-armed-strip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #3a2618;
+  border-color: #9e6b2e;
+  margin-right: 6px;
+}

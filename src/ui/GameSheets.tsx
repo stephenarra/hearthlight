@@ -1,7 +1,7 @@
 import React, { useId, useLayoutEffect, useRef, useState } from 'react';
 import { ENEMY_SPECS } from '../game/constants';
 import {
-  RUN_DEFAULT_SEEDS, RUN_KEEPERS, RUN_NIGHT_MODIFIERS, RUN_RELIC_SPECS, RUN_SPECIAL_SPECS,
+  RUN_DEFAULT_SEEDS, RUN_KEEPERS, RUN_NIGHT_MODIFIERS, RUN_RELIC_SPECS, RUN_SPECIAL_SPECS, RUN_TONIGHT_EFFECT_SPECS,
 } from '../game/rules';
 import type { DawnReport, Snapshot } from '../game/runTypes';
 import { BerryIcon, ResetCameraIcon, KeeperPortrait, TileCardArt, RelicArt } from './icons';
@@ -156,6 +156,7 @@ function Dawn({ snap: s, onContinueDawn, onPickDraft, onSkipDraft, view }: GameH
               <button key={choice.name} className={'ui-tile-card hud-draft-card' + (choice.rarity === 'rare' ? ' is-rare' : '')} onClick={() => onPickDraft(i)}>
                 <span className="ui-card-art-window hud-draft-art">
                   {choice.kind === 'relic' ? <RelicArt relicId={choice.relicId} size={96} />
+                    : choice.kind === 'tactic' ? <TileCardArt tileId={RUN_TONIGHT_EFFECT_SPECS[choice.tacticId].tileId} size={96} />
                     : <TileCardArt tileId={RUN_SPECIAL_SPECS[choice.specialId].tileId} specialId={choice.specialId} size={96} />}
                 </span>
                 <span className="hud-draft-copy">
@@ -163,7 +164,7 @@ function Dawn({ snap: s, onContinueDawn, onPickDraft, onSkipDraft, view }: GameH
                   <span className="hud-draft-desc">{choice.shortDesc}</span>
                   <span className="hud-draft-meta">
                     {choice.rarity === 'rare' ? 'Rare · ' : ''}
-                    {choice.kind === 'relic' ? 'Relic · Lasts all run' : 'In tomorrow’s hand'}
+                    {choice.kind === 'relic' ? 'Relic · Lasts all run' : choice.kind === 'tactic' ? 'Free tactics · In tomorrow’s hand' : 'Building · In tomorrow’s hand'}
                   </span>
                 </span>
               </button>

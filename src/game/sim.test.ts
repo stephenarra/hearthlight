@@ -42,7 +42,10 @@ import {
 } from './rules';
 import { Sim } from './sim';
 import type { EnemyState, GridPos } from './types';
-import type { Card } from './runTypes';
+import type { Card, KeeperId } from './runTypes';
+function readySim(seed = 1, keeper: KeeperId = 'badger') { const sim = new Sim(seed, keeper); sim.pickRunRule('empty_path'); return sim; }
+function pushCard(sim: Sim, card: Card) { if (card.kind === 'path') { sim.pathCard = card; } else { sim.handCards.unshift(card); if (sim.playsLeft <= 0) sim.playsLeft = 1; } sim.selectCard(card.uid); }
+
 
 function findValidPos(sim: Sim, card: Card): GridPos | null {
   for (let y = 0; y < GRID_SIZE; y++) {
@@ -56,31 +59,29 @@ function findValidPos(sim: Sim, card: Card): GridPos | null {
 }
 
 function playDayGreedily(sim: Sim): void {
-  let guard = 20;
-  while (sim.phase === 'DAY_PHASE' && sim.dayQueue.length > 0 && guard-- > 0) {
+  if (sim.runRuleChoices.length > 0) sim.pickRunRule('empty_path');
+  if (sim.pathCard) {
+    sim.selectCard(sim.pathCard.uid);
     const active = sim.activeCard!;
     let pos: GridPos | null = null;
-    if (active.kind === 'path') {
-      // Extend the shorter pathhead first so both lanes grow into a nice killzone.
-      const sorted = [...sim.pathheads].sort((a, b) => a.tiles.length - b.tiles.length);
-      for (const th of sorted) {
-        const head = th.tiles[0];
-        for (const d of CARDINAL_DIRS) {
-          const cand = { x: head.x + d.x, y: head.y + d.y };
-          if (sim.canPlaceCard(cand, active).valid) {
-            pos = cand;
-            break;
-          }
-        }
-        if (pos) break;
+    const sorted = [...sim.pathheads].sort((a, b) => a.tiles.length - b.tiles.length);
+    for (const th of sorted) {
+      const head = th.tiles[0];
+      for (const d of CARDINAL_DIRS) {
+        const cand = { x: head.x + d.x, y: head.y + d.y };
+        if (sim.canPlaceCard(cand, active).valid) { pos = cand; break; }
       }
+      if (pos) break;
     }
     if (!pos) pos = findValidPos(sim, active);
-    if (pos) {
-      sim.placeActiveCardAt(pos);
-    } else {
-      expect(sim.skipActiveCard()).toBe(true);
-    }
+    if (pos) sim.placeActiveCardAt(pos);
+  }
+  let guard = 6;
+  while (sim.phase === 'DAY_PHASE' && sim.playsLeft > 0 && sim.handCards.length > 0 && guard-- > 0) {
+    sim.selectCard(sim.handCards[0].uid);
+    const pos = findValidPos(sim, sim.activeCard!);
+    if (pos) sim.placeActiveCardAt(pos);
+    else if (!sim.skipActiveCard()) break;
   }
 }
 
@@ -111,8 +112,8 @@ function findDryEmptyTile(sim: Sim, requireLit: boolean): GridPos {
 
 describe('Sim rules & initialization', () => {
   it('initializes deterministically with 2 contiguous pathheads and ink/lit separation', () => {
-    const a = new Sim(1, 'badger');
-    const b = new Sim(1, 'badger');
+    const a = readySim(1, 'badger');
+    const b = readySim(1, 'badger');
     expect(a.getRunSnapshot().pathheads).toEqual(b.getRunSnapshot().pathheads);
     expect(a.day).toBe(1);
     expect(a.fireHp).toBe(RUN_STARTING_FIRE_HP);
@@ -156,9 +157,10 @@ describe('Sim rules & initialization', () => {
 
   it('supports all RUN_DEFAULT_SEEDS cleanly', () => {
     for (const entry of RUN_DEFAULT_SEEDS) {
-      const sim = new Sim(entry.seed, 'badger');
+      const sim = readySim(entry.seed, 'badger');
       expect(sim.pathheads).toHaveLength(2);
-      expect(sim.dayQueue).toHaveLength(getQueueSize(1));
+      expect(sim.handCards).toHaveLength(4);
+      expect(sim.pathCard?.kind).toBe('path');
       expect(sim.activeCard?.kind).toBe('path');
       expect(sim.isActiveCardUnplaceable()).toBe(false);
       expect(sim.getRunSnapshot().day).toBe(1);
@@ -166,7 +168,7 @@ describe('Sim rules & initialization', () => {
   });
 
   it('enforces Light = Buildable for towers/patches and link range for lanterns', () => {
-    const sim = new Sim(9003, 'badger');
+    const sim = readySim(9003, 'badger');
     const unlit = findDryEmptyTile(sim, false);
     const lit = findDryEmptyTile(sim, true);
 
@@ -187,7 +189,7 @@ describe('Sim rules & initialization', () => {
   });
 
   it('extends pathhead, auto-bridges creeks, counts corners, and provides wave plan preview', () => {
-    const sim = new Sim(1, 'badger');
+    const sim = readySim(1, 'badger');
     const head = sim.pathheads[0].tiles[0];
     const active = sim.activeCard!;
     expect(active.kind).toBe('path');
@@ -214,7 +216,7 @@ describe('Sim rules & initialization', () => {
     sim.grid[hp.y + 1][hp.x - 1].tileId = 'path';
     sim.grid[hp.y + 1][hp.x].tileId = 'path';
     const bridgeCard: Card = { uid: 'b1', kind: 'path', name: 'Path', shortDesc: '', tileId: 'path' };
-    sim.dayQueue.unshift(bridgeCard);
+    pushCard(sim, bridgeCard);
     const check = sim.canPlaceCard(creekTile, bridgeCard);
     expect(check.valid).toBe(true);
     expect(check.willAutoBridge).toBe(true);
@@ -227,13 +229,13 @@ describe('Sim rules & initialization', () => {
     sim.grid[adjCreekPos.y][adjCreekPos.x].terrain = 'creek';
     expect(sim.grid[adjCreekPos.y][adjCreekPos.x].terrain).toBe('creek');
     const adjBridgeCard: Card = { uid: 'b2', kind: 'path', name: 'Path', shortDesc: '', tileId: 'path' };
-    sim.dayQueue.unshift(adjBridgeCard);
+    pushCard(sim, adjBridgeCard);
     expect(sim.canPlaceCard(adjCreekPos, adjBridgeCard)).toEqual({
       valid: false,
       reason: 'Can’t build next to another Bridge',
     });
     expect(sim.placeActiveCardAt(adjCreekPos)).toBe(false);
-    sim.dayQueue.shift();
+    sim.pathCard = null;
 
     // Diagonal creek tiles touching a bridge corner are also blocked.
     const diagCreekPos = { x: hp.x - 2, y: hp.y + 3 };
@@ -253,14 +255,14 @@ describe('Sim rules & initialization', () => {
     const turnPos = { x: 5, y: 7 };
     sim.grid[turnPos.y][turnPos.x].terrain = 'wilderness';
     sim.grid[turnPos.y][turnPos.x].tileId = 'meadow';
-    sim.dayQueue.unshift({ uid: 't_turn', kind: 'path', name: 'Path', shortDesc: '', tileId: 'path' });
+    pushCard(sim, { uid: 't_turn', kind: 'path', name: 'Path', shortDesc: '', tileId: 'path' });
     sim.placeActiveCardAt(turnPos);
     expect(sim.pathheads[0].corners).toBeGreaterThanOrEqual(1);
   });
 
   it('starts pathheads on dry land and rejects bridges on creek bends', () => {
     for (const seed of [1, 2, 6, 14, 20, 44, 9003, 9021]) {
-      const sim = new Sim(seed, 'badger');
+      const sim = readySim(seed, 'badger');
       for (const th of sim.pathheads) {
         for (const p of th.tiles) {
           expect(sim.grid[p.y][p.x].terrain, `seed ${seed} pathhead tile (${p.x},${p.y})`).not.toBe('creek');
@@ -270,7 +272,7 @@ describe('Sim rules & initialization', () => {
     }
 
     // Seed 1's creek bends at (fire+2, fire) with creek to the east and south.
-    const sim = new Sim(1, 'badger');
+    const sim = readySim(1, 'badger');
     const hp = sim.firePos;
     sim.pathheads[0].tiles = [{ x: hp.x + 1, y: hp.y }, { x: hp.x, y: hp.y }];
     sim.grid[hp.y][hp.x + 1].tileId = 'path';
@@ -282,7 +284,7 @@ describe('Sim rules & initialization', () => {
   });
 
   it('supports anti-softlock branching when all pathheads are sealed', () => {
-    const sim = new Sim(9003, 'badger');
+    const sim = readySim(9003, 'badger');
     // Seal every orthogonal neighbor of every pathhead head by placing cliffs.
     for (const th of sim.pathheads) {
       const head = th.tiles[0];
@@ -307,7 +309,7 @@ describe('Sim rules & initialization', () => {
   });
 
   it('preserves dormant schedule on anti-softlock branches and reports dormant pathheads', () => {
-    const sim = new Sim(9003, 'badger');
+    const sim = readySim(9003, 'badger');
     const dormant = sim.pathheads.find((th) => !th.active)!;
     expect(dormant).toBeDefined();
     expect(sim.getDormantPathheads()).toEqual([
@@ -355,7 +357,7 @@ describe('Sim rules & initialization', () => {
   });
 
   it('sets special visual metadata on placement and carries it on Hare lantern move', () => {
-    const sim = new Sim(1, 'hare');
+    const sim = readySim(1, 'hare');
     const prismCard: Card = {
       uid: 'sp_prism',
       kind: 'lantern',
@@ -364,7 +366,7 @@ describe('Sim rules & initialization', () => {
       shortDesc: '',
       tileId: 'lantern',
     };
-    sim.dayQueue.unshift(prismCard);
+    pushCard(sim, prismCard);
     const pos = findValidPos(sim, prismCard)!;
     expect(sim.placeActiveCardAt(pos)).toBe(true);
     expect(sim.grid[pos.y][pos.x].specialCardId).toBe('prism_post');
@@ -389,11 +391,11 @@ describe('Sim rules & initialization', () => {
   });
 
   it('gives Hare a starter Watchfire and Badger an Iron Wick burst on put out', () => {
-    const hare = new Sim(1, 'hare');
+    const hare = readySim(1, 'hare');
     const allHareCards = [...hare.dayQueue, ...hare.deck];
     expect(allHareCards.some((c) => c.specialId === 'watchfire')).toBe(true);
 
-    const badger = new Sim(1, 'badger');
+    const badger = readySim(1, 'badger');
     const lanternCard: Card = {
       uid: 'b_l',
       kind: 'lantern',
@@ -401,7 +403,7 @@ describe('Sim rules & initialization', () => {
       shortDesc: '',
       tileId: 'lantern',
     };
-    badger.dayQueue.unshift(lanternCard);
+    pushCard(badger, lanternCard);
     const lPos = findValidPos(badger, lanternCard)!;
     expect(badger.placeActiveCardAt(lPos)).toBe(true);
     const enemy: EnemyState = {
@@ -437,7 +439,7 @@ describe('Sim rules & initialization', () => {
   });
 
   it('fires two scaled acorns from Lookout Tower beside a path corner', () => {
-    const sim = new Sim(1, 'squirrel');
+    const sim = readySim(1, 'squirrel');
     const lookoutCard: Card = {
       uid: 'lk_test',
       kind: 'acorn',
@@ -446,7 +448,7 @@ describe('Sim rules & initialization', () => {
       shortDesc: '',
       tileId: 'acorn_tower',
     };
-    sim.dayQueue.unshift(lookoutCard);
+    pushCard(sim, lookoutCard);
     // Find a valid lit tile adjacent to a path corner or on high ground.
     let pos: GridPos | null = null;
     for (let y = 0; y < GRID_SIZE && !pos; y++) {
@@ -473,7 +475,7 @@ describe('Sim rules & initialization', () => {
       const pathCard: Card = { uid: 'tr_c', kind: 'path', name: 'Path', shortDesc: '', tileId: 'path' };
       const legalTurn = turns.find((t) => isInBounds(t.x, t.y) && sim.canPlaceCard(t, pathCard).valid);
       if (legalTurn) {
-        sim.dayQueue.unshift(pathCard);
+        pushCard(sim, pathCard);
         sim.placeActiveCardAt(legalTurn);
       }
       // On 12x12 maps the extended starter tip can sit beyond Fire light, so chain a Lantern toward the bend.
@@ -487,7 +489,7 @@ describe('Sim rules & initialization', () => {
           Math.hypot(a.x - tip.x, a.y - tip.y) - Math.hypot(b.x - tip.x, b.y - tip.y),
         )[0];
       if (bestLantern) {
-        sim.dayQueue.unshift(lanternCard);
+        pushCard(sim, lanternCard);
         sim.placeActiveCardAt(bestLantern);
       }
       for (let y = 0; y < GRID_SIZE && !pos; y++) {
@@ -536,10 +538,11 @@ describe('Sim rules & initialization', () => {
   });
 
   it('handles pocket/swap, escalating skip costs, and free skip when unplaceable', () => {
-    const sim = new Sim(1, 'badger');
+    const sim = readySim(1, 'badger');
     const startBerries = sim.berries;
-    const first = sim.activeCard!;
-    const second = sim.nextCard!;
+    const first = sim.handCards[0];
+    const second = sim.handCards[1];
+    sim.selectCard(first.uid);
 
     // Pocket costs RUN_POCKET_COST
     expect(sim.pocketOrSwapActiveCard()).toBe(true);
@@ -572,7 +575,7 @@ describe('Sim rules & initialization', () => {
         }
       }
     }
-    sim.dayQueue.unshift(blocker);
+    pushCard(sim, blocker);
     expect(sim.isActiveCardUnplaceable()).toBe(true);
     expect(sim.skipActiveCard()).toBe(true);
     expect(sim.berries).toBe(0);
@@ -582,9 +585,9 @@ describe('Sim rules & initialization', () => {
 describe('Sim keepers, synergies, and combat', () => {
   it('applies Keeper perks (Badger, Hare, Otter, Squirrel)', () => {
     // Badger: tougher lanterns (1.5x base * 1.4x Badger), +1 barricade in deck
-    const badger = new Sim(9003, 'badger');
+    const badger = readySim(9003, 'badger');
     const bPos = findDryEmptyTile(badger, true);
-    badger.dayQueue.unshift({ uid: 'bl', kind: 'lantern', name: 'Lantern', shortDesc: '', tileId: 'lantern' });
+    pushCard(badger, { uid: 'bl', kind: 'lantern', name: 'Lantern', shortDesc: '', tileId: 'lantern' });
     expect(badger.placeActiveCardAt(bPos)).toBe(true);
     expect(badger.grid[bPos.y][bPos.x].maxHp).toBe(
       Math.round(Math.round(TILE_SPECS.lantern.maxHp * RUN_LANTERN_HP_MULT) * RUN_BADGER_LANTERN_HP_MULT),
@@ -594,11 +597,11 @@ describe('Sim keepers, synergies, and combat', () => {
     expect(badgerHasBarricade).toBe(true);
 
     // Hare: link range 3.1, 1 free lantern move per Day
-    const hare = new Sim(9003, 'hare');
+    const hare = readySim(9003, 'hare');
     expect(hare.getLinkRange()).toBe(RUN_HARE_LINK_RANGE);
     expect(hare.freeLanternMovesLeft).toBe(1);
     const lPos = findDryEmptyTile(hare, true);
-    hare.dayQueue.unshift({ uid: 'hl', kind: 'lantern', name: 'Lantern', shortDesc: '', tileId: 'lantern' });
+    pushCard(hare, { uid: 'hl', kind: 'lantern', name: 'Lantern', shortDesc: '', tileId: 'lantern' });
     expect(hare.placeActiveCardAt(lPos)).toBe(true);
     const moveTarget = (() => {
       for (let y = 0; y < GRID_SIZE; y++) {
@@ -615,7 +618,7 @@ describe('Sim keepers, synergies, and combat', () => {
     expect(hare.freeLanternMovesLeft).toBe(0);
 
     // Otter: extra creek patch berry & lantern_bridge in deck
-    const otter = new Sim(9003, 'otter');
+    const otter = readySim(9003, 'otter');
     expect([...otter.deck, ...otter.dayQueue].some((c) => c.specialId === 'lantern_bridge')).toBe(true);
     const patchPos = findDryEmptyTile(otter, true);
     otter.grid[patchPos.y][patchPos.x].tileId = 'berry_patch';
@@ -626,12 +629,12 @@ describe('Sim keepers, synergies, and combat', () => {
     expect(otterInc.creekBonus).toBeGreaterThanOrEqual(2);
 
     // Squirrel: lookout in deck
-    const squirrel = new Sim(9003, 'squirrel');
+    const squirrel = readySim(9003, 'squirrel');
     expect([...squirrel.deck, ...squirrel.dayQueue].some((c) => c.specialId === 'lookout')).toBe(true);
   });
 
   it('activates Closed Light Loops and Golden Link bonus', () => {
-    const sim = new Sim(9003, 'hare');
+    const sim = readySim(9003, 'hare');
     // Build a triangle loop around Fire: (hx, hy-2) <-> (hx+2, hy) <-> (hx, hy)
     const hp = sim.firePos;
     const p1 = { x: hp.x, y: hp.y - 2 };
@@ -657,19 +660,17 @@ describe('Sim keepers, synergies, and combat', () => {
   });
 
   it('supports buyExtraCard Berry sink with escalating cost, upcomingCards peek, and Beehive ground-chip fallback', () => {
-    const sim = new Sim(9003, 'badger');
+    const sim = readySim(9003, 'badger');
     sim.berries = 20;
     const beforeTotal = sim.getRunSnapshot().queueTotal;
-    const beforeUpcoming = sim.getRunSnapshot().upcomingCards.length;
-    expect(beforeUpcoming).toBe(beforeTotal - 1);
-
+    const beforeHand = sim.handCards.length;
     const cost0 = getBuyCardCost(0);
     const cost1 = getBuyCardCost(1);
     expect(sim.getRunSnapshot().buyTileCost).toBe(cost0);
     expect(sim.buyExtraCard()).toBe(true);
     expect(sim.berries).toBe(20 - cost0);
     expect(sim.getRunSnapshot().queueTotal).toBe(beforeTotal + 1);
-    expect(sim.getRunSnapshot().upcomingCards.length).toBe(beforeUpcoming + 1);
+    expect(sim.handCards.length).toBe(beforeHand + 1);
     expect(sim.getRunSnapshot().buyTileCost).toBe(cost1);
     expect(sim.buyExtraCard()).toBe(true);
     expect(sim.berries).toBe(20 - cost0 - cost1);
@@ -711,7 +712,7 @@ describe('Sim keepers, synergies, and combat', () => {
   });
 
   it('activates Prism wire burn, Millwheel income, Briar Hive requirement, Watchfire zap, and Short Wick burst', () => {
-    const sim = new Sim(9003, 'hare');
+    const sim = readySim(9003, 'hare');
 
     // Millwheel patch income scales with bridges
     const mp = findDryEmptyTile(sim, true);
@@ -811,19 +812,10 @@ describe('Sim keepers, synergies, and combat', () => {
   });
 
   it('handles drafts on Days 2/4/6/8 and skip draft bonus', () => {
-    const sim = new Sim(9003, 'badger');
-    expect(RUN_DRAFT_DAYS).toEqual([2, 4, 6, 8]);
+    const sim = readySim(9003, 'badger');
+    expect(RUN_DRAFT_DAYS).toEqual([1, 3, 5, 7]);
 
     // Finish Day 1
-    playDayGreedily(sim);
-    expect(sim.ringBell()).toBe(true);
-    runNightToEnd(sim);
-    expect(sim.phase).toBe('DAWN_PHASE');
-    expect(sim.draftChoices).toHaveLength(0);
-    expect(sim.continueFromDawn()).toBe(true);
-    expect(sim.day).toBe(2);
-
-    // Finish Day 2 -> Draft offered!
     playDayGreedily(sim);
     expect(sim.ringBell()).toBe(true);
     runNightToEnd(sim);
@@ -836,15 +828,15 @@ describe('Sim keepers, synergies, and combat', () => {
     expect(sim.skipDraft()).toBe(true);
     expect(sim.berries).toBe(berriesBefore + RUN_DRAFT_SKIP_BONUS);
     expect(sim.continueFromDawn()).toBe(true);
-    expect(sim.day).toBe(3);
+    expect(sim.day).toBe(2);
   });
 
   it('reaches Day 4 waking Pathhead #2, supports Victory on Night 9, and Defeat with zero defenses', () => {
     // 1. Defeat test: play without placing defenses
-    const loseSim = new Sim(9003, 'badger');
-    while (loseSim.phase !== 'GAME_OVER' && loseSim.day <= RUN_MAX_DAYS) {
+    const loseSim = readySim(9003, 'badger');
+    loseSim.runRule = 'last_light';
+    while (loseSim.phase !== 'GAME_OVER' && loseSim.phase !== 'VICTORY' && loseSim.day <= RUN_MAX_DAYS) {
       if (loseSim.phase === 'DAY_PHASE') {
-        playDayGreedily(loseSim);
         loseSim.ringBell();
       } else if (loseSim.phase === 'NIGHT_PHASE') {
         runNightToEnd(loseSim);
@@ -861,7 +853,7 @@ describe('Sim keepers, synergies, and combat', () => {
     expect(loseSim.fireHp).toBe(0);
 
     // 2. Victory test: strong defended village survives all 9 nights including The Pale Stag
-    const winSim = new Sim(9003, 'squirrel');
+    const winSim = readySim(9003, 'squirrel');
     // Build a strong ring of High Ground Lookout Towers & Berry+Hive pairs
     const towerSpots = [
       { x: 4, y: 4 }, { x: 6, y: 4 }, { x: 4, y: 6 }, { x: 6, y: 6 },
@@ -906,7 +898,7 @@ describe('Sim keepers, synergies, and combat', () => {
   });
 
   it('supports Bell Post fire-rate aura and dormant Pathhead #2 hover preview', () => {
-    const sim = new Sim(9003, 'badger');
+    const sim = readySim(9003, 'badger');
     // Dormant Pathhead #2 preview on Day 1
     const th2 = sim.pathheads[1];
     const th2Ext = [
@@ -934,7 +926,7 @@ describe('Sim keepers, synergies, and combat', () => {
     const baseRate = (sim as any).getFireRateMultiplier(towerPos);
 
     const bellPos = findDryEmptyTile(sim, true);
-    sim.dayQueue.unshift({
+    pushCard(sim, {
       uid: 'bp_1',
       kind: 'lantern',
       specialId: 'bell_post',
@@ -956,7 +948,7 @@ describe('Sim keepers, synergies, and combat', () => {
       shortDesc: '',
       tileId: 'lantern',
     };
-    sim.dayQueue.unshift(loopCard);
+    pushCard(sim, loopCard);
     // Find a valid lantern placement touching >= 2 connected relays (Fire + Bell Post)
     let loopSpot: GridPos | null = null;
     for (let y = 0; y < GRID_SIZE && !loopSpot; y++) {
@@ -972,7 +964,7 @@ describe('Sim keepers, synergies, and combat', () => {
   });
 
   it('matches boss forecast to shortest active path, supports trade/redraw/tower move, and drops income rewards on Day 8 draft', () => {
-    const sim = new Sim(1, 'badger');
+    const sim = readySim(1, 'badger');
     sim.day = 5;
     sim.pathheads[0].active = true;
     sim.pathheads[0].activatesOnDay = 1;
@@ -1004,8 +996,10 @@ describe('Sim keepers, synergies, and combat', () => {
   });
 
   it('guards buyExtraCard when no deck card is placeable and heals Fire with lit Blackberry Bush', () => {
-    const sim = new Sim(1, 'badger');
+    const sim = readySim(1, 'badger');
     sim.berries = 20;
+    sim.deck = sim.deck.filter((c) => c.kind !== 'tactic');
+    sim.discard = sim.discard.filter((c) => c.kind !== 'tactic');
     // Block every empty tile with cliffs so no card in deck/discard is placeable.
     for (let y = 0; y < GRID_SIZE; y++) {
       for (let x = 0; x < GRID_SIZE; x++) {
@@ -1021,7 +1015,7 @@ describe('Sim keepers, synergies, and combat', () => {
     expect(sim.berries).toBe(20);
 
     // Blackberry Bush heals +1 Fire HP on even Dawns while lit (capped at max HP).
-    const bushSim = new Sim(1, 'badger');
+    const bushSim = readySim(1, 'badger');
     const bush = bushSim.landmarks.find((l) => l.landmarkId === 'blackberry_bush')!;
     expect(bush).toBeDefined();
     bush.isLit = true;
@@ -1037,9 +1031,9 @@ describe('Sim keepers, synergies, and combat', () => {
   });
 
   it('rolls deterministic Night modifiers on Days 3, 6, 8 and applies their effects', () => {
-    const a = new Sim(42, 'badger');
-    const b = new Sim(42, 'otter');
-    for (const day of [3, 6, 8]) {
+    const a = readySim(42, 'badger');
+    const b = readySim(42, 'otter');
+    for (const day of [2, 4, 6, 8]) {
       expect(a.getNightModifier(day)).not.toBeNull();
       expect(a.getNightModifier(day)).toBe(b.getNightModifier(day));
     }
@@ -1076,8 +1070,8 @@ describe('Sim keepers, synergies, and combat', () => {
 
   it('weights draft rarity deterministically, guarantees a Rare on Day 4, and caps Rares at 1 per draft', () => {
     for (let seed = 1; seed <= 12; seed++) {
-      const a = new Sim(seed, 'badger');
-      const b = new Sim(seed, 'badger');
+      const a = readySim(seed, 'badger');
+      const b = readySim(seed, 'badger');
       a.day = 4;
       b.day = 4;
       const choicesA = (a as any).rollDraftChoices();
@@ -1090,7 +1084,8 @@ describe('Sim keepers, synergies, and combat', () => {
   });
 
   it('auto-relights Flare Post once per night with a burst and stun', () => {
-    const sim = new Sim(1, 'squirrel');
+    const sim = readySim(1, 'squirrel');
+    sim.runRule = null;
     const pos = findValidPos(sim, {
       uid: 'fp1',
       kind: 'lantern',
@@ -1100,14 +1095,14 @@ describe('Sim keepers, synergies, and combat', () => {
       tileId: 'lantern',
     })!;
     expect(pos).toBeTruthy();
-    sim.dayQueue = [{
+    pushCard(sim, {
       uid: 'fp1',
       kind: 'lantern',
       specialId: 'flare_post',
       name: 'Flare Post',
       shortDesc: '',
       tileId: 'lantern',
-    }];
+    });
     expect(sim.placeActiveCardAt(pos)).toBe(true);
     expect(sim.ringBell()).toBe(true);
     // Keep night alive so wave doesn't end before relight timer.
@@ -1163,10 +1158,10 @@ describe('Sim keepers, synergies, and combat', () => {
   });
 
   it('destroys putOut lanterns at Dawn while preserving Ember Tithe payout', () => {
-    const sim = new Sim(1, 'squirrel');
+    const sim = readySim(1, 'squirrel');
     sim.relics.push('ember_berries');
     const pos = findDryEmptyTile(sim, true);
-    sim.dayQueue.unshift({ uid: 'wf_d', kind: 'lantern', specialId: 'watchfire', name: 'Watchfire', shortDesc: '', tileId: 'lantern' });
+    pushCard(sim, { uid: 'wf_d', kind: 'lantern', specialId: 'watchfire', name: 'Watchfire', shortDesc: '', tileId: 'lantern' });
     expect(sim.placeActiveCardAt(pos)).toBe(true);
     expect(sim.grid[pos.y][pos.x].maxHp).toBe(Math.round(TILE_SPECS.lantern.maxHp * RUN_LANTERN_HP_MULT));
     sim.berries = 0;
@@ -1185,7 +1180,7 @@ describe('Sim keepers, synergies, and combat', () => {
   });
 
   it('burns raiders on closed Loop wires with Arc Conduit scaling by loop count', () => {
-    const sim = new Sim(1, 'badger');
+    const sim = readySim(1, 'badger');
     const hp = sim.firePos;
     const p1 = { x: hp.x + 1, y: hp.y };
     const p2 = { x: hp.x, y: hp.y + 1 };
@@ -1250,7 +1245,7 @@ describe('Sim keepers, synergies, and combat', () => {
   });
 
   it('scales Beehive fire rate with held Berries and awards bee-killed Crow berries under Royal Jelly', () => {
-    const sim = new Sim(1, 'badger');
+    const sim = readySim(1, 'badger');
     const hivePos = findDryEmptyTile(sim, true);
     const ht = sim.grid[hivePos.y][hivePos.x];
     ht.tileId = 'beehive';
@@ -1298,7 +1293,7 @@ describe('Sim keepers, synergies, and combat', () => {
   });
 
   it('bounces Acorn shots off slowed raiders only when Ricochet Acorns is owned', () => {
-    const sim = new Sim(1, 'squirrel');
+    const sim = readySim(1, 'squirrel');
     sim.relics.push('bouncing_acorns');
     const a: EnemyState = {
       id: 'rc_a',
@@ -1350,7 +1345,7 @@ describe('Sim keepers, synergies, and combat', () => {
   });
 
   it('earns Ember Tithe berries per putOut Lantern at Dawn', () => {
-    const sim = new Sim(1, 'badger');
+    const sim = readySim(1, 'badger');
     sim.relics.push('ember_berries');
     sim.day = 1;
     (sim as any).lanternsPutOutTonight = 2;
@@ -1359,7 +1354,7 @@ describe('Sim keepers, synergies, and combat', () => {
   });
 
   it('fires extra shots from towers inside a Loop with Loop Resonance', () => {
-    const sim = new Sim(1, 'squirrel');
+    const sim = readySim(1, 'squirrel');
     const tPos = findDryEmptyTile(sim, true);
     const tile = sim.grid[tPos.y][tPos.x];
     tile.tileId = 'acorn_tower';
@@ -1402,7 +1397,7 @@ describe('Sim keepers, synergies, and combat', () => {
   });
 
   it('skips base yield and fires scaling thorns from Thorn Orchard', () => {
-    const sim = new Sim(1, 'badger');
+    const sim = readySim(1, 'badger');
     const pPos = findDryEmptyTile(sim, true);
     const pt = sim.grid[pPos.y][pPos.x];
     pt.tileId = 'berry_patch';
@@ -1450,7 +1445,8 @@ describe('Sim keepers, synergies, and combat', () => {
   });
 
   it('snaps and stuns raiders on Switchback Post scaling by path corners', () => {
-    const sim = new Sim(1, 'badger');
+    const sim = readySim(1, 'badger');
+    sim.runRule = null;
     const th = sim.pathheads[0];
     th.corners = 3;
     const p = th.tiles[0];
@@ -1492,7 +1488,8 @@ describe('Sim keepers, synergies, and combat', () => {
   });
 
   it('splashes raiders on other Bridges under Tidebreaker', () => {
-    const sim = new Sim(1, 'badger');
+    const sim = readySim(1, 'badger');
+    sim.runRule = null;
     sim.relics.push('tidebreaker');
     const b1 = { x: 2, y: 2 };
     const b2 = { x: 6, y: 6 };

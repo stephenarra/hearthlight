@@ -22,6 +22,10 @@ describe('journal & regression checks', () => {
     expect(isCheckpoint(cp)).toBe(true);
     expect(undoIndex(cp.entries)).toBe(-1);
 
+    expect(playAction(sim, { type: 'rule', ruleId: 'empty_path' })).toBe(true);
+    cp.entries.push({ type: 'rule', ruleId: 'empty_path' });
+    expect(undoIndex(cp.entries)).toBe(-1);
+
     const p1 = findValidPos(sim)!;
     expect(playAction(sim, { type: 'tile', pos: p1 })).toBe(true);
     cp.entries.push({ type: 'tile', pos: p1 });
@@ -32,12 +36,13 @@ describe('journal & regression checks', () => {
     cp.entries.push({ type: 'tile', pos: p2 });
 
     const idx = undoIndex(cp.entries);
-    expect(idx).toBe(1);
+    expect(idx).toBe(2);
     const undone = { ...cp, entries: cp.entries.slice(0, idx) };
     const restored = new Sim(1, 'badger');
     expect(replayCheckpoint(restored, undone)).toBe(true);
-    expect(restored.getRunSnapshot().queueRemaining).toBe(snapAfter1.queueRemaining);
-    expect(restored.getRunSnapshot().activeCard?.uid).toBe(snapAfter1.activeCard?.uid);
+    expect(restored.getRunSnapshot().playsLeft).toBe(snapAfter1.playsLeft);
+    expect(restored.getRunSnapshot().runRule).toBe('empty_path');
+    expect(restored.getRunSnapshot().handCards.length).toBe(snapAfter1.handCards.length);
   });
 
   it('prevents Hare from building onto an invalid lantern-move target or linking to a removed relay', () => {
@@ -64,6 +69,7 @@ describe('journal & regression checks', () => {
 
   it('exposes Lantern Bridge as a light relay in previewPlacementLinks and getPreviewLinks', () => {
     const sim = new Sim(1, 'otter');
+    sim.pickRunRule('empty_path');
     const head = sim.pathheads[0].tiles[0];
     const adj = CARDINAL_DIRS.map((d) => ({ x: head.x + d.x, y: head.y + d.y })).find((p) => {
       const tile = sim.grid[p.y]?.[p.x];
@@ -87,8 +93,8 @@ describe('journal & regression checks', () => {
 
   it('ends night once only retreating crows remain and keeps progress bounded', () => {
     const sim = new Sim(1, 'badger');
+    sim.pickRunRule('empty_path');
     sim.day = 3;
-    while (sim.dayQueue.length > 0) sim.dayQueue.shift();
     expect(sim.ringBell()).toBe(true);
     // Clear spawns and leave one retreating crow.
     (sim as any).pendingSpawns = [];

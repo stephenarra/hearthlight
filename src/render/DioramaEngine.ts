@@ -100,6 +100,14 @@ export interface DioramaSim {
   raidedPatches?: GridPos[];
   hoverInfo?: { blockedTips?: GridPos[]; exits?: GridPos[] } | null;
   isPlanningPointLit?(pos: GridPos): boolean;
+  runRule?: string | null;
+  playMode?: 'build' | 'tonight';
+  armingLantern?: boolean;
+  tonightEffects?: { id: string; kind: string; pos: GridPos; tiles: GridPos[]; triggered?: boolean }[];
+  armedLanterns?: Set<string>;
+  getEmptyPathBrambleTiles?(): GridPos[];
+  getTonightPreviewTiles?(pos: GridPos): GridPos[];
+  canArmLanternAt?(pos: GridPos): boolean;
   phase: GamePhase;
   day: number;
   seed: number;
@@ -239,6 +247,8 @@ export class DioramaEngine {
   private lastCliffLayoutKey = '';
   private pathheadArchLayer = new THREE.Group();
   private lastPathheadArchKey = '';
+  private ruleOverlayGroup = new THREE.Group();
+  private lastRuleOverlayKey = '';
   private previewEnemyLayer = new THREE.Group();
   private previewEnemyVisuals = new Map<string, CritterVisual>();
   private lastPreviewEnemyKey = '';
@@ -449,6 +459,8 @@ export class DioramaEngine {
     this.unitGroup.name = 'unit_layer';
     this.markLayer.add(...Object.values(this.marks));
     this.effects.group.add(this.markLayer);
+    this.ruleOverlayGroup.name = 'rule_overlay_group';
+    this.effects.group.add(this.ruleOverlayGroup);
     this.cliffLayer.name = 'painterly_cliff_layer';
     this.pathheadArchLayer.name = 'pathhead_arch_layer';
     this.previewEnemyLayer.name = 'wave_preview_enemy_layer';
@@ -1712,6 +1724,172 @@ export class DioramaEngine {
     };
   }
 
+  private clearRuleOverlays(): void {
+    while (this.ruleOverlayGroup.children.length > 0) {
+      const child = this.ruleOverlayGroup.children[0];
+      this.ruleOverlayGroup.remove(child);
+      disposeObject3D(child);
+    }
+  }
+
+  private syncRuleOverlays(
+    time: number,
+    selectedCard: TileCard | null,
+    hover: GridPos | null,
+    hoverValid: boolean,
+  ): void {
+    const show = this.sim.phase === 'DAY_PHASE' || this.sim.phase === 'NIGHT_PHASE';
+    this.ruleOverlayGroup.visible = show;
+    if (!show) return;
+
+    const brambles = this.sim.getEmptyPathBrambleTiles?.() ?? [];
+    const tonight = this.sim.tonightEffects ?? [];
+    const armedKeys = this.sim.armedLanterns ? Array.from(this.sim.armedLanterns).sort() : [];
+    const hoveredTile = hover && isInBounds(hover.x, hover.y) ? this.sim.grid[hover.y][hover.x] : null;
+    const isCrossfireRule = this.sim.phase === 'DAY_PHASE' && this.sim.runRule === 'crossfire';
+    const showCrossfireNew =
+      isCrossfireRule &&
+      this.sim.playMode !== 'tonight' &&
+      selectedCard?.tileId === 'acorn_tower' &&
+      Boolean(hover && hoverValid);
+    const showCrossfirePlaced =
+      isCrossfireRule &&
+      !selectedCard &&
+      Boolean(hover && hoveredTile?.tileId === 'acorn_tower' && hoveredTile.isConnectedToFire && !hoveredTile.isPutOut);
+    const showCrossfire = showCrossfireNew || showCrossfirePlaced;
+    const previewTonight =
+      this.sim.phase === 'DAY_PHASE' && this.sim.playMode === 'tonight' && hover && hoverValid
+        ? (this.sim.getTonightPreviewTiles?.(hover) ?? [])
+        : [];
+    const showArmBlast =
+      this.sim.phase === 'DAY_PHASE' &&
+      Boolean(this.sim.armingLantern && hover && this.sim.canArmLanternAt?.(hover));
+    const hoverBuildingOnBramble =
+      this.sim.phase === 'DAY_PHASE' &&
+      this.sim.runRule === 'empty_path' &&
+      this.sim.playMode !== 'tonight' &&
+      Boolean(selectedCard && selectedCard.tileId !== 'path' && hover && hoverValid) &&
+      Boolean(hover && brambles.some((b) => b.x === hover.x && b.y === hover.y));
+
+    const key = [
+      this.sim.phase,
+      this.sim.runRule ?? '',
+      brambles.map((p) => `${p.x},${p.y}`).join(';'),
+      tonight.filter((e) => !e.triggered).map((e) => `${e.id}:${e.tiles.map((p) => `${p.x},${p.y}`).join('.')}`).join(';'),
+      armedKeys.join(';'),
+      showCrossfire && hover ? `cf:${hover.x},${hover.y}` : '',
+      previewTonight.length ? `tp:${previewTonight.map((p) => `${p.x},${p.y}`).join('.')}` : '',
+      showArmBlast && hover ? `ab:${hover.x},${hover.y}` : '',
+      hoverBuildingOnBramble && hover ? `hb:${hover.x},${hover.y}` : '',
+    ].join('|');
+
+    if (key !== this.lastRuleOverlayKey) {
+      this.lastRuleOverlayKey = key;
+      this.clearRuleOverlays();
+
+      const addRing = (pos: GridPos, inner: number, outer: number, color: number, opacity: number, tag: string) => {
+        const w = gridToWorld(pos.x, pos.y);
+        const y = Math.max(0.08, this.sim.grid[pos.y]?.[pos.x]?.elevation || 0.12) + 0.042;
+        const mesh = new THREE.Mesh(
+          new THREE.RingGeometry(inner, outer, 24),
+          new THREE.MeshBasicMaterial({
+            color,
+            transparent: true,
+            opacity,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+            toneMapped: false,
+          }),
+        );
+        mesh.rotation.x = -Math.PI / 2;
+        mesh.position.set(w.x, y, w.z);
+        mesh.renderOrder = 6;
+        mesh.userData = { tag, baseOpacity: opacity, phase: pos.x * 0.7 + pos.y * 0.9 };
+        this.ruleOverlayGroup.add(mesh);
+      };
+
+      // Empty Path bramble indicators (warn amber-red if hovering a Building over one)
+      for (const p of brambles) {
+        const replacing = hoverBuildingOnBramble && hover && p.x === hover.x && p.y === hover.y;
+        addRing(p, replacing ? 0.22 : 0.24, replacing ? 0.42 : 0.37, replacing ? 0xd96b32 : 0x6e9a54, replacing ? 0.78 : 0.4, replacing ? 'armed' : 'bramble');
+      }
+
+      // Last Light armed lantern indicators + hover blast radius preview
+      for (const k of armedKeys) {
+        const [lx, ly] = k.split(',').map(Number);
+        if (isInBounds(lx, ly)) {
+          addRing({ x: lx, y: ly }, 0.34, 0.47, 0xe05832, 0.85, 'armed');
+        }
+      }
+      if (showArmBlast && hover) {
+        addRing(hover, 2.66, 2.82, 0xe05832, 0.62, 'armed');
+      }
+
+      // Tonight temporary effect markers (armed + hover preview)
+      const colorMap: Record<string, number> = {
+        fireline: 0xe87b2e,
+        acorn_volley: 0xd8a24a,
+        berry_bait: 0xc24b62,
+        loose_swarm: 0xe0c044,
+        bell_stun: 0x6ca6b0,
+      };
+      for (const ef of tonight) {
+        if (ef.triggered) continue;
+        const col = colorMap[ef.kind] ?? 0xf4c25e;
+        for (const p of ef.tiles) {
+          addRing(p, 0.2, 0.38, col, 0.76, 'tonight');
+        }
+      }
+      for (const p of previewTonight) {
+        addRing(p, 0.26, 0.44, 0xf4b956, 0.78, 'tonight');
+      }
+
+      // Crossfire straight cardinal lane preview (clipped inside board edges!)
+      if (showCrossfire && hover) {
+        const hw = gridToWorld(hover.x, hover.y);
+        const hy = Math.max(0.08, this.sim.grid[hover.y]?.[hover.x]?.elevation || 0.12) + 0.055;
+        const maxRange = 5.0;
+        for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+          const maxSteps =
+            dx > 0 ? Math.min(maxRange, GRID_SIZE - 1 - hover.x + 0.45)
+              : dx < 0 ? Math.min(maxRange, hover.x + 0.45)
+                : dz > 0 ? Math.min(maxRange, GRID_SIZE - 1 - hover.y + 0.45)
+                  : Math.min(maxRange, hover.y + 0.45);
+          if (maxSteps <= 0.3) continue;
+          const bar = new THREE.Mesh(
+            new THREE.PlaneGeometry(dx !== 0 ? maxSteps : 0.24, dz !== 0 ? maxSteps : 0.24),
+            new THREE.MeshBasicMaterial({
+              color: 0xf4b956,
+              transparent: true,
+              opacity: 0.46,
+              side: THREE.DoubleSide,
+              depthWrite: false,
+              toneMapped: false,
+            }),
+          );
+          bar.rotation.x = -Math.PI / 2;
+          bar.position.set(hw.x + dx * (maxSteps * 0.5), hy, hw.z + dz * (maxSteps * 0.5));
+          bar.renderOrder = 7;
+          bar.userData = { tag: 'crossfire', baseOpacity: 0.46, phase: 0 };
+          this.ruleOverlayGroup.add(bar);
+        }
+      }
+    }
+
+    // Subtle pulse on armed traps and active Tonight effects
+    if (!this.reducedMotion) {
+      for (const child of this.ruleOverlayGroup.children) {
+        const mesh = child as THREE.Mesh;
+        const mat = mesh.material as THREE.MeshBasicMaterial;
+        const { tag, baseOpacity, phase } = mesh.userData as { tag?: string; baseOpacity?: number; phase?: number };
+        if (tag === 'armed' || tag === 'tonight') {
+          const pulse = 0.72 + Math.sin(time * (tag === 'armed' ? 5.6 : 3.4) + (phase ?? 0)) * 0.26;
+          mat.opacity = (baseOpacity ?? 0.6) * pulse;
+        }
+      }
+    }
+  }
+
   private clearWavePreviewFigures(): void {
     for (const vis of this.previewEnemyVisuals.values()) {
       this.previewEnemyLayer.remove(vis.group);
@@ -2157,6 +2335,7 @@ export class DioramaEngine {
       this.elapsedTime
     );
     this.syncPathheadArches(displayWavePlan);
+    this.syncRuleOverlays(this.elapsedTime, selectedCard, hover, Boolean(placementCheck?.valid));
 
     const selectedSquad = this.sim.squads.find((s) => s.id === this.sim.selectedSquadId) ?? null;
     const isArmed = Boolean(selectedSquad && this.sim.armedAbilitySquadId === selectedSquad.id);
@@ -2242,7 +2421,7 @@ export class DioramaEngine {
       this.effects.updateSpellPreview(null, 0, '#F0B64B', this.sim.grid, this.elapsedTime);
     }
 
-    if (selectedCard && !selectedCard.spellCardId && hover && placementCheck) {
+    if (selectedCard && !selectedCard.spellCardId && this.sim.playMode !== 'tonight' && hover && placementCheck) {
       const linkRange = this.sim.getLinkRange ? this.sim.getLinkRange() : LINK_RANGE;
       const previewLinks = placementCheck.valid
         ? this.sim.getPreviewLinks?.(hover, selectedCard.tileId, selectedCard.specialCardId)

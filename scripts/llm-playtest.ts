@@ -3,14 +3,26 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { GRID_SIZE, HIGH_GROUND_ELEVATION } from '../src/game/constants';
 import { isTileLitByPosition } from '../src/game/network';
-import { RUN_KEEPERS, RUN_KEEPER_IDS, RUN_RELIC_SPECS } from '../src/game/rules';
+import {
+  RUN_KEEPERS,
+  RUN_KEEPER_IDS,
+  RUN_LANTERN_BUILD_COST,
+  RUN_BUILD_COST,
+  RUN_RELIC_SPECS,
+  RUN_RULE_IDS,
+  RUN_RULE_SPECS,
+  RUN_TONIGHT_EFFECT_SPECS,
+  getCardBerryCost,
+  getTonightEffectForCard,
+} from '../src/game/rules';
 import { Sim } from '../src/game/sim';
 import type { GridPos } from '../src/game/types';
-import type { KeeperId } from '../src/game/runTypes';
+import type { Card, CardPlayMode, KeeperId, RunRuleId } from '../src/game/runTypes';
 
 interface Args {
   seed: number;
   keeper: KeeperId;
+  rule?: RunRuleId;
   model: string;
   maxCalls: number;
   saveDir: string;
@@ -24,13 +36,16 @@ function parseArgs(argv: string[]): Args {
   const seed = Number(get('--seed') ?? '1');
   const rawKeeper = (get('--keeper') ?? 'badger') as KeeperId;
   const keeper = RUN_KEEPER_IDS.includes(rawKeeper) ? rawKeeper : 'badger';
+  const rawRule = get('--rule') as RunRuleId | undefined;
+  const rule = rawRule && RUN_RULE_IDS.includes(rawRule) ? rawRule : undefined;
   const model = get('--model') ?? 'opencode-go/claude-haiku-5-5';
-  const maxCalls = Number(get('--max-calls') ?? '75');
+  const maxCalls = Number(get('--max-calls') ?? '60');
   return {
     seed: Number.isFinite(seed) ? seed : 1,
     keeper,
+    rule,
     model,
-    maxCalls: Number.isFinite(maxCalls) && maxCalls > 0 ? maxCalls : 75,
+    maxCalls: Number.isFinite(maxCalls) && maxCalls > 0 ? maxCalls : 60,
     saveDir: resolve('balance-reports'),
   };
 }
@@ -38,7 +53,10 @@ function parseArgs(argv: string[]): Args {
 interface ActionOption {
   id: number;
   label: string;
-  kind: 'place' | 'pocket' | 'skip' | 'buy' | 'bell' | 'draft' | 'draft_skip';
+  kind: 'rule' | 'place' | 'arm_lantern' | 'pocket' | 'extra_play' | 'bell' | 'draft' | 'draft_skip';
+  ruleId?: RunRuleId;
+  cardUid?: string;
+  mode?: CardPlayMode;
   pos?: GridPos;
   draftIndex?: number;
 }
@@ -65,7 +83,7 @@ function renderAsciiMap(sim: Sim): string {
     });
   });
 
-  const header = '   ' + Array.from({ length: GRID_SIZE }, (_, x) => x).join(' ');
+  const header = '   ' + Array.from({ length: GRID_SIZE }, (_, x) => x % 10).join(' ');
   const rows: string[] = [header];
   for (let y = 0; y < GRID_SIZE; y++) {
     const cells: string[] = [];
@@ -76,8 +94,11 @@ function renderAsciiMap(sim: Sim): string {
       else if (thTips.has(k)) cells.push(thTips.get(k)!);
       else if (t.tileId === 'bridge') cells.push('=');
       else if (thBody.has(k)) cells.push(thBody.get(k)!);
-      else if (t.tileId === 'lantern') cells.push(t.isPutOut ? 'x' : 'L');
-      else if (t.tileId === 'acorn_tower') cells.push('A');
+      else if (t.tileId === 'lantern') {
+        if (t.isPutOut) cells.push('x');
+        else if (sim.armedLanterns.has(k)) cells.push('!');
+        else cells.push('L');
+      } else if (t.tileId === 'acorn_tower') cells.push('A');
       else if (t.tileId === 'beehive') cells.push('B');
       else if (t.tileId === 'berry_patch') cells.push('P');
       else if (t.tileId === 'cottage') cells.push('c');
@@ -109,134 +130,199 @@ function describeWave(sim: Sim): string {
   return `Night ${sim.day}${title}: ${list || 'none'}`;
 }
 
+function bestPlacementsFor(sim: Sim, card: Card, mode: CardPlayMode, maxCount: number): { pos: GridPos; hints: string[]; score: number }[] {
+  const prevUid = sim.selectedCardUid;
+  const prevMode = sim.playMode;
+  sim.selectCard(card.uid);
+  sim.setPlayMode(mode);
+  const out: { pos: GridPos; hints: string[]; score: number }[] = [];
+  for (let y = 0; y < GRID_SIZE; y++) {
+    for (let x = 0; x < GRID_SIZE; x++) {
+      const pos = { x, y };
+      if (!sim.canPlaceCard(pos, card, mode).valid) continue;
+      sim.setHoveredTile(pos);
+      const hints = sim.hoverInfo?.hints ?? [];
+      const score =
+        (hints.some((h) => h.includes('Lights ')) ? 6 : 0) +
+        (hints.some((h) => h.includes('Loop')) ? 4 : 0) +
+        (hints.some((h) => h.includes('Bridge')) ? 3 : 0) +
+        (hints.some((h) => h.includes('hits raiders for')) ? 5 : 0) +
+        (hints.some((h) => h.includes('Replaces 1 bramble')) ? -3 : 0) +
+        (hints.some((h) => h.includes('Crossfire lanes:')) ? 4 : 0) +
+        (hints.some((h) => h.includes('creek')) ? 3 : 0) +
+        (hints.some((h) => h.includes('High ground') || h.includes('twice')) ? 3 : 0) +
+        hints.length * 0.4;
+      out.push({ pos, hints, score });
+    }
+  }
+  sim.setHoveredTile(null);
+  if (prevUid) sim.selectCard(prevUid);
+  sim.setPlayMode(prevMode);
+  out.sort((a, b) => b.score - a.score || a.pos.y - b.pos.y || a.pos.x - b.pos.x);
+  return out.slice(0, maxCount);
+}
+
 function buildDayOptions(sim: Sim): ActionOption[] {
   const snap = sim.getRunSnapshot();
   const options: ActionOption[] = [];
   let nextId = 1;
 
-  // 1. Legal placements for active card, with actual hover hints!
-  const card = sim.activeCard;
-  if (card) {
-    const rawPlaces: { pos: GridPos; hints: string[]; score: number }[] = [];
-    for (let y = 0; y < GRID_SIZE; y++) {
-      for (let x = 0; x < GRID_SIZE; x++) {
-        const pos = { x, y };
-        const check = sim.canPlaceCard(pos, card);
-        if (!check.valid) continue;
-        sim.setHoveredTile(pos);
-        const hints = sim.hoverInfo?.hints ?? [];
-        const score =
-          (hints.some((h) => h.includes('Lights ')) ? 5 : 0) +
-          (hints.some((h) => h.includes('Loop')) ? 4 : 0) +
-          (hints.some((h) => h.includes('Bridge')) ? 3 : 0) +
-          (hints.some((h) => h.includes('Corner')) ? 3 : 0) +
-          (hints.some((h) => h.includes('Rich Soil') || h.includes('Creek')) ? 3 : 0) +
-          (hints.some((h) => h.includes('High Ground') || h.includes('double')) ? 3 : 0) +
-          hints.length * 0.5;
-        rawPlaces.push({ pos, hints, score });
-      }
-    }
-    sim.setHoveredTile(null);
-    rawPlaces.sort((a, b) => b.score - a.score || a.pos.y - b.pos.y || a.pos.x - b.pos.x);
-    for (const p of rawPlaces.slice(0, 18)) {
-      const hintStr = p.hints.length > 0 ? ` — ${p.hints.join('; ')}` : '';
+  // 1. Separate free Path card (if unplayed)
+  if (sim.pathCard) {
+    const spots = bestPlacementsFor(sim, sim.pathCard, 'build', 6);
+    for (const s of spots) {
+      const hintStr = s.hints.length > 0 ? ` — ${s.hints.join('; ')}` : '';
       options.push({
         id: nextId++,
         kind: 'place',
-        pos: p.pos,
-        label: `Place ${card.name} at (${p.pos.x},${p.pos.y})${hintStr}`,
+        cardUid: sim.pathCard.uid,
+        mode: 'build',
+        pos: s.pos,
+        label: `[FREE PATH] Place ${sim.pathCard.name} at (${s.pos.x},${s.pos.y})${hintStr}`,
       });
     }
   }
 
-  // 2. Pocket / Swap (label unplaceable pocket state clearly to avoid ping-pong swaps).
-  if (snap.pocketCard === null && card && sim.berries >= snap.pocketCost && !snap.activeCardUnplaceable) {
+  // 2. Hand cards: distinct paid Buildings vs free one-night Tactics (dedupe identical cards).
+  if (sim.playsLeft > 0) {
+    const seenCards = new Set<string>();
+    for (const card of sim.handCards) {
+      const dedupeKey = `${card.kind}:${card.specialId ?? card.tacticId ?? ''}`;
+      if (seenCards.has(dedupeKey)) continue;
+      seenCards.add(dedupeKey);
+      const cost = getCardBerryCost(card);
+      if (card.kind === 'tactic') {
+        const tacticId = getTonightEffectForCard(card);
+        if (!tacticId) continue;
+        const spec = RUN_TONIGHT_EFFECT_SPECS[tacticId];
+        const spots = bestPlacementsFor(sim, card, 'tonight', 3);
+        for (const s of spots) {
+          options.push({
+            id: nextId++,
+            kind: 'place',
+            cardUid: card.uid,
+            mode: 'tonight',
+            pos: s.pos,
+            label: `[TACTIC · FREE] ${spec.name} on (${s.pos.x},${s.pos.y}) — ${spec.shortDesc}`,
+          });
+        }
+      } else {
+        const spots = bestPlacementsFor(sim, card, 'build', 4);
+        for (const s of spots) {
+          const hintStr = s.hints.length > 0 ? ` — ${s.hints.join('; ')}` : '';
+          options.push({
+            id: nextId++,
+            kind: 'place',
+            cardUid: card.uid,
+            mode: 'build',
+            pos: s.pos,
+            label: `[BUILDING · ${cost} ${cost === 1 ? 'berry' : 'berries'}] ${card.name} at (${s.pos.x},${s.pos.y})${hintStr}`,
+          });
+        }
+      }
+    }
+  }
+
+  // 3. Last Light: arm 1 lit Lantern as a trap
+  if (sim.runRule === 'last_light' && sim.armLanternsLeft > 0) {
+    for (let y = 0; y < GRID_SIZE; y++) {
+      for (let x = 0; x < GRID_SIZE; x++) {
+        if (!sim.canArmLanternAt({ x, y })) continue;
+        options.push({
+          id: nextId++,
+          kind: 'arm_lantern',
+          pos: { x, y },
+          label: `[FREE RULE] Arm Lantern at (${x},${y}) as an exploding trap tonight (relights at Dawn)`,
+        });
+      }
+    }
+  }
+
+  // 4. Buy +1 extra play
+  if (sim.handCards.length > 0 && sim.playsLeft < sim.handCards.length && sim.berries >= snap.extraPlayCost) {
+    options.push({
+      id: nextId++,
+      kind: 'extra_play',
+      label: `Buy +1 extra play today (cost ${snap.extraPlayCost} berries)`,
+    });
+  }
+
+  // 5. Save / Pull saved card
+  if (snap.pocketCard === null && sim.handCards.length > 0 && sim.berries >= snap.pocketCost) {
     options.push({
       id: nextId++,
       kind: 'pocket',
-      label: `Pocket "${card.name}" for later (cost ${snap.pocketCost} berry)`,
+      cardUid: sim.handCards[0].uid,
+      label: `Save "${sim.handCards[0].name}" for tomorrow (cost ${snap.pocketCost} berry)`,
     });
-  } else if (snap.pocketCard !== null) {
-    const pocketHasSpot = (() => {
-      for (let y = 0; y < GRID_SIZE; y++) {
-        for (let x = 0; x < GRID_SIZE; x++) {
-          if (sim.canPlaceCard({ x, y }, snap.pocketCard!).valid) return true;
-        }
-      }
-      return false;
-    })();
-    if (pocketHasSpot) {
-      options.push({
-        id: nextId++,
-        kind: 'pocket',
-        label: `Swap active card with pocketed "${snap.pocketCard.name}" (free)`,
-      });
-    }
-  }
-
-  // 4. Skip active card.
-  if (card && (snap.activeCardUnplaceable || sim.berries >= snap.skipCost)) {
-    const costText = snap.activeCardUnplaceable ? 'FREE — unplaceable' : `cost ${snap.skipCost} berries`;
+  } else if (snap.pocketCard !== null && sim.playsLeft > 0) {
     options.push({
       id: nextId++,
-      kind: 'skip',
-      label: `Skip "${card.name}" (${costText})`,
+      kind: 'pocket',
+      label: `Pull saved "${snap.pocketCard.name}" into hand (free)`,
     });
   }
 
-  // 5. Buy extra card (available when queue is empty or player has berries).
-  if (sim.berries >= snap.buyTileCost && !card) {
-    options.push({
-      id: nextId++,
-      kind: 'buy',
-      label: `Buy +1 extra card to place today (cost ${snap.buyTileCost} berries)`,
-    });
-  }
-
-  // 6. Ring Bell once queue is empty.
-  if (!card) {
-    options.push({
-      id: nextId++,
-      kind: 'bell',
-      label: `Ring Bell to start ${describeWave(sim)}`,
-    });
-  }
+  // 6. Ring Bell (anytime!)
+  options.push({
+    id: nextId++,
+    kind: 'bell',
+    label: `Ring Bell to start ${describeWave(sim)}${sim.playsLeft > 0 ? ` (${sim.playsLeft} play(s) unused)` : ''}`,
+  });
 
   return options;
+}
+
+function buildRulePrompt(sim: Sim, options: ActionOption[]): string {
+  const keeper = RUN_KEEPERS[sim.keeperId];
+  return [
+    'You are playing Painted Light (a 9-night tile-defense deckbuilder roguelite).',
+    'Before Day 1 starts, choose ONE run-defining rule. Do NOT use any tools.',
+    'Reply with ONE JSON object ONLY: {"choice":<id>,"reason":"<max 18 words>","confused":"<max 18 words or empty string>"}',
+    '',
+    `MAP: ${sim.mapArchetype} (seed ${sim.seed}) | Keeper: ${keeper.name} (${keeper.shortDesc})`,
+    `STARTING HAND: Path (free) + ${sim.handCards.map((c) => `${c.name} (${getCardBerryCost(c) === 0 ? 'free tactic' : `${getCardBerryCost(c)}b building`})`).join(', ')} | Play 2 per day.`,
+    'MAP (F=Fire 1/2=Path tip a/b=path ~=creek #=cliff ^=high ground G=lit high ground L=lantern P=Patch M=dark landmark c=cottage :=lit .=unlit):',
+    renderAsciiMap(sim),
+    '',
+    'OPENING RULE OPTIONS:',
+    ...options.map((o) => `${o.id}: ${o.label}`),
+    '',
+    'Pick ONE option id. Output JSON only.',
+  ].join('\n');
 }
 
 function buildDayPrompt(sim: Sim, options: ActionOption[]): string {
   const snap = sim.getRunSnapshot();
   const keeper = RUN_KEEPERS[sim.keeperId];
+  const ruleSpec = snap.runRule ? RUN_RULE_SPECS[snap.runRule] : null;
   const thLines = snap.pathheads.map((th, i) => {
     const status = th.active ? 'active' : `dormant, wakes Day ${th.activatesOnDay}`;
     return `Path #${i + 1}: tip=(${th.tiles[0].x},${th.tiles[0].y}), len=${th.tiles.length}, corners=${th.corners}, ${status}${th.sealed ? ', SEALED' : ''}`;
   });
-  const relicList = snap.relics.length
-    ? snap.relics.map((id) => RUN_RELIC_SPECS[id].name).join(', ')
-    : 'none';
+  const relicList = snap.relics.length ? snap.relics.map((id) => RUN_RELIC_SPECS[id].name).join(', ') : 'none';
   const lmList = snap.landmarks
     .map((l) => `${l.name}@(${l.gridPos.x},${l.gridPos.y})[${l.isLit ? 'LIT' : 'dark'}: ${l.description}]`)
     .join(' | ');
-  const activeText = snap.activeCard
-    ? `Active card (${snap.queueRemaining}/${snap.queueTotal} left): ${snap.activeCard.name} — ${snap.activeCard.shortDesc}`
-    : `Queue done (${snap.queueTotal}/${snap.queueTotal} placed): buy +1 tile or Ring Bell`;
-  const upcoming = snap.upcomingCards.map((c) => c.name).join(', ') || 'none';
-  const pocket = snap.pocketCard ? snap.pocketCard.name : 'meadow';
+  const handList = snap.handCards.map((c) => c.name).join(', ') || '(empty)';
+  const tonightList = snap.tonightEffects.length
+    ? snap.tonightEffects.map((e) => `${e.name}@(${e.pos.x},${e.pos.y})`).join(', ')
+    : 'none';
 
   return [
-    'You are playing Painted Light (a cozy 9-night tile-defense roguelite). Play to win, and note anything confusing about rules/hints.',
+    'You are playing Painted Light (a 9-night tile-defense deckbuilder roguelite). Play to win, and report anything confusing or fun.',
     'Do NOT use any tools. Reply with ONE JSON object ONLY: {"choice":<id>,"reason":"<max 18 words>","confused":"<max 18 words or empty string>"}',
     '',
-    `STATE: Day ${snap.day}/${snap.maxDays} | Map: ${snap.mapArchetype} | Keeper: ${keeper.name} (${keeper.shortDesc})`,
-    `HP: ${snap.fireHp}/${snap.fireMaxHp} | Berries: ${snap.berries} (+${snap.estimatedIncome} est. at Dawn) | Loops: ${snap.loopCount} | Bridges: ${snap.bridgeCount} | Relics: ${relicList}`,
+    `STATE: Day ${snap.day}/${snap.maxDays} | Map: ${snap.mapArchetype} | Keeper: ${keeper.name}`,
+    ruleSpec ? `RULE: ${ruleSpec.name} — ${ruleSpec.shortDesc}` : 'RULE: none',
+    `ECONOMY: Towers/Hives/Patches are permanent and cost ${RUN_BUILD_COST} berries (+1 play). Lanterns cost ${RUN_LANTERN_BUILD_COST} berry (+1 play). Tactics are FREE (0 berries, 1 play) and last tonight only. Path cards & rule traps cost 0 berries and 0 plays. Unused plays expire at dusk.`,
+    `HP: ${snap.fireHp}/${snap.fireMaxHp} | Berries: ${snap.berries} (+${snap.estimatedIncome} est. at Dawn) | Plays left: ${snap.playsLeft}/${snap.playsMax} | Loops: ${snap.loopCount} | Bridges: ${snap.bridgeCount} | Relics: ${relicList}`,
     `WAVE: ${describeWave(sim)}`,
     thLines.join(' | '),
     `Landmarks: ${lmList}`,
-    activeText,
-    `Next in queue: ${upcoming} | Pocket: ${pocket}`,
+    `Path card (free): ${snap.pathCard ? snap.pathCard.name : 'played'} | Hand: ${handList} | Saved: ${snap.pocketCard ? snap.pocketCard.name : 'none'} | Tonight effects armed: ${tonightList}`,
     '',
-    'MAP (F=Fire 1/2=Pathhead tip a/b=path ==bridge ~=creek #=cliff ^=high ground G=lit high ground L=lantern x=putOut A=Acorn B=Hive P=Patch M=dark landmark *=lit landmark r=rich soil c=cottage :=lit empty .=unlit empty):',
+    'MAP (cols=x 0..9+, rows=y; F=Fire 1/2=Path tip a/b=path ==bridge ~=creek #=cliff ^=high ground G=lit high ground L=lantern !=armed trap x=out A=Acorn B=Hive P=Patch M=dark landmark *=lit landmark c=cottage :=lit .=unlit):',
     renderAsciiMap(sim),
     '',
     'LEGAL ACTIONS:',
@@ -249,15 +335,17 @@ function buildDayPrompt(sim: Sim, options: ActionOption[]): string {
 function buildDawnPrompt(sim: Sim, options: ActionOption[]): string {
   const snap = sim.getRunSnapshot();
   const r = snap.dawnReport;
+  const ruleSpec = snap.runRule ? RUN_RULE_SPECS[snap.runRule] : null;
   const reportLine = r
-    ? `Earned +${r.totalEarned} berries (base ${r.baseIncome}, patches ${r.patchYield}, creek +${r.creekBonus}, loop +${r.loopBonus}, watermill +${r.watermillBonus}, millwheel +${r.millwheelBonus}, crowTithe +${r.crowTitheBonus}); putOut=${r.lanternsPutOut}, raided=${r.patchesRaided}.`
+    ? `Earned +${r.totalEarned} berries (base ${r.baseIncome}, patches ${r.patchYield}, creek +${r.creekBonus}, loop +${r.loopBonus}, watermill +${r.watermillBonus}, millwheel +${r.millwheelBonus}, crowTithe +${r.crowTitheBonus}, ember/blast +${r.emberTitheBonus ?? 0}); putOut=${r.lanternsPutOut}, raided=${r.patchesRaided}.`
     : '';
   return [
     'You are playing Painted Light — DAWN DRAFT. Do NOT use any tools.',
     'Reply with ONE JSON object ONLY: {"choice":<id>,"reason":"<max 18 words>","confused":"<max 18 words or empty string>"}',
     '',
-    `STATE: After Day ${snap.day - 1} -> entering Day ${snap.day}/${snap.maxDays} | HP: ${snap.fireHp}/${snap.fireMaxHp} | Berries: ${snap.berries}`,
-    `Next Wave: ${describeWave(sim)}`,
+    `STATE: After Night ${snap.day} -> entering Day ${snap.day + 1}/${snap.maxDays} | HP: ${snap.fireHp}/${snap.fireMaxHp} | Berries: ${snap.berries}`,
+    ruleSpec ? `RULE: ${ruleSpec.name}` : '',
+    `Next night: ${snap.nextNightTitle}`,
     reportLine,
     `Relics: ${snap.relics.map((id) => RUN_RELIC_SPECS[id].name).join(', ') || 'none'}`,
     '',
@@ -273,7 +361,7 @@ function callOpenCode(model: string, prompt: string, validIds: Set<number>): Llm
   const res = spawnSync(
     'opencode',
     ['run', '--archived', '--format', 'json', '--model', model, prompt],
-    { encoding: 'utf8', timeout: 30_000 },
+    { encoding: 'utf8', timeout: 35_000 },
   );
   const ms = Date.now() - t0;
   let text = '';
@@ -360,11 +448,16 @@ function main() {
   let totalMs = 0;
   let parseErrors = 0;
   let pockets = 0;
-  let skips = 0;
-  let buys = 0;
+  let extraPlays = 0;
+  let tonightPlays = 0;
+  let armedCount = 0;
   let stoppedReason = '';
 
-  console.log(`Painted Light LLM playtest: seed=${args.seed} (${sim.mapArchetype}), keeper=${args.keeper}, model=${args.model}, maxCalls=${args.maxCalls}`);
+  if (args.rule) {
+    sim.pickRunRule(args.rule);
+  }
+
+  console.log(`Painted Light LLM playtest: seed=${args.seed} (${sim.mapArchetype}), keeper=${args.keeper}, rule=${sim.runRule ?? 'LLM-picks'}, model=${args.model}, maxCalls=${args.maxCalls}`);
 
   let guard = 0;
   while (sim.phase !== 'VICTORY' && sim.phase !== 'GAME_OVER' && guard++ < 120) {
@@ -389,6 +482,34 @@ function main() {
       break;
     }
 
+    if (sim.phase === 'DAY_PHASE' && sim.runRuleChoices.length > 0) {
+      const options: ActionOption[] = sim.runRuleChoices.map((ruleId, idx) => ({
+        id: idx + 1,
+        kind: 'rule',
+        ruleId,
+        label: `${RUN_RULE_SPECS[ruleId].name} (${RUN_RULE_SPECS[ruleId].tagline}) — ${RUN_RULE_SPECS[ruleId].shortDesc}`,
+      }));
+      const prompt = buildRulePrompt(sim, options);
+      const validIds = new Set(options.map((o) => o.id));
+      const reply = callOpenCode(args.model, prompt, validIds);
+      calls++;
+      totalIn += reply.tokensIn;
+      totalOut += reply.tokensOut;
+      totalCache += reply.cacheRead;
+      totalMs += reply.ms;
+      if (reply.rawError) parseErrors++;
+
+      const picked = options.find((o) => o.id === reply.choice) ?? options[0];
+      if (picked.ruleId) sim.pickRunRule(picked.ruleId);
+      const confNote = reply.confused ? ` | **Confused:** ${reply.confused}` : '';
+      if (reply.confused) confusions.push(`Opening Rule: ${reply.confused}`);
+      const errNote = reply.rawError ? ` | *(fallback: ${reply.rawError})*` : '';
+      const line = `- Opening RULE \`${picked.ruleId}\` — ${reply.reason || '(no reason)'}${confNote}${errNote}`;
+      diary.push(line);
+      console.log(`[${calls}/${args.maxCalls} ${(reply.ms / 1000).toFixed(1)}s] ${line}`);
+      continue;
+    }
+
     if (sim.phase === 'DAY_PHASE') {
       const options = buildDayOptions(sim);
       if (options.length === 0) break;
@@ -403,11 +524,20 @@ function main() {
       if (reply.rawError) parseErrors++;
 
       const picked = options.find((o) => o.id === reply.choice) ?? options[0];
-      if (picked.kind === 'place' && picked.pos) sim.placeActiveCardAt(picked.pos);
-      else if (picked.kind === 'pocket') { if (sim.pocketOrSwapActiveCard()) pockets++; }
-      else if (picked.kind === 'skip') { if (sim.skipActiveCard()) skips++; }
-      else if (picked.kind === 'buy') { if (sim.buyExtraCard()) buys++; }
-      else if (picked.kind === 'bell') sim.ringBell();
+      if (picked.kind === 'place' && picked.pos && picked.cardUid && picked.mode) {
+        sim.selectCard(picked.cardUid);
+        sim.setPlayMode(picked.mode);
+        if (sim.placeActiveCardAt(picked.pos) && picked.mode === 'tonight') tonightPlays++;
+      } else if (picked.kind === 'arm_lantern' && picked.pos) {
+        if (sim.armLanternAt(picked.pos)) armedCount++;
+      } else if (picked.kind === 'extra_play') {
+        if (sim.buyExtraPlay()) extraPlays++;
+      } else if (picked.kind === 'pocket') {
+        if (picked.cardUid) sim.selectCard(picked.cardUid);
+        if (sim.pocketOrSwapActiveCard()) pockets++;
+      } else if (picked.kind === 'bell') {
+        sim.ringBell();
+      }
 
       const confNote = reply.confused ? ` | **Confused:** ${reply.confused}` : '';
       if (reply.confused) confusions.push(`Day ${sim.day} (${picked.kind}): ${reply.confused}`);
@@ -425,7 +555,11 @@ function main() {
           label:
             c.kind === 'relic'
               ? `Relic: ${c.name} — ${c.shortDesc}`
-              : `Card (×${c.copies} ${c.cardKind}): ${c.name} — ${c.shortDesc}`,
+              : c.kind === 'tactic'
+                ? `Tactic cards (×${c.copies}, Free): ${c.name} — ${c.shortDesc}`
+                : c.cardKind === 'path'
+                  ? `Path card (0 berries): ${c.name} — ${c.shortDesc}`
+                  : `Building card (${c.cardKind === 'lantern' ? RUN_LANTERN_BUILD_COST : RUN_BUILD_COST} ${c.cardKind === 'lantern' ? 'berry' : 'berries'}): ${c.name} — ${c.shortDesc}`,
         }));
         options.push({
           id: options.length + 1,
@@ -459,15 +593,15 @@ function main() {
   const snap = sim.getRunSnapshot();
   mkdirSync(args.saveDir, { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-  const outPath = join(args.saveDir, `llm-playtest-s${args.seed}-${args.keeper}-${stamp}.md`);
+  const outPath = join(args.saveDir, `llm-playtest-s${args.seed}-${args.keeper}-${sim.runRule ?? 'norule'}-${stamp}.md`);
 
   const report = [
-    `# Painted Light LLM Playtest — Seed ${args.seed} (${sim.mapArchetype}) · ${RUN_KEEPERS[args.keeper].name}`,
+    `# Painted Light LLM Playtest — Seed ${args.seed} (${sim.mapArchetype}) · ${RUN_KEEPERS[args.keeper].name} · ${sim.runRule ? RUN_RULE_SPECS[sim.runRule].name : 'No Rule'}`,
     '',
     `- **Model:** \`${args.model}\``,
     `- **Outcome:** **${sim.phase}** on Day ${snap.day}/${snap.maxDays} (HP ${snap.fireHp}/${snap.fireMaxHp})${stoppedReason ? ` — ${stoppedReason}` : ''}`,
     `- **Stats:** Path ${snap.totalPathLength} · Bridges ${snap.stats.bridgesBuilt} · Loops ${snap.stats.loopsBuilt} · Landmarks ${snap.landmarks.filter((l) => l.isLit).length}/3 · PutOut ${snap.stats.lanternsPutOut} · End berries ${snap.berries}`,
-    `- **Actions:** Pockets ${pockets} · Skips ${skips} · Buys ${buys}`,
+    `- **Roguelite Actions:** Tonight plays ${tonightPlays} · +1 plays ${extraPlays} · Saved ${pockets} · Traps armed ${armedCount}`,
     `- **Relics:** ${snap.relics.map((id) => RUN_RELIC_SPECS[id].name).join(', ') || 'none'}`,
     `- **Calls / Tokens:** ${calls} calls (${parseErrors} parse fallbacks) · ${(totalMs / 1000).toFixed(1)}s total · in=${totalIn} (cache=${totalCache}) · out=${totalOut}`,
     '',
@@ -481,7 +615,7 @@ function main() {
 
   writeFileSync(outPath, report);
   console.log(`\nSaved report -> ${outPath}`);
-  console.log(`Outcome: ${sim.phase} D${snap.day} HP=${snap.fireHp}/${snap.fireMaxHp} | Path=${snap.totalPathLength} Loops=${snap.stats.loopsBuilt} Bridges=${snap.stats.bridgesBuilt} | Calls=${calls} ParseErr=${parseErrors} Time=${(totalMs / 1000).toFixed(1)}s`);
+  console.log(`Outcome: ${sim.phase} D${snap.day} HP=${snap.fireHp}/${snap.fireMaxHp} | Rule=${sim.runRule} | Tonight=${tonightPlays} +Plays=${extraPlays} Traps=${armedCount} | Path=${snap.totalPathLength} Loops=${snap.stats.loopsBuilt} | Calls=${calls} ParseErr=${parseErrors} Time=${(totalMs / 1000).toFixed(1)}s`);
 }
 
 main();

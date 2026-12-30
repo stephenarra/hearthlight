@@ -9,7 +9,8 @@ export type CardKind =
   | 'lantern'
   | 'acorn'
   | 'hive'
-  | 'patch';
+  | 'patch'
+  | 'tactic';
 
 export type SpecialId =
   | 'prism_post'
@@ -46,19 +47,45 @@ export type NightModifierId =
   | 'lantern_hunters'
   | 'new_moon';
 
+export type RunRuleId = 'empty_path' | 'crossfire' | 'last_light';
+
+export type CardPlayMode = 'build' | 'tonight';
+
+export type TonightEffectKind =
+  | 'fireline'
+  | 'acorn_volley'
+  | 'berry_bait'
+  | 'loose_swarm'
+  | 'bell_stun';
+
+export interface TonightEffect {
+  id: string;
+  kind: TonightEffectKind;
+  name: string;
+  pos: GridPos;
+  tiles: GridPos[];
+  triggered: boolean;
+  cooldown: number;
+  chargesLeft?: number;
+}
+
 export interface Card {
   uid: string;
   kind: CardKind;
   specialId?: SpecialId;
+  tacticId?: TonightEffectKind;
   rarity?: Rarity;
   name: string;
   shortDesc: string;
+  /** Berry cost to play this card (0 for Path & Tactic cards, RUN_BUILD_COST for permanent Buildings). */
+  cost?: number;
   /** Underlying 3D diorama tile mesh used when placing this card. */
   tileId: Extract<TileKind, 'path' | 'lantern' | 'acorn_tower' | 'beehive' | 'berry_patch'>;
 }
 
 export type DraftOption =
   | { kind: 'card'; specialId: SpecialId; rarity: Rarity; copies: number; name: string; shortDesc: string; cardKind: CardKind }
+  | { kind: 'tactic'; tacticId: TonightEffectKind; rarity: Rarity; copies: number; name: string; shortDesc: string }
   | { kind: 'relic'; relicId: RelicId; rarity: Rarity; name: string; shortDesc: string };
 
 export interface PathheadState {
@@ -153,8 +180,34 @@ export interface Snapshot {
   canTrade: boolean;
   tradeCard: Card | null;
   draftSkipBonus: number;
-  /** Active card currently being placed (top of today's queue). */
+  /** Active card currently being placed (top of today's queue / selected hand card). */
   activeCard: Card | null;
+  /** Guaranteed daily path card (playable separately from the hand). */
+  pathCard: Card | null;
+  /** Playable cards currently in today's hand. */
+  handCards: Card[];
+  /** UID of the currently selected card (may be pathCard or in handCards). */
+  selectedCardUid: string | null;
+  /** Whether the selected card builds permanently or triggers a one-night effect. */
+  playMode: CardPlayMode;
+  /** Plays remaining today for hand cards. */
+  playsLeft: number;
+  /** Max plays granted today (base + extra plays bought). */
+  playsMax: number;
+  /** Cost in berries to buy +1 extra play today. */
+  extraPlayCost: number;
+  /** Chosen run-defining rule (null until chosen before first placement on Day 1). */
+  runRule: RunRuleId | null;
+  /** Opening rule choices awaiting selection before Day 1 begins. */
+  runRuleChoices: RunRuleId[];
+  /** One-night path/board effects queued for tonight. */
+  tonightEffects: TonightEffect[];
+  /** Armed lantern traps (used by Last Light rule). */
+  armedLanterns: GridPos[];
+  /** Remaining manual lantern arm uses today (Last Light rule). */
+  armLanternsLeft: number;
+  /** True when currently aiming to arm a Lantern trap. */
+  armingLantern: boolean;
   /** Next card peeking behind active card. */
   nextCard: Card | null;
   /** All remaining cards queued after activeCard for today. */
