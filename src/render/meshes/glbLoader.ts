@@ -15,6 +15,11 @@ export function getGlbAttachVersion(): number {
   return glbAttachVersion;
 }
 
+/** Notify caches (e.g. ShadowMapPass) that static GLB hierarchy was reorganized or batched. */
+export function bumpGlbAttachVersion(): void {
+  glbAttachVersion++;
+}
+
 export interface ModelManifestEntry {
   file: string;
   class: 'prop' | 'landmark' | 'unit' | 'foliage';
@@ -51,6 +56,12 @@ export interface AttachGlbOptions {
   scale?: number;
   onAttached?: (handle: AttachedGlbHandle) => void;
   skipCacheClone?: boolean;
+  /** Reuse palette-matched ShaderMaterials across static instances (never mutate uniforms per instance). */
+  shareMaterials?: boolean;
+  /** Override castShadow on attached meshes (default true). */
+  castShadow?: boolean;
+  /** Skip inverted-hull ink outline meshes (shader pen-rim still draws silhouettes). */
+  skipOutline?: boolean;
 }
 
 interface PaletteMaterialSpec {
@@ -84,6 +95,18 @@ interface CachedGlbAsset {
 }
 
 const glbTemplateCache = new Map<string, Promise<CachedGlbAsset | null>>();
+const sharedGlbMatCache = new WeakMap<object, Map<string, THREE.ShaderMaterial>>();
+
+/** Dispose all cached shared GLB materials for a given shared uniform bundle. */
+export function clearSharedGlbMaterials(shared: HearthlightUniforms): void {
+  const cache = sharedGlbMatCache.get(shared.uTime);
+  if (!cache) return;
+  for (const mat of cache.values()) {
+    mat.dispose();
+  }
+  cache.clear();
+  sharedGlbMatCache.delete(shared.uTime);
+}
 
 function getLoader(): GLTFLoader {
   if (!sharedLoader) {
@@ -263,7 +286,16 @@ export async function attachGlbAsset(
   const scale = opts?.scale ?? 1.0;
   root.scale.setScalar(scale);
 
-  // Cache one Hearthlight ShaderMaterial per resolved material key on this instance
+  // Cache one Hearthlight ShaderMaterial per resolved material key (globally shared if opts.shareMaterials)
+  const shareMats = Boolean(opts?.shareMaterials);
+  let globalMatCache: Map<string, THREE.ShaderMaterial> | undefined;
+  if (shareMats) {
+    globalMatCache = sharedGlbMatCache.get(shared.uTime);
+    if (!globalMatCache) {
+      globalMatCache = new Map<string, THREE.ShaderMaterial>();
+      sharedGlbMatCache.set(shared.uTime, globalMatCache);
+    }
+  }
   const matCache = new Map<string, THREE.ShaderMaterial>();
   const getMaterial = (
     src: THREE.Material | undefined,
@@ -276,8 +308,17 @@ export async function attachGlbAsset(
     }
 
     const cacheKey = paletteMatch?.key ?? (src?.name ? stripBlenderSuffix(src.name) : '__default');
-    const cached = matCache.get(cacheKey);
-    if (cached) return cached;
+    const cachedLocal = matCache.get(cacheKey);
+    if (cachedLocal) return cachedLocal;
+
+    if (globalMatCache) {
+      const globalKey = paletteMatch ? `p:${paletteMatch.key}` : `r:${cacheKey}|${(src as THREE.MeshStandardMaterial | undefined)?.color?.getHexString() ?? ''}`;
+      const cachedGlobal = globalMatCache.get(globalKey);
+      if (cachedGlobal) {
+        matCache.set(cacheKey, cachedGlobal);
+        return cachedGlobal;
+      }
+    }
 
     const std = src as THREE.MeshStandardMaterial | undefined;
     // GLTFLoader stores `src.color` in linear space; `getHexString()` converts linear -> sRGB once.
@@ -306,15 +347,20 @@ export async function attachGlbAsset(
           }
         : {}),
     });
-    hlMat.userData.sharedMaterial = false;
+    hlMat.userData.sharedMaterial = shareMats;
     hlMat.userData.paletteKey = paletteMatch?.key ?? '';
     matCache.set(cacheKey, hlMat);
+    if (globalMatCache) {
+      const globalKey = paletteMatch ? `p:${paletteMatch.key}` : `r:${cacheKey}|${(src as THREE.MeshStandardMaterial | undefined)?.color?.getHexString() ?? ''}`;
+      globalMatCache.set(globalKey, hlMat);
+    }
     return hlMat;
   };
 
   const animNodeNames = new Set(entry.animNodes ?? []);
   const animNodes: Record<string, THREE.Object3D> = {};
   const toOutline: { mesh: THREE.Mesh; thickness: number; color: string; isFoliage: boolean }[] = [];
+  const castShadow = opts?.castShadow ?? true;
 
   root.traverse((obj) => {
     if (obj.name && (obj.name.startsWith('ANIM_') || animNodeNames.has(obj.name))) {
@@ -324,14 +370,15 @@ export async function attachGlbAsset(
     if (!(obj as THREE.Mesh).isMesh) return;
     const mesh = obj as THREE.Mesh;
     mesh.userData.sharedGeometry = true; // protect cached GLB template geometry from tile disposal
-    mesh.castShadow = true;
+    mesh.castShadow = castShadow;
     mesh.receiveShadow = true;
+    if (!castShadow) mesh.userData.noShadowCaster = true;
 
     const srcMat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
     const paletteMatch = resolvePaletteMaterial(srcMat?.name ?? '', mesh.name);
     mesh.material = getMaterial(srcMat, paletteMatch);
 
-    const outlineThickness = paletteMatch?.spec.outline ?? 0;
+    const outlineThickness = opts?.skipOutline ? 0 : (paletteMatch?.spec.outline ?? 0);
     if (outlineThickness > 0) {
       toOutline.push({
         mesh,

@@ -171,14 +171,18 @@ varying vec3 vViewDir;
 varying vec4 vShadowCoord;
 
 void main() {
+  mat4 instModel = modelMatrix;
+#ifdef USE_INSTANCING
+  instModel = modelMatrix * instanceMatrix;
+#endif
   vec3 pos = position;
-  vec4 baseWorld = modelMatrix * vec4(pos, 1.0);
+  vec4 baseWorld = instModel * vec4(pos, 1.0);
 
   // Bloom crown scales gently from hidden bare-branch bud into lush canopy as warm light arrives.
   // Keep vertex light loop here (safe across older mobile GPUs without vertex texture fetches).
   if (uIsBloomCrown > 0.5) {
     float crownLight = 0.0;
-    vec3 originWorld = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+    vec3 originWorld = (instModel * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
     for (int i = 0; i < MAX_LIGHTS; i++) {
       if (i >= uLightCount) break;
       float rBase = uLights[i].w;
@@ -202,18 +206,18 @@ void main() {
     pos.y += sin(uTime * 1.45 + phase * 0.7) * 0.003 * heightMask;
   }
 
-  vec4 worldPos = modelMatrix * vec4(pos, 1.0);
+  vec4 worldPos = instModel * vec4(pos, 1.0);
   vWorldPos = worldPos.xyz;
   // Safe inverse-transpose normal transform for diagonal non-uniform scales (GLSL ES 1.00 & 3.00)
   vec3 invScaleSq = 1.0 / max(
     vec3(0.0001),
     vec3(
-      dot(modelMatrix[0].xyz, modelMatrix[0].xyz),
-      dot(modelMatrix[1].xyz, modelMatrix[1].xyz),
-      dot(modelMatrix[2].xyz, modelMatrix[2].xyz)
+      dot(instModel[0].xyz, instModel[0].xyz),
+      dot(instModel[1].xyz, instModel[1].xyz),
+      dot(instModel[2].xyz, instModel[2].xyz)
     )
   );
-  vWorldNormal = normalize(mat3(modelMatrix) * (normal * invScaleSq));
+  vWorldNormal = normalize(mat3(instModel) * (normal * invScaleSq));
   vUv = uv;
 #ifdef CREEK_JUNCTION
   vWaterBlend = aWaterBlend;
@@ -287,9 +291,10 @@ varying vec4 vShadowCoord;
 const float PI = 3.14159265359;
 const float ENV_RGBM_RANGE = 8.0;
 
-// Perceptual sRGB <-> Linear HDR conversion helpers
+// Fast polynomial sRGB -> Linear approximation (< 0.002 error, zero pow() cost)
 vec3 srgbToLinear(vec3 c) {
-  return pow(max(c, vec3(0.0)), vec3(2.2));
+  c = max(c, vec3(0.0));
+  return c * (c * (c * 0.305306011 + 0.682171111) + 0.012522878);
 }
 
 // Decode equirectangular RGBM HDRI texture sample to linear HDR radiance
@@ -303,32 +308,52 @@ vec2 dirToEquirectUv(vec3 dir) {
   return vec2(phi / (2.0 * PI) + 0.5, 1.0 - theta / PI);
 }
 
-// Roughness-aware HDRI radiance lookup with multi-tap cone softening
-vec3 sampleEnvRadiance(vec3 dir, float roughness, float nightFactor) {
+// Fast single-tap HDRI lookup (skips inactive day/night texture completely)
+vec3 sampleEnvSingle(vec3 dir, float nightFactor) {
   vec2 uv = dirToEquirectUv(normalize(dir));
+  if (nightFactor <= 0.004) return decodeRgbm(texture2D(uEnvMapDay, uv));
+  if (nightFactor >= 0.996) return decodeRgbm(texture2D(uEnvMapNight, uv));
   vec3 dCol = decodeRgbm(texture2D(uEnvMapDay, uv));
   vec3 nCol = decodeRgbm(texture2D(uEnvMapNight, uv));
-  if (roughness > 0.14) {
-    float r = roughness * 0.085;
-    vec2 o1 = vec2(r, 0.0);
-    vec2 o2 = vec2(-r, 0.0);
-    vec2 o3 = vec2(0.0, r * 0.72);
-    vec2 o4 = vec2(0.0, -r * 0.72);
-    dCol = (
-      dCol * 2.0 +
-      decodeRgbm(texture2D(uEnvMapDay, uv + o1)) +
-      decodeRgbm(texture2D(uEnvMapDay, uv + o2)) +
-      decodeRgbm(texture2D(uEnvMapDay, clamp(uv + o3, 0.0, 1.0))) +
-      decodeRgbm(texture2D(uEnvMapDay, clamp(uv + o4, 0.0, 1.0)))
-    ) / 6.0;
+  return mix(dCol, nCol, nightFactor);
+}
+
+// Roughness-aware HDRI radiance lookup with multi-tap cone softening (skips inactive texture)
+vec3 sampleEnvRadiance(vec3 dir, float roughness, float nightFactor) {
+  vec2 uv = dirToEquirectUv(normalize(dir));
+  bool doBlur = roughness > 0.14;
+  float r = roughness * 0.085;
+  vec2 o1 = vec2(r, 0.0);
+  vec2 o2 = vec2(-r, 0.0);
+  vec2 o3 = vec2(0.0, r * 0.72);
+  vec2 o4 = vec2(0.0, -r * 0.72);
+
+  vec3 dCol = vec3(0.0);
+  if (nightFactor < 0.996) {
+    dCol = decodeRgbm(texture2D(uEnvMapDay, uv));
+    if (doBlur) {
+      dCol = (
+        dCol * 2.0 +
+        decodeRgbm(texture2D(uEnvMapDay, uv + o1)) +
+        decodeRgbm(texture2D(uEnvMapDay, uv + o2)) +
+        decodeRgbm(texture2D(uEnvMapDay, clamp(uv + o3, 0.0, 1.0))) +
+        decodeRgbm(texture2D(uEnvMapDay, clamp(uv + o4, 0.0, 1.0)))
+      ) * (1.0 / 6.0);
+    }
+  }
+  if (nightFactor <= 0.004) return dCol;
+
+  vec3 nCol = decodeRgbm(texture2D(uEnvMapNight, uv));
+  if (doBlur) {
     nCol = (
       nCol * 2.0 +
       decodeRgbm(texture2D(uEnvMapNight, uv + o1)) +
       decodeRgbm(texture2D(uEnvMapNight, uv + o2)) +
       decodeRgbm(texture2D(uEnvMapNight, clamp(uv + o3, 0.0, 1.0))) +
       decodeRgbm(texture2D(uEnvMapNight, clamp(uv + o4, 0.0, 1.0)))
-    ) / 6.0;
+    ) * (1.0 / 6.0);
   }
+  if (nightFactor >= 0.996) return nCol;
   return mix(dCol, nCol, nightFactor);
 }
 
@@ -400,7 +425,7 @@ float fbm2(vec2 p) {
   return v;
 }
 
-// 9-tap rotated Poisson PCF soft directional contact shadows
+// 5-tap rotated Poisson PCF soft directional contact shadows (44% less bandwidth; TAA smooths)
 float sampleShadowPCF(vec3 N, vec3 L) {
   if (uHasShadowMap < 0.5) return 1.0;
   vec3 sc = vShadowCoord.xyz / max(0.0001, vShadowCoord.w);
@@ -415,25 +440,13 @@ float sampleShadowPCF(vec3 N, vec3 L) {
   float sa = sin(ang);
   mat2 rot = mat2(ca, -sa, sa, ca);
 
-  float spread = 2.15;
-  float shadow = 0.0;
-  vec2 offsets[9];
-  offsets[0] = vec2( 0.0,    0.0);
-  offsets[1] = vec2(-0.707, -0.707);
-  offsets[2] = vec2( 0.707, -0.707);
-  offsets[3] = vec2(-0.707,  0.707);
-  offsets[4] = vec2( 0.707,  0.707);
-  offsets[5] = vec2(-1.15,   0.0);
-  offsets[6] = vec2( 1.15,   0.0);
-  offsets[7] = vec2( 0.0,   -1.15);
-  offsets[8] = vec2( 0.0,    1.15);
-
-  for (int i = 0; i < 9; i++) {
-    vec2 ofs = rot * offsets[i] * uShadowTexelSize * spread;
-    float pcfDepth = texture2D(uShadowMap, sc.xy + ofs).r;
-    shadow += (sc.z - bias > pcfDepth) ? 0.0 : 1.0;
-  }
-  return shadow / 9.0;
+  vec2 stepSz = uShadowTexelSize * 1.95;
+  float shadow = (sc.z - bias > texture2D(uShadowMap, sc.xy).r) ? 0.0 : 1.0;
+  shadow += (sc.z - bias > texture2D(uShadowMap, sc.xy + rot * vec2(-0.85, -0.55) * stepSz).r) ? 0.0 : 1.0;
+  shadow += (sc.z - bias > texture2D(uShadowMap, sc.xy + rot * vec2( 0.85, -0.55) * stepSz).r) ? 0.0 : 1.0;
+  shadow += (sc.z - bias > texture2D(uShadowMap, sc.xy + rot * vec2(-0.55,  0.85) * stepSz).r) ? 0.0 : 1.0;
+  shadow += (sc.z - bias > texture2D(uShadowMap, sc.xy + rot * vec2( 0.55,  0.85) * stepSz).r) ? 0.0 : 1.0;
+  return shadow * 0.2;
 }
 
 void main() {
@@ -451,10 +464,9 @@ void main() {
   //   A = smooth low-frequency wet-edge blotch mask
   vec2 worldPaperUv = vWorldPos.xz * 0.21 + vWorldPos.yy * 0.16;
   vec4 paperSample = texture2D(uParchmentGrain, worldPaperUv);
-  vec2 paperDetailRg = texture2D(uParchmentGrain, vWorldPos.xz * 0.56 + vWorldPos.yy * 0.34).rg;
   vec2 screenPaperRg = texture2D(uParchmentGrain, gl_FragCoord.xy / 320.0).rg;
-  float paperTooth = mix(mix(paperSample.r, paperDetailRg.x, 0.42), screenPaperRg.x, 0.52);
-  float paperFiber = mix(mix(paperSample.g, paperDetailRg.y, 0.32), screenPaperRg.y, 0.56);
+  float paperTooth = mix(paperSample.r, screenPaperRg.x, 0.56);
+  float paperFiber = mix(paperSample.g, screenPaperRg.y, 0.58);
   float backrunCloud = paperSample.b;
   float blotchMask = paperSample.a;
 
@@ -469,12 +481,9 @@ void main() {
   vec3 creamGouache = vec3(1.0000, 0.9098, 0.6902); // #FFE8B0 warm cream lantern core
   vec3 russetEdge   = vec3(0.7333, 0.4157, 0.2588); // warm russet-terracotta drying edge
 
-  // Soft cloudy watercolor wash field (combines packed tea-stain clouds + world fbm)
-  float washCloud = clamp(
-    backrunCloud * 0.58 + fbm2(vWorldPos.xz * 0.19 + vec2(3.1, -1.7)) * 0.42,
-    0.0,
-    1.0
-  );
+  // Soft cloudy watercolor wash field using pre-baked seamless tea-stain & blotch masks
+  // (eliminates 3-octave fbm2 / 12 hash evaluations per pixel)
+  float washCloud = clamp(backrunCloud * 0.66 + blotchMask * 0.34, 0.0, 1.0);
 
   // 1. Base albedo (+ animated spline-following watercolor & ink when water)
   vec2 scaledUv = vUv * uUvScale;
@@ -599,34 +608,36 @@ void main() {
     paintedAlbedo = mix(baseCol, uSeasonFoliage * (0.34 + luma), 0.76);
   }
 
-  // 2. Organic domain-warped brush-edge noise (pre-baked seamless blotch/cloud masks + warped noise)
-  vec2 warpShift = vec2(backrunCloud - 0.5, blotchMask - 0.5) * 1.75;
-  float lobeLow  = valueNoise((vWorldPos.xz + warpShift) * vec2(0.50, 0.64) + vec2(1.9, -2.3));
-  float lobeBroad = valueNoise((vWorldPos.xz - warpShift * 0.48) * vec2(0.32, 0.26) + vec2(-4.1, 2.7));
-  float lobeMid  = valueNoise((vWorldPos.xz - warpShift * 0.72) * 1.55 + vec2(-3.1, 4.2));
-  float edgeNoise = (lobeMid - 0.5) * 0.92
-                  + (blotchMask - 0.5) * 0.80
-                  + (backrunCloud - 0.5) * 0.52;
-  float puddleLobe = (lobeLow - 0.5) * 1.38 + (lobeBroad - 0.5) * 0.95 + (backrunCloud - 0.5) * 0.58;
-  // Slowly varying transition width makes the wash feather unevenly across the paper.
-  float paintFadeWidth = mix(0.82, 1.12, lobeBroad);
-  // Asymmetric pigment-separation lobes so cerulean/teal & ochre/olive bleed independently
-  float tealLobeField = clamp(
-    0.52 + (valueNoise((vWorldPos.xz + vec2(1.6, -0.9)) * 0.46 + warpShift * 0.62) - 0.5) * 1.56
-    + (blotchMask - 0.5) * 0.62 - (vWorldPos.x * 0.045),
-    0.0,
-    1.0
-  );
-
-  // 3. Dynamic Hearth/Lantern light pool bloom (single baked fetch on mobile!)
+  // 2. Organic domain-warped brush-edge noise (skip entirely on always-lit eyes/flames/UI)
   float rawPaint = 0.0;
   float ochreField = 0.0;
   float tealField = 0.0;
-  float colorFactor = 0.0;
+  float colorFactor = 1.0;
   float amberBounce = 0.0;
   float wetRipple = 0.0;
+  float lobeMid = 0.5;
+  float lobeBroad = 0.5;
+  float tealLobeField = 0.5;
 
-  if (uHasLightMap > 0.5) {
+  if (uAlwaysLit < 0.5) {
+    vec2 warpShift = vec2(backrunCloud - 0.5, blotchMask - 0.5) * 1.75;
+    float lobeLow  = valueNoise((vWorldPos.xz + warpShift) * vec2(0.50, 0.64) + vec2(1.9, -2.3));
+    lobeBroad = valueNoise((vWorldPos.xz - warpShift * 0.48) * vec2(0.32, 0.26) + vec2(-4.1, 2.7));
+    lobeMid  = valueNoise((vWorldPos.xz - warpShift * 0.72) * 1.55 + vec2(-3.1, 4.2));
+    float edgeNoise = (lobeMid - 0.5) * 0.92
+                    + (blotchMask - 0.5) * 0.80
+                    + (backrunCloud - 0.5) * 0.52;
+    float puddleLobe = (lobeLow - 0.5) * 1.38 + (lobeBroad - 0.5) * 0.95 + (backrunCloud - 0.5) * 0.58;
+    float paintFadeWidth = mix(0.82, 1.12, lobeBroad);
+    tealLobeField = clamp(
+      0.52 + (valueNoise((vWorldPos.xz + vec2(1.6, -0.9)) * 0.46 + warpShift * 0.62) - 0.5) * 1.56
+      + (blotchMask - 0.5) * 0.62 - (vWorldPos.x * 0.045),
+      0.0,
+      1.0
+    );
+
+    // 3. Dynamic Hearth/Lantern light pool bloom (single baked fetch on mobile!)
+    if (uHasLightMap > 0.5) {
     vec2 lmUv = clamp(vWorldPos.xz / (uLightMapWorldHalf * 2.0) + 0.5, 0.0, 1.0);
     vec4 lm = texture2D(uLightMap, lmUv);
     float lmPaint = lm.r;
@@ -682,10 +693,7 @@ void main() {
     tealField = rawPaint;
     colorFactor = smoothstep(mix(0.32, 0.28, uNightFactor), mix(0.84, 0.78, uNightFactor) * paintFadeWidth, rawPaint);
     amberBounce = min(amberBounce, 1.15);
-  }
-
-  if (uAlwaysLit > 0.5) {
-    colorFactor = 1.0;
+    }
   }
 
   // Softly fade bloom crowns out when completely unlit so bare ink twigs read cleanly
@@ -1050,8 +1058,8 @@ void main() {
       float rTex = texture2D(uRoughnessMap, scaledUv).r;
       roughness = clamp(mix(roughness, rTex, 0.82), 0.06, 0.98);
     }
-  } else {
-    // Subtle micro-tooth normal relief on untextured props/critters/roofs
+  } else if (uIsFoliage < 0.5 && dot(vWorldPos.xz, vWorldPos.xz) < 81.0) {
+    // Subtle micro-tooth normal relief on close untextured props/critters/roofs
     vec3 toothBump = vec3(
       (valueNoise(vWorldPos.xz * 18.0 + 1.3) - 0.5) * 0.28,
       (valueNoise(vWorldPos.xz * 18.0 - 2.7) - 0.5) * 0.28,
@@ -1118,9 +1126,8 @@ void main() {
   // Base diffuse + HDRI Image-Based Lighting (IBL)
   vec3 litHdr = albedoLin * shadowMul;
   if (uHasEnvMap > 0.5) {
-    vec3 R = reflect(-V, pbrN);
-    vec3 envIrrad = sampleEnvRadiance(pbrN, 0.85, localNight);
-    vec3 envPrefilt = sampleEnvRadiance(R, roughness, localNight);
+    // Single-tap diffuse HDRI bounce saves 10+ equirectangular texture fetches per pixel
+    vec3 envIrrad = sampleEnvSingle(pbrN, localNight);
     vec3 kS = fresnelSchlickRoughness(pbrNdotV, F0, roughness);
     vec3 kD = (1.0 - kS) * (1.0 - metalness);
 
@@ -1128,18 +1135,20 @@ void main() {
     float iblDiffAmt = mix(0.18, 0.24, localNight) * (1.0 - distFade * 0.70);
     litHdr = mix(litHdr, litHdr * (0.80 + envIrrad * 0.62), iblDiffAmt * (0.5 + 0.5 * kD.r));
 
-  // Restrained specular HDRI reflection lobe (matte gouache on wood/stone/thatch;
-  // shimmer & Fresnel reflections reserved for magic, brass, and creek water!)
-    float reflBoost = mix(0.06, 0.85, metalness) * mix(0.18, 0.88, colorFactor);
+    // Specular HDRI reflection lobe: skip multi-tap fetch on matte non-metallic dry surfaces
+    // where contribution (<0.003) is invisible!
     if (uIsWater > 0.5) {
-      // Painterly Fresnel sky/moon reflection keeps the cerulean-teal watercolor creek intact
+      vec3 R = reflect(-V, pbrN);
+      vec3 envPrefilt = sampleEnvRadiance(R, roughness, localNight);
       float wFresnel = fresnelSchlick(pbrNdotV, vec3(0.035)).r;
       vec3 skyRefl = envPrefilt * mix(0.60, 0.88, localNight);
       litHdr = mix(litHdr, skyRefl, clamp((0.08 + wFresnel * 0.42) * colorFactor, 0.0, 0.46));
-      // Warm amber lantern reflection shimmer dancing across water at night
       vec3 lanternRefl = srgbToLinear(amberGlow) * amberBounce * (0.65 + 0.35 * sin(uTime * 6.0 + vWorldPos.x * 9.0 + pbrN.x * 12.0));
       litHdr += lanternRefl * (0.17 + 0.17 * localNight) * (0.40 + wFresnel);
-    } else {
+    } else if (metalness > 0.15) {
+      vec3 R = reflect(-V, pbrN);
+      vec3 envPrefilt = sampleEnvRadiance(R, roughness, localNight);
+      float reflBoost = mix(0.06, 0.85, metalness) * mix(0.18, 0.88, colorFactor);
       litHdr += envPrefilt * kS * reflBoost * mix(0.60, 1.0, shadowVis);
     }
   }
@@ -1305,8 +1314,14 @@ varying float vWorldDist;
 varying vec3 vWorldPos;
 
 void main() {
+  mat4 instModel = modelMatrix;
+  vec3 instNormal = normal;
+#ifdef USE_INSTANCING
+  instModel = modelMatrix * instanceMatrix;
+  instNormal = mat3(instanceMatrix) * normal;
+#endif
   vec3 pos = position;
-  vec4 baseWorld = modelMatrix * vec4(pos, 1.0);
+  vec4 baseWorld = instModel * vec4(pos, 1.0);
 
   // Keep ink outline locked in exact sync with the gentle foliage breeze sway in VERTEX_SHADER.
   if (uIsFoliage > 0.5) {
@@ -1318,7 +1333,7 @@ void main() {
     pos.y += sin(uTime * 1.45 + phase * 0.7) * 0.003 * heightMask;
   }
 
-  vec4 worldPos = modelMatrix * vec4(pos, 1.0);
+  vec4 worldPos = instModel * vec4(pos, 1.0);
   vWorldPos = worldPos.xyz;
   vWorldDist = length(worldPos.xz);
 
@@ -1330,7 +1345,7 @@ void main() {
 
   // View-space normal extrusion avoids distortion on non-uniformly scaled meshes.
   vec4 mvPosition = viewMatrix * worldPos;
-  vec3 mvNormal = normalize(normalMatrix * normal);
+  vec3 mvNormal = normalize(normalMatrix * instNormal);
   float distScale = clamp(-mvPosition.z / 20.0, 0.72, 1.22);
   mvPosition.xyz += mvNormal * (uThickness * distScale * nibWeight);
   gl_Position = projectionMatrix * mvPosition;

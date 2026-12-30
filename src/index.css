@@ -119,20 +119,14 @@ button {
 }
 
 /* ==================== GLOBAL PAPER GRAIN & VIGNETTE ==================== */
+/* Paper tooth is applied inside PostProcessPipeline's composite shader and per-panel CSS;
+   avoid a full-viewport mix-blend-mode layer over the WebGL canvas (stalls ANGLE/D3D11 compositing). */
 .paper-grain-overlay {
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 4;
-  opacity: 0.4;
-  mix-blend-mode: multiply;
-  background: var(--paper-grain) repeat 0 0 / var(--paper-size);
+  display: none;
 }
 
 .paper-grain-overlay.is-night {
-  opacity: 0.28;
-  mix-blend-mode: screen;
-  background-image: var(--ink-grain);
+  display: none;
 }
 
 .vignette-overlay {

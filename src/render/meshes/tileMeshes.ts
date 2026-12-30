@@ -13,7 +13,7 @@ import {
 import type { GridPos, LandmarkKind, LandmarkNode, TileNode } from '../../game/types';
 import { BRIDGE_HALF_LENGTH, HEARTH_PROP_OFFSET, HEARTH_TETHER_ANCHOR, bridgeDeckHeight, getCottagePlacement, getVillageFootpaths } from '../villageLayout';
 import { traceWaterLayout, type CreekPath } from '../waterLayout';
-import { attachGlbAsset, getCachedSockets } from './glbLoader';
+import { attachGlbAsset, bumpGlbAttachVersion, getCachedSockets } from './glbLoader';
 import {
   addInkOutline,
   createFlatInkEdges,
@@ -2658,6 +2658,107 @@ function paintWorldSplatTexture(
   return tex;
 }
 
+/**
+ * Batch duplicate static meshes sharing the same (geometry, material) inside a container
+ * into THREE.InstancedMesh objects so dozens of GLB trees/boulders render in a single draw call.
+ * Preserves local-space coordinates so vertex-shader wind sway stays exact.
+ */
+function batchStaticMeshesToInstanced(root: THREE.Group, holders: THREE.Group[]): void {
+  if (holders.length === 0) return;
+  root.updateMatrixWorld(true);
+  const invRoot = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const buckets = new Map<
+    string,
+    {
+      geo: THREE.BufferGeometry;
+      mat: THREE.Material;
+      name: string;
+      castShadow: boolean;
+      receiveShadow: boolean;
+      noShadowCaster: boolean;
+      renderOrder: number;
+      matrices: THREE.Matrix4[];
+      meshes: THREE.Mesh[];
+    }
+  >();
+
+  for (let h = 0; h < holders.length; h++) {
+    const holder = holders[h];
+    if (!holder.parent) continue;
+    holder.traverse((obj) => {
+      if (!(obj as THREE.Mesh).isMesh || (obj as THREE.InstancedMesh).isInstancedMesh) return;
+      const mesh = obj as THREE.Mesh;
+      if (Array.isArray(mesh.material)) return;
+      if (!mesh.geometry || !mesh.material) return;
+      const noShadow = Boolean(mesh.userData?.noShadowCaster);
+      const key = `${mesh.geometry.uuid}|${mesh.material.uuid}|${mesh.name === 'ink_outline' ? 'o' : 'm'}|${mesh.castShadow ? 1 : 0}|${mesh.receiveShadow ? 1 : 0}|${noShadow ? 1 : 0}|${mesh.renderOrder}`;
+      let bucket = buckets.get(key);
+      if (!bucket) {
+        bucket = {
+          geo: mesh.geometry,
+          mat: mesh.material,
+          name: mesh.name,
+          castShadow: mesh.castShadow,
+          receiveShadow: mesh.receiveShadow,
+          noShadowCaster: noShadow,
+          renderOrder: mesh.renderOrder,
+          matrices: [],
+          meshes: [],
+        };
+        buckets.set(key, bucket);
+      }
+      const m = new THREE.Matrix4().multiplyMatrices(invRoot, mesh.matrixWorld);
+      bucket.matrices.push(m);
+      bucket.meshes.push(mesh);
+    });
+  }
+
+  let batchedAny = false;
+  const batchGroup = new THREE.Group();
+  batchGroup.name = 'instanced_foliage';
+
+  for (const b of buckets.values()) {
+    if (b.matrices.length < 2) continue;
+    const inst = new THREE.InstancedMesh(b.geo, b.mat, b.matrices.length);
+    for (let i = 0; i < b.matrices.length; i++) {
+      inst.setMatrixAt(i, b.matrices[i]);
+    }
+    inst.instanceMatrix.needsUpdate = true;
+    inst.name = b.name;
+    inst.castShadow = b.castShadow;
+    inst.receiveShadow = b.receiveShadow;
+    inst.renderOrder = b.renderOrder;
+    inst.raycast = () => {};
+    inst.userData.sharedGeometry = true;
+    inst.userData.sharedMaterial = true;
+    if (b.noShadowCaster) inst.userData.noShadowCaster = true;
+    inst.computeBoundingSphere();
+    batchGroup.add(inst);
+
+    for (const m of b.meshes) {
+      m.parent?.remove(m);
+    }
+    batchedAny = true;
+  }
+
+  if (batchedAny) {
+    // Prune now-empty foliage holder groups so shadow/scene traversal stays tiny
+    for (const holder of holders) {
+      let hasRenderable = false;
+      holder.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh || (o as THREE.LineSegments).isLineSegments || (o as THREE.Sprite).isSprite) {
+          hasRenderable = true;
+        }
+      });
+      if (!hasRenderable && holder.parent) {
+        holder.parent.remove(holder);
+      }
+    }
+    root.add(batchGroup);
+    bumpGlbAttachVersion();
+  }
+}
+
 /** Build the seamless painted paper canvas terrain and richly illustrated unlit sketch woodland. */
 export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]): THREE.Group {
   lastBuildGrid = grid;
@@ -2821,6 +2922,7 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
   });
   const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
   terrainMesh.name = 'painted_paper_terrain';
+  terrainMesh.userData.noShadowCaster = true;
   terrainMesh.raycast = () => {};
   root.add(terrainMesh);
 
@@ -2872,12 +2974,15 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
     const mound = new THREE.Mesh(wobbleGeo(new THREE.SphereGeometry(1, 14, 10), 0.06, 2.2, h.x), hMat);
     mound.scale.set(h.rx, h.ry, h.rz);
     mound.position.set(h.x, sampleTerrainHeight(h.x, h.z) - h.ry * 0.35, h.z);
+    mound.userData.noShadowCaster = true;
     mound.raycast = () => {};
     root.add(mound);
   }
 
   // 3. Place the 3 distinct storybook tree archetypes across the glades (GLB variants + procedural fallback)
   const useOldFoliage = useProceduralFallback('foliage');
+  const foliageHolders: THREE.Group[] = [];
+  const foliagePromises: Promise<unknown>[] = [];
   const treeVariantIds: Record<'oak' | 'pine' | 'birch', string[]> = {
     oak: ['tree_oak', 'tree_oak_v1', 'tree_oak_v2'],
     pine: ['tree_pine', 'tree_pine_v1', 'tree_pine_v2'],
@@ -2898,17 +3003,22 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
     holder.add(fallback);
 
     if (!useOldFoliage) {
+      foliageHolders.push(holder);
       const pool = treeVariantIds[archetype];
       const variantId = pool[(idx + Math.floor(rng() * pool.length)) % pool.length];
-      attachGlbAsset(variantId, holder, shared, {
-        fallbackGroup: fallback,
-        scale: sc,
-        onAttached: ({ root: glbRoot }) => {
-          glbRoot.traverse((o) => {
-            o.raycast = () => {};
-          });
-        },
-      });
+      foliagePromises.push(
+        attachGlbAsset(variantId, holder, shared, {
+          fallbackGroup: fallback,
+          scale: sc,
+          shareMaterials: true,
+          skipOutline: true,
+          onAttached: ({ root: glbRoot }) => {
+            glbRoot.traverse((o) => {
+              o.raycast = () => {};
+            });
+          },
+        })
+      );
     }
   });
 
@@ -2934,16 +3044,22 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
     holder.add(fallback);
 
     if (!useOldFoliage) {
+      foliageHolders.push(holder);
       const variantId = boulderVariants[(idx + Math.floor(rng() * boulderVariants.length)) % boulderVariants.length];
-      attachGlbAsset(variantId, holder, shared, {
-        fallbackGroup: fallback,
-        scale: bs,
-        onAttached: ({ root: glbRoot }) => {
-          glbRoot.traverse((o) => {
-            o.raycast = () => {};
-          });
-        },
-      });
+      foliagePromises.push(
+        attachGlbAsset(variantId, holder, shared, {
+          fallbackGroup: fallback,
+          scale: bs,
+          shareMaterials: true,
+          castShadow: false,
+          skipOutline: true,
+          onAttached: ({ root: glbRoot }) => {
+            glbRoot.traverse((o) => {
+              o.raycast = () => {};
+            });
+          },
+        })
+      );
     }
   });
 
@@ -2966,16 +3082,22 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
     holder.add(fallback);
 
     if (!useOldFoliage) {
+      foliageHolders.push(holder);
       const variantId = logVariants[(idx + Math.floor(rng() * logVariants.length)) % logVariants.length];
-      attachGlbAsset(variantId, holder, shared, {
-        fallbackGroup: fallback,
-        scale: ls,
-        onAttached: ({ root: glbRoot }) => {
-          glbRoot.traverse((o) => {
-            o.raycast = () => {};
-          });
-        },
-      });
+      foliagePromises.push(
+        attachGlbAsset(variantId, holder, shared, {
+          fallbackGroup: fallback,
+          scale: ls,
+          shareMaterials: true,
+          castShadow: false,
+          skipOutline: true,
+          onAttached: ({ root: glbRoot }) => {
+            glbRoot.traverse((o) => {
+              o.raycast = () => {};
+            });
+          },
+        })
+      );
     }
   });
 
@@ -3000,16 +3122,22 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
     holder.add(fallback);
 
     if (!useOldFoliage) {
+      foliageHolders.push(holder);
       const variantId = fenceVariants[i % fenceVariants.length];
-      attachGlbAsset(variantId, holder, shared, {
-        fallbackGroup: fallback,
-        scale: 1.0,
-        onAttached: ({ root: glbRoot }) => {
-          glbRoot.traverse((o) => {
-            o.raycast = () => {};
-          });
-        },
-      });
+      foliagePromises.push(
+        attachGlbAsset(variantId, holder, shared, {
+          fallbackGroup: fallback,
+          scale: 1.0,
+          shareMaterials: true,
+          castShadow: false,
+          skipOutline: true,
+          onAttached: ({ root: glbRoot }) => {
+            glbRoot.traverse((o) => {
+              o.raycast = () => {};
+            });
+          },
+        })
+      );
     }
   }
 
@@ -3040,18 +3168,31 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
     holder.add(fallback);
 
     if (!useOldFoliage) {
+      foliageHolders.push(holder);
       const variantId = fernVariants[(idx + Math.floor(rng() * fernVariants.length)) % fernVariants.length];
-      attachGlbAsset(variantId, holder, shared, {
-        fallbackGroup: fallback,
-        scale: s,
-        onAttached: ({ root: glbRoot }) => {
-          glbRoot.traverse((o) => {
-            o.raycast = () => {};
-          });
-        },
-      });
+      foliagePromises.push(
+        attachGlbAsset(variantId, holder, shared, {
+          fallbackGroup: fallback,
+          scale: s,
+          shareMaterials: true,
+          castShadow: false,
+          skipOutline: true,
+          onAttached: ({ root: glbRoot }) => {
+            glbRoot.traverse((o) => {
+              o.raycast = () => {};
+            });
+          },
+        })
+      );
     }
   });
+
+  if (foliagePromises.length > 0) {
+    Promise.allSettled(foliagePromises).then(() => {
+      if (!root.parent) return;
+      batchStaticMeshesToInstanced(root, foliageHolders);
+    });
+  }
 
   // 6. Delicate foreground meadow tufts, ferns, twigs & mossy pebbles softly resting in south grass
   const foregroundGroup = new THREE.Group();
@@ -3094,6 +3235,7 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
       foregroundGroup.add(stone);
     }
   }
+  foregroundGroup.userData.noShadowCaster = true;
   root.add(mergeGroupMeshesByMaterial(foregroundGroup));
 
   return root;
@@ -4333,6 +4475,7 @@ function buildCottageProp(
       fallbackGroup,
       emissiveMat: windowGlowMat,
       scale: 1.0,
+      shareMaterials: true,
       onAttached: ({ sockets }) => {
         if (sockets.smoke) {
           animRefs.smokeAnchor?.copy(sockets.smoke);
@@ -5647,6 +5790,7 @@ function attachHeroGlb(
     fallbackGroup: fallback,
     emissiveMat: animRefs.lanternGlowMat,
     scale: 1.0,
+    shareMaterials: assetId !== 'hearth',
     onAttached: ({ sockets, animNodes, materials }) => {
       if (sockets.smoke) {
         if (animRefs.smokeAnchor) animRefs.smokeAnchor.copy(sockets.smoke);

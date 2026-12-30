@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { getParchmentGrainTexture } from './textures';
+
+export type QualityTier = 'high' | 'balanced' | 'low';
 
 /**
  * Real-time AAA HDR Post-Processing Pipeline for Hearthlight.
@@ -267,6 +270,7 @@ uniform sampler2D uBloom1;
 uniform sampler2D uBloom2;
 uniform sampler2D uBloom3;
 uniform sampler2D uAo;
+uniform sampler2D uParchmentGrain;
 uniform vec2 uTexelSize;
 uniform float uNightFactor;
 uniform float uExposure;
@@ -308,15 +312,12 @@ float vNoise(vec2 p) {
   );
 }
 
-// Cold-press watercolor cotton paper grain (restored AFTER TAA/AO/fog!)
+// Cold-press watercolor cotton paper grain sampled from pre-baked tileable texture
+// (replaces 15 procedural vNoise calls per pixel with 3 fast bilinear fetches!)
 float coldPressTooth(vec2 px) {
-  float coarse = vNoise(px * 0.042);
-  float mid    = vNoise(px * 0.135 + vec2(7.3, -4.1));
-  float fine   = vNoise(px * 0.38  + vec2(-3.7, 11.2));
-  // Subtle directional cotton-rag fiber weave
-  float fiber  = vNoise(vec2(px.x * 0.06, px.y * 0.48)) * 0.5
-               + vNoise(vec2(px.x * 0.46, px.y * 0.07)) * 0.5;
-  return (coarse * 0.36 + mid * 0.34 + fine * 0.20 + fiber * 0.10) - 0.5;
+  vec4 p = texture2D(uParchmentGrain, px * (1.0 / 280.0));
+  // R holds dimple tooth centered around ~0.84; B holds soft cloud variation
+  return (p.r - 0.84) * 1.45 + (p.b - 0.5) * 0.24;
 }
 
 void main() {
@@ -496,12 +497,14 @@ export class PostProcessPipeline {
   private width = 1;
   private height = 1;
   private isMobile = false;
+  private quality: QualityTier = 'high';
 
   constructor(renderer: THREE.WebGLRenderer, width: number, height: number, isMobile = false) {
     this.renderer = renderer;
     this.width = Math.max(1, width);
     this.height = Math.max(1, height);
     this.isMobile = isMobile;
+    this.quality = isMobile ? 'balanced' : 'high';
 
     const rtOpts: THREE.RenderTargetOptions = {
       type: THREE.HalfFloatType,
@@ -621,6 +624,7 @@ export class PostProcessPipeline {
         uBloom2: { value: this.bloomBlurB[1].texture },
         uBloom3: { value: this.bloomBlurB[2].texture },
         uAo: { value: this.aoBlurRT.texture },
+        uParchmentGrain: { value: getParchmentGrainTexture() },
         uTexelSize: { value: new THREE.Vector2(1 / this.width, 1 / this.height) },
         uNightFactor: { value: 0.0 },
         uExposure: { value: 1.04 },
@@ -684,6 +688,17 @@ export class PostProcessPipeline {
   private motionSkippedCount = 0;
   private totalFramesCount = 0;
 
+  public getQuality(): QualityTier {
+    return this.quality;
+  }
+
+  public setQuality(tier: QualityTier): void {
+    if (this.quality === tier) return;
+    this.quality = tier;
+    this.hasHistory = false;
+    this.hasPrevVP = false;
+  }
+
   public resetHistory(): void {
     this.hasHistory = false;
     this.hasPrevVP = false;
@@ -701,23 +716,35 @@ export class PostProcessPipeline {
     nightFactor: number,
     time: number
   ): void {
+    const q = this.quality;
+    const useTaa = q !== 'low';
+    const useSsao = q !== 'low';
+    const useMotion = q === 'high' && !this.isMobile;
+    const bloomLevels = q === 'high' ? 3 : q === 'balanced' ? 2 : 1;
+
     // Capture unjittered view-projection matrix for exact velocity & TAA reprojection
-    camera.updateMatrixWorld();
-    camera.updateProjectionMatrix();
-    this.currVP.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-    this.invCurrVP.copy(this.currVP).invert();
-    if (!this.hasPrevVP) {
-      this.prevVP.copy(this.currVP);
-      this.hasPrevVP = true;
+    if (useTaa || useMotion) {
+      camera.updateMatrixWorld();
+      camera.updateProjectionMatrix();
+      this.currVP.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      this.invCurrVP.copy(this.currVP).invert();
+      if (!this.hasPrevVP) {
+        this.prevVP.copy(this.currVP);
+        this.hasPrevVP = true;
+      }
     }
 
     // Apply Halton(2,3) sub-pixel projection jitter for Temporal Anti-Aliasing
-    const [jx, jy] = HALTON_JITTER[this.frameIndex % HALTON_JITTER.length];
-    this.frameIndex++;
-    const origM8 = camera.projectionMatrix.elements[8];
-    const origM9 = camera.projectionMatrix.elements[9];
-    camera.projectionMatrix.elements[8] += (jx * 2.0) / this.width;
-    camera.projectionMatrix.elements[9] += (jy * 2.0) / this.height;
+    let origM8 = 0;
+    let origM9 = 0;
+    if (useTaa) {
+      const [jx, jy] = HALTON_JITTER[this.frameIndex % HALTON_JITTER.length];
+      this.frameIndex++;
+      origM8 = camera.projectionMatrix.elements[8];
+      origM9 = camera.projectionMatrix.elements[9];
+      camera.projectionMatrix.elements[8] += (jx * 2.0) / this.width;
+      camera.projectionMatrix.elements[9] += (jy * 2.0) / this.height;
+    }
 
     const stats = this.lastPassStats;
     const t0 = stats.enabled ? performance.now() : 0;
@@ -734,26 +761,30 @@ export class PostProcessPipeline {
     const t1 = stats.enabled ? performance.now() : 0;
 
     // Restore unjittered projection matrix immediately so raycasting stays exact
-    camera.projectionMatrix.elements[8] = origM8;
-    camera.projectionMatrix.elements[9] = origM9;
+    if (useTaa) {
+      camera.projectionMatrix.elements[8] = origM8;
+      camera.projectionMatrix.elements[9] = origM9;
+    }
 
     // 2. Half-res SSAO contact shadow pass + bilateral-style soft blur
-    this.ssaoMat.uniforms.uNear.value = camera.near;
-    this.ssaoMat.uniforms.uFar.value = camera.far;
-    this.renderPass(this.ssaoMat, this.aoRT);
+    if (useSsao) {
+      this.ssaoMat.uniforms.uNear.value = camera.near;
+      this.ssaoMat.uniforms.uFar.value = camera.far;
+      this.renderPass(this.ssaoMat, this.aoRT);
 
-    this.blurMat.uniforms.uInput.value = this.aoRT.texture;
-    this.blurMat.uniforms.uTexelSize.value.set(1 / this.aoRT.width, 1 / this.aoRT.height);
-    this.blurMat.uniforms.uDirection.value.set(1, 0);
-    this.renderPass(this.blurMat, this.aoBlurRT);
-    this.blurMat.uniforms.uInput.value = this.aoBlurRT.texture;
-    this.blurMat.uniforms.uDirection.value.set(0, 1);
-    this.renderPass(this.blurMat, this.aoRT);
-    if (!this.isMobile) {
-      // Extra diagonal soften pass on desktop; mobile skips it to save fillrate
       this.blurMat.uniforms.uInput.value = this.aoRT.texture;
-      this.blurMat.uniforms.uDirection.value.set(0.6, 0.6);
+      this.blurMat.uniforms.uTexelSize.value.set(1 / this.aoRT.width, 1 / this.aoRT.height);
+      this.blurMat.uniforms.uDirection.value.set(1, 0);
       this.renderPass(this.blurMat, this.aoBlurRT);
+      this.blurMat.uniforms.uInput.value = this.aoBlurRT.texture;
+      this.blurMat.uniforms.uDirection.value.set(0, 1);
+      this.renderPass(this.blurMat, this.aoRT);
+      if (q === 'high' && !this.isMobile) {
+        // Extra diagonal soften pass on high tier desktop; balanced/mobile skips it to save fillrate
+        this.blurMat.uniforms.uInput.value = this.aoRT.texture;
+        this.blurMat.uniforms.uDirection.value.set(0.6, 0.6);
+        this.renderPass(this.blurMat, this.aoBlurRT);
+      }
     }
     const t2 = stats.enabled ? performance.now() : 0;
 
@@ -762,7 +793,7 @@ export class PostProcessPipeline {
     this.renderPass(this.bloomBrightMat, this.bloomBrightRT);
 
     let prevTex: THREE.Texture = this.bloomBrightRT.texture;
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < bloomLevels; i++) {
       const rtA = this.bloomBlurA[i];
       const rtB = this.bloomBlurB[i];
       this.blurMat.uniforms.uTexelSize.value.set(1 / rtA.width, 1 / rtA.height);
@@ -777,11 +808,11 @@ export class PostProcessPipeline {
     }
     const t3 = stats.enabled ? performance.now() : 0;
 
-    // 4. Velocity-based Motion Blur (desktop only; skip when camera is stationary)
+    // 4. Velocity-based Motion Blur (high desktop tier only; skip when camera is stationary)
     this.totalFramesCount++;
     let taaInputTex: THREE.Texture = this.sceneRT.texture;
     let cameraMoved = false;
-    if (!this.isMobile) {
+    if (useMotion) {
       const ce = this.currVP.elements;
       const pe = this.prevVP.elements;
       for (let i = 0; i < 16; i++) {
@@ -802,25 +833,31 @@ export class PostProcessPipeline {
     const t4 = stats.enabled ? performance.now() : 0;
 
     // 5. Temporal Anti-Aliasing (ping-pong history)
-    const readIdx = this.taaIndex;
-    const writeIdx = 1 - this.taaIndex;
-    this.taaMat.uniforms.uCurrent.value = taaInputTex;
-    this.taaMat.uniforms.uHistory.value = this.taaRTs[readIdx].texture;
-    this.taaMat.uniforms.uHasHistory.value = this.hasHistory ? 1.0 : 0.0;
-    this.taaMat.uniforms.uInvCurrVP.value = this.invCurrVP;
-    this.taaMat.uniforms.uPrevVP.value = this.prevVP;
-    this.renderPass(this.taaMat, this.taaRTs[writeIdx]);
-    this.taaIndex = writeIdx;
-    this.hasHistory = true;
+    let compositeSceneTex: THREE.Texture = taaInputTex;
+    if (useTaa) {
+      const readIdx = this.taaIndex;
+      const writeIdx = 1 - this.taaIndex;
+      this.taaMat.uniforms.uCurrent.value = taaInputTex;
+      this.taaMat.uniforms.uHistory.value = this.taaRTs[readIdx].texture;
+      this.taaMat.uniforms.uHasHistory.value = this.hasHistory ? 1.0 : 0.0;
+      this.taaMat.uniforms.uInvCurrVP.value = this.invCurrVP;
+      this.taaMat.uniforms.uPrevVP.value = this.prevVP;
+      this.renderPass(this.taaMat, this.taaRTs[writeIdx]);
+      this.taaIndex = writeIdx;
+      this.hasHistory = true;
+      compositeSceneTex = this.taaRTs[writeIdx].texture;
+    }
     const t5 = stats.enabled ? performance.now() : 0;
 
     // 6. Final Watercolor-Cinematic Composite -> Screen
-    this.compositeMat.uniforms.uScene.value = this.taaRTs[writeIdx].texture;
-    this.compositeMat.uniforms.uAo.value = this.isMobile ? this.aoRT.texture : this.aoBlurRT.texture;
+    this.compositeMat.uniforms.uScene.value = compositeSceneTex;
+    this.compositeMat.uniforms.uBloom2.value = bloomLevels >= 2 ? this.bloomBlurB[1].texture : this.bloomBlurB[0].texture;
+    this.compositeMat.uniforms.uBloom3.value = bloomLevels >= 3 ? this.bloomBlurB[2].texture : this.bloomBlurB[Math.max(0, bloomLevels - 1)].texture;
+    this.compositeMat.uniforms.uAo.value = q === 'high' && !this.isMobile ? this.aoBlurRT.texture : this.aoRT.texture;
     this.compositeMat.uniforms.uNightFactor.value = nightFactor;
     this.compositeMat.uniforms.uExposure.value = THREE.MathUtils.lerp(0.95, 1.00, nightFactor);
     this.compositeMat.uniforms.uBloomStrength.value = THREE.MathUtils.lerp(0.16, 0.28, nightFactor);
-    this.compositeMat.uniforms.uAoStrength.value = THREE.MathUtils.lerp(0.62, 0.48, nightFactor);
+    this.compositeMat.uniforms.uAoStrength.value = useSsao ? THREE.MathUtils.lerp(0.62, 0.48, nightFactor) : 0.0;
     this.compositeMat.uniforms.uTime.value = time;
     this.renderPass(this.compositeMat, null);
     const t6 = stats.enabled ? performance.now() : 0;
@@ -832,11 +869,13 @@ export class PostProcessPipeline {
       stats.motionMs = t4 - t3;
       stats.taaMs = t5 - t4;
       stats.compositeMs = t6 - t5;
-      stats.motionSkipped = !cameraMoved && !this.isMobile;
+      stats.motionSkipped = !cameraMoved && useMotion;
     }
 
     // Advance previous matrix for next frame
-    this.prevVP.copy(this.currVP);
+    if (useTaa || useMotion) {
+      this.prevVP.copy(this.currVP);
+    }
   }
 
   public dispose(): void {
