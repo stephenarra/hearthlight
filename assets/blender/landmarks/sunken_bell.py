@@ -2,7 +2,7 @@
 Hearthlight procedural Sunken Bell Shrine landmark (Blender 5.3.1).
 
 Run headless:
-  Blender --background --python assets/blender/landmarks/bell_shrine.py -- [--variant 0] [--skip-preview]
+  Blender --background --python assets/blender/landmarks/sunken_bell.py -- [--variant 0] [--skip-preview]
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ from _lib import (
     smooth_shade,
 )
 
-ASSET_ID = "bell_shrine"
+ASSET_ID = "sunken_bell"
 ASSET_CLASS = "landmark"
 
 # Key vertical dimensions (real tile scale: 1.0 unit = 1 tile).
@@ -361,7 +361,7 @@ def build_votive_lantern(
     moss.parent = parent
 
 
-def build_bell_shrine(variant: int = 0) -> bpy.types.Object:
+def build_sunken_bell(variant: int = 0) -> bpy.types.Object:
     rng = random.Random(4109 + variant)
     reset_scene()
 
@@ -882,7 +882,7 @@ def build_bell_shrine(variant: int = 0) -> bpy.types.Object:
 
 def main() -> None:
     args = parse_args()
-    root = build_bell_shrine(variant=args.variant)
+    root = build_sunken_bell(variant=args.variant)
     export_asset(ASSET_ID, ASSET_CLASS, root, variant=args.variant)
     render_asset_preview(ASSET_ID, skip_preview=args.skip_preview)
 

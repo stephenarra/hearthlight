@@ -1,12 +1,12 @@
-import { TRAIL_DEFAULT_SEEDS, TRAIL_KEEPERS } from '../game/trailRules';
-import type { TrailSnapshot } from '../game/trailTypes';
+import { GAME_TITLE, RUN_DEFAULT_SEEDS, RUN_KEEPERS } from '../game/rules';
+import type { Snapshot } from '../game/runTypes';
 
 export function mapName(seed: number): string {
-  return TRAIL_DEFAULT_SEEDS.find(map => map.seed === seed)?.label ?? 'Custom map';
+  return RUN_DEFAULT_SEEDS.find(map => map.seed === seed)?.label ?? 'Custom map';
 }
 
 /** Download a keepsake of the actual board, without menu or combat overlays. */
-export async function downloadPostcard(image: string, snap: TrailSnapshot) {
+export async function downloadPostcard(image: string, snap: Snapshot) {
   const board = new Image();
   board.src = image;
   await board.decode();
@@ -35,15 +35,15 @@ export async function downloadPostcard(image: string, snap: TrailSnapshot) {
   ctx.fillText(mapName(snap.seed), 62, height + 100);
   ctx.font = '600 36px "Crimson Pro", Georgia, serif';
   const memory = snap.bossOutcome || snap.defenseSummary || `Stayed lit for ${snap.day} ${snap.day === 1 ? 'night' : 'nights'}`;
-  ctx.fillText(`${TRAIL_KEEPERS[snap.keeperId].name} · ${memory}`, 62, height + 153, 1080);
+  ctx.fillText(`${RUN_KEEPERS[snap.keeperId].name} · ${memory}`, 62, height + 153, 1080);
   ctx.fillStyle = '#81452b';
   ctx.textAlign = 'right';
   ctx.font = '700 46px Caveat, Georgia, serif';
-  ctx.fillText('Hearthlight · Trailcraft', width - 62, height + 100);
+  ctx.fillText(GAME_TITLE, width - 62, height + 100);
   ctx.font = '600 30px "Crimson Pro", Georgia, serif';
   ctx.fillText(`Seed ${snap.seed} · Night ${snap.day}`, width - 62, height + 153);
   const link = document.createElement('a');
-  link.download = `trailcraft-${snap.keeperId}-${snap.seed}.png`;
+  link.download = `painted-light-${snap.keeperId}-${snap.seed}.png`;
   link.href = canvas.toDataURL();
   link.click();
 }

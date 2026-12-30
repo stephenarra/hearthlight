@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { HEARTH_POS, gridToWorld, worldToGrid } from '../game/constants';
+import { FIRE_POS, gridToWorld, worldToGrid } from '../game/constants';
 import { generateMap } from '../game/mapGen';
-import { HEARTH_PROP_OFFSET, getCottagePlacement, getSquadStandingPoint, getStructureGathering, getVillageFootpaths, structureClearance } from './villageLayout';
+import { FIRE_PROP_OFFSET, getCottagePlacement, getSquadStandingPoint, getStructureGathering, getVillageFootpaths, structureClearance } from './villageLayout';
 
 describe('village presentation', () => {
   it('places squads beside a lantern and separates squads sharing its tile', () => {
     const { grid } = generateMap(1);
-    const lantern = grid.flat().find((tile) => tile.tileId === 'lantern_post')!;
+    const lantern = grid.flat().find((tile) => tile.tileId === 'lantern')!;
     const pos = { ...lantern.gridPos };
     const origin = gridToWorld(pos.x, pos.y);
     const first = getSquadStandingPoint(grid, pos, []);
@@ -25,7 +25,7 @@ describe('village presentation', () => {
 
   it('fits a lantern gathering inside the logical tile and gives a second squad its own spots', () => {
     const { grid } = generateMap(1);
-    const lantern = grid.flat().find((tile) => tile.tileId === 'lantern_post')!;
+    const lantern = grid.flat().find((tile) => tile.tileId === 'lantern')!;
     const first = getStructureGathering(grid, lantern, []);
     const second = getStructureGathering(grid, lantern, first.members);
 
@@ -39,15 +39,15 @@ describe('village presentation', () => {
     }
   });
 
-  it('keeps a hearth squad beside the fire and inside the occupied tile', () => {
+  it('keeps a fire squad beside the fire and inside the occupied tile', () => {
     const { grid } = generateMap(1);
-    const hearth = grid[HEARTH_POS.y][HEARTH_POS.x];
-    const world = gridToWorld(HEARTH_POS.x, HEARTH_POS.y);
-    const { members } = getStructureGathering(grid, hearth, []);
+    const fire = grid[FIRE_POS.y][FIRE_POS.x];
+    const world = gridToWorld(FIRE_POS.x, FIRE_POS.y);
+    const { members } = getStructureGathering(grid, fire, []);
 
     for (const point of members) {
-      expect(worldToGrid(point.x, point.z)).toEqual(HEARTH_POS);
-      const distance = Math.hypot(point.x - world.x - HEARTH_PROP_OFFSET.x, point.z - world.z - HEARTH_PROP_OFFSET.z);
+      expect(worldToGrid(point.x, point.z)).toEqual(FIRE_POS);
+      const distance = Math.hypot(point.x - world.x - FIRE_PROP_OFFSET.x, point.z - world.z - FIRE_PROP_OFFSET.z);
       expect(distance).toBeGreaterThan(0.5);
       expect(distance).toBeLessThan(0.65);
     }
@@ -69,7 +69,7 @@ describe('village presentation', () => {
     expect(Math.abs(members[0].facing - members[2].facing)).toBeGreaterThan(0.45);
   });
 
-  it('brings a painted path from a cottage door to the Hearth', () => {
+  it('brings a painted path from a cottage door to the Fire', () => {
     const { grid } = generateMap(1);
     const cottage = grid.flat().find((tile) => tile.tileId === 'cottage')!;
     const world = gridToWorld(cottage.gridPos.x, cottage.gridPos.y);
@@ -81,6 +81,6 @@ describe('village presentation', () => {
     };
     const path = paths.find(([start]) => start.x === doorstep.x && start.z === doorstep.z);
 
-    expect(path?.[path.length - 1]).toEqual(gridToWorld(HEARTH_POS.x, HEARTH_POS.y));
+    expect(path?.[path.length - 1]).toEqual(gridToWorld(FIRE_POS.x, FIRE_POS.y));
   });
 });

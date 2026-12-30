@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Zero-dependency asset build runner for Hearthlight Blender generators.
+ * Zero-dependency asset build runner for the Blender generators.
  *
  * Discovers scripts under assets/blender/{props,landmarks,units}/*.py,
  * runs them headless via Blender, summarizes public/models/manifest.json,

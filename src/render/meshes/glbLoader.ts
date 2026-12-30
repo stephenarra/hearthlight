@@ -4,9 +4,9 @@ import paletteData from '../../../assets/palette.json';
 import { PALETTE } from '../../game/constants';
 import {
   addInkOutline,
-  createHearthlightMaterial,
-  type HearthlightUniforms,
-} from '../shaders/hearthlightShader';
+  createPainterlyMaterial,
+  type PainterlyUniforms,
+} from '../shaders/painterlyShader';
 
 let glbAttachVersion = 0;
 
@@ -99,7 +99,7 @@ const glbTemplateCache = new Map<string, Promise<CachedGlbAsset | null>>();
 const sharedGlbMatCache = new WeakMap<object, Map<string, THREE.ShaderMaterial>>();
 
 /** Dispose all cached shared GLB materials for a given shared uniform bundle. */
-export function clearSharedGlbMaterials(shared: HearthlightUniforms): void {
+export function clearSharedGlbMaterials(shared: PainterlyUniforms): void {
   const cache = sharedGlbMatCache.get(shared.uTime);
   if (!cache) return;
   for (const mat of cache.values()) {
@@ -263,14 +263,14 @@ function isTargetAlive(targetGroup: THREE.Group): boolean {
 }
 
 /**
- * Loads a manifest-registered GLB asset, remaps every mesh to Hearthlight's
+ * Loads a manifest-registered GLB asset, remaps every mesh to the game's
  * storybook shader + palette-driven sepia ink outlines, attaches it to `targetGroup`,
  * and returns a handle exposing scaled sockets and `ANIM_*` object references.
  */
 export async function attachGlbAsset(
   assetId: string,
   targetGroup: THREE.Group,
-  shared: HearthlightUniforms,
+  shared: PainterlyUniforms,
   opts?: AttachGlbOptions
 ): Promise<AttachedGlbHandle | null> {
   const manifest = await loadModelManifest();
@@ -287,7 +287,7 @@ export async function attachGlbAsset(
   const scale = opts?.scale ?? 1.0;
   root.scale.setScalar(scale);
 
-  // Cache one Hearthlight ShaderMaterial per resolved material key (globally shared if opts.shareMaterials)
+  // Cache one painterly ShaderMaterial per resolved material key (globally shared if opts.shareMaterials)
   const shareMats = Boolean(opts?.shareMaterials);
   let globalMatCache: Map<string, THREE.ShaderMaterial> | undefined;
   if (shareMats) {
@@ -332,7 +332,7 @@ export async function attachGlbAsset(
       ? linearTupleToHex(spec.emissionLinear ?? spec.linear)
       : undefined;
 
-    const hlMat = createHearthlightMaterial(shared, {
+    const hlMat = createPainterlyMaterial(shared, {
       color: hexColor,
       inkBias: spec?.inkBias ?? 0.05,
       roughness: spec?.roughness ?? 0.9,

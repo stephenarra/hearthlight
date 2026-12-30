@@ -2,7 +2,7 @@
 Hearthlight procedural storybook Old Apiary landmark (Blender 5.3.1).
 
 Run headless:
-  Blender --background --python assets/blender/landmarks/old_apiary.py -- [--variant 0] [--skip-preview]
+  Blender --background --python assets/blender/landmarks/old_bee_house.py -- [--variant 0] [--skip-preview]
 """
 
 from __future__ import annotations
@@ -35,13 +35,13 @@ from _lib import (
     smooth_shade,
 )
 
-ASSET_ID = "old_apiary"
+ASSET_ID = "old_bee_house"
 ASSET_CLASS = "landmark"
 
 
 def parse_args() -> argparse.Namespace:
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
-    parser = argparse.ArgumentParser(description="Build Hearthlight old_apiary landmark GLB.")
+    parser = argparse.ArgumentParser(description="Build Hearthlight old_bee_house landmark GLB.")
     parser.add_argument("--variant", type=int, default=0, help="Procedural variation seed offset.")
     parser.add_argument("--skip-preview", action="store_true", help="Skip EEVEE preview PNG.")
     return parser.parse_args(argv)
@@ -98,7 +98,7 @@ def _create_coil_ring(
     wobble: float = 0.0,
     phase: float = 0.0,
 ) -> bpy.types.Object:
-    """Create a plump low-poly woven straw coil torus matching bee_hive.py."""
+    """Create a plump low-poly woven straw coil torus matching beehive.py."""
     bm = bmesh.new()
     rings = []
     for i in range(major_segs):
@@ -439,7 +439,7 @@ def _build_skep(
     return base_loc[2] + (crown_local_z + 0.040) * scale
 
 
-def build_old_apiary(variant: int = 0) -> bpy.types.Object:
+def build_old_bee_house(variant: int = 0) -> bpy.types.Object:
     rng = random.Random(7321 + variant * 53)
     reset_scene()
 
@@ -1115,7 +1115,7 @@ def build_old_apiary(variant: int = 0) -> bpy.types.Object:
 
 def main() -> None:
     args = parse_args()
-    root = build_old_apiary(variant=args.variant)
+    root = build_old_bee_house(variant=args.variant)
     export_asset(ASSET_ID, ASSET_CLASS, root, variant=args.variant)
     render_asset_preview(ASSET_ID, skip_preview=args.skip_preview)
 

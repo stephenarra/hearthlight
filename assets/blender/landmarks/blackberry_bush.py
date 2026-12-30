@@ -2,7 +2,7 @@
 Hearthlight procedural Wild Blackberry Thicket sanctuary landmark (Blender 5.3.1).
 
 Run headless:
-  Blender --background --python-exit-code 1 --python assets/blender/landmarks/wild_blackberry_thicket.py -- [--variant 0] [--skip-preview]
+  Blender --background --python-exit-code 1 --python assets/blender/landmarks/blackberry_bush.py -- [--variant 0] [--skip-preview]
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ from _lib import (
     smooth_shade,
 )
 
-ASSET_ID = "wild_blackberry_thicket"
+ASSET_ID = "blackberry_bush"
 ASSET_CLASS = "landmark"
 
 
@@ -466,7 +466,7 @@ def _finalize_bm_obj(
     return link_obj(obj)
 
 
-def build_wild_blackberry_thicket(variant: int = 0) -> bpy.types.Object:
+def build_blackberry_bush(variant: int = 0) -> bpy.types.Object:
     rng = random.Random(6200 + variant * 53)
     reset_scene()
 
@@ -890,7 +890,7 @@ def build_wild_blackberry_thicket(variant: int = 0) -> bpy.types.Object:
 
 def main() -> None:
     args = parse_args()
-    root = build_wild_blackberry_thicket(variant=args.variant)
+    root = build_blackberry_bush(variant=args.variant)
     export_asset(ASSET_ID, ASSET_CLASS, root, variant=args.variant)
     render_asset_preview(ASSET_ID, skip_preview=args.skip_preview)
 

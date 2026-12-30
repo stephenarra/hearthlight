@@ -1,9 +1,9 @@
-# Hearthlight playtest notes
+# Playtest notes
 
 Copy this file for each playtest. Ask permission before collecting or sharing notes; leave any field blank if the player prefers. These observations complement the headless harness and do not measure engagement automatically.
 
 - Date / build or commit:
-- Player experience with Hearthlight / similar games:
+- Player experience with this game / similar games:
 - Charter / seed (if visible):
 - Opening berries (10 or 12):
 - Outcome and day:

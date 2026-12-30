@@ -1,6 +1,6 @@
 import { StrictMode, lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
-import { TrailcraftMode } from './TrailcraftMode';
+import { GameMode } from './GameMode';
 import './index.css';
 
 const params =
@@ -30,7 +30,7 @@ createRoot(document.getElementById('root')!).render(
         <AssetStudio initialAsset={initialStudioAsset} initialLineup={lineupParam} />
       </Suspense>
     ) : (
-      <TrailcraftMode />
+      <GameMode />
     )}
   </StrictMode>
 );

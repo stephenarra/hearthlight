@@ -2,7 +2,7 @@
 Hearthlight procedural storybook woven straw skep beehive (Blender 5.3.1).
 
 Run headless:
-  Blender --background --python assets/blender/props/bee_hive.py -- [--variant 0] [--skip-preview]
+  Blender --background --python assets/blender/props/beehive.py -- [--variant 0] [--skip-preview]
 """
 
 from __future__ import annotations
@@ -35,13 +35,13 @@ from _lib import (
     smooth_shade,
 )
 
-ASSET_ID = "bee_hive"
+ASSET_ID = "beehive"
 ASSET_CLASS = "prop"
 
 
 def parse_args() -> argparse.Namespace:
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
-    parser = argparse.ArgumentParser(description="Build Hearthlight bee_hive prop GLB.")
+    parser = argparse.ArgumentParser(description="Build Hearthlight beehive prop GLB.")
     parser.add_argument("--variant", type=int, default=0, help="Procedural variation seed offset.")
     parser.add_argument("--skip-preview", action="store_true", help="Skip EEVEE preview PNG.")
     return parser.parse_args(argv)
@@ -255,7 +255,7 @@ def _create_arch_door(
     return link_obj(obj)
 
 
-def build_bee_hive(variant: int = 0) -> bpy.types.Object:
+def build_beehive(variant: int = 0) -> bpy.types.Object:
     rng = random.Random(4109 + variant * 37)
     reset_scene()
 
@@ -666,7 +666,7 @@ def build_bee_hive(variant: int = 0) -> bpy.types.Object:
 
 def main() -> None:
     args = parse_args()
-    root = build_bee_hive(variant=args.variant)
+    root = build_beehive(variant=args.variant)
     export_asset(ASSET_ID, ASSET_CLASS, root, variant=args.variant)
     render_asset_preview(ASSET_ID, skip_preview=args.skip_preview)
 

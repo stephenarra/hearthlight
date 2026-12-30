@@ -2,7 +2,7 @@
 Hearthlight procedural storybook riverside stone-and-timber watermill (Blender 5.3.1).
 
 Run headless:
-  Blender --background --python-exit-code 1 --python assets/blender/landmarks/watermill.py -- [--variant 0] [--skip-preview]
+  Blender --background --python-exit-code 1 --python assets/blender/landmarks/old_watermill.py -- [--variant 0] [--skip-preview]
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ from _lib import (
     smooth_shade,
 )
 
-ASSET_ID = "watermill"
+ASSET_ID = "old_watermill"
 ASSET_CLASS = "landmark"
 
 

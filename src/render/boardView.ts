@@ -2,11 +2,11 @@ import * as THREE from 'three';
 import { GRID_SIZE, TILE_SIZE, gridToWorld } from '../game/constants';
 import type { GridPos, TileNode, WavePlan } from '../game/types';
 
-/** How far past the trail tip a wave badge may travel, in tiles.
- * Far enough to clear the arch, short enough that every trail reads the same. */
-export const TRAIL_BADGE_LEAD_TILES = 2;
+/** How far past the path tip a wave badge may travel, in tiles.
+ * Far enough to clear the arch, short enough that every path reads the same. */
+export const PATH_BADGE_LEAD_TILES = 2;
 
-export interface TrailBadgeProjection {
+export interface PathBadgeProjection {
   edgePos: GridPos;
   normal: THREE.Vector3;
   blocked: boolean;
@@ -14,7 +14,7 @@ export interface TrailBadgeProjection {
   steps: number;
 }
 
-export interface TrailBadgeAnchor {
+export interface PathBadgeAnchor {
   pos: GridPos;
   normal: THREE.Vector3;
   offset: number;
@@ -35,21 +35,21 @@ function isDryBadgeTile(grid: TileNode[][] | undefined, pos: GridPos): boolean {
 /** Distance past `edgePos` (in grid tiles) where the wave badge sits.
  * Edge badges sit just outside the map border; inland and river-stopped
  * badges stay on the dry tile they reached. */
-export function getTrailBadgeOffset(projection: TrailBadgeProjection): number {
+export function getPathBadgeOffset(projection: PathBadgeProjection): number {
   if (projection.reachedEdge) return 0.36;
   return 0;
 }
 
-/** Ray-project a trail tip along `(dx, dy)` toward the outer map border,
+/** Ray-project a path tip along `(dx, dy)` toward the outer map border,
  * stopping before any creek or cliff tile so badges never sit across a river.
  * Also stops after a short shared lead so badges stay a similar distance
- * from every trailhead. */
-export function projectTrailToMapEdge(
+ * from every pathhead. */
+export function projectPathToMapEdge(
   pos: GridPos,
   dx: number,
   dy: number,
   grid?: TileNode[][],
-): TrailBadgeProjection {
+): PathBadgeProjection {
   const max = GRID_SIZE - 1;
   const tx = dx > 0.01 ? (max - pos.x) / dx : dx < -0.01 ? -pos.x / dx : Infinity;
   const ty = dy > 0.01 ? (max - pos.y) / dy : dy < -0.01 ? -pos.y / dy : Infinity;
@@ -73,7 +73,7 @@ export function projectTrailToMapEdge(
   const edgeSteps = Math.round(Math.hypot(ex - pos.x, ey - pos.y));
 
   if (!grid) {
-    const steps = Math.min(TRAIL_BADGE_LEAD_TILES, edgeSteps);
+    const steps = Math.min(PATH_BADGE_LEAD_TILES, edgeSteps);
     if (steps >= edgeSteps) {
       return { edgePos: { x: ex, y: ey }, normal, blocked: false, reachedEdge: true, steps: edgeSteps };
     }
@@ -112,7 +112,7 @@ export function projectTrailToMapEdge(
     lastClear = { x: gx, y: gy };
     lastClearKey = key;
     steps++;
-    if (steps >= TRAIL_BADGE_LEAD_TILES && (gx !== Math.round(ex) || gy !== Math.round(ey))) {
+    if (steps >= PATH_BADGE_LEAD_TILES && (gx !== Math.round(ex) || gy !== Math.round(ey))) {
       return { edgePos: lastClear, normal, blocked: false, reachedEdge: false, steps };
     }
   }
@@ -120,15 +120,15 @@ export function projectTrailToMapEdge(
   return { edgePos: { x: ex, y: ey }, normal, blocked: false, reachedEdge: true, steps };
 }
 
-/** Final badge tile for a trail tip: short outward lead, never across water,
+/** Final badge tile for a path tip: short outward lead, never across water,
  * and a dry sideways step when the river sits immediately ahead. */
-export function resolveTrailBadgeAnchor(
+export function resolvePathBadgeAnchor(
   pos: GridPos,
   dx: number,
   dy: number,
   grid?: TileNode[][],
-): TrailBadgeAnchor {
-  const projection = projectTrailToMapEdge(pos, dx, dy, grid);
+): PathBadgeAnchor {
+  const projection = projectPathToMapEdge(pos, dx, dy, grid);
   if (projection.blocked && projection.steps === 0) {
     const tangentX = Math.abs(projection.normal.x) >= Math.abs(projection.normal.z) ? 0 : 1;
     const tangentY = tangentX === 0 ? 1 : 0;
@@ -155,7 +155,7 @@ export function resolveTrailBadgeAnchor(
   return {
     pos: projection.edgePos,
     normal: projection.normal,
-    offset: getTrailBadgeOffset(projection),
+    offset: getPathBadgeOffset(projection),
     blocked: projection.blocked,
     onSpawnTile: projection.edgePos.x === pos.x && projection.edgePos.y === pos.y,
   };
@@ -163,8 +163,8 @@ export function resolveTrailBadgeAnchor(
 
 export function getBoardViewport(width: number, height: number, root?: ParentNode) {
   const landscape = width > height && height <= 520;
-  const tray = root?.querySelector(landscape ? '.tc-bottom-zone.is-planning' : '.tc-day-dock')?.getBoundingClientRect();
-  const header = root?.querySelector('.tc-top-bar')?.getBoundingClientRect();
+  const tray = root?.querySelector(landscape ? '.hud-bottom-zone.is-planning' : '.hud-day-dock')?.getBoundingClientRect();
+  const header = root?.querySelector('.hud-top-bar')?.getBoundingClientRect();
   const side = Math.min(22, width * 0.025);
   return {
     top: Math.min(height * 0.26, (header?.bottom || (landscape ? 50 : 78)) + 6),
@@ -187,7 +187,7 @@ export function getBoardBounds(grid: TileNode[][], wave: WavePlan, canBuild: (po
     }
   }
   for (const row of grid) for (const tile of row) {
-    if (tile.placed && !tile.landmarkId || tile.isConnectedToHearth) {
+    if (tile.placed && !tile.landmarkId || tile.isConnectedToFire) {
       include(tile.gridPos, TILE_SIZE * 0.92, 1.55);
     } else if (!tile.isCliff && canBuild(tile.gridPos)) {
       include(tile.gridPos, TILE_SIZE * 0.76, 0.55);
@@ -199,7 +199,7 @@ export function getBoardBounds(grid: TileNode[][], wave: WavePlan, canBuild: (po
     // Keep edge-projected ground-wave badges in frame too.
     const refPath = Object.entries(group.previewPaths).find(([k, pts]) => k !== 'crow' && pts && pts.length >= 2)?.[1];
     if (refPath) {
-      const anchor = resolveTrailBadgeAnchor(
+      const anchor = resolvePathBadgeAnchor(
         group.spawnTile,
         refPath[0].x - refPath[1].x,
         refPath[0].y - refPath[1].y,

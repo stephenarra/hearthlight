@@ -2,7 +2,7 @@
 Hearthlight procedural storybook woodland lantern post (Blender 5.3.1).
 
 Run headless:
-  Blender --background --python assets/blender/props/lantern_post.py -- [--variant 0] [--skip-preview]
+  Blender --background --python assets/blender/props/lantern.py -- [--variant 0] [--skip-preview]
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ from _lib import (
     smooth_shade,
 )
 
-ASSET_ID = "lantern_post"
+ASSET_ID = "lantern"
 ASSET_CLASS = "prop"
 
 
@@ -420,7 +420,7 @@ def _build_hanging_lantern(
     return anim_root
 
 
-def build_lantern_post(variant: int = 0) -> bpy.types.Object:
+def build_lantern(variant: int = 0) -> bpy.types.Object:
     rng = random.Random(3042 + variant)
     reset_scene()
 
@@ -627,7 +627,7 @@ def build_lantern_post(variant: int = 0) -> bpy.types.Object:
 
 def main() -> None:
     args = parse_args()
-    root = build_lantern_post(variant=args.variant)
+    root = build_lantern(variant=args.variant)
     export_asset(ASSET_ID, ASSET_CLASS, root, variant=args.variant)
     render_asset_preview(ASSET_ID, skip_preview=args.skip_preview)
 

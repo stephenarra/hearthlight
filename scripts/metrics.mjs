@@ -4,12 +4,12 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-const tempDir = mkdtempSync(join(tmpdir(), 'trail-llm-playtest-'));
-const outfile = join(tempDir, 'trail-llm-playtest.mjs');
+const tempDir = mkdtempSync(join(tmpdir(), 'metrics-'));
+const outfile = join(tempDir, 'metrics.mjs');
 
 try {
   await build({
-    entryPoints: [resolve('scripts/trail-llm-playtest.ts')],
+    entryPoints: [resolve('scripts/metrics.ts')],
     outfile,
     bundle: true,
     platform: 'node',

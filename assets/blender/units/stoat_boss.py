@@ -478,7 +478,7 @@ def _create_lantern_assembly(
     mat_glow: bpy.types.Material,
     parent: bpy.types.Object,
 ) -> bpy.types.Object:
-    """Hanging iron cage with bright stolen hearth lantern core, pivoting at local (0, 0, 0)."""
+    """Hanging iron cage with bright stolen fire lantern core, pivoting at local (0, 0, 0)."""
     # Short iron hanging chain link
     _create_torus(
         "LanternChainLink",
@@ -556,7 +556,7 @@ def _create_lantern_assembly(
         smooth=False,
     )
 
-    # Bright stolen hearth lantern core glowing inside the cage!
+    # Bright stolen fire lantern core glowing inside the cage!
     core = _create_uv_sphere(
         "LanternCoreGlow",
         (0.043, 0.043, 0.052),
@@ -940,7 +940,7 @@ def _build_stoat_boss(variant: int = 0) -> tuple[bpy.types.Object, dict[str, bpy
     # ── HANGING STOLEN LANTERN (ANIM_lantern, child of ANIM_arm_R) ──
     _create_lantern_assembly(mat_iron, mat_glow, anim_lantern)
 
-    # Socket centered inside the glowing stolen hearth lantern core
+    # Socket centered inside the glowing stolen fire lantern core
     _create_empty(
         "SOCKET_halo_lantern",
         loc=(0.0, 0.0, -0.118),

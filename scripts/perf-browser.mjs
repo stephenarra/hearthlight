@@ -200,7 +200,7 @@ async function main() {
     { stdio: 'pipe' }
   );
 
-  const userDataDir = mkdtempSync(join(tmpdir(), 'hearthlight-cdp-'));
+  const userDataDir = mkdtempSync(join(tmpdir(), 'game-cdp-'));
   const useSwiftShader = process.env.PERF_SWIFTSHADER === '1';
   const glArgs = useSwiftShader
     ? ['--use-gl=angle', '--use-angle=swiftshader-webgl', '--enable-unsafe-swiftshader']

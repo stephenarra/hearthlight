@@ -1,4 +1,4 @@
-.tc-loading {
+.hud-loading {
   position: absolute;
   inset: 0;
   background: #f7edda url('/art/storybook/paper-tooth.png') center / 450px;
@@ -9,9 +9,9 @@
   padding: 2rem;
   z-index: 20;
 }
-.tc-loading h1 { font: 700 2.8rem var(--font-display, Georgia); margin: 0; }
-.tc-loading p { font-size: 1.12rem; max-width: 30em; }
-.tc-save-notice {
+.hud-loading h1 { font: 700 2.8rem var(--font-display, Georgia); margin: 0; }
+.hud-loading p { font-size: 1.12rem; max-width: 30em; }
+.hud-save-notice {
   position: absolute;
   top: 15%;
   left: 50%;

@@ -1,27 +1,27 @@
-import './TrailcraftMode.css';
+import './GameMode.css';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AudioEngine } from './game/audio';
 import { getDailySeed } from './game/constants';
-import { leaveDawn, newCheckpoint, playAction, replayCheckpoint, undoIndex, type PlanAction } from './game/trailJournal';
-import { TRAIL_DEFAULT_SEEDS, TRAIL_KEEPERS } from './game/trailRules';
-import { TrailSim } from './game/trailSim';
-import type { TrailKeeperId } from './game/trailTypes';
+import { leaveDawn, newCheckpoint, playAction, replayCheckpoint, undoIndex, type PlanAction } from './game/journal';
+import { GAME_TITLE, RUN_DEFAULT_SEEDS, RUN_KEEPERS } from './game/rules';
+import { Sim } from './game/sim';
+import type { KeeperId } from './game/runTypes';
 import { DioramaEngine } from './render/DioramaEngine';
-import { readRun, readSound, readWins, writeLocal, type SoundSettings } from './trailStorage';
+import { readRun, readSound, readWins, writeLocal, type SoundSettings } from './storage';
 import { downloadPostcard, mapName } from './ui/postcard';
-import { ENEMY_NAMES, TrailcraftHud } from './ui/TrailcraftHud';
+import { ENEMY_NAMES, GameHud } from './ui/GameHud';
 
-export interface TrailcraftModeProps {
+export interface GameModeProps {
   onExit?: () => void;
 }
 
-const DEFAULT_SEED = TRAIL_DEFAULT_SEEDS[0].seed;
+const DEFAULT_SEED = RUN_DEFAULT_SEEDS[0].seed;
 
 function randomSeed(): number {
   return Math.floor(1000 + Math.random() * 899999);
 }
 
-export const TrailcraftMode: React.FC<TrailcraftModeProps> = ({ onExit }) => {
+export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<DioramaEngine | null>(null);
   const [audio] = useState(() => new AudioEngine());
@@ -31,23 +31,23 @@ export const TrailcraftMode: React.FC<TrailcraftModeProps> = ({ onExit }) => {
   const [wins, setWins] = useState(readWins);
   const winBook = useRef(wins);
   const [selectedSeed, setSelectedSeed] = useState<number | null>(DEFAULT_SEED);
-  const [selectedKeeper, setSelectedKeeper] = useState<TrailKeeperId>('badger');
+  const [selectedKeeper, setSelectedKeeper] = useState<KeeperId>('badger');
   const [sim] = useState(() => {
-    const initial = new TrailSim(DEFAULT_SEED, 'badger');
+    const initial = new Sim(DEFAULT_SEED, 'badger');
     initial.returnToTitle();
     initial.setMuted(sound.muted);
     audio.setVolumes(sound.effects, sound.ambience);
     audio.setMuted(sound.muted);
     return initial;
   });
-  const [trailSnap, setTrailSnap] = useState(() => sim.getTrailSnapshot());
+  const [runSnap, setRunSnap] = useState(() => sim.getRunSnapshot());
   const [status, setStatus] = useState<'loading' | 'ready' | 'lost' | 'error'>('loading');
   const [announcement, setAnnouncement] = useState('');
   const [notice, setNotice] = useState('');
   const [enemyInfo, setEnemyInfo] = useState('');
   const [network, setNetwork] = useState(false);
   const [held, setHeld] = useState(false);
-  const networkVisible = trailSnap.phase === 'DAY_PHASE' && (network || held);
+  const networkVisible = runSnap.phase === 'DAY_PHASE' && (network || held);
   const menuPaused = useRef(false);
   const inspecting = useRef(false);
   const activeRun = useRef(false);
@@ -82,13 +82,13 @@ export const TrailcraftMode: React.FC<TrailcraftModeProps> = ({ onExit }) => {
       journal.current = null;
       save();
     }
-    setTrailSnap(sim.getTrailSnapshot());
+    setRunSnap(sim.getRunSnapshot());
     audio.setState({ phase: sim.phase, isPaused: sim.isPaused, isSlowMo: false });
   }, [audio, sim, save]);
 
   const plan = useCallback((action: PlanAction) => {
     if (!activeRun.current || !journal.current || sim.phase !== 'DAY_PHASE') return false;
-    if (action.type === 'cancel' && !(sim.movingLanternFrom || sim.towerMode || sim.selectedTrailIndex !== null)) return false;
+    if (action.type === 'cancel' && !(sim.movingLanternFrom || sim.towerMode || sim.selectedPathIndex !== null)) return false;
     const before = action.type === 'tile' ? sim.getLoopBeneficiaries().length : 0;
     const ok = playAction(sim, action);
     if (ok) {
@@ -290,14 +290,14 @@ export const TrailcraftMode: React.FC<TrailcraftModeProps> = ({ onExit }) => {
 
   const postcard = async () => {
     try {
-      if (engineRef.current) await downloadPostcard(engineRef.current.captureBoard(), trailSnap);
+      if (engineRef.current) await downloadPostcard(engineRef.current.captureBoard(), runSnap);
     } catch { setNotice('Couldn’t save the postcard. Please try again.'); }
   };
 
-  const isNight = trailSnap.phase === 'NIGHT_PHASE';
+  const isNight = runSnap.phase === 'NIGHT_PHASE';
 
   return (
-    <div className="tc-shell">
+    <div className="hud-shell">
       <svg
         width="0"
         height="0"
@@ -306,7 +306,7 @@ export const TrailcraftMode: React.FC<TrailcraftModeProps> = ({ onExit }) => {
         focusable="false"
       >
         <defs>
-          <filter id="hl-deckle" x="-3%" y="-3%" width="106%" height="106%">
+          <filter id="ui-deckle" x="-3%" y="-3%" width="106%" height="106%">
             <feTurbulence
               type="fractalNoise"
               baseFrequency="0.032"
@@ -322,7 +322,7 @@ export const TrailcraftMode: React.FC<TrailcraftModeProps> = ({ onExit }) => {
               yChannelSelector="G"
             />
           </filter>
-          <filter id="hl-ink-wobble" x="-4%" y="-4%" width="108%" height="108%">
+          <filter id="ui-ink-wobble" x="-4%" y="-4%" width="108%" height="108%">
             <feTurbulence
               type="fractalNoise"
               baseFrequency="0.055"
@@ -338,7 +338,7 @@ export const TrailcraftMode: React.FC<TrailcraftModeProps> = ({ onExit }) => {
               yChannelSelector="G"
             />
           </filter>
-          <filter id="hl-wash-bleed" x="-35%" y="-35%" width="170%" height="170%">
+          <filter id="ui-wash-bleed" x="-35%" y="-35%" width="170%" height="170%">
             <feTurbulence
               type="fractalNoise"
               baseFrequency="0.011 0.016"
@@ -404,24 +404,24 @@ export const TrailcraftMode: React.FC<TrailcraftModeProps> = ({ onExit }) => {
 
       <div
         ref={containerRef}
-        className="tc-canvas"
+        className="hud-canvas"
         role="application"
-        aria-label="Hearthlight Trailcraft 3D Woodland Diorama"
+        aria-label="Painted Light 3D woodland diorama"
       />
       <div className={`paper-grain-overlay${isNight ? ' is-night' : ''}`} aria-hidden="true" />
       <div className={`vignette-overlay${isNight ? ' is-night' : ''}`} aria-hidden="true" />
       <div className="sr-only" role="status" aria-live="polite">{announcement}</div>
-      {notice && <div role="alert" className="tc-save-notice">{notice}</div>}
+      {notice && <div role="alert" className="hud-save-notice">{notice}</div>}
       {status !== 'ready' ? (
-        <div role="status" className="tc-loading">
-          <h1>Trailcraft</h1>
+        <div role="status" className="hud-loading">
+          <h1>{GAME_TITLE}</h1>
           <p>{status === 'loading' ? 'Opening the woodland…' : status === 'lost'
             ? 'Lost the display connection. Trying to reconnect…'
             : 'This browser can’t show the 3D map. Turn on graphics acceleration or try another browser.'}</p>
           {status !== 'loading' && <button className="storybook-btn" onClick={() => location.reload()}>Try again</button>}
         </div>
-      ) : <TrailcraftHud
-        snap={trailSnap}
+      ) : <GameHud
+        snap={runSnap}
         selectedSeed={selectedSeed}
         selectedKeeper={selectedKeeper}
         onSelectSeed={seed => {
@@ -440,7 +440,7 @@ export const TrailcraftMode: React.FC<TrailcraftModeProps> = ({ onExit }) => {
           sync();
         }}
         canResume={!!saved}
-        resumeLabel={saved ? `${TRAIL_KEEPERS[saved.keeper].name} · ${mapName(saved.seed)} · Day ${saved.day}` : ''}
+        resumeLabel={saved ? `${RUN_KEEPERS[saved.keeper].name} · ${mapName(saved.seed)} · Day ${saved.day}` : ''}
         onResume={resume}
         canUndo={!!journal.current && undoIndex(journal.current.entries) >= 0}
         onUndo={undo}
@@ -452,7 +452,7 @@ export const TrailcraftMode: React.FC<TrailcraftModeProps> = ({ onExit }) => {
         onPocket={() => plan({ type: 'pocket' })}
         onSkip={() => plan({ type: 'skip' })}
         onTrade={() => plan({ type: 'trade' })}
-        onSelectTrail={(index, redraw = false) => plan({ type: 'trail', index, redraw })}
+        onSelectPath={(index, redraw = false) => plan({ type: 'path', index, redraw })}
         onTowerMode={mode => plan({ type: 'tower', mode })}
         onBuyTile={() => plan({ type: 'draw' })}
         onRingBell={bell}
@@ -460,7 +460,7 @@ export const TrailcraftMode: React.FC<TrailcraftModeProps> = ({ onExit }) => {
         onPickDraft={dawn}
         onSkipDraft={() => dawn('skip')}
         onCancelLanternMove={() => plan({ type: 'cancel' })}
-        onToggleSpeed={() => speed(trailSnap.speedPreference === 1 ? 2 : 1)}
+        onToggleSpeed={() => speed(runSnap.speedPreference === 1 ? 2 : 1)}
         onTogglePause={pause}
         onToggleMute={() => changeSound({ ...sound, muted: !sound.muted })}
         onVolumes={(effects, ambience) => changeSound({ muted: sound.muted, effects, ambience })}
@@ -482,4 +482,4 @@ export const TrailcraftMode: React.FC<TrailcraftModeProps> = ({ onExit }) => {
   );
 };
 
-export default TrailcraftMode;
+export default GameMode;

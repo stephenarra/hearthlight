@@ -1,9 +1,9 @@
 import {
   CARDINAL_DIRS,
   GRID_SIZE,
-  HEARTH_POS,
+  FIRE_POS,
   HIGH_GROUND_ELEVATION,
-  TETHER_RANGE,
+  LINK_RANGE,
   gridDist,
   isInBounds,
   manhattan,
@@ -72,11 +72,11 @@ function getStepCost(
     if (!isGoal && tile.tileId === 'cottage') {
       return Infinity;
     }
-    if (tile.landmarkId && tile.landmarkId !== 'wild_blackberry_thicket') {
+    if (tile.landmarkId && tile.landmarkId !== 'blackberry_bush') {
       baseCost = 8.5; // steer ground routes around solid landmark buildings
-    } else if (tile.tileId === 'cobble_path' || tile.tileId === 'bridge' || tile.tileId === 'hearth') {
+    } else if (tile.tileId === 'path' || tile.tileId === 'bridge' || tile.tileId === 'fire') {
       baseCost = 1.0;
-    } else if (tile.placed && tile.tileId === 'empty') {
+    } else if (tile.placed && tile.tileId === 'meadow') {
       baseCost = 2.0; // cleared village ground
     } else if (tile.placed) {
       baseCost = 4.0; // steer around player towers, lanterns, and patches when open lanes exist
@@ -88,9 +88,9 @@ function getStepCost(
     if (tile.terrain === 'creek' && tile.tileId !== 'bridge') {
       baseCost = 0.65; // Otters swim creeks at 150% speed
     } else if (
-      tile.tileId === 'cobble_path' ||
+      tile.tileId === 'path' ||
       tile.tileId === 'bridge' ||
-      tile.tileId === 'hearth'
+      tile.tileId === 'fire'
     ) {
       baseCost = 1.0;
     } else if (tile.placed) {
@@ -104,9 +104,9 @@ function getStepCost(
     if (tile.terrain === 'creek' && tile.tileId !== 'bridge') {
       baseCost = 2.1; // non-otters strongly prefer bridges
     } else if (
-      tile.tileId === 'cobble_path' ||
+      tile.tileId === 'path' ||
       tile.tileId === 'bridge' ||
-      tile.tileId === 'hearth'
+      tile.tileId === 'fire'
     ) {
       baseCost = 1.0;
     } else if (tile.placed) {
@@ -279,7 +279,7 @@ export function findPath(
 }
 
 /**
- * Finds the nearest lit, un-snuffed Lantern Post (targeted by Stoat Bruisers).
+ * Finds the nearest lit, un-putOut Lantern (targeted by Stoat Raiders).
  */
 export function findNearestLitLantern(grid: TileNode[][], from: GridPos): GridPos | null {
   let best: GridPos | null = null;
@@ -288,7 +288,7 @@ export function findNearestLitLantern(grid: TileNode[][], from: GridPos): GridPo
   for (let y = 0; y < GRID_SIZE; y++) {
     for (let x = 0; x < GRID_SIZE; x++) {
       const tile = grid[y][x];
-      if (tile.tileId !== 'lantern_post' || tile.isSnuffed || !tile.isConnectedToHearth) {
+      if (tile.tileId !== 'lantern' || tile.isPutOut || !tile.isConnectedToFire) {
         continue;
       }
       const d = gridDist(from, tile.gridPos);
@@ -310,7 +310,7 @@ export function findNearestLitLantern(grid: TileNode[][], from: GridPos): GridPo
 /**
  * Finds the nearest economy target for Crow Swoopers:
  * 1) undamaged `berry_patch` (not damaged this night and hp > 0)
- * 2) `null` (caller falls back to Hearth)
+ * 2) `null` (caller falls back to Fire)
  */
 export function findNearestBerryOrEconomy(
   grid: TileNode[][],
@@ -344,16 +344,16 @@ export function findNearestBerryOrEconomy(
 }
 
 /**
- * Finds the nearest snuffed Lantern Post (used by Hare's Kindle Dash targeting).
+ * Finds the nearest putOut Lantern (used by Hare's Lantern Dash targeting).
  */
-export function findNearestSnuffedLantern(grid: TileNode[][], from: GridPos): GridPos | null {
+export function findNearestPutOutLantern(grid: TileNode[][], from: GridPos): GridPos | null {
   let best: GridPos | null = null;
   let bestDist = Infinity;
 
   for (let y = 0; y < GRID_SIZE; y++) {
     for (let x = 0; x < GRID_SIZE; x++) {
       const tile = grid[y][x];
-      if (tile.tileId !== 'lantern_post' || !tile.isSnuffed) continue;
+      if (tile.tileId !== 'lantern' || !tile.isPutOut) continue;
       const d = gridDist(from, tile.gridPos);
       if (
         d < bestDist - 1e-9 ||
@@ -378,7 +378,7 @@ export function getTileSynergies(
   landmarks: LandmarkNode[],
   pos: GridPos,
   tileId: CardTileKind,
-  tetherRange: number = TETHER_RANGE,
+  linkRange: number = LINK_RANGE,
 ): SynergyTag[] {
   if (!isInBounds(pos.x, pos.y)) return [];
   const tags: SynergyTag[] = [];
@@ -394,20 +394,20 @@ export function getTileSynergies(
     if (nearWater) {
       tags.push({ id: 'irrigated_berry', label: '+1 Berry · Creek' });
     }
-  } else if (tileId === 'squirrel_belfry') {
+  } else if (tileId === 'acorn_tower') {
     const onHighGround = (grid[pos.y]?.[pos.x]?.elevation ?? 0) >= HIGH_GROUND_ELEVATION;
     const nearOak = landmarks.some(
-      (lm) => lm.landmarkId === 'ancient_hollow_oak' && gridDist(pos, lm.gridPos) <= 1.5 + 1e-6,
+      (lm) => lm.landmarkId === 'hollow_oak' && gridDist(pos, lm.gridPos) <= 1.5 + 1e-6,
     );
     if (onHighGround || nearOak) {
-      tags.push({ id: 'high_watch_belfry', label: 'High ground or Oak: shoots farther!' });
+      tags.push({ id: 'high_watch_tower', label: 'High ground or Oak: shoots farther!' });
     }
-  } else if (tileId === 'lantern_post') {
-    const preview = previewPlacementLinks(grid, landmarks, pos, tileId, tetherRange);
+  } else if (tileId === 'lantern') {
+    const preview = previewPlacementLinks(grid, landmarks, pos, tileId, linkRange);
     if (preview.neighborPositions.length >= 1 && preview.wouldLightLandmarks.length >= 1) {
       tags.push({ id: 'lantern_chain', label: 'Lights Landmark!' });
     }
-  } else if (tileId === 'bee_hive') {
+  } else if (tileId === 'beehive') {
     let nearBerry = false;
     for (let y = Math.max(0, pos.y - 1); y <= Math.min(GRID_SIZE - 1, pos.y + 1); y++) {
       for (let x = Math.max(0, pos.x - 1); x <= Math.min(GRID_SIZE - 1, pos.x + 1); x++) {
@@ -437,7 +437,7 @@ function isOrthogonallyAdjacentToPlaced(grid: TileNode[][], pos: GridPos): boole
 
 /**
  * Validates whether `cardTileId` can be placed at `pos` under expansion,
- * auto-bridge, road-protection, and snuffed-lantern relight rules.
+ * auto-bridge, road-protection, and putOut-lantern relight rules.
  */
 export function canPlaceTile(
   grid: TileNode[][],
@@ -457,8 +457,8 @@ export function canPlaceTile(
   if (tile.isCliff) {
     return { valid: false, reason: 'Rocky cliff' };
   }
-  if (tile.tileId === 'hearth') {
-    return { valid: false, reason: "Can't cover the Hearth" };
+  if (tile.tileId === 'fire') {
+    return { valid: false, reason: "Can't cover the Fire" };
   }
   if (tile.tileId === 'cottage') {
     return { valid: false, reason: 'A cottage is here' };
@@ -467,19 +467,19 @@ export function canPlaceTile(
     return { valid: false, reason: 'Bridge is already here' };
   }
 
-  // Allow repairing/relighting a snuffed Lantern Post with a Lantern Post card.
-  if (tile.tileId === 'lantern_post' && tile.isSnuffed) {
-    if (cardTileId === 'lantern_post') {
+  // Allow repairing/relighting a putOut Lantern with a Lantern card.
+  if (tile.tileId === 'lantern' && tile.isPutOut) {
+    if (cardTileId === 'lantern') {
       return { valid: true, reason: 'Relights this lantern!' };
     }
-    return { valid: false, reason: 'Use a Lantern Post to relight' };
+    return { valid: false, reason: 'Use a Lantern to relight' };
   }
 
   if (
-    tile.tileId === 'lantern_post' ||
-    tile.tileId === 'squirrel_belfry' ||
+    tile.tileId === 'lantern' ||
+    tile.tileId === 'acorn_tower' ||
     tile.tileId === 'berry_patch' ||
-    tile.tileId === 'bee_hive'
+    tile.tileId === 'beehive'
   ) {
     return { valid: false, reason: 'Something is already here' };
   }
@@ -488,16 +488,16 @@ export function canPlaceTile(
     return { valid: false, reason: 'Needs dry ground' };
   }
 
-  if (tile.tileId === 'cobble_path') {
-    if (!frontierMode && cardTileId === 'cobble_path') {
+  if (tile.tileId === 'path') {
+    if (!frontierMode && cardTileId === 'path') {
       return { valid: false, reason: 'Path is already here' };
     }
-    return { valid: true, reason: 'Replaces Stone Path' };
+    return { valid: true, reason: 'Replaces Path' };
   }
 
   // Auto-Bridge rule for unbridged creek tiles.
   if (tile.terrain === 'creek') {
-    if (cardTileId !== 'cobble_path') {
+    if (cardTileId !== 'path') {
       return { valid: false, reason: 'Needs dry ground (or use Path)' };
     }
     if (!tile.placed && !isOrthogonallyAdjacentToPlaced(grid, pos)) {

@@ -277,7 +277,7 @@ export function CottagePreview() {
     scene.background = new THREE.Color('#F2EADF');
 
     const camera = new THREE.PerspectiveCamera(26, (el.clientWidth || 1) / (el.clientHeight || 1), 0.2, 80);
-    // Real Hearthlight diorama viewing distance!
+    // Real diorama viewing distance!
     const GAME_POS = new THREE.Vector3(6.2, 5.2, 6.8);
     const CLOSE_POS = new THREE.Vector3(2.8, 2.25, 3.15);
     camera.position.copy(GAME_POS);
@@ -310,7 +310,7 @@ export function CottagePreview() {
     const wcPairs: { mesh: THREE.Mesh; wcMat: THREE.Material; clayMat: THREE.Material }[] = [];
     const outlineMat = createInkOutlineMaterial(shared, 0.011);
 
-    // Meadow island base disc (so we judge the cottage at true Hearthlight board scale!)
+    // Meadow island base disc (so we judge the cottage at true board scale!)
     const lawnGeo = new THREE.CylinderGeometry(2.4, 2.65, 0.24, 48);
     const lawnClayMat = new THREE.MeshStandardMaterial({ color: '#6E8248', roughness: 0.96, metalness: 0 });
     const lawnWcMat = createWatercolorMaterial(new THREE.Color('#8BA060'), shared);

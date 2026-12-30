@@ -6,7 +6,7 @@ import { getPbrMapsForTexture, getParchmentGrainTexture } from '../textures';
 
 /**
  * Color-space note:
- * Hearthlight's custom ShaderMaterials operate directly in perceptual sRGB space
+ * The game's custom ShaderMaterials operate directly in perceptual sRGB space
  * (matching `textures.ts` which uses `THREE.NoColorSpace`) and output straight to
  * `gl_FragColor` without `<colorspace_fragment>` or `<tonemapping_fragment>`.
  *
@@ -15,7 +15,7 @@ import { getPbrMapsForTexture, getParchmentGrainTexture } from '../textures';
  * regardless of renderer toneMapping or ColorManagement settings.
  */
 
-export interface HearthlightUniforms {
+export interface PainterlyUniforms {
   uLights: { value: THREE.Vector4[] };
   uLightCount: { value: number };
   uLightMap: { value: THREE.Texture };
@@ -40,7 +40,7 @@ export interface HearthlightUniforms {
   uHasShadowMap: { value: number };
 }
 
-export interface HearthlightMaterialOptions {
+export interface PainterlyMaterialOptions {
   color: string | number;
   map?: THREE.Texture;
   uvScale?: [number, number];
@@ -104,11 +104,11 @@ function createZeroLightMapTexture(): THREE.DataTexture {
 }
 
 /**
- * Shared global uniform bundle referenced directly by every Hearthlight material.
+ * Shared global uniform bundle referenced directly by every painterly material.
  * Updating `uLights`, `uLightCount`, `uLightMap`, `uNightFactor`, or `uTime` once per frame
  * updates the entire diorama in sync.
  */
-export function createSharedUniforms(): HearthlightUniforms {
+export function createSharedUniforms(): PainterlyUniforms {
   const lights: THREE.Vector4[] = [];
   for (let i = 0; i < MAX_LIGHTS; i++) {
     lights.push(new THREE.Vector4(0, 0, 0, 0));
@@ -140,7 +140,7 @@ export function createSharedUniforms(): HearthlightUniforms {
 
 /** Update shared seasonal tint uniforms instantly using SEASON_THEMES. */
 export function applySeasonThemeToUniforms(
-  shared: HearthlightUniforms,
+  shared: PainterlyUniforms,
   theme: SeasonTheme
 ): void {
   const spec = SEASON_THEMES[theme] ?? SEASON_THEMES.autumn;
@@ -564,7 +564,7 @@ void main() {
 
     // Flowing hand-drawn ink current & ripple strokes curving along the river's tangent:
     // - Static (frozen ink drawing) where unlit on bare parchment
-    // - Gently animated downstream where lit with hearthlight watercolor!
+    // - Gently animated downstream where lit with lit watercolor!
     float channelMask = 1.0 - smoothstep(0.54, waterShoreEdge - 0.07, waterBankDistWob);
     float flowCoordAnim = vUv.x * 3.8 - uTime * 0.20;
     float stream1 = sin((vUv.y - 0.5) * 22.0 + sin(flowCoordAnim * 1.45 + backrunCloud * 2.0) * 1.35);
@@ -653,7 +653,7 @@ void main() {
       1.0
     );
 
-    // 3. Dynamic Hearth/Lantern light pool bloom (single baked fetch on mobile!)
+    // 3. Dynamic Fire/Lantern light pool bloom (single baked fetch on mobile!)
     if (uHasLightMap > 0.5) {
     vec2 lmUv = clamp(vWorldPos.xz / (uLightMapWorldHalf * 2.0) + 0.5, 0.0, 1.0);
     vec4 lm = texture2D(uLightMap, lmUv);
@@ -721,7 +721,7 @@ void main() {
     if (finalAlpha < 0.02) discard;
   }
 
-  // Optional radial twilight sweep (edge-inward Dusk / Hearth-outward Dawn)
+  // Optional radial twilight sweep (edge-inward Dusk / Fire-outward Dawn)
   float localNight = uNightFactor;
   if (uNightSweep > 0.001) {
     float rDist = length(vWorldPos.xz);
@@ -834,7 +834,7 @@ void main() {
   }
 
   // Open unlit meadow: loose clumps of diagonal pen hatching with bare paper left between them.
-  // Paths and other non-green ground are skipped so trails stay readable.
+  // Paths and other non-green ground are skipped so paths stay readable.
   float groundHatch = 0.0;
   if (uIsTerrain > 0.5 && uIsWater < 0.5 && colorFactor < 0.995) {
     float meadowGate = smoothstep(0.00, 0.12, baseCol.g - baseCol.r)
@@ -1341,11 +1341,11 @@ void main() {
     }
   }
 
-  // Matte paper on wood/stone/thatch; real glint only on water, brass/steel & hearth magic
+  // Matte paper on wood/stone/thatch; real glint only on water, brass/steel & fire magic
   float specScale = uIsWater > 0.5 ? 2.1 * colorFactor : mix(0.06, 1.02, metalness) * keySpecAtten;
   litHdr += keySpec * keyRadiance * pbrNdotL * shadowVis * specScale;
 
-  // Dynamic point-light GGX specular sheen from nearest warm Hearth / Lanterns
+  // Dynamic point-light GGX specular sheen from nearest warm Fire / Lanterns
   if (uLightCount > 0 && (metalness > 0.25 || uIsWater > 0.5 || roughness < 0.52)) {
     vec3 lanternSpecCol = vec3(1.38, 1.04, 0.72) * mix(0.42, 0.68, localNight);
     float sheen = pow(max(pbrNdotV, 0.0), mix(16.0, 3.5, roughness));
@@ -1360,7 +1360,7 @@ void main() {
     litHdr += albedoLin * sssTint * sss * 0.45 * colorFactor;
   }
 
-  // HDR Emissive boost keeps lantern glass & hearth flame luminous without blowing out thatch
+  // HDR Emissive boost keeps lantern glass & fire flame luminous without blowing out thatch
   if (uEmissiveStrength > 0.001) {
     float eFlicker = 1.0 + 0.08 * sin(uTime * 8.4 + vWorldPos.x * 4.2 + vWorldPos.z * 3.7);
     vec3 emLin = srgbToLinear(uEmissive);
@@ -1386,10 +1386,10 @@ void main() {
 }
 `;
 
-/** Build a Hearthlight painterly PBR ShaderMaterial bound to the shared global uniforms. */
-export function createHearthlightMaterial(
-  shared: HearthlightUniforms,
-  opts: HearthlightMaterialOptions
+/** Build a painterly PBR ShaderMaterial bound to the shared global uniforms. */
+export function createPainterlyMaterial(
+  shared: PainterlyUniforms,
+  opts: PainterlyMaterialOptions
 ): THREE.ShaderMaterial {
   const alpha = opts.alpha ?? 1.0;
   const isTransparent = alpha < 0.999;
@@ -1589,7 +1589,7 @@ void main() {
     float gap = fract(sin(dot(cell, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
     if (gap < 0.12 + vLit * 0.40) discard;
   }
-  // Rich warm walnut-espresso dip-pen ink at the Hearth focal center, lifting gracefully
+  // Rich warm walnut-espresso dip-pen ink at the Fire focal center, lifting gracefully
   // toward finer warm sepia-graphite on distant/unlit arches, cliffs & river margins.
   float nibPressure =
     sin(vWorldPos.x * 17.3 + vWorldPos.z * 13.7 + vWorldPos.y * 9.1) * 0.5 +
@@ -1629,7 +1629,7 @@ const foliageOutlineCache = new WeakMap<object, Map<string, THREE.ShaderMaterial
 
 export interface InkOutlineOptions {
   isFoliage?: boolean;
-  shared?: HearthlightUniforms;
+  shared?: PainterlyUniforms;
 }
 
 /** Create (or reuse cached) BackSide inverted-hull ink outline ShaderMaterial. */

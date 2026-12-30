@@ -1,4 +1,4 @@
-# Hearthlight Core Experience Metrics
+# Core Experience Metrics
 
 A compact framework for evaluating **simplicity**, **strategic depth**, **pacing & drama**, and **replayability** on every rule change—without chasing raw win rate or adding cognitive clutter.
 
@@ -58,12 +58,12 @@ Comparing `No modifiers, no special drafts` vs. **`Full roguelite core`** (4 Run
 | Idle tower rate | 28.6% | **`27.0%`** | Lowest yet |
 | Crewed lit tower time | 36.0% | **`38.3%`** | Stronger animal-tower teamwork |
 
-**Emergent Modifier × Specialty Synergy Lifts:** `wild_harvest + riverside_patch` (**`1.48×`**), `crow_season + lookout_belfry` (**`1.40×`**), `crow_season + beacon_lantern` (**`1.35×`**), `wild_harvest + bramble_patch` (**`1.31×`**), `trail_pack + bramble_patch` (**`1.22×`**), `trail_pack + lookout_belfry` (**`1.19×`**).
+**Emergent Modifier × Specialty Synergy Lifts:** `wild_harvest + riverside_patch` (**`1.48×`**), `crow_season + lookout_belfry` (**`1.40×`**), `crow_season + beacon_lantern` (**`1.35×`**), `wild_harvest + bramble_patch` (**`1.31×`**), `path_pack + bramble_patch` (**`1.22×`**), `path_pack + lookout_belfry` (**`1.19×`**).
 
 **Next watch-list items flagged by the new roguelite metrics:**
 - `bramble_patch` shrunk $\Delta = +13.4\text{pp}$ (still strong even at `18 dmg / 1.5s`).
 - `briar_hive` raw plays `1,832` (shrunk $\Delta$ already neutralized to `+0.8pp`; high count driven by bot draft preferences).
-- `Adaptation lift` is `−22.9%` (`adaptive` bot still trails `train: 62/96` & `turtle: 48/96` — refine bot heuristics & test stronger modifier identity).
+- `Adaptation lift` is `−22.9%` (`adaptive` bot still paths `train: 62/96` & `turtle: 48/96` — refine bot heuristics & test stronger modifier identity).
 - `forked_delta` map layout (`20%` vs `52%` on `winding_creek`) alongside `lantern-raid` Practice seed `9024`.
 
 ---
@@ -87,7 +87,7 @@ Zero new cards, buttons, or currencies — both deepen the existing Lantern netw
 Zero new cards, buttons, or currencies — three interlocking rules that make light the core combat rule and break the flat `train + turtle` monoculture:
 - **Hard Darkness** (`enemiesRequireLight: true`, [Wj9rK2](../balance-reports/comparison-Wj9rK2/report.md)): towers and the Hollow Oak only shoot lit raiders; unlit raiders stay cloaked in ink with glowing eyes until revealed by a lantern, lit landmark, or Hare.
 - **Exposed Economy** (`requireLitSafePatchForYield: true`, [vdF1x3](../balance-reports/comparison-vdF1x3/report.md)): Berry Patches pay `0` at Dawn if dark or raided.
-- **Escalating Training Cost** (`squadUpgradeCostStep: 1`, [FdxkXF](../balance-reports/comparison-FdxkXF/report.md)): training costs `3 → 4 → 5` berries (`2 → 3 → 4` in *Trail Pack*).
+- **Escalating Training Cost** (`squadUpgradeCostStep: 1`, [FdxkXF](../balance-reports/comparison-FdxkXF/report.md)): training costs `3 → 4 → 5` berries (`2 → 3 → 4` in *Path Pack*).
 
 | Metric | Before (`iSPQw1`) | **Sharp Core (`H6SiAy`)** | Signal |
 | --- | ---: | ---: | --- |

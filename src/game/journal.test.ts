@@ -1,23 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { CARDINAL_DIRS, GRID_SIZE, sameTile, tileKey } from './constants';
-import { isCheckpoint, newCheckpoint, playAction, replayCheckpoint, undoIndex } from './trailJournal';
-import { TrailSim } from './trailSim';
+import { isCheckpoint, newCheckpoint, playAction, replayCheckpoint, undoIndex } from './journal';
+import { Sim } from './sim';
 import type { GridPos } from './types';
 
-function findValidPos(sim: TrailSim): GridPos | null {
+function findValidPos(sim: Sim): GridPos | null {
   const card = sim.activeCard;
   if (!card) return null;
   for (let y = 0; y < GRID_SIZE; y++) {
     for (let x = 0; x < GRID_SIZE; x++) {
-      if (sim.canPlaceTrailCard({ x, y }, card).valid) return { x, y };
+      if (sim.canPlaceCard({ x, y }, card).valid) return { x, y };
     }
   }
   return null;
 }
 
-describe('trailJournal & regression checks', () => {
+describe('journal & regression checks', () => {
   it('replays planning actions and supports undo deterministically', () => {
-    const sim = new TrailSim(1, 'badger');
+    const sim = new Sim(1, 'badger');
     const cp = newCheckpoint(sim);
     expect(isCheckpoint(cp)).toBe(true);
     expect(undoIndex(cp.entries)).toBe(-1);
@@ -26,7 +26,7 @@ describe('trailJournal & regression checks', () => {
     expect(playAction(sim, { type: 'tile', pos: p1 })).toBe(true);
     cp.entries.push({ type: 'tile', pos: p1 });
 
-    const snapAfter1 = sim.getTrailSnapshot();
+    const snapAfter1 = sim.getRunSnapshot();
     const p2 = findValidPos(sim)!;
     expect(playAction(sim, { type: 'tile', pos: p2 })).toBe(true);
     cp.entries.push({ type: 'tile', pos: p2 });
@@ -34,23 +34,23 @@ describe('trailJournal & regression checks', () => {
     const idx = undoIndex(cp.entries);
     expect(idx).toBe(1);
     const undone = { ...cp, entries: cp.entries.slice(0, idx) };
-    const restored = new TrailSim(1, 'badger');
+    const restored = new Sim(1, 'badger');
     expect(replayCheckpoint(restored, undone)).toBe(true);
-    expect(restored.getTrailSnapshot().queueRemaining).toBe(snapAfter1.queueRemaining);
-    expect(restored.getTrailSnapshot().activeCard?.uid).toBe(snapAfter1.activeCard?.uid);
+    expect(restored.getRunSnapshot().queueRemaining).toBe(snapAfter1.queueRemaining);
+    expect(restored.getRunSnapshot().activeCard?.uid).toBe(snapAfter1.activeCard?.uid);
   });
 
-  it('prevents Hare from building onto an invalid lantern-move target or tethering to a removed relay', () => {
-    const sim = new TrailSim(13, 'hare');
+  it('prevents Hare from building onto an invalid lantern-move target or linking to a removed relay', () => {
+    const sim = new Sim(13, 'hare');
     // Force a lantern move mode with a valid lantern.
     sim.freeLanternMovesLeft = 1;
-    const lanternPos = { x: sim.hearthPos.x, y: sim.hearthPos.y + 1 };
+    const lanternPos = { x: sim.firePos.x, y: sim.firePos.y + 1 };
     const t = sim.grid[lanternPos.y][lanternPos.x];
-    t.tileId = 'lantern_post';
+    t.tileId = 'lantern';
     t.placed = true;
-    t.isSnuffed = false;
+    t.isPutOut = false;
     t.baseLightRadius = 2.4;
-    (sim as any).recomputeTrailNetwork(true);
+    (sim as any).recomputePathNetwork(true);
 
     sim.movingLanternFrom = { ...lanternPos };
     const queueBefore = sim.dayQueue.length;
@@ -63,30 +63,30 @@ describe('trailJournal & regression checks', () => {
   });
 
   it('exposes Lantern Bridge as a light relay in previewPlacementLinks and getPreviewLinks', () => {
-    const sim = new TrailSim(1, 'otter');
-    const head = sim.trailheads[0].tiles[0];
+    const sim = new Sim(1, 'otter');
+    const head = sim.pathheads[0].tiles[0];
     const adj = CARDINAL_DIRS.map((d) => ({ x: head.x + d.x, y: head.y + d.y })).find((p) => {
       const tile = sim.grid[p.y]?.[p.x];
-      return tile && !tile.isCliff && !tile.landmarkId && tile.tileId === 'empty' && !sameTile(p, sim.hearthPos);
+      return tile && !tile.isCliff && !tile.landmarkId && tile.tileId === 'meadow' && !sameTile(p, sim.firePos);
     });
     expect(adj).toBeDefined();
     sim.dayQueue.unshift({
       uid: 'lb_test',
-      kind: 'trail',
+      kind: 'path',
       specialId: 'lantern_bridge',
       name: 'Lantern Bridge',
       shortDesc: '',
-      tileId: 'cobble_path',
+      tileId: 'path',
     });
     (sim as any).syncHandAndSelection();
-    if (sim.canPlaceTrailCard(adj!, sim.activeCard!).valid) {
-      const preview = sim.getPreviewLinks(adj!, 'cobble_path');
+    if (sim.canPlaceCard(adj!, sim.activeCard!).valid) {
+      const preview = sim.getPreviewLinks(adj!, 'path');
       expect(preview.neighborPositions.length).toBeGreaterThan(0);
     }
   });
 
   it('ends night once only retreating crows remain and keeps progress bounded', () => {
-    const sim = new TrailSim(1, 'badger');
+    const sim = new Sim(1, 'badger');
     sim.day = 3;
     while (sim.dayQueue.length > 0) sim.dayQueue.shift();
     expect(sim.ringBell()).toBe(true);
@@ -122,8 +122,8 @@ describe('trailJournal & regression checks', () => {
         isRetreating: true,
       },
     ];
-    expect(sim.getTrailSnapshot().enemiesRemaining).toBe(0);
-    expect(sim.getTrailSnapshot().nightProgress).toBe(1);
+    expect(sim.getRunSnapshot().enemiesRemaining).toBe(0);
+    expect(sim.getRunSnapshot().nightProgress).toBe(1);
     sim.step(0.05);
     expect(sim.phase).toBe('DAWN_PHASE');
     expect(tileKey(0, 0)).toBe('0,0');

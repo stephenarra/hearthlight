@@ -1,8 +1,8 @@
 """
-Hearthlight procedural central village Hearth brazier landmark (Blender 5.3.1).
+Hearthlight procedural central village Fire brazier landmark (Blender 5.3.1).
 
 Run headless:
-  Blender --background --python assets/blender/landmarks/hearth.py -- [--variant 0] [--skip-preview]
+  Blender --background --python assets/blender/landmarks/fire.py -- [--variant 0] [--skip-preview]
 """
 
 from __future__ import annotations
@@ -36,13 +36,13 @@ from _lib import (
     smooth_shade,
 )
 
-ASSET_ID = "hearth"
+ASSET_ID = "fire"
 ASSET_CLASS = "landmark"
 
 
 def parse_args() -> argparse.Namespace:
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
-    parser = argparse.ArgumentParser(description="Build Hearthlight Hearth landmark GLB.")
+    parser = argparse.ArgumentParser(description="Build Hearthlight Fire landmark GLB.")
     parser.add_argument("--variant", type=int, default=0, help="Procedural variation seed offset.")
     parser.add_argument("--skip-preview", action="store_true", help="Skip EEVEE preview PNG.")
     return parser.parse_args(argv)
@@ -316,7 +316,7 @@ def _create_flame_tongue(
     return link_obj(obj)
 
 
-def build_hearth(variant: int = 0) -> bpy.types.Object:
+def build_fire(variant: int = 0) -> bpy.types.Object:
     rng = random.Random(3041 + variant)
     reset_scene()
 
@@ -341,7 +341,7 @@ def build_hearth(variant: int = 0) -> bpy.types.Object:
 
     stone_mats = [mat_stone_a, mat_stone_b, mat_stone_c]
 
-    root = create_root("HearthRoot")
+    root = create_root("FireRoot")
 
     def add(obj: bpy.types.Object) -> bpy.types.Object:
         obj.parent = root
@@ -395,7 +395,7 @@ def build_hearth(variant: int = 0) -> bpy.types.Object:
         )
 
     # ------------------------------------------------------------------
-    # 2. Heroic circular stone-and-brick raised hearth brazier rim
+    # 2. Heroic circular stone-and-brick raised fire brazier rim
     # ------------------------------------------------------------------
     rim_r = 0.256
     # Watertight recessed inner masonry drum
@@ -440,7 +440,7 @@ def build_hearth(variant: int = 0) -> bpy.types.Object:
             )
         )
 
-    # Warm terracotta brick coping ring crowning the hearth rim
+    # Warm terracotta brick coping ring crowning the fire rim
     coping_n = 14
     for i in range(coping_n):
         ang = (i / coping_n) * math.tau
@@ -710,7 +710,7 @@ def build_hearth(variant: int = 0) -> bpy.types.Object:
 
     # ------------------------------------------------------------------
     # 6. Cozy storytelling micro-details around the base
-    #    - 2 tiny curved timber/stone hearth benches flanking the fire
+    #    - 2 tiny curved timber/stone fire benches flanking the fire
     #    - Stacked firewood bundle near back-right terrace
     #    - Mossy tufts & tiny warm wildflowers
     # ------------------------------------------------------------------
@@ -843,7 +843,7 @@ def build_hearth(variant: int = 0) -> bpy.types.Object:
 
 def main() -> None:
     args = parse_args()
-    root = build_hearth(variant=args.variant)
+    root = build_fire(variant=args.variant)
     export_asset(ASSET_ID, ASSET_CLASS, root, variant=args.variant)
     render_asset_preview(ASSET_ID, skip_preview=args.skip_preview)
 

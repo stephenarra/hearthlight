@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import {
   GRID_SIZE,
-  HEARTH_POS,
+  FIRE_POS,
   MAX_LIGHTS,
   PALETTE,
   TILE_SIZE,
@@ -11,17 +11,17 @@ import {
   isInBounds,
 } from '../../game/constants';
 import type { GridPos, LandmarkKind, LandmarkNode, TileNode } from '../../game/types';
-import { BRIDGE_HALF_LENGTH, HEARTH_PROP_OFFSET, HEARTH_TETHER_ANCHOR, bridgeDeckHeight, getCottagePlacement, getVillageFootpaths } from '../villageLayout';
+import { BRIDGE_HALF_LENGTH, FIRE_PROP_OFFSET, FIRE_LINK_ANCHOR, bridgeDeckHeight, getCottagePlacement, getVillageFootpaths } from '../villageLayout';
 import { traceWaterLayout, type CreekPath } from '../waterLayout';
 import { attachGlbAsset, bumpGlbAttachVersion, getCachedSockets } from './glbLoader';
 import {
   addInkOutline,
   createFlatInkEdges,
-  createHearthlightMaterial,
+  createPainterlyMaterial,
   toSrgbColor,
-  type HearthlightMaterialOptions,
-  type HearthlightUniforms,
-} from '../shaders/hearthlightShader';
+  type PainterlyMaterialOptions,
+  type PainterlyUniforms,
+} from '../shaders/painterlyShader';
 import {
   getBarkTexture,
   getBerryLeafWashTexture,
@@ -43,18 +43,18 @@ export interface BuiltTileAnimRefs {
   lanternGlowMat?: THREE.ShaderMaterial;
   canopy?: THREE.Object3D;
   lilyPads?: THREE.Object3D[];
-  belfryRing?: THREE.Object3D;
+  acornTowerRing?: THREE.Object3D;
   hitGroup?: THREE.Object3D;
   tileBaseMat?: THREE.ShaderMaterial;
-  snuffedOverlay?: THREE.Object3D;
+  putOutOverlay?: THREE.Object3D;
   litOverlay?: THREE.Object3D;
   smokeAnchor?: THREE.Vector3;
   cottageSmokeAnchor?: THREE.Vector3;
   cottageProp?: THREE.Group;
   waterMat?: THREE.ShaderMaterial;
   glowHalos?: THREE.Sprite[];
-  hearthGlowHalo?: THREE.Sprite;
-  hearthFlameScale?: THREE.Vector3;
+  fireGlowHalo?: THREE.Sprite;
+  fireFlameScale?: THREE.Vector3;
   bees?: THREE.Object3D[];
   landmarkBadge?: THREE.Sprite;
   landmarkWake?: number;
@@ -76,7 +76,7 @@ export interface BuiltTileVisual {
 const tileMatCache = new Map<string, THREE.ShaderMaterial>();
 const sprigMatCache = new Map<string, THREE.ShaderMaterial>();
 const washMatCache = new Map<string, THREE.ShaderMaterial>();
-let cachedSharedUniformsRef: HearthlightUniforms | null = null;
+let cachedSharedUniformsRef: PainterlyUniforms | null = null;
 let cachedFoliageSprigTex: THREE.CanvasTexture | null = null;
 let cachedPineBoughTex: THREE.CanvasTexture | null = null;
 let cachedFernClusterTex: THREE.CanvasTexture | null = null;
@@ -98,7 +98,7 @@ interface CreekSplineSample {
 
 type BotanicalKind = 'oak' | 'pine' | 'fern';
 
-function ensureSharedCacheScope(shared: HearthlightUniforms): void {
+function ensureSharedCacheScope(shared: PainterlyUniforms): void {
   if (cachedSharedUniformsRef !== shared) {
     clearTileMaterialCache();
     cachedSharedUniformsRef = shared;
@@ -106,8 +106,8 @@ function ensureSharedCacheScope(shared: HearthlightUniforms): void {
 }
 
 function getSharedTileMat(
-  shared: HearthlightUniforms,
-  opts: HearthlightMaterialOptions
+  shared: PainterlyUniforms,
+  opts: PainterlyMaterialOptions
 ): THREE.ShaderMaterial {
   ensureSharedCacheScope(shared);
   const mapKey = opts.map ? opts.map.uuid : 'none';
@@ -134,7 +134,7 @@ function getSharedTileMat(
 
   const cached = tileMatCache.get(key);
   if (cached) return cached;
-  const mat = createHearthlightMaterial(shared, opts);
+  const mat = createPainterlyMaterial(shared, opts);
   mat.userData.sharedMaterial = true;
   tileMatCache.set(key, mat);
   return mat;
@@ -633,7 +633,7 @@ function getOchreWashTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-// Light-reactive alpha-cutout shader for foliage sprigs (matches Hearthlight wet-edge folio look)
+// Light-reactive alpha-cutout shader for foliage sprigs (matches the wet-edge folio look)
 const SPRIG_VERTEX_SHADER = /* glsl */ `
 #define MAX_LIGHTS ${MAX_LIGHTS}
 uniform float uTime;
@@ -808,7 +808,7 @@ function getBotanicalSketchTint(kind: BotanicalKind): string {
 }
 
 function getSharedSprigMat(
-  shared: HearthlightUniforms,
+  shared: PainterlyUniforms,
   tintHex = '#FFFFFF',
   isBloomCrown = false,
   kind: BotanicalKind = 'oak'
@@ -932,7 +932,7 @@ void main() {
 `;
 
 function getSharedWashMat(
-  shared: HearthlightUniforms,
+  shared: PainterlyUniforms,
   tintHex = '#FFFFFF',
   alpha = 0.88
 ): THREE.ShaderMaterial {
@@ -970,7 +970,7 @@ function getSharedWashMat(
 
 /** Build a crossed pair of double-sided alpha-cutout ink-and-watercolor botanical cards. */
 function buildSprigTuft(
-  shared: HearthlightUniforms,
+  shared: PainterlyUniforms,
   tintHex: string,
   scale: number,
   rng: () => number,
@@ -1051,7 +1051,7 @@ function setMatColorMesh(
 }
 
 function buildTinyFlower(
-  shared: HearthlightUniforms,
+  shared: PainterlyUniforms,
   petalColor: string,
   rng: () => number
 ): THREE.Group {
@@ -1154,7 +1154,7 @@ function mergeGroupMeshesByMaterial(group: THREE.Group): THREE.Group {
 }
 
 function buildLilyPad(
-  shared: HearthlightUniforms,
+  shared: PainterlyUniforms,
   rng: () => number,
   withBlossom: boolean
 ): THREE.Group {
@@ -1215,7 +1215,7 @@ function buildLilyPad(
   return pad;
 }
 
-function buildBarrel(shared: HearthlightUniforms, scale = 1.0): THREE.Group {
+function buildBarrel(shared: PainterlyUniforms, scale = 1.0): THREE.Group {
   const g = new THREE.Group();
   const woodMat = getSharedTileMat(shared, {
     color: '#A57348',
@@ -1245,7 +1245,7 @@ function buildBarrel(shared: HearthlightUniforms, scale = 1.0): THREE.Group {
   return g;
 }
 
-function buildGrassClump(shared: HearthlightUniforms, rng: () => number): THREE.Group {
+function buildGrassClump(shared: PainterlyUniforms, rng: () => number): THREE.Group {
   const g = new THREE.Group();
   const bladeMat = getSharedTileMat(shared, {
     color: rng() > 0.5 ? '#6B8B47' : '#7E9E55',
@@ -1277,7 +1277,7 @@ function buildGrassClump(shared: HearthlightUniforms, rng: () => number): THREE.
 }
 
 function buildPebble(
-  shared: HearthlightUniforms,
+  shared: PainterlyUniforms,
   size = 0.05,
   color = '#9C9082',
   seed = 1.0,
@@ -1291,7 +1291,7 @@ function buildPebble(
 
 /** Storybook Oak Tree: broad curving trunk, forked gnarled boughs, rounded oak sprig clusters + basal fern. */
 function buildOakTree(
-  shared: HearthlightUniforms,
+  shared: PainterlyUniforms,
   rng: () => number,
   scale = 1.0,
   tint = '#9E856B'
@@ -1431,7 +1431,7 @@ function buildOakTree(
 
 /** Storybook Pine/Spruce Conifer: slender trunk, 3-4 tiered crossing pine bough cards, drooping spire. */
 function buildPineTree(
-  shared: HearthlightUniforms,
+  shared: PainterlyUniforms,
   rng: () => number,
   scale = 1.0
 ): THREE.Group {
@@ -1530,7 +1530,7 @@ function buildPineTree(
 
 /** Storybook Birch Clump: 2-3 pale-barked curving trunks with dark horizontal lenticel marks & airy top sprigs. */
 function buildBirchClump(
-  shared: HearthlightUniforms,
+  shared: PainterlyUniforms,
   rng: () => number,
   scale = 1.0
 ): THREE.Group {
@@ -1636,7 +1636,7 @@ function buildBirchClump(
 
 /** Cross-hatched mossy boulder cluster paired with woodland fern tufts. */
 function buildMossyBoulderCluster(
-  shared: HearthlightUniforms,
+  shared: PainterlyUniforms,
   rng: () => number,
   scale = 1.0
 ): THREE.Group {
@@ -1700,7 +1700,7 @@ function buildMossyBoulderCluster(
 
 /** Fallen hollow mossy log adorned with a cluster of 3 spotted storybook toadstools & fern tuft. */
 function buildFallenMossyLog(
-  shared: HearthlightUniforms,
+  shared: PainterlyUniforms,
   rng: () => number,
   scale = 1.0
 ): THREE.Group {
@@ -1807,7 +1807,7 @@ function buildFallenMossyLog(
 
 /** Crooked split-rail wooden fence run flanking meandering path exits. */
 function buildCrookedFenceRun(
-  shared: HearthlightUniforms,
+  shared: PainterlyUniforms,
   rng: () => number,
   posts = 4
 ): THREE.Group {
@@ -1870,7 +1870,7 @@ function buildCrookedFenceRun(
 
 /** Low fern & berry-bramble glade clump grounding tree roots and ridge lines. */
 function buildFernBrambleClump(
-  shared: HearthlightUniforms,
+  shared: PainterlyUniforms,
   rng: () => number,
   scale = 1.0
 ): THREE.Group {
@@ -1949,13 +1949,13 @@ function computeMapExits(grid: TileNode[][]): { creeks: ExitRay[]; paths: ExitRa
           seenCreekEdge.add(key);
           creeks.push({ x: w.x + dx * 0.48, z: w.z + dz * 0.48, dx, dz });
         }
-      } else if (tile.tileId === 'cobble_path' || tile.tileId === 'bridge') {
+      } else if (tile.tileId === 'path' || tile.tileId === 'bridge') {
         paths.push({ x: w.x + dx * 0.48, z: w.z + dz * 0.48, dx, dz });
       }
     }
   }
 
-  // Always sketch 4 charming meandering trails exiting N/E/W/S into the wilds
+  // Always sketch 4 charming meandering paths exiting N/E/W/S into the wilds
   const edgeMid = (GRID_SIZE - 1) * 0.5;
   const defaultPaths: ExitRay[] = [
     { x: 0.4, z: -edgeMid, dx: 0.08, dz: -1 },
@@ -2382,12 +2382,12 @@ function paintWorldSplatTexture(
     }
   }
 
-  // 4. Organic worn ochre/earth wash meandering around cobble_path & bridge cells
+  // 4. Organic worn ochre/earth wash meandering around path & bridge cells
   for (let gy = 0; gy < GRID_SIZE; gy++) {
     for (let gx = 0; gx < GRID_SIZE; gx++) {
       const tile = grid[gy]?.[gx];
       if (!tile) continue;
-      if (tile.tileId !== 'cobble_path' && tile.tileId !== 'bridge') continue;
+      if (tile.tileId !== 'path' && tile.tileId !== 'bridge') continue;
       const w = gridToWorld(gx, gy);
       paintBloom(w.x, w.z, 1.08, 'rgba(198, 170, 126, 0.68)', 'rgba(182, 152, 108, 0.36)', 'rgba(182,152,108,0)');
       for (const [dx, dy] of [
@@ -2395,7 +2395,7 @@ function paintWorldSplatTexture(
         [0, 1],
       ] as Array<[number, number]>) {
         const nb = grid[gy + dy]?.[gx + dx];
-        if (nb && (nb.tileId === 'cobble_path' || nb.tileId === 'bridge' || nb.tileId === 'hearth')) {
+        if (nb && (nb.tileId === 'path' || nb.tileId === 'bridge' || nb.tileId === 'fire')) {
           const nw = gridToWorld(gx + dx, gy + dy);
           paintBloom(
             (w.x + nw.x) * 0.5,
@@ -2410,15 +2410,15 @@ function paintWorldSplatTexture(
     }
   }
 
-  // 5. Warm terracotta-ochre clearing wash around the Hearth & cozy cottages
-  let hearthPos = HEARTH_POS;
+  // 5. Warm terracotta-ochre clearing wash around the Fire & cozy cottages
+  let firePos = FIRE_POS;
   for (let gy = 0; gy < GRID_SIZE; gy++) {
     for (let gx = 0; gx < GRID_SIZE; gx++) {
-      if (grid[gy]?.[gx]?.tileId === 'hearth') hearthPos = grid[gy][gx].gridPos;
+      if (grid[gy]?.[gx]?.tileId === 'fire') firePos = grid[gy][gx].gridPos;
     }
   }
-  // 5. Rich golden amber-ochre focal clearing wash anchoring the Hearth fire
-  const hWorld = gridToWorld(hearthPos.x, hearthPos.y);
+  // 5. Rich golden amber-ochre focal clearing wash anchoring the Fire
+  const hWorld = gridToWorld(firePos.x, firePos.y);
   paintBloom(hWorld.x, hWorld.z, 2.75, 'rgba(238, 176, 98, 0.68)', 'rgba(218, 164, 106, 0.32)', 'rgba(218,164,106,0)');
   paintBloom(hWorld.x, hWorld.z, 1.56, 'rgba(226, 142, 76, 0.56)', 'rgba(218, 156, 94, 0.24)', 'rgba(218,156,94,0)');
   for (let gy = 0; gy < GRID_SIZE; gy++) {
@@ -2553,7 +2553,7 @@ function paintWorldSplatTexture(
       pts.push({ x: ex.x + ux * dist + px * sway, z: ex.z + uz * dist + pz * sway });
     }
 
-    // Whisper-light warm tea-ochre trail wash
+    // Whisper-light warm tea-ochre path wash
     ctx.strokeStyle = 'rgba(206, 192, 166, 0.34)';
     ctx.lineWidth = 0.70 * pxPerUnit;
     ctx.lineCap = 'round';
@@ -2565,13 +2565,13 @@ function paintWorldSplatTexture(
     });
     ctx.stroke();
 
-    // Organic broken variable-weight dip-pen trail borders (no digital dashed lines!)
+    // Organic broken variable-weight dip-pen path borders (no digital dashed lines!)
     for (const side of [-1, 1]) {
       const edgePx = pts.map((pt) => toPx(pt.x + px * side * 0.34, pt.z + pz * side * 0.34));
       drawPenPath(edgePx, 1.85, 'rgba(66, 50, 38, ', 0.48, idx * 4.7 + side * 2.1, 0.16, true);
     }
 
-    // Hand-inked stepping stones with tiny crescent shadow arcs along the uncolored trail
+    // Hand-inked stepping stones with tiny crescent shadow arcs along the uncolored path
     for (let k = 1; k < steps - 1; k += 2) {
       const pt = pts[k];
       const q = toPx(pt.x + (rng() - 0.5) * 0.26, pt.z + (rng() - 0.5) * 0.26);
@@ -2749,7 +2749,7 @@ function paintWorldSplatTexture(
   }
   ctx.restore();
 
-  // 11. Gentle outer dissolve (max 0.35!) so sketched hills, trails, creeks & washes stay vividly visible
+  // 11. Gentle outer dissolve (max 0.35!) so sketched hills, paths, creeks & washes stay vividly visible
   const edgeDissolve = ctx.createRadialGradient(
     S * 0.5,
     S * 0.5,
@@ -2875,7 +2875,7 @@ function batchStaticMeshesToInstanced(root: THREE.Group, holders: THREE.Group[])
 }
 
 /** Build the seamless painted paper canvas terrain and richly illustrated unlit sketch woodland. */
-export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]): THREE.Group {
+export function buildDioramaBase(shared: PainterlyUniforms, grid: TileNode[][]): THREE.Group {
   lastBuildGrid = grid;
   const root = new THREE.Group();
   root.name = 'diorama_base';
@@ -3033,7 +3033,7 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
   terrainGeo.computeVertexNormals();
 
   const splatTex = paintWorldSplatTexture(grid, worldSize, treeSpots, exits, creekSamples);
-  const terrainMat = createHearthlightMaterial(shared, {
+  const terrainMat = createPainterlyMaterial(shared, {
     color: '#FFFFFF',
     map: splatTex,
     isTerrain: true,
@@ -3222,7 +3222,7 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
 
   const waterY = 0.036;
   const addWater = (geo: THREE.BufferGeometry) => {
-    const mat = createHearthlightMaterial(shared, {
+    const mat = createPainterlyMaterial(shared, {
       color: '#6BA9B4',
       map: getWaterTexture(),
       isWater: true,
@@ -3521,9 +3521,9 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
 // Tile prop & landmark builders (whimsical, organic, wobbled!)
 // ---------------------------------------------------------------------------
 
-function addHearthTetherPost(hearth: THREE.Group, shared: HearthlightUniforms): void {
-  const anchor = HEARTH_TETHER_ANCHOR;
-  // Warm weathered honey-oak tether post that tucks beside the Hearth without cutting its silhouette
+function addFireLinkPost(fire: THREE.Group, shared: PainterlyUniforms): void {
+  const anchor = FIRE_LINK_ANCHOR;
+  // Warm weathered honey-oak link post that tucks beside the Fire without cutting its silhouette
   const woodMat = getSharedTileMat(shared, {
     color: '#C2A382',
     inkBias: 0.02,
@@ -3536,21 +3536,21 @@ function addHearthTetherPost(hearth: THREE.Group, shared: HearthlightUniforms): 
     0.0045
   );
   post.position.set(anchor.x, postHeight / 2, anchor.z);
-  hearth.add(post);
+  fire.add(post);
 
   const brassMat = getSharedTileMat(shared, { color: '#C99A4E', roughness: 0.42, metalness: 0.45 });
   const collar = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.008, 6, 10), brassMat);
   collar.rotation.x = Math.PI * 0.5;
   collar.position.set(anchor.x, anchor.y, anchor.z);
-  hearth.add(collar);
+  fire.add(collar);
 
   const cap = setMatColorMesh(new THREE.SphereGeometry(0.032, 8, 6), brassMat, 0.003);
   cap.scale.set(1.0, 0.72, 1.0);
   cap.position.set(anchor.x, postHeight + 0.006, anchor.z);
-  hearth.add(cap);
+  fire.add(cap);
 }
 
-function buildHearthProp(shared: HearthlightUniforms, animRefs: BuiltTileAnimRefs): THREE.Group {
+function buildFireProp(shared: PainterlyUniforms, animRefs: BuiltTileAnimRefs): THREE.Group {
   const g = new THREE.Group();
   // Harmonized faded clay-terracotta, warm limestone & weathered driftwood gouache
   const brickMat = getSharedTileMat(shared, {
@@ -3595,7 +3595,7 @@ function buildHearthProp(shared: HearthlightUniforms, animRefs: BuiltTileAnimRef
   const cutWoodMat = getSharedTileMat(shared, { color: '#E4D2AF', roughness: 0.92 });
   const ironMat = getSharedTileMat(shared, { color: '#635952', roughness: 0.62, metalness: 0.35 });
 
-  // Slightly wobbled cobblestone hearth patio disc anchored cleanly into meadow
+  // Slightly wobbled cobblestone fire patio disc anchored cleanly into meadow
   const patio = setMatColorMesh(
     wobbleGeo(new THREE.CylinderGeometry(0.47, 0.51, 0.09, 16), 0.014, 7.5, 1.2),
     stoneMat,
@@ -3694,7 +3694,7 @@ function buildHearthProp(shared: HearthlightUniforms, animRefs: BuiltTileAnimRef
   flameGroup.add(fCore);
   g.add(flameGroup);
   animRefs.flameGroup = flameGroup;
-  animRefs.hearthFlameScale = new THREE.Vector3(1.22, 1.44, 1.22);
+  animRefs.fireFlameScale = new THREE.Vector3(1.22, 1.44, 1.22);
 
   // Gently crooked brick chimney + flared iron flue cap
   const chimney = setMatColorMesh(
@@ -3732,14 +3732,14 @@ function buildHearthProp(shared: HearthlightUniforms, animRefs: BuiltTileAnimRef
   animRefs.smokeAnchor = new THREE.Vector3(0.01, 0.95, -0.15);
 
   // Warm additive glow halos
-  const hearthHalo = makeGlowHaloSprite(0.98, 0.20, '#FFAB61');
-  hearthHalo.position.set(0, 0.24, 0.24);
-  g.add(hearthHalo);
+  const fireHalo = makeGlowHaloSprite(0.98, 0.20, '#FFAB61');
+  fireHalo.position.set(0, 0.24, 0.24);
+  g.add(fireHalo);
   const chimneyHalo = makeGlowHaloSprite(0.66, 0.15, '#FF9E3D');
   chimneyHalo.position.set(0.01, 0.92, -0.15);
   g.add(chimneyHalo);
-  animRefs.hearthGlowHalo = hearthHalo;
-  animRefs.glowHalos = [hearthHalo, chimneyHalo];
+  animRefs.fireGlowHalo = fireHalo;
+  animRefs.glowHalos = [fireHalo, chimneyHalo];
 
   // Cozy stacked firewood log pile on left side
   const logGeo = wobbleGeo(new THREE.CylinderGeometry(0.034, 0.036, 0.185, 7), 0.004, 18, 8.2);
@@ -3776,8 +3776,8 @@ function buildHearthProp(shared: HearthlightUniforms, animRefs: BuiltTileAnimRef
   crate.rotation.y = 0.26;
   g.add(crate);
 
-  // Two slightly bowed corner wooden lantern poles framing the hearth patio
-  const lanternGlowMat = createHearthlightMaterial(shared, {
+  // Two slightly bowed corner wooden lantern poles framing the fire patio
+  const lanternGlowMat = createPainterlyMaterial(shared, {
     color: PALETTE.creamLight,
     emissive: PALETTE.amberGlow,
     emissiveStrength: 0.95,
@@ -3811,7 +3811,7 @@ function buildHearthProp(shared: HearthlightUniforms, animRefs: BuiltTileAnimRef
 }
 
 /** Organic cobble path: soft feathered ochre wash decal + 10-12 irregular wobbled stepping stones! */
-function buildCobblePathProp(shared: HearthlightUniforms, rng: () => number): THREE.Group {
+function buildPathProp(shared: PainterlyUniforms, rng: () => number): THREE.Group {
   const g = new THREE.Group();
   const stoneLightMat = getSharedTileMat(shared, { color: '#B49473', unlitTint: '#CFC2AE', inkBias: 0.04, normalScale: 0.14, roughness: 0.94 });
   const stoneWarmMat = getSharedTileMat(shared, { color: '#9C7F61', unlitTint: '#C2B49F', inkBias: 0.05, normalScale: 0.14, roughness: 0.94 });
@@ -3893,7 +3893,7 @@ function buildCobblePathProp(shared: HearthlightUniforms, rng: () => number): TH
   return g;
 }
 
-function buildBridgeProp(shared: HearthlightUniforms): THREE.Group {
+function buildBridgeProp(shared: PainterlyUniforms): THREE.Group {
   const g = new THREE.Group();
   // Harmonized weathered driftwood & honey-birch watercolor palette (sits naturally
   // beside the sage meadow, straw thatch, and dusty teal creek!)
@@ -4028,8 +4028,8 @@ function buildBridgeProp(shared: HearthlightUniforms): THREE.Group {
   return g;
 }
 
-function buildLanternPostProp(
-  shared: HearthlightUniforms,
+function buildLanternProp(
+  shared: PainterlyUniforms,
   animRefs: BuiltTileAnimRefs
 ): THREE.Group {
   const g = new THREE.Group();
@@ -4107,7 +4107,7 @@ function buildLanternPostProp(
   lCap.position.set(0.24, 0.68, 0);
   litOverlay.add(lCap);
 
-  const lanternGlowMat = createHearthlightMaterial(shared, {
+  const lanternGlowMat = createPainterlyMaterial(shared, {
     color: PALETTE.creamLight,
     emissive: PALETTE.amberGlow,
     emissiveStrength: 1.05,
@@ -4142,10 +4142,10 @@ function buildLanternPostProp(
 
   g.add(litOverlay);
 
-  // --- SNUFFED OVERLAY ---
-  const snuffedOverlay = new THREE.Group();
-  snuffedOverlay.name = 'lantern_snuffed_overlay';
-  snuffedOverlay.visible = false;
+  // --- PUT_OUT OVERLAY ---
+  const putOutOverlay = new THREE.Group();
+  putOutOverlay.name = 'lantern_putOut_overlay';
+  putOutOverlay.visible = false;
 
   const bentArm = new THREE.CatmullRomCurve3([
     new THREE.Vector3(0, 0.63, 0),
@@ -4154,36 +4154,36 @@ function buildLanternPostProp(
     new THREE.Vector3(0.23, 0.59, 0.05),
   ]);
   const sArm = setMatColorMesh(new THREE.TubeGeometry(bentArm, 8, 0.018, 6, false), ironMat, 0.009);
-  snuffedOverlay.add(sArm);
+  putOutOverlay.add(sArm);
 
   const coldGlassMat = getSharedTileMat(shared, { color: '#535867', inkBias: 0.25 });
   const deadBulb = setMatColorMesh(new THREE.CylinderGeometry(0.058, 0.048, 0.11, 6), coldGlassMat, 0.012);
   deadBulb.position.set(0.23, 0.49, 0.05);
   deadBulb.rotation.z = -0.22;
-  snuffedOverlay.add(deadBulb);
+  putOutOverlay.add(deadBulb);
 
   const deadCap = setMatColorMesh(new THREE.ConeGeometry(0.084, 0.06, 6), ironMat, 0.01);
   deadCap.position.set(0.248, 0.555, 0.05);
   deadCap.rotation.z = -0.32;
-  snuffedOverlay.add(deadCap);
+  putOutOverlay.add(deadCap);
 
   const ashMat = getSharedTileMat(shared, { color: '#39373E', alpha: 0.52 });
   const ash = new THREE.Mesh(new THREE.CircleGeometry(0.26, 12), ashMat);
   ash.rotation.x = -Math.PI * 0.5;
   ash.position.y = 0.012;
-  snuffedOverlay.add(ash);
+  putOutOverlay.add(ash);
 
-  g.add(snuffedOverlay);
+  g.add(putOutOverlay);
 
   animRefs.litOverlay = litOverlay;
-  animRefs.snuffedOverlay = snuffedOverlay;
+  animRefs.putOutOverlay = putOutOverlay;
   animRefs.lanternBulb = bulb;
   animRefs.lanternGlowMat = lanternGlowMat;
   return g;
 }
 
-function buildSquirrelBelfryProp(
-  shared: HearthlightUniforms,
+function buildAcornTowerProp(
+  shared: PainterlyUniforms,
   animRefs: BuiltTileAnimRefs
 ): THREE.Group {
   const g = new THREE.Group();
@@ -4257,11 +4257,11 @@ function buildSquirrelBelfryProp(
     alpha: 0.46,
     alwaysLit: true,
   });
-  const belfryRing = new THREE.Mesh(ringGeo, ringMat);
-  belfryRing.position.y = 0.014;
-  belfryRing.raycast = () => {};
-  g.add(belfryRing);
-  animRefs.belfryRing = belfryRing;
+  const acornTowerRing = new THREE.Mesh(ringGeo, ringMat);
+  acornTowerRing.position.y = 0.014;
+  acornTowerRing.raycast = () => {};
+  g.add(acornTowerRing);
+  animRefs.acornTowerRing = acornTowerRing;
 
   for (const [sx, sz] of stiltPts) {
     const post = setMatColorMesh(
@@ -4342,7 +4342,7 @@ function buildSquirrelBelfryProp(
   g.add(bellPivot);
   animRefs.bell = bellPivot;
 
-  const lanternGlowMat = createHearthlightMaterial(shared, {
+  const lanternGlowMat = createPainterlyMaterial(shared, {
     color: PALETTE.creamLight,
     emissive: PALETTE.amberGlow,
     emissiveStrength: 0.78,
@@ -4351,17 +4351,17 @@ function buildSquirrelBelfryProp(
   const miniBulb = setMatColorMesh(new THREE.OctahedronGeometry(0.036, 1), lanternGlowMat, 0.009);
   miniBulb.position.set(0.22, 0.65, 0.22);
   g.add(miniBulb);
-  const belfryHalo = makeGlowHaloSprite(0.52, 0.15, '#FFB14F');
-  belfryHalo.position.set(0.22, 0.65, 0.22);
-  g.add(belfryHalo);
+  const acornTowerHalo = makeGlowHaloSprite(0.52, 0.15, '#FFB14F');
+  acornTowerHalo.position.set(0.22, 0.65, 0.22);
+  g.add(acornTowerHalo);
   animRefs.lanternBulb = miniBulb;
   animRefs.lanternGlowMat = lanternGlowMat;
-  animRefs.glowHalos = [belfryHalo];
+  animRefs.glowHalos = [acornTowerHalo];
 
   return g;
 }
 
-function buildBerryPatchProp(shared: HearthlightUniforms, rng: () => number): THREE.Group {
+function buildBerryPatchProp(shared: PainterlyUniforms, rng: () => number): THREE.Group {
   const g = new THREE.Group();
   const leafTex = getBerryLeafWashTexture();
   // Soft wet-on-wet watercolor leaf wash + smooth normals (zero faceted low-poly triangles)
@@ -4518,7 +4518,7 @@ function buildBerryPatchProp(shared: HearthlightUniforms, rng: () => number): TH
   return mergeGroupMeshesByMaterial(g);
 }
 
-function buildBrambleHedgeProp(shared: HearthlightUniforms, rng: () => number): THREE.Group {
+function buildBrambleHedgeProp(shared: PainterlyUniforms, rng: () => number): THREE.Group {
   const g = new THREE.Group();
   const stoneMat = getSharedTileMat(shared, { color: '#B8B0A0', inkBias: 0.06, normalScale: 0.18, roughness: 0.94 });
   const hedgeDark = getSharedTileMat(shared, { color: '#688055', isFoliage: true, inkBias: 0.06, roughness: 0.94 });
@@ -4599,7 +4599,7 @@ function buildBrambleHedgeProp(shared: HearthlightUniforms, rng: () => number): 
 }
 
 function buildCottageProp(
-  shared: HearthlightUniforms,
+  shared: PainterlyUniforms,
   animRefs: BuiltTileAnimRefs
 ): THREE.Group {
   const g = new THREE.Group();
@@ -4639,7 +4639,7 @@ function buildCottageProp(
     normalScale: 0.18,
     roughness: 0.92,
   });
-  const windowGlowMat = createHearthlightMaterial(shared, {
+  const windowGlowMat = createPainterlyMaterial(shared, {
     color: PALETTE.creamLight,
     emissive: PALETTE.amberGlow,
     emissiveStrength: 0.72,
@@ -4809,8 +4809,8 @@ function buildCottageProp(
 // Heroic Dormant / Lit Landmarks
 // ---------------------------------------------------------------------------
 
-function buildWatermillLandmark(
-  shared: HearthlightUniforms,
+function buildOldWatermillLandmark(
+  shared: PainterlyUniforms,
   animRefs: BuiltTileAnimRefs
 ): THREE.Group {
   const g = new THREE.Group();
@@ -4967,7 +4967,7 @@ function buildWatermillLandmark(
   ivy.position.set(-0.36, 0.04, 0.18);
   g.add(ivy);
 
-  const lanternGlowMat = createHearthlightMaterial(shared, {
+  const lanternGlowMat = createPainterlyMaterial(shared, {
     color: '#6A6E7B',
     emissive: PALETTE.amberGlow,
     emissiveStrength: 0.0,
@@ -4991,7 +4991,7 @@ function buildWatermillLandmark(
 }
 
 function buildHollowOakLandmark(
-  shared: HearthlightUniforms,
+  shared: PainterlyUniforms,
   animRefs: BuiltTileAnimRefs,
   rng: () => number
 ): THREE.Group {
@@ -5058,7 +5058,7 @@ function buildHollowOakLandmark(
   hole.position.set(0, 0.15, 0.215);
   g.add(hole);
 
-  const lanternGlowMat = createHearthlightMaterial(shared, {
+  const lanternGlowMat = createPainterlyMaterial(shared, {
     color: '#6E7280',
     emissive: PALETTE.amberGlow,
     emissiveStrength: 0.0,
@@ -5161,8 +5161,8 @@ function buildHollowOakLandmark(
   return g;
 }
 
-function buildBlackberryThicketLandmark(
-  shared: HearthlightUniforms,
+function buildBlackberryBushLandmark(
+  shared: PainterlyUniforms,
   animRefs: BuiltTileAnimRefs,
   rng: () => number
 ): THREE.Group {
@@ -5245,7 +5245,7 @@ function buildBlackberryThicketLandmark(
     canopy.add(sp);
   }
 
-  const berryGlowMat = createHearthlightMaterial(shared, {
+  const berryGlowMat = createPainterlyMaterial(shared, {
     color: '#A5355B',
     emissive: '#D64572',
     emissiveStrength: 0.08,
@@ -5272,8 +5272,8 @@ function buildBlackberryThicketLandmark(
   return g;
 }
 
-function buildSunkenBellShrineLandmark(
-  shared: HearthlightUniforms,
+function buildSunkenBellLandmark(
+  shared: PainterlyUniforms,
   animRefs: BuiltTileAnimRefs,
   rng: () => number
 ): THREE.Group {
@@ -5292,7 +5292,7 @@ function buildSunkenBellShrineLandmark(
     inkBias: 0.05,
     roughness: 0.94,
   });
-  const bronzeMat = createHearthlightMaterial(shared, {
+  const bronzeMat = createPainterlyMaterial(shared, {
     color: '#C4A262',
     emissive: PALETTE.amberGlow,
     emissiveStrength: 0.0,
@@ -5380,8 +5380,8 @@ function buildSunkenBellShrineLandmark(
   return g;
 }
 
-function buildOldApiaryLandmark(
-  shared: HearthlightUniforms,
+function buildOldBeeHouseLandmark(
+  shared: PainterlyUniforms,
   animRefs: BuiltTileAnimRefs,
   rng: () => number
 ): THREE.Group {
@@ -5411,7 +5411,7 @@ function buildOldApiaryLandmark(
     roughness: 0.94,
   });
   const beeHoleMat = getSharedTileMat(shared, { color: '#47362A', alwaysLit: true });
-  const beeGlowMat = createHearthlightMaterial(shared, {
+  const beeGlowMat = createPainterlyMaterial(shared, {
     color: '#FFD966',
     emissive: '#FFB14F',
     emissiveStrength: 0.95,
@@ -5746,7 +5746,7 @@ export function getBridgeRotationY(
   const isPathAt = (cx: number, cy: number): boolean => {
     if (!isInBounds(cx, cy)) return false;
     const t = grid[cy]?.[cx];
-    return Boolean(t && (t.tileId === 'cobble_path' || t.tileId === 'hearth'));
+    return Boolean(t && (t.tileId === 'path' || t.tileId === 'fire'));
   };
 
   const creekEW = (isCreekAt(gx - 1, gy) ? 1 : 0) + (isCreekAt(gx + 1, gy) ? 1 : 0);
@@ -5756,7 +5756,7 @@ export function getBridgeRotationY(
   if (creekEW > creekNS) return Math.PI * 0.5;
   if (creekNS > creekEW) return 0;
 
-  // On creek bends or isolated creek cells, align with adjacent cobble paths / Hearth
+  // On creek bends or isolated creek cells, align with adjacent cobble paths / Fire
   const pathEW = (isPathAt(gx - 1, gy) ? 1 : 0) + (isPathAt(gx + 1, gy) ? 1 : 0);
   const pathNS = (isPathAt(gx, gy - 1) ? 1 : 0) + (isPathAt(gx, gy + 1) ? 1 : 0);
   if (pathNS > pathEW) return Math.PI * 0.5;
@@ -5781,7 +5781,7 @@ function makeLandmarkBadge(kind: LandmarkKind): THREE.Sprite {
   ctx.stroke();
   ctx.beginPath();
   switch (kind) {
-    case 'abandoned_watermill':
+    case 'old_watermill':
       ctx.arc(40, 40, 17, 0, Math.PI * 2);
       for (let i = 0; i < 4; i++) {
         const angle = i * Math.PI / 4;
@@ -5789,7 +5789,7 @@ function makeLandmarkBadge(kind: LandmarkKind): THREE.Sprite {
         ctx.lineTo(40 + 18 * Math.cos(angle), 40 + 18 * Math.sin(angle));
       }
       break;
-    case 'ancient_hollow_oak':
+    case 'hollow_oak':
       ctx.moveTo(40, 58);
       ctx.lineTo(40, 35);
       ctx.moveTo(31, 52);
@@ -5797,7 +5797,7 @@ function makeLandmarkBadge(kind: LandmarkKind): THREE.Sprite {
       ctx.bezierCurveTo(29, 12, 55, 14, 53, 30);
       ctx.bezierCurveTo(70, 38, 61, 52, 49, 52);
       break;
-    case 'wild_blackberry_thicket':
+    case 'blackberry_bush':
       for (const [x, y] of [[32, 38], [48, 38], [40, 52]]) {
         ctx.moveTo(x + 8, y);
         ctx.arc(x, y, 8, 0, Math.PI * 2);
@@ -5805,7 +5805,7 @@ function makeLandmarkBadge(kind: LandmarkKind): THREE.Sprite {
       ctx.moveTo(40, 30);
       ctx.quadraticCurveTo(40, 22, 48, 20);
       break;
-    case 'sunken_bell_shrine':
+    case 'sunken_bell':
       ctx.moveTo(23, 52);
       ctx.quadraticCurveTo(30, 47, 30, 36);
       ctx.bezierCurveTo(30, 22, 50, 22, 50, 36);
@@ -5814,7 +5814,7 @@ function makeLandmarkBadge(kind: LandmarkKind): THREE.Sprite {
       ctx.moveTo(36, 58);
       ctx.lineTo(44, 58);
       break;
-    case 'old_apiary':
+    case 'old_bee_house':
       ctx.ellipse(40, 43, 10, 15, 0, 0, Math.PI * 2);
       for (const side of [-1, 1]) {
         ctx.moveTo(40 + side * 8, 37);
@@ -5839,7 +5839,7 @@ function makeLandmarkBadge(kind: LandmarkKind): THREE.Sprite {
 }
 
 export function buildTileMesh(
-  shared: HearthlightUniforms,
+  shared: PainterlyUniforms,
   tile: TileNode,
   landmark?: LandmarkNode,
   grid?: TileNode[][]
@@ -5925,27 +5925,27 @@ export function buildTileMesh(
   animRefs.hitGroup = hitGroup;
 
   const landmarkId = tile.landmarkId ?? landmark?.landmarkId;
-  if (landmarkId === 'abandoned_watermill') {
-    hitGroup.add(attachHeroGlb('watermill', buildWatermillLandmark(shared, animRefs), shared, animRefs));
-  } else if (landmarkId === 'ancient_hollow_oak') {
+  if (landmarkId === 'old_watermill') {
+    hitGroup.add(attachHeroGlb('old_watermill', buildOldWatermillLandmark(shared, animRefs), shared, animRefs));
+  } else if (landmarkId === 'hollow_oak') {
     hitGroup.add(attachHeroGlb('hollow_oak', buildHollowOakLandmark(shared, animRefs, rng), shared, animRefs));
-  } else if (landmarkId === 'wild_blackberry_thicket') {
-    hitGroup.add(attachHeroGlb('wild_blackberry_thicket', buildBlackberryThicketLandmark(shared, animRefs, rng), shared, animRefs));
-  } else if (landmarkId === 'sunken_bell_shrine') {
-    hitGroup.add(attachHeroGlb('bell_shrine', buildSunkenBellShrineLandmark(shared, animRefs, rng), shared, animRefs));
-  } else if (landmarkId === 'old_apiary') {
-    hitGroup.add(attachHeroGlb('old_apiary', buildOldApiaryLandmark(shared, animRefs, rng), shared, animRefs));
+  } else if (landmarkId === 'blackberry_bush') {
+    hitGroup.add(attachHeroGlb('blackberry_bush', buildBlackberryBushLandmark(shared, animRefs, rng), shared, animRefs));
+  } else if (landmarkId === 'sunken_bell') {
+    hitGroup.add(attachHeroGlb('sunken_bell', buildSunkenBellLandmark(shared, animRefs, rng), shared, animRefs));
+  } else if (landmarkId === 'old_bee_house') {
+    hitGroup.add(attachHeroGlb('old_bee_house', buildOldBeeHouseLandmark(shared, animRefs, rng), shared, animRefs));
   } else {
     switch (tile.tileId) {
-      case 'hearth': {
-        const hearth = attachHeroGlb('hearth', buildHearthProp(shared, animRefs), shared, animRefs);
-        addHearthTetherPost(hearth, shared);
-        hearth.position.set(HEARTH_PROP_OFFSET.x, 0, HEARTH_PROP_OFFSET.z);
-        hitGroup.add(hearth);
+      case 'fire': {
+        const fire = attachHeroGlb('fire', buildFireProp(shared, animRefs), shared, animRefs);
+        addFireLinkPost(fire, shared);
+        fire.position.set(FIRE_PROP_OFFSET.x, 0, FIRE_PROP_OFFSET.z);
+        hitGroup.add(fire);
         break;
       }
-      case 'cobble_path':
-        hitGroup.add(buildCobblePathProp(shared, rng));
+      case 'path':
+        hitGroup.add(buildPathProp(shared, rng));
         break;
       case 'bridge': {
         const bridge = buildBridgeProp(shared);
@@ -5953,16 +5953,16 @@ export function buildTileMesh(
         hitGroup.add(bridge);
         break;
       }
-      case 'lantern_post':
-        hitGroup.add(attachHeroGlb('lantern_post', buildLanternPostProp(shared, animRefs), shared, animRefs));
+      case 'lantern':
+        hitGroup.add(attachHeroGlb('lantern', buildLanternProp(shared, animRefs), shared, animRefs));
         break;
-      case 'squirrel_belfry':
-        hitGroup.add(attachHeroGlb('squirrel_belfry', buildSquirrelBelfryProp(shared, animRefs), shared, animRefs));
+      case 'acorn_tower':
+        hitGroup.add(attachHeroGlb('acorn_tower', buildAcornTowerProp(shared, animRefs), shared, animRefs));
         break;
       case 'berry_patch':
         hitGroup.add(attachHeroGlb('berry_patch', buildBerryPatchProp(shared, rng), shared, animRefs));
         break;
-      case 'bee_hive': {
+      case 'beehive': {
         const hive = new THREE.Group();
         const postMat = getSharedTileMat(shared, {
           color: '#7A4F2C',
@@ -6007,7 +6007,7 @@ export function buildTileMesh(
         );
         hole.position.set(0, 0.24, 0.19);
         hive.add(hole);
-        hitGroup.add(attachHeroGlb('bee_hive', hive, shared, animRefs));
+        hitGroup.add(attachHeroGlb('beehive', hive, shared, animRefs));
         break;
       }
       case 'cottage': {
@@ -6027,7 +6027,7 @@ export function buildTileMesh(
         hitGroup.add(cottage);
         break;
       }
-      case 'empty':
+      case 'meadow':
       default:
         if (!isCreek) {
           const roll = rng();
@@ -6075,18 +6075,18 @@ function useProceduralFallback(assetId?: string): boolean {
 
 function attachHeroGlb(
   assetId:
-    | 'hearth'
-    | 'lantern_post'
-    | 'squirrel_belfry'
+    | 'fire'
+    | 'lantern'
+    | 'acorn_tower'
     | 'berry_patch'
-    | 'watermill'
-    | 'bee_hive'
-    | 'bell_shrine'
+    | 'old_watermill'
+    | 'beehive'
+    | 'sunken_bell'
     | 'hollow_oak'
-    | 'wild_blackberry_thicket'
-    | 'old_apiary',
+    | 'blackberry_bush'
+    | 'old_bee_house',
   fallback: THREE.Group,
-  shared: HearthlightUniforms,
+  shared: PainterlyUniforms,
   animRefs: BuiltTileAnimRefs
 ): THREE.Group {
   if (useProceduralFallback(assetId)) return fallback;
@@ -6104,13 +6104,13 @@ function attachHeroGlb(
     fallbackGroup: fallback,
     emissiveMat: animRefs.lanternGlowMat,
     scale: 1.0,
-    shareMaterials: assetId !== 'hearth',
+    shareMaterials: assetId !== 'fire',
     onAttached: ({ sockets, animNodes, materials }) => {
       if (sockets.smoke) {
         if (animRefs.smokeAnchor) animRefs.smokeAnchor.copy(sockets.smoke);
         else animRefs.smokeAnchor = sockets.smoke.clone();
       }
-      if (assetId === 'hearth') {
+      if (assetId === 'fire') {
         const rimColors = { BrickA: '#785347', BrickB: '#926B54' } as const;
         for (const mat of materials) {
           const key = mat.userData.paletteKey as keyof typeof rimColors;
@@ -6118,20 +6118,20 @@ function attachHeroGlb(
         }
         if (animNodes.ANIM_flame) {
           animRefs.flameGroup = animNodes.ANIM_flame;
-          animRefs.hearthFlameScale = new THREE.Vector3(1.16, 1.64, 1.16);
+          animRefs.fireFlameScale = new THREE.Vector3(1.16, 1.64, 1.16);
         }
         if (sockets.halo_fire) {
-          const halo = animRefs.hearthGlowHalo ?? makeGlowHaloSprite(1.35, 0.28, '#FFB85C');
+          const halo = animRefs.fireGlowHalo ?? makeGlowHaloSprite(1.35, 0.28, '#FFB85C');
           halo.position.copy(sockets.halo_fire);
           if (!halo.parent) {
             holder.add(halo);
-            animRefs.hearthGlowHalo = halo;
+            animRefs.fireGlowHalo = halo;
           }
         }
-      } else if (assetId === 'lantern_post') {
-        // Keep the sculpted GLB post visible whether lit or snuffed; glow/halos toggle via state
+      } else if (assetId === 'lantern') {
+        // Keep the sculpted GLB post visible whether lit or putOut; glow/halos toggle via state
         animRefs.litOverlay = undefined;
-        animRefs.snuffedOverlay = undefined;
+        animRefs.putOutOverlay = undefined;
         if (animNodes.ANIM_lantern) {
           animRefs.lanternPivot = animNodes.ANIM_lantern;
         }
@@ -6143,21 +6143,21 @@ function attachHeroGlb(
             animRefs.glowHalos = [halo];
           }
         }
-      } else if (assetId === 'squirrel_belfry') {
+      } else if (assetId === 'acorn_tower') {
         if (animNodes.ANIM_bell) {
           animRefs.bellPivot = animNodes.ANIM_bell;
         }
         if (sockets.halo_bell && animRefs.glowHalos?.[0]) {
           animRefs.glowHalos[0].position.copy(sockets.halo_bell);
         }
-      } else if (assetId === 'watermill') {
+      } else if (assetId === 'old_watermill') {
         if (animNodes.ANIM_wheel) {
           animRefs.waterwheel = animNodes.ANIM_wheel;
         }
         if (sockets.halo_door && animRefs.glowHalos?.[0]) {
           animRefs.glowHalos[0].position.copy(sockets.halo_door);
         }
-      } else if (assetId === 'bell_shrine') {
+      } else if (assetId === 'sunken_bell') {
         if (animNodes.ANIM_bell) {
           animRefs.bellPivot = animNodes.ANIM_bell;
         }
@@ -6171,7 +6171,7 @@ function attachHeroGlb(
         if (sockets.halo_oak && animRefs.glowHalos?.[0]) {
           animRefs.glowHalos[0].position.copy(sockets.halo_oak);
         }
-      } else if (assetId === 'wild_blackberry_thicket') {
+      } else if (assetId === 'blackberry_bush') {
         if (animNodes.ANIM_canopy) {
           animRefs.canopy = animNodes.ANIM_canopy;
         }
@@ -6183,7 +6183,7 @@ function attachHeroGlb(
             animRefs.glowHalos = [halo];
           }
         }
-      } else if (assetId === 'old_apiary') {
+      } else if (assetId === 'old_bee_house') {
         if (sockets.halo_apiary && animRefs.glowHalos?.[0]) {
           animRefs.glowHalos[0].position.copy(sockets.halo_apiary);
         }
@@ -6194,7 +6194,7 @@ function attachHeroGlb(
   return holder;
 }
 
-/** Update continuous animations & lit/snuffed states for a tile visual. */
+/** Update continuous animations & lit/putOut states for a tile visual. */
 export function updateTileVisualState(
   visual: BuiltTileVisual,
   tile: TileNode,
@@ -6214,10 +6214,10 @@ export function updateTileVisualState(
   if (animRefs.landmarkBadge) animRefs.landmarkBadge.visible = !isLandmarkLit;
 
   if (animRefs.litOverlay) {
-    animRefs.litOverlay.visible = !tile.isSnuffed;
+    animRefs.litOverlay.visible = !tile.isPutOut;
   }
-  if (animRefs.snuffedOverlay) {
-    animRefs.snuffedOverlay.visible = tile.isSnuffed;
+  if (animRefs.putOutOverlay) {
+    animRefs.putOutOverlay.visible = tile.isPutOut;
   }
 
   if (animRefs.waterwheel) {
@@ -6227,7 +6227,7 @@ export function updateTileVisualState(
 
   const bellNode = animRefs.bellPivot ?? animRefs.bell;
   if (bellNode) {
-    const active = tile.isConnectedToHearth || isLandmarkLit;
+    const active = tile.isConnectedToFire || isLandmarkLit;
     const amp = active ? 0.16 : 0.05;
     const freq = active ? 2.4 : 1.1;
     bellNode.rotation.z = Math.sin(time * freq + tile.gridPos.x) * amp;
@@ -6235,7 +6235,7 @@ export function updateTileVisualState(
   }
 
   if (animRefs.lanternPivot) {
-    const lit = !tile.isSnuffed;
+    const lit = !tile.isPutOut;
     if (lit && animRefs.lanternWasLit === false) animRefs.lanternRelitAt = time;
     animRefs.lanternWasLit = lit;
     const phase = tile.gridPos.x * 1.3 + tile.gridPos.y * 0.9;
@@ -6259,8 +6259,8 @@ export function updateTileVisualState(
     }
   }
 
-  if (animRefs.flameGroup && animRefs.hearthFlameScale) {
-    const base = animRefs.hearthFlameScale;
+  if (animRefs.flameGroup && animRefs.fireFlameScale) {
+    const base = animRefs.fireFlameScale;
     const flicker = 0.92 + Math.sin(time * 9.5) * 0.09 + Math.sin(time * 16.2 + 1.3) * 0.05;
     animRefs.flameGroup.scale.set(
       base.x * (0.95 + Math.sin(time * 7.3) * 0.06),
@@ -6272,7 +6272,7 @@ export function updateTileVisualState(
 
   if (animRefs.lanternGlowMat) {
     const flicker = 0.94 + Math.sin(time * 6.8 + tile.gridPos.x * 2.1 + tile.gridPos.y * 1.7) * 0.06;
-    if (tile.landmarkId === 'wild_blackberry_thicket') {
+    if (tile.landmarkId === 'blackberry_bush') {
       const target = isLandmarkLit ? 0.58 + nightFactor * 0.25 : 0.04;
       animRefs.lanternGlowMat.uniforms.uEmissiveStrength.value = target * flicker;
       animRefs.lanternGlowMat.uniforms.uBaseColor.value.setRGB(
@@ -6282,46 +6282,46 @@ export function updateTileVisualState(
         THREE.LinearSRGBColorSpace
       );
     } else if (
-      tile.landmarkId === 'abandoned_watermill' ||
-      tile.landmarkId === 'ancient_hollow_oak' ||
-      tile.landmarkId === 'sunken_bell_shrine' ||
-      tile.landmarkId === 'old_apiary'
+      tile.landmarkId === 'old_watermill' ||
+      tile.landmarkId === 'hollow_oak' ||
+      tile.landmarkId === 'sunken_bell' ||
+      tile.landmarkId === 'old_bee_house'
     ) {
       const target = isLandmarkLit ? 0.85 + nightFactor * 0.35 : 0.0;
       animRefs.lanternGlowMat.uniforms.uEmissiveStrength.value = target * flicker;
-      if (tile.landmarkId === 'abandoned_watermill' || tile.landmarkId === 'ancient_hollow_oak') {
+      if (tile.landmarkId === 'old_watermill' || tile.landmarkId === 'hollow_oak') {
         if (isLandmarkLit) {
           animRefs.lanternGlowMat.uniforms.uBaseColor.value.setRGB(1.0, 0.94, 0.78, THREE.LinearSRGBColorSpace);
         } else {
           animRefs.lanternGlowMat.uniforms.uBaseColor.value.setRGB(0.38, 0.4, 0.46, THREE.LinearSRGBColorSpace);
         }
       }
-    } else if (tile.tileId === 'lantern_post') {
-      const lit = !tile.isSnuffed;
+    } else if (tile.tileId === 'lantern') {
+      const lit = !tile.isPutOut;
       animRefs.lanternGlowMat.uniforms.uEmissiveStrength.value = lit
         ? (0.95 + nightFactor * 0.42) * flicker
         : 0.0;
-    } else if (tile.tileId === 'squirrel_belfry') {
-      const active = tile.isConnectedToHearth;
+    } else if (tile.tileId === 'acorn_tower') {
+      const active = tile.isConnectedToFire;
       animRefs.lanternGlowMat.uniforms.uEmissiveStrength.value = active
         ? (0.85 + nightFactor * 0.38) * flicker
         : 0.06;
     } else if (tile.tileId === 'cottage') {
-      const active = tile.isConnectedToHearth || tile.currentLightRadius > 0.2;
+      const active = tile.isConnectedToFire || tile.currentLightRadius > 0.2;
       animRefs.lanternGlowMat.uniforms.uEmissiveStrength.value = active
         ? (0.68 + nightFactor * 0.45) * flicker
         : 0.08;
-    } else if (tile.tileId === 'hearth') {
+    } else if (tile.tileId === 'fire') {
       animRefs.lanternGlowMat.uniforms.uEmissiveStrength.value = (0.92 + nightFactor * 0.4) * flicker;
     }
   }
 
-  if (animRefs.belfryRing) {
-    const active = tile.isConnectedToHearth;
-    animRefs.belfryRing.visible = active;
+  if (animRefs.acornTowerRing) {
+    const active = tile.isConnectedToFire;
+    animRefs.acornTowerRing.visible = active;
     if (active) {
       const s = 0.98 + Math.sin(time * 3.1 + tile.gridPos.x) * 0.04;
-      animRefs.belfryRing.scale.set(s, 1, s);
+      animRefs.acornTowerRing.scale.set(s, 1, s);
     }
   }
 
@@ -6343,20 +6343,20 @@ export function updateTileVisualState(
   if (animRefs.glowHalos && animRefs.glowHalos.length > 0) {
     const flicker = 0.93 + Math.sin(time * 7.1 + tile.gridPos.x * 1.7 + tile.gridPos.y * 2.3) * 0.07;
     let litFactor = 0.0;
-    if (tile.tileId === 'hearth') {
+    if (tile.tileId === 'fire') {
       litFactor = 1.0;
-    } else if (tile.tileId === 'lantern_post') {
-      litFactor = tile.isSnuffed ? 0.0 : 1.0;
+    } else if (tile.tileId === 'lantern') {
+      litFactor = tile.isPutOut ? 0.0 : 1.0;
     } else if (tile.tileId === 'cottage') {
-      litFactor = tile.isConnectedToHearth || tile.currentLightRadius > 0.2 ? 1.0 : 0.0;
-    } else if (tile.tileId === 'squirrel_belfry') {
-      litFactor = tile.isConnectedToHearth ? 0.85 : 0.0;
+      litFactor = tile.isConnectedToFire || tile.currentLightRadius > 0.2 ? 1.0 : 0.0;
+    } else if (tile.tileId === 'acorn_tower') {
+      litFactor = tile.isConnectedToFire ? 0.85 : 0.0;
     } else if (
-      tile.landmarkId === 'abandoned_watermill' ||
-      tile.landmarkId === 'ancient_hollow_oak' ||
-      tile.landmarkId === 'wild_blackberry_thicket' ||
-      tile.landmarkId === 'sunken_bell_shrine' ||
-      tile.landmarkId === 'old_apiary'
+      tile.landmarkId === 'old_watermill' ||
+      tile.landmarkId === 'hollow_oak' ||
+      tile.landmarkId === 'blackberry_bush' ||
+      tile.landmarkId === 'sunken_bell' ||
+      tile.landmarkId === 'old_bee_house'
     ) {
       litFactor = isLandmarkLit ? 1.0 : 0.0;
     }
@@ -6379,7 +6379,7 @@ export type ProceduralTreeKind = 'oak' | 'pine' | 'birch' | 'fern_bramble';
 /** Build an isolated preview copy of the current procedural foliage builders for the Asset Studio. */
 export function createProceduralTreePreview(
   kind: ProceduralTreeKind,
-  shared: HearthlightUniforms,
+  shared: PainterlyUniforms,
   seed = 1337,
   scale = 1.0
 ): THREE.Group {

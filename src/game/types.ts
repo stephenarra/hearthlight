@@ -7,9 +7,9 @@ export type GamePhase =
   | 'VICTORY'
   | 'GAME_OVER';
 
-export type VictoryPath = 'hearthkeeper' | 'illumination' | 'harvest';
+export type VictoryPath = 'firekeeper' | 'illumination' | 'harvest';
 
-export type CharterId = 'hearthwardens' | 'riverfolk' | 'foragers' | 'lampliters';
+export type CharterId = 'fire_guards' | 'river_friends' | 'berry_pickers' | 'lamp_keepers';
 
 export type PactId = 'deep_fog' | 'night_swarm';
 
@@ -18,35 +18,35 @@ export type WaveArchetype =
   | 'lantern_raiders'
   | 'creek_flank'
   | 'fog_bank'
-  | 'murmuration'
+  | 'crow_flock'
   | 'siege'
   | 'boss_night';
 
 export type TerrainKind = 'wilderness' | 'village' | 'creek';
 
 export type TileKind =
-  | 'empty'
-  | 'hearth'
-  | 'cobble_path'
+  | 'meadow'
+  | 'fire'
+  | 'path'
   | 'bridge'
-  | 'lantern_post'
-  | 'squirrel_belfry'
+  | 'lantern'
+  | 'acorn_tower'
   | 'berry_patch'
-  | 'bee_hive'
+  | 'beehive'
   | 'cottage'; // decorative village cottage (also optional light anchor visual)
 
 export type CardTileKind =
-  | 'cobble_path'
-  | 'lantern_post'
-  | 'squirrel_belfry'
+  | 'path'
+  | 'lantern'
+  | 'acorn_tower'
   | 'berry_patch'
-  | 'bee_hive';
+  | 'beehive';
 
 export type SpecialCardId =
   | 'beacon_lantern'
   | 'riverside_patch'
-  | 'lookout_belfry'
-  | 'watchfire_post'
+  | 'lookout_tower'
+  | 'watchfire'
   | 'briar_hive'
   | 'bramble_patch'
   | 'prism_post';
@@ -71,16 +71,16 @@ export interface TemporaryLight {
 
 export type SpecialCardPillar = 'light' | 'defense' | 'harvest';
 
-export type RunModifierId = 'crow_season' | 'long_nights' | 'wild_harvest' | 'trail_pack';
+export type RunModifierId = 'crow_season' | 'long_nights' | 'wild_harvest' | 'path_pack';
 
 export type StingKind = 'bee' | 'briar' | 'ember' | 'thorn';
 
 export type LandmarkKind =
-  | 'abandoned_watermill'
-  | 'ancient_hollow_oak'
-  | 'wild_blackberry_thicket'
-  | 'sunken_bell_shrine'
-  | 'old_apiary';
+  | 'old_watermill'
+  | 'hollow_oak'
+  | 'blackberry_bush'
+  | 'sunken_bell'
+  | 'old_bee_house';
 
 export type SquadSpecies = 'badger' | 'hare' | 'otter' | 'squirrel';
 export type SquadUpgrade = 'armor' | 'attack';
@@ -88,33 +88,33 @@ export type SquadUpgrade = 'armor' | 'attack';
 export type EnemyKind = 'weasel' | 'stoat' | 'crow' | 'stoat_boss' | 'briarback_boss';
 
 export type BoonId =
-  | 'braided_wick'
-  | 'stained_glass'
-  | 'briar_apiaries'
-  | 'river_current'
-  | 'twin_bellringers'
-  | 'hearth_embers'
-  | 'crows_tithe'
-  | 'gilded_feast'
-  | 'long_ember'
-  | 'wayfarers_bell'
-  | 'starlit_spire';
+  | 'sturdy_flame'
+  | 'long_light'
+  | 'berry_bees'
+  | 'healing_creek'
+  | 'twin_acorns'
+  | 'fire_wave'
+  | 'crow_berries'
+  | 'golden_harvest'
+  | 'easy_fixes'
+  | 'quick_bell'
+  | 'star_bonus';
 
-export type NightWeather = 'clear' | 'fog' | 'murmuration' | 'boss_night';
+export type NightWeather = 'clear' | 'fog' | 'crow_flock' | 'boss_night';
 
 export type SeasonTheme = 'autumn' | 'frost' | 'spring';
 
 export type MapArchetype =
   | 'winding_creek'
-  | 'forked_delta'
-  | 'highland_ridge'
+  | 'forked_river'
+  | 'high_hill'
   | 'corner_refuge'
   | 'twin_bridges'
   | 'open_clearing';
 
 export type SynergyKind =
   | 'irrigated_berry'
-  | 'high_watch_belfry'
+  | 'high_watch_tower'
   | 'lantern_chain'
   | 'berry_beehive';
 
@@ -159,21 +159,21 @@ export interface TileNode {
   maxHp: number;
   baseLightRadius: number;
   currentLightRadius: number; // smoothly tweened for shader bloom/drain
-  isConnectedToHearth: boolean;
-  isSnuffed: boolean; // Lantern Post destroyed -> stays as dark ruined post, can be relit!
+  isConnectedToFire: boolean;
+  isPutOut: boolean; // Lantern put out -> stays as dark ruined post, can be relit!
   wasDamagedThisNight: boolean;
-  tetheredNeighbors: GridPos[];
-  fireCooldown: number; // used by squirrel_belfry
+  linkedNeighbors: GridPos[];
+  fireCooldown: number; // used by acorn_tower
   placedAtTime: number; // simulation/visual timestamp for drop-in bounce
   landmarkId?: LandmarkKind;
   isCliff?: boolean;
   tier?: 1 | 2;
   variant: number; // deterministic 0..1 visual seed
   specialCardId?: SpecialCardId;
-  trailSpecialId?: string;
+  pathSpecialId?: string;
   specialLabel?: string;
   wickSavedThisNight?: boolean; // Braided Wick boon guard per night
-  isInLightLoop?: boolean; // enclosed or bordered by a closed lantern tether loop
+  isInLightLoop?: boolean; // enclosed or bordered by a closed lantern link loop
   growthStacks?: number; // permanent +10% dmg stacks from surviving adjacent Berry Patches
 }
 
@@ -189,13 +189,13 @@ export interface LandmarkNode {
   shrineReady?: boolean; // Sunken Bell Shrine tolls once per night while lit
 }
 
-export interface TetherEdge {
+export interface LightLink {
   id: string; // canonical sorted "x1,y1-x2,y2"
   from: GridPos;
   to: GridPos;
   isLit: boolean;
   snappedAt: number | null; // visual timestamp when snapped
-  createdAt: number; // visual timestamp when tethered
+  createdAt: number; // visual timestamp when linked
 }
 
 export interface TileCard {
@@ -300,14 +300,14 @@ export interface Projectile {
 export interface SpawnGroupPlan {
   edge: EdgeSide;
   spawnTile: GridPos;
-  trailIndex?: number;
+  pathIndex?: number;
   dormantUntilDay?: number;
   enemyCounts: Partial<Record<EnemyKind, number>>;
   previewPaths: Partial<Record<EnemyKind, GridPos[]>>;
   previewTargets: Partial<Record<EnemyKind, GridPos>>;
 }
 
-export type WaveObjective = 'hearth' | 'lantern' | 'harvest';
+export type WaveObjective = 'fire' | 'lantern' | 'harvest';
 
 export interface WavePlan {
   objective?: WaveObjective;
@@ -340,9 +340,9 @@ export interface DawnReport {
   thicketHealed: boolean;
   recoveredSquads: string[];
   totalBerriesEarned: number;
-  tethersLit: number;
-  /** Number of tether breaks over the whole night. */
-  tethersSnapped: number;
+  linksLit: number;
+  /** Number of link breaks over the whole night. */
+  linksSnapped: number;
   landmarksLit: number;
   boonChoicesOffered?: BoonId[];
 }
@@ -356,9 +356,9 @@ export interface NightBreach {
 
 export type SimEvent =
   | { type: 'TILE_PLACED'; gridPos: GridPos; tileId: TileKind; isAutoBridge?: boolean }
-  | { type: 'TETHER_CONNECTED'; from: GridPos; to: GridPos }
-  | { type: 'TETHER_SNAPPED'; from: GridPos; to: GridPos }
-  | { type: 'LANTERN_SNUFFED'; gridPos: GridPos }
+  | { type: 'LINK_CONNECTED'; from: GridPos; to: GridPos }
+  | { type: 'LINK_SNAPPED'; from: GridPos; to: GridPos }
+  | { type: 'LANTERN_PUT_OUT'; gridPos: GridPos }
   | { type: 'LANTERN_RELIT'; gridPos: GridPos }
   | { type: 'LANDMARK_LIT'; landmarkId: LandmarkKind; gridPos: GridPos; name: string }
   | { type: 'LANDMARK_DARKENED'; landmarkId: LandmarkKind; gridPos: GridPos; name: string }
@@ -374,7 +374,7 @@ export type SimEvent =
   | { type: 'PROJECTILE_HIT'; pos: { x: number; y: number }; isVolley: boolean }
   | { type: 'ENEMY_HIT'; pos: { x: number; y: number }; damage: number; killed: boolean }
   | { type: 'ENEMY_BLOCKED'; pos: { x: number; y: number } }
-  | { type: 'HEARTH_DAMAGED'; hp: number; maxHp: number; pos: { x: number; y: number }; breach?: NightBreach }
+  | { type: 'FIRE_DAMAGED'; hp: number; maxHp: number; pos: { x: number; y: number }; breach?: NightBreach }
   | { type: 'SQUAD_DAMAGED'; squadId: string; pos: { x: number; y: number }; damage: number; knockedOut: boolean }
   | { type: 'BERRY_TRAMPLED'; gridPos: GridPos }
   | { type: 'CARD_REROLL' }
@@ -386,7 +386,7 @@ export type SimEvent =
   | { type: 'BELL_TOLL'; gridPos: GridPos; radius: number }
   | { type: 'BOON_CHOSEN'; boonId: BoonId }
   | { type: 'BOSS_SPAWNED'; kind: 'stoat_boss' | 'briarback_boss'; pos: GridPos }
-  | { type: 'HEARTH_PULSE'; radius: number; pos?: GridPos }
+  | { type: 'FIRE_PULSE'; radius: number; pos?: GridPos }
   | { type: 'RIVER_SPLASH'; pos: GridPos }
   | { type: 'ENEMY_REVEALED'; kind: EnemyKind; pos: GridPos }
   | { type: 'APIARY_STING'; from: GridPos; to: { x: number; y: number }; kind?: StingKind }
@@ -424,8 +424,8 @@ export interface HudSnapshot {
   day: number;
   maxDays: number;
   shortCampaign?: boolean;
-  hearthHp: number;
-  hearthMaxHp: number;
+  fireHp: number;
+  fireMaxHp: number;
   berries: number;
   startingBerries: number;
   estimatedBerryIncome: number;
@@ -463,7 +463,7 @@ export interface HudSnapshot {
   harvestStreak: number;
   harvestDawnThreshold: number;
   harvestDawnStreakGoal: number;
-  hearthPos?: GridPos;
+  firePos?: GridPos;
   harvestOffered: number;
   harvestGoal: number;
   feastOfferingStep: number;
@@ -475,10 +475,10 @@ export interface HudSnapshot {
   nextWave?: WavePlan;
   nightSummary?: string;
   lastBreach?: NightBreach;
-  nightHearthDamage?: number;
+  nightFireDamage?: number;
   landmarks: LandmarkNode[];
-  tethersLitCount: number;
-  snuffedLanternCount: number;
+  linksLitCount: number;
+  putOutLanternCount: number;
   timeScale: number;
   speedPreference: 1 | 2;
   isPaused: boolean;
@@ -488,7 +488,7 @@ export interface HudSnapshot {
     tileId: TileKind;
     terrain: TerrainKind;
     isConnected: boolean;
-    isSnuffed: boolean;
+    isPutOut: boolean;
     hp: number;
     maxHp: number;
     isCliff?: boolean;
