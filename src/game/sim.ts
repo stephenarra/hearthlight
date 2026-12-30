@@ -3962,7 +3962,7 @@ export class Sim implements DioramaSim {
         tacticId,
         rarity: 'common',
         copies: 2,
-        name: `${spec.name} (×2)`,
+        name: spec.name,
         shortDesc: spec.shortDesc,
       });
     }
@@ -4474,7 +4474,7 @@ export class Sim implements DioramaSim {
           }
         }
         if (this.runRule === 'last_light') {
-          hints.push(`Explodes if lost (${RUN_LAST_LIGHT_BLAST_DAMAGE} dmg)`);
+          hints.push(`Explodes if lost or raiders pass near (${RUN_LAST_LIGHT_BLAST_DAMAGE} dmg)`);
         }
         if (active.specialId === 'bell_post') {
           let nearbyTowers = 0;
