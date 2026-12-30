@@ -31,10 +31,10 @@ export interface SquadVisual extends CritterVisual {
 }
 
 const SQUAD_CLOTH = {
-  badger: '#3E7391',
-  hare: '#327D75',
-  otter: '#397F9B',
-  squirrel: '#4A729F',
+  badger: '#5D788D',
+  hare: '#6B824E',
+  otter: '#4B8593',
+  squirrel: '#4F6F42',
 } satisfies Record<SquadSpecies, string>;
 
 
@@ -385,25 +385,45 @@ function attachSquadUnitGlb(
   scale: number,
   jitter: UnitAnimJitter
 ): void {
-  if (
-    typeof window !== 'undefined' &&
-    new URLSearchParams(window.location.search).get('glb') === 'old'
-  ) {
-    return;
-  }
-
   attachGlbAsset(species, node, shared, {
     fallbackGroup: fallback,
     scale,
-    onAttached: ({ root, animations, materials }) => {
-      const cloth = toSrgbColor(SQUAD_CLOTH[species]);
+    onAttached: ({ root, animations, materials, sockets, animNodes }) => {
+      // GLBs now carry exact portrait-matched palette materials from assets/palette.json
+      // (CloakBlue, TunicSage, SashTeal, CloakForest) — no blanket blue override.
       for (const m of materials) {
-        const paletteKey = m.userData.paletteKey;
-        if (paletteKey === 'CloakBlue' || paletteKey === 'ScarfRust') {
-          m.uniforms.uBaseColor.value.copy(cloth);
-        }
         flashMats.push(m);
       }
+
+      // Attach warm lantern glow halo on Hare's raised lantern (matches portrait & Lantern Dash!)
+      if (species === 'hare' && sockets.halo_lantern) {
+        const haloMat = new THREE.SpriteMaterial({
+          map: getGlowHaloTexture(),
+          color: new THREE.Color('#FFCA6B'),
+          transparent: true,
+          opacity: 0.28,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        haloMat.userData.sharedTexture = true;
+        const hareHalo = new THREE.Sprite(haloMat);
+        hareHalo.scale.set(0.54 / scale, 0.54 / scale, 1);
+        hareHalo.raycast = () => {};
+        hareHalo.userData.sharedTexture = true;
+        const armRNode = animNodes.ANIM_arm_R;
+        if (armRNode) {
+          root.updateMatrixWorld(true);
+          const localWorld = sockets.halo_lantern.clone().divideScalar(scale);
+          root.localToWorld(localWorld);
+          armRNode.worldToLocal(localWorld);
+          hareHalo.position.copy(localWorld);
+          armRNode.add(hareHalo);
+        } else {
+          hareHalo.position.copy(sockets.halo_lantern);
+          node.add(hareHalo);
+        }
+      }
+
       const rig = createMixerRig(root, animations, jitter.procPhase, jitter);
       if (rig) {
         node.userData.glbRig = rig;
@@ -422,15 +442,18 @@ function attachEnemyUnitGlb(
   scale: number,
   phase: number
 ): void {
-  if (
-    typeof window !== 'undefined' &&
-    new URLSearchParams(window.location.search).get('glb') === 'old'
-  ) {
-    return;
+  // Hide procedural enemy meshes while the GLB loads so old models never flash.
+  for (const fn of fallbackNodes) {
+    fn.visible = false;
   }
 
   attachGlbAsset(kind, holder, shared, {
     scale,
+    onFailed: () => {
+      for (const fn of fallbackNodes) {
+        fn.visible = true;
+      }
+    },
     onAttached: ({ root, animations, materials, sockets, animNodes }) => {
       for (const fn of fallbackNodes) {
         fn.visible = false;
@@ -438,11 +461,23 @@ function attachEnemyUnitGlb(
       const chillTargets: THREE.ShaderMaterial[] = [];
       for (const m of materials) {
         const key = String(m.userData.paletteKey ?? '');
-        if (key === 'EnemyEyeRed' || key === 'EnemyEyeGold' || key === 'EnemyEyeAmber') {
+        if (
+          key === 'EnemyEyeRed' ||
+          key === 'EnemyEyeGold' ||
+          key === 'EnemyEyeAmber' ||
+          key === 'EnemyEyeCopper' ||
+          key === 'EnemyEyeTeal'
+        ) {
           eyeMats.push(m);
         } else {
           flashMats.push(m);
-          if (key === 'EnemyCharcoal') {
+          if (
+            key === 'EnemyCharcoal' ||
+            key === 'WeaselFur' ||
+            key === 'StoatFur' ||
+            key === 'CrowDark' ||
+            key === 'BriarFur'
+          ) {
             chillTargets.push(m);
           }
         }
@@ -2040,8 +2075,8 @@ export function buildEnemyVisual(shared: PainterlyUniforms, enemy: EnemyState): 
 // ---------------------------------------------------------------------------
 
 const NORMAL_ENEMY_COLOR = toSrgbColor(PALETTE.enemyCharcoal);
-const CHILLED_ENEMY_COLOR = toSrgbColor('#4A689C');
-const CLOAKED_ENEMY_COLOR = toSrgbColor('#171222');
+const CHILLED_ENEMY_COLOR = toSrgbColor('#5E748C');
+const CLOAKED_ENEMY_DARKEN = 0.92;
 
 const WATCH_SECTORS = [0, -0.62, 0.70];
 
@@ -2309,13 +2344,12 @@ export function updateEnemyVisual(
       if (!m.userData.baseColorCopy) {
         m.userData.baseColorCopy = m.uniforms.uBaseColor.value.clone();
       }
-      m.uniforms.uBaseColor.value.copy(
-        isCloaked
-          ? CLOAKED_ENEMY_COLOR
-          : isSlowed
-            ? CHILLED_ENEMY_COLOR
-            : (m.userData.baseColorCopy as THREE.Color) ?? NORMAL_ENEMY_COLOR
-      );
+      const baseCopy = (m.userData.baseColorCopy as THREE.Color) ?? NORMAL_ENEMY_COLOR;
+      if (isSlowed) {
+        m.uniforms.uBaseColor.value.copy(CHILLED_ENEMY_COLOR);
+      } else {
+        m.uniforms.uBaseColor.value.copy(baseCopy).multiplyScalar(isCloaked ? CLOAKED_ENEMY_DARKEN : 1.0);
+      }
     }
   }
   if (chillTargets && tintDirty) {
@@ -2323,13 +2357,12 @@ export function updateEnemyVisual(
       if (!cm.userData.baseColorCopy) {
         cm.userData.baseColorCopy = cm.uniforms.uBaseColor.value.clone();
       }
-      cm.uniforms.uBaseColor.value.copy(
-        isCloaked
-          ? CLOAKED_ENEMY_COLOR
-          : isSlowed
-            ? CHILLED_ENEMY_COLOR
-            : (cm.userData.baseColorCopy as THREE.Color)
-      );
+      const baseCopy = (cm.userData.baseColorCopy as THREE.Color) ?? NORMAL_ENEMY_COLOR;
+      if (isSlowed) {
+        cm.uniforms.uBaseColor.value.copy(CHILLED_ENEMY_COLOR);
+      } else {
+        cm.uniforms.uBaseColor.value.copy(baseCopy).multiplyScalar(isCloaked ? CLOAKED_ENEMY_DARKEN : 1.0);
+      }
     }
   }
   group.userData.slowTinted = isSlowed;

@@ -291,6 +291,8 @@ export interface EnemyState {
   isRetreating?: boolean;
 }
 
+export type DamageSourceId = 'towers' | 'hives' | 'rule' | 'tactics' | 'traps' | 'other';
+
 export interface Projectile {
   id: string;
   kind: 'acorn' | 'volley_acorn';
@@ -300,6 +302,7 @@ export interface Projectile {
   duration: number;
   arcHeight: number;
   damage: number;
+  damageSource?: DamageSourceId;
   targetEnemyId: string | null;
   slowFactor: number;
   slowDuration: number;

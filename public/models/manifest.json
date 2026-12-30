@@ -1,4 +1,44 @@
 {
+  "acorn_tower": {
+    "animNodes": [
+      "ANIM_bell"
+    ],
+    "bounds": {
+      "max": [
+        0.3009,
+        1.273,
+        0.3009
+      ],
+      "min": [
+        -0.3009,
+        -0.0111,
+        -0.3009
+      ],
+      "size": [
+        0.6018,
+        1.2841,
+        0.6018
+      ]
+    },
+    "class": "prop",
+    "drawCalls": 21,
+    "file": "acorn_tower.glb",
+    "sizeKb": 119.6,
+    "sockets": {
+      "bell_pivot": [
+        0.0,
+        0.84,
+        -0.0
+      ],
+      "halo_bell": [
+        0.0,
+        0.376,
+        0.2454
+      ]
+    },
+    "tris": 3124,
+    "variant": 0
+  },
   "badger": {
     "animNodes": [
       "ANIM_arm_L",
@@ -18,26 +58,26 @@
     "bounds": {
       "max": [
         0.1762,
-        0.44,
-        0.1724
+        0.4405,
+        0.1741
       ],
       "min": [
-        -0.2218,
+        -0.23,
         -0.003,
-        -0.2013
+        -0.2014
       ],
       "size": [
-        0.398,
-        0.443,
-        0.3737
+        0.4062,
+        0.4435,
+        0.3755
       ]
     },
     "class": "unit",
-    "drawCalls": 21,
+    "drawCalls": 19,
     "file": "badger.glb",
-    "sizeKb": 95.3,
+    "sizeKb": 94.2,
     "sockets": {},
-    "tris": 2846,
+    "tris": 2810,
     "variant": 0
   },
   "beehive": {
@@ -73,46 +113,6 @@
     "tris": 1956,
     "variant": 0
   },
-  "sunken_bell": {
-    "animNodes": [
-      "ANIM_bell"
-    ],
-    "bounds": {
-      "max": [
-        0.4447,
-        1.0161,
-        0.4625
-      ],
-      "min": [
-        -0.4483,
-        -0.0014,
-        -0.4305
-      ],
-      "size": [
-        0.893,
-        1.0174,
-        0.893
-      ]
-    },
-    "class": "landmark",
-    "drawCalls": 15,
-    "file": "sunken_bell.glb",
-    "sizeKb": 90.8,
-    "sockets": {
-      "bell_pivot": [
-        0.0,
-        0.685,
-        -0.0
-      ],
-      "halo_shrine": [
-        0.0,
-        0.48,
-        0.06
-      ]
-    },
-    "tris": 3838,
-    "variant": 0
-  },
   "berry_patch": {
     "animNodes": [],
     "bounds": {
@@ -138,6 +138,41 @@
     "sizeKb": 111.1,
     "sockets": {},
     "tris": 4744,
+    "variant": 0
+  },
+  "blackberry_bush": {
+    "animNodes": [
+      "ANIM_canopy"
+    ],
+    "bounds": {
+      "max": [
+        0.4662,
+        0.5631,
+        0.4173
+      ],
+      "min": [
+        -0.4187,
+        0.0,
+        -0.4369
+      ],
+      "size": [
+        0.885,
+        0.5631,
+        0.8542
+      ]
+    },
+    "class": "landmark",
+    "drawCalls": 13,
+    "file": "blackberry_bush.glb",
+    "sizeKb": 113.0,
+    "sockets": {
+      "halo_thicket": [
+        0.0,
+        0.34,
+        0.04
+      ]
+    },
+    "tris": 5194,
     "variant": 0
   },
   "boulder_cluster": {
@@ -213,26 +248,26 @@
     "bounds": {
       "max": [
         0.24,
-        1.292,
-        0.2734
+        1.2958,
+        0.268
       ],
       "min": [
         -0.24,
-        0.0,
-        -0.253
+        0.0009,
+        -0.2529
       ],
       "size": [
         0.48,
-        1.292,
-        0.5263
+        1.2949,
+        0.5208
       ]
     },
     "class": "unit",
-    "drawCalls": 20,
+    "drawCalls": 18,
     "file": "briarback_boss.glb",
-    "sizeKb": 120.5,
+    "sizeKb": 123.3,
     "sockets": {},
-    "tris": 2716,
+    "tris": 2772,
     "variant": 0
   },
   "cottage": {
@@ -353,27 +388,27 @@
     ],
     "bounds": {
       "max": [
-        0.2503,
-        1.0354,
+        0.2485,
+        1.0366,
         0.2194
       ],
       "min": [
-        -0.2503,
-        0.8228,
-        -0.2866
+        -0.2531,
+        0.823,
+        -0.2882
       ],
       "size": [
-        0.5006,
-        0.2126,
-        0.5061
+        0.5016,
+        0.2136,
+        0.5076
       ]
     },
     "class": "unit",
     "drawCalls": 12,
     "file": "crow.glb",
-    "sizeKb": 67.7,
+    "sizeKb": 65.2,
     "sockets": {},
-    "tris": 2368,
+    "tris": 2232,
     "variant": 0
   },
   "fern_bramble": {
@@ -430,47 +465,6 @@
     "tris": 2000,
     "variant": 1
   },
-  "hare": {
-    "animNodes": [
-      "ANIM_arm_L",
-      "ANIM_arm_R",
-      "ANIM_body",
-      "ANIM_hare_root",
-      "ANIM_head",
-      "ANIM_leg_L",
-      "ANIM_leg_R",
-      "ANIM_scarf"
-    ],
-    "animations": [
-      "attack",
-      "idle",
-      "walk"
-    ],
-    "bounds": {
-      "max": [
-        0.114,
-        0.519,
-        0.216
-      ],
-      "min": [
-        -0.1358,
-        -0.003,
-        -0.2268
-      ],
-      "size": [
-        0.2498,
-        0.522,
-        0.4428
-      ]
-    },
-    "class": "unit",
-    "drawCalls": 25,
-    "file": "hare.glb",
-    "sizeKb": 87.0,
-    "sockets": {},
-    "tris": 2368,
-    "variant": 0
-  },
   "fire": {
     "animNodes": [
       "ANIM_flame"
@@ -509,6 +503,53 @@
       ]
     },
     "tris": 6112,
+    "variant": 0
+  },
+  "hare": {
+    "animNodes": [
+      "ANIM_arm_L",
+      "ANIM_arm_R",
+      "ANIM_body",
+      "ANIM_hare_root",
+      "ANIM_head",
+      "ANIM_leg_L",
+      "ANIM_leg_R",
+      "ANIM_scarf"
+    ],
+    "animations": [
+      "attack",
+      "idle",
+      "walk"
+    ],
+    "bounds": {
+      "max": [
+        0.1732,
+        0.5153,
+        0.1338
+      ],
+      "min": [
+        -0.1067,
+        -0.0042,
+        -0.1086
+      ],
+      "size": [
+        0.2798,
+        0.5195,
+        0.2424
+      ]
+    },
+    "class": "unit",
+    "drawCalls": 18,
+    "file": "hare.glb",
+    "sizeKb": 78.7,
+    "sockets": {
+      "halo_lantern": [
+        0.142,
+        0.186,
+        0.092
+      ]
+    },
+    "tris": 2200,
     "variant": 0
   },
   "hollow_oak": {
@@ -683,6 +724,56 @@
     "tris": 6396,
     "variant": 0
   },
+  "old_watermill": {
+    "animNodes": [
+      "ANIM_wheel"
+    ],
+    "bounds": {
+      "max": [
+        0.425,
+        1.2034,
+        0.469
+      ],
+      "min": [
+        -0.4804,
+        -0.0055,
+        -0.423
+      ],
+      "size": [
+        0.9054,
+        1.2089,
+        0.892
+      ]
+    },
+    "class": "landmark",
+    "drawCalls": 25,
+    "file": "old_watermill.glb",
+    "sizeKb": 172.0,
+    "sockets": {
+      "halo_door": [
+        -0.058,
+        0.211,
+        0.324
+      ],
+      "halo_win_L": [
+        -0.245,
+        0.43,
+        0.3012
+      ],
+      "smoke": [
+        -0.299,
+        1.1999,
+        -0.0891
+      ],
+      "wheel_axle": [
+        0.32,
+        0.252,
+        -0.0
+      ]
+    },
+    "tris": 5788,
+    "variant": 0
+  },
   "otter": {
     "animNodes": [
       "ANIM_arm_L",
@@ -701,27 +792,27 @@
     ],
     "bounds": {
       "max": [
-        0.1741,
-        0.4349,
-        0.1952
+        0.1748,
+        0.4365,
+        0.1926
       ],
       "min": [
-        -0.1173,
-        -0.002,
-        -0.2649
+        -0.1179,
+        -0.0021,
+        -0.2612
       ],
       "size": [
-        0.2914,
-        0.4369,
-        0.4602
+        0.2927,
+        0.4386,
+        0.4538
       ]
     },
     "class": "unit",
-    "drawCalls": 28,
+    "drawCalls": 25,
     "file": "otter.glb",
-    "sizeKb": 95.6,
+    "sizeKb": 87.2,
     "sockets": {},
-    "tris": 2506,
+    "tris": 2190,
     "variant": 0
   },
   "squirrel": {
@@ -742,67 +833,27 @@
     ],
     "bounds": {
       "max": [
-        0.179,
-        0.4542,
-        0.1672
+        0.1199,
+        0.443,
+        0.2819
       ],
       "min": [
-        -0.1386,
-        -0.002,
-        -0.235
+        -0.1488,
+        -0.0032,
+        -0.2383
       ],
       "size": [
-        0.3176,
-        0.4562,
-        0.4022
+        0.2687,
+        0.4462,
+        0.5201
       ]
     },
     "class": "unit",
-    "drawCalls": 27,
+    "drawCalls": 25,
     "file": "squirrel.glb",
-    "sizeKb": 95.4,
+    "sizeKb": 91.2,
     "sockets": {},
-    "tris": 2724,
-    "variant": 0
-  },
-  "acorn_tower": {
-    "animNodes": [
-      "ANIM_bell"
-    ],
-    "bounds": {
-      "max": [
-        0.3009,
-        1.273,
-        0.3009
-      ],
-      "min": [
-        -0.3009,
-        -0.0111,
-        -0.3009
-      ],
-      "size": [
-        0.6018,
-        1.2841,
-        0.6018
-      ]
-    },
-    "class": "prop",
-    "drawCalls": 21,
-    "file": "acorn_tower.glb",
-    "sizeKb": 119.6,
-    "sockets": {
-      "bell_pivot": [
-        0.0,
-        0.84,
-        -0.0
-      ],
-      "halo_bell": [
-        0.0,
-        0.376,
-        0.2454
-      ]
-    },
-    "tris": 3124,
+    "tris": 2490,
     "variant": 0
   },
   "stoat": {
@@ -823,27 +874,27 @@
     ],
     "bounds": {
       "max": [
-        0.3454,
-        0.6379,
-        0.196
+        0.226,
+        0.4652,
+        0.1761
       ],
       "min": [
-        -0.2465,
-        -0.004,
-        -0.2199
+        -0.1802,
+        -0.0033,
+        -0.277
       ],
       "size": [
-        0.5919,
-        0.6419,
-        0.4159
+        0.4062,
+        0.4686,
+        0.4531
       ]
     },
     "class": "unit",
-    "drawCalls": 19,
+    "drawCalls": 31,
     "file": "stoat.glb",
-    "sizeKb": 87.9,
+    "sizeKb": 94.0,
     "sockets": {},
-    "tris": 2368,
+    "tris": 2866,
     "variant": 0
   },
   "stoat_boss": {
@@ -866,24 +917,24 @@
     "bounds": {
       "max": [
         0.272,
-        0.8885,
+        0.891,
         0.258
       ],
       "min": [
-        -0.2442,
-        -0.008,
-        -0.2896
+        -0.2412,
+        -0.0089,
+        -0.2866
       ],
       "size": [
-        0.5162,
-        0.8965,
-        0.5476
+        0.5132,
+        0.8998,
+        0.5446
       ]
     },
     "class": "unit",
-    "drawCalls": 21,
+    "drawCalls": 22,
     "file": "stoat_boss.glb",
-    "sizeKb": 122.4,
+    "sizeKb": 126.3,
     "sockets": {
       "halo_lantern": [
         0.203,
@@ -892,6 +943,46 @@
       ]
     },
     "tris": 2404,
+    "variant": 0
+  },
+  "sunken_bell": {
+    "animNodes": [
+      "ANIM_bell"
+    ],
+    "bounds": {
+      "max": [
+        0.4447,
+        1.0161,
+        0.4625
+      ],
+      "min": [
+        -0.4483,
+        -0.0014,
+        -0.4305
+      ],
+      "size": [
+        0.893,
+        1.0174,
+        0.893
+      ]
+    },
+    "class": "landmark",
+    "drawCalls": 15,
+    "file": "sunken_bell.glb",
+    "sizeKb": 90.8,
+    "sockets": {
+      "bell_pivot": [
+        0.0,
+        0.685,
+        -0.0
+      ],
+      "halo_shrine": [
+        0.0,
+        0.48,
+        0.06
+      ]
+    },
+    "tris": 3838,
     "variant": 0
   },
   "tree_birch": {
@@ -1155,56 +1246,6 @@
     "tris": 2644,
     "variant": 2
   },
-  "old_watermill": {
-    "animNodes": [
-      "ANIM_wheel"
-    ],
-    "bounds": {
-      "max": [
-        0.425,
-        1.2034,
-        0.469
-      ],
-      "min": [
-        -0.4804,
-        -0.0055,
-        -0.423
-      ],
-      "size": [
-        0.9054,
-        1.2089,
-        0.892
-      ]
-    },
-    "class": "landmark",
-    "drawCalls": 25,
-    "file": "old_watermill.glb",
-    "sizeKb": 172.0,
-    "sockets": {
-      "halo_door": [
-        -0.058,
-        0.211,
-        0.324
-      ],
-      "halo_win_L": [
-        -0.245,
-        0.43,
-        0.3012
-      ],
-      "smoke": [
-        -0.299,
-        1.1999,
-        -0.0891
-      ],
-      "wheel_axle": [
-        0.32,
-        0.252,
-        -0.0
-      ]
-    },
-    "tris": 5788,
-    "variant": 0
-  },
   "weasel": {
     "animNodes": [
       "ANIM_arm_L",
@@ -1223,62 +1264,27 @@
     ],
     "bounds": {
       "max": [
-        0.2594,
-        0.4388,
-        0.2273
+        0.094,
+        0.2295,
+        0.2806
       ],
       "min": [
-        -0.1362,
-        -0.003,
-        -0.2357
+        -0.093,
+        -0.0003,
+        -0.2843
       ],
       "size": [
-        0.3957,
-        0.4418,
-        0.463
+        0.1869,
+        0.2298,
+        0.5649
       ]
     },
     "class": "unit",
-    "drawCalls": 18,
+    "drawCalls": 16,
     "file": "weasel.glb",
-    "sizeKb": 89.5,
+    "sizeKb": 56.0,
     "sockets": {},
-    "tris": 1972,
-    "variant": 0
-  },
-  "blackberry_bush": {
-    "animNodes": [
-      "ANIM_canopy"
-    ],
-    "bounds": {
-      "max": [
-        0.4662,
-        0.5631,
-        0.4173
-      ],
-      "min": [
-        -0.4187,
-        0.0,
-        -0.4369
-      ],
-      "size": [
-        0.885,
-        0.5631,
-        0.8542
-      ]
-    },
-    "class": "landmark",
-    "drawCalls": 13,
-    "file": "blackberry_bush.glb",
-    "sizeKb": 113.0,
-    "sockets": {
-      "halo_thicket": [
-        0.0,
-        0.34,
-        0.04
-      ]
-    },
-    "tris": 5194,
+    "tris": 1534,
     "variant": 0
   }
 }

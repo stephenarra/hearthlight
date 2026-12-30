@@ -319,15 +319,18 @@ float coldPressTooth(vec2 px) {
 }
 
 void main() {
-  // Sample crisply with zero edge chromatic aberration so outer dip-pen contours stay sharp
+  // Subtle damp-paper edge wobble (~0.65 px) so straight low-poly silhouettes soften
+  // like watercolor & ink soaking gently into cold-press cotton paper.
   vec2 centered = vUv - 0.5;
-  vec3 baseCol = texture2D(uScene, vUv).rgb;
+  vec2 paperN = texture2D(uParchmentGrain, vUv * 5.2).rb - 0.5;
+  vec2 bleedUv = clamp(vUv + paperN * uTexelSize * 1.15, vec2(0.0), vec2(1.0));
+  vec3 baseCol = texture2D(uScene, bleedUv).rgb;
 
-  // Cross-neighborhood samples for gentle chromatic pigment edge-pooling (no unsharp noise boost)
-  vec3 n = texture2D(uScene, vUv + vec2(0.0,  uTexelSize.y)).rgb;
-  vec3 s = texture2D(uScene, vUv + vec2(0.0, -uTexelSize.y)).rgb;
-  vec3 e = texture2D(uScene, vUv + vec2( uTexelSize.x, 0.0)).rgb;
-  vec3 w = texture2D(uScene, vUv + vec2(-uTexelSize.x, 0.0)).rgb;
+  // Cross-neighborhood samples for gentle capillary pigment edge-pooling
+  vec3 n = texture2D(uScene, bleedUv + vec2(0.0,  uTexelSize.y)).rgb;
+  vec3 s = texture2D(uScene, bleedUv + vec2(0.0, -uTexelSize.y)).rgb;
+  vec3 e = texture2D(uScene, bleedUv + vec2( uTexelSize.x, 0.0)).rgb;
+  vec3 w = texture2D(uScene, bleedUv + vec2(-uTexelSize.x, 0.0)).rgb;
 
   // Subtle pigment edge-pooling restricted to colored washes (keeps neutral ink lines razor-sharp)
   float cLum = dot(baseCol, vec3(0.2126, 0.7152, 0.0722));
@@ -342,15 +345,17 @@ void main() {
     0.0,
     1.0
   );
-  float midtoneMask = smoothstep(0.06, 0.24, cLum) * (1.0 - smoothstep(0.75, 1.35, cLum));
+  float midtoneMask = smoothstep(0.05, 0.22, cLum) * (1.0 - smoothstep(0.75, 1.35, cLum));
   float maxC = max(baseCol.r, max(baseCol.g, baseCol.b));
   float minC = min(baseCol.r, min(baseCol.g, baseCol.b));
   float chromaMask = smoothstep(0.08, 0.30, maxC - minC);
-  float poolAmt = (edgeDrop * 0.65 + edgeSpread * 0.35) * midtoneMask * chromaMask;
-  poolAmt *= mix(0.14, 0.09, uNightFactor);
+  // Allow both colored watercolor washes AND neutral sumi/ash enemy washes to pool gently at edges
+  float inkWashMask = smoothstep(0.06, 0.16, cLum) * (1.0 - smoothstep(0.55, 0.78, cLum)) * 0.58;
+  float poolAmt = (edgeDrop * 0.65 + edgeSpread * 0.35) * midtoneMask * max(chromaMask, inkWashMask);
+  poolAmt *= mix(0.18, 0.12, uNightFactor);
   vec3 pooled = baseCol * baseCol;
-  float poolMix = clamp(poolAmt, 0.0, 0.16);
-  baseCol = mix(baseCol, max(pooled * 1.15, baseCol * 0.72), poolMix);
+  float poolMix = clamp(poolAmt, 0.0, 0.20);
+  baseCol = mix(baseCol, max(pooled * 1.15, baseCol * 0.70), poolMix);
 
   // Warm grounded SSAO contact shadows (protected off bright lantern flames)
   float ao = texture2D(uAo, vUv).r;

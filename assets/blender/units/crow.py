@@ -34,6 +34,7 @@ from _lib import (
     link_obj,
     render_asset_preview,
     reset_scene,
+    ruffle_organic_meshes,
     smooth_shade,
 )
 
@@ -480,26 +481,39 @@ def _create_neck_ruff(
         parent=parent,
     )
 
-    # Ring of sleek violet ruff feathers hugging the neck/chest
-    ruff_specs = [
-        # (loc, length, width, rot_deg)
-        ((0.000, -0.088, 0.002), 0.056, 0.030, (-46.0, 0.0, 0.0)),
-        ((-0.030, -0.082, 0.010), 0.052, 0.026, (-38.0, -10.0, -24.0)),
-        ((0.030, -0.082, 0.010), 0.052, 0.026, (-38.0, 10.0, 24.0)),
-        ((-0.052, -0.062, 0.024), 0.050, 0.026, (-18.0, -18.0, -48.0)),
-        ((0.052, -0.062, 0.024), 0.050, 0.026, (-18.0, 18.0, 48.0)),
-        ((-0.030, -0.052, 0.046), 0.050, 0.026, (16.0, -8.0, -18.0)),
-        ((0.030, -0.052, 0.046), 0.050, 0.026, (16.0, 8.0, 18.0)),
-        ((0.000, -0.048, 0.052), 0.052, 0.028, (18.0, 0.0, 0.0)),
-    ]
-    for idx, (loc, length, width, (rx, ry, rz)) in enumerate(ruff_specs):
+    # Cream-grey tied neckerchief clearly wrapping the neck/chest (matches enemies.jpg!)
+    neck_ring = bmesh.new()
+    bmesh.ops.create_cone(
+        neck_ring,
+        cap_ends=True,
+        cap_tris=False,
+        segments=12,
+        radius1=0.072,
+        radius2=0.060,
+        depth=0.038,
+    )
+    mesh = bpy.data.meshes.new("CrowNeckerchief")
+    neck_ring.to_mesh(mesh)
+    neck_ring.free()
+    smooth_shade(mesh)
+    ring_obj = bpy.data.objects.new("CrowNeckerchief", mesh)
+    ring_obj.location = (0.0, -0.074, 0.018)
+    ring_obj.rotation_euler = (math.radians(36.0), 0.0, 0.0)
+    ring_obj.data.materials.append(mat_violet)
+    link_obj(ring_obj)
+    _parent_mesh(ring_obj, parent)
+    # Fluttering knot tails framing the front chest
+    for idx, (loc, length, width, (rx, ry, rz)) in enumerate((
+        ((0.036, -0.098, -0.002), 0.064, 0.026, (-18.0, 12.0, -68.0)),
+        ((-0.028, -0.102, -0.006), 0.052, 0.022, (-16.0, -8.0, 52.0)),
+    )):
         _create_feather_blade(
-            f"CrowRuff_{idx}",
+            f"CrowNeckerchiefTail_{idx}",
             length=length,
             width=width,
-            thickness=0.013,
-            arch=0.005,
-            tip_taper=0.14,
+            thickness=0.012,
+            arch=0.004,
+            tip_taper=0.22,
             loc=loc,
             rot=(math.radians(rx), math.radians(ry), math.radians(rz)),
             mat=mat_violet,
@@ -577,10 +591,11 @@ def _create_head(
 
 def _build_crow(variant: int = 0) -> tuple[bpy.types.Object, dict[str, bpy.types.Object]]:
     del variant
-    mat_charcoal = get_mat("EnemyCharcoal")
-    mat_violet = get_mat("EnemyViolet")
-    mat_beak = get_mat("CrowBeak")
-    mat_eye = get_mat("EnemyEyeGold")
+    mat_charcoal = get_mat("CrowDark")
+    mat_slate = get_mat("CrowSlate")
+    mat_neckerchief = get_mat("CrowNeckerchief")
+    mat_beak = get_mat("CrowBeakPale")
+    mat_eye = get_mat("EnemyEyeTeal")
 
     # ── Rig hierarchy (exact requested names & pivots) ──
     anim_root = _create_empty("ANIM_crow_root", (0.0, 0.0, 0.0), display_size=0.08)
@@ -592,12 +607,12 @@ def _build_crow(variant: int = 0) -> tuple[bpy.types.Object, dict[str, bpy.types
 
     # ── Geometry ──
     _create_torso(mat_charcoal, anim_body)
-    _create_neck_ruff(anim_body, mat_violet, mat_charcoal)
+    _create_neck_ruff(anim_body, mat_neckerchief, mat_charcoal)
     _create_tucked_talons(mat_charcoal, anim_body)
-    _create_head(anim_head, mat_charcoal, mat_violet, mat_beak, mat_eye)
-    _create_tail(anim_tail, mat_charcoal, mat_violet)
-    _create_wing("L", -1.0, anim_wing_l, mat_charcoal, mat_violet)
-    _create_wing("R", 1.0, anim_wing_r, mat_charcoal, mat_violet)
+    _create_head(anim_head, mat_charcoal, mat_slate, mat_beak, mat_eye)
+    _create_tail(anim_tail, mat_charcoal, mat_slate)
+    _create_wing("L", -1.0, anim_wing_l, mat_charcoal, mat_slate)
+    _create_wing("R", 1.0, anim_wing_r, mat_charcoal, mat_slate)
 
     nodes = {
         "root": anim_root,
@@ -922,6 +937,7 @@ def main() -> None:
 
     bpy.context.scene.frame_set(1)
     bpy.context.view_layer.update()
+    ruffle_organic_meshes(bpy.context.scene)
 
     export_asset(
         asset_id=ASSET_ID,

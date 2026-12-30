@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import random
 from typing import Sequence
 
@@ -171,3 +172,93 @@ def create_cyl(
     if mat is not None:
         obj.data.materials.append(mat)
     return link_obj(obj)
+
+
+def ruffle_organic_meshes(
+    scene: bpy.types.Scene,
+    amp_ratio: float = 0.022,
+    max_amp: float = 0.0065,
+    skip_mats: Sequence[str] = (
+        "Iron",
+        "Brass",
+        "Steel",
+        "ShieldIron",
+        "EnemyIron",
+        "StoatStolenCopper",
+        "WindowGlow",
+        "LanternGlow",
+        "BriarMarkRed",
+        "EnemyEyeRed",
+        "EnemyEyeGold",
+        "EnemyEyeCopper",
+        "EnemyEyeTeal",
+        "EnemyEyeAmber",
+    ),
+    skip_name_tokens: Sequence[str] = (
+        "Eye",
+        "Pupil",
+        "Highlight",
+        "Glint",
+        "Nose",
+        "Buckle",
+        "Clasp",
+        "Pin",
+        "Rivet",
+        "Band",
+        "Spike",
+        "Spear",
+        "Sword",
+        "Blade",
+        "Arrow",
+        "Bow",
+        "Lantern",
+        "Skull",
+        "Rune",
+        "Beak",
+        "Claw",
+        "Talon",
+        "Fang",
+        "Tooth",
+        "Horn",
+        "Antler",
+        "PreviewGround",
+        "PreviewOutline_",
+    ),
+) -> None:
+    """Apply subtle continuous deterministic wobble to organic fur/cloth/vine meshes.
+
+    Breaks sterile smooth-sphere silhouettes while preserving welded seams, metal
+    weapons, glass lanterns, eyes, bones, and animation pivots.
+    """
+    skip_mat_set = set(skip_mats)
+    for obj in scene.objects:
+        if obj.type != "MESH" or obj.data is None:
+            continue
+        if any(tok in obj.name for tok in skip_name_tokens):
+            continue
+        if obj.data.materials:
+            mat_name = obj.data.materials[0].name.split(".")[0]
+            if mat_name in skip_mat_set:
+                continue
+        mesh = obj.data
+        verts = mesh.vertices
+        if len(verts) < 6:
+            continue
+        xs = [v.co.x for v in verts]
+        ys = [v.co.y for v in verts]
+        zs = [v.co.z for v in verts]
+        span = max(max(xs) - min(xs), max(ys) - min(ys), max(zs) - min(zs))
+        if span < 0.03:
+            continue
+        amp = min(max_amp, span * amp_ratio)
+        seed = sum(ord(ch) for ch in obj.name) * 0.13
+        freq = 3.2 / max(span, 0.08)
+        for v in verts:
+            px, py, pz = v.co.x * freq, v.co.y * freq, v.co.z * freq
+            dx = math.sin(px * 2.1 + py * 1.7 + seed) * math.cos(pz * 1.9 - seed * 0.6)
+            dy = math.cos(py * 2.3 + pz * 1.5 - seed * 0.9) * math.sin(px * 1.8 + seed * 0.4)
+            dz = math.sin(pz * 2.0 - px * 1.6 + seed * 0.7) * math.cos(py * 1.9 + seed * 0.5)
+            v.co.x += dx * amp
+            v.co.y += dy * amp
+            v.co.z += dz * amp * 0.85
+        mesh.update()

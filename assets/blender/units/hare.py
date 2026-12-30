@@ -35,6 +35,7 @@ from _lib import (
     link_obj,
     render_asset_preview,
     reset_scene,
+    ruffle_organic_meshes,
     smooth_shade,
 )
 
@@ -305,12 +306,11 @@ def _create_hare_ear(
     tilt_pitch: float,
     mat_outer: bpy.types.Material,
     mat_inner: bpy.types.Material,
-    mat_tip: bpy.types.Material,
     parent: bpy.types.Object,
 ) -> None:
-    """Create a tall sculpted hare ear with dark velvety tip and cream inner cup."""
+    """Create a tall sculpted tawny hare ear with soft pinkish-cream inner cup (no black tip)."""
     base_pos = Vector((sx * 0.030, 0.004, 0.092))
-    # Build ear in a local tilted frame so outer shell, inner cup, and tip align cleanly.
+    # Build ear in a local tilted frame so outer shell and inner cup align cleanly.
     rot_e = Euler((tilt_pitch, tilt_roll, math.radians(-sx * 14.0)), "XYZ")
     rot_m = rot_e.to_matrix()
 
@@ -318,11 +318,11 @@ def _create_hare_ear(
         return base_pos + (rot_m @ Vector((x, y, z)))
 
     outer_pts = [
-        (_ear_pt(0.0, 0.0, 0.000), 0.016, 0.011),
-        (_ear_pt(0.0, -0.002, 0.038), 0.021, 0.011),
-        (_ear_pt(0.0, -0.001, 0.088), 0.022, 0.010),
-        (_ear_pt(0.0, 0.004, 0.132), 0.016, 0.008),
-        (_ear_pt(0.0, 0.008, 0.156), 0.008, 0.005),
+        (_ear_pt(0.0, 0.0, 0.000), 0.017, 0.011),
+        (_ear_pt(0.0, -0.002, 0.042), 0.024, 0.011),
+        (_ear_pt(0.0, -0.001, 0.094), 0.025, 0.010),
+        (_ear_pt(0.0, 0.004, 0.138), 0.018, 0.008),
+        (_ear_pt(0.0, 0.008, 0.162), 0.009, 0.005),
     ]
     _create_tube_along_points(
         f"HareEarOuter_{side_tag}",
@@ -334,31 +334,16 @@ def _create_hare_ear(
     )
 
     inner_pts = [
-        (_ear_pt(0.0, -0.007, 0.018), 0.010, 0.005),
-        (_ear_pt(0.0, -0.009, 0.060), 0.013, 0.005),
-        (_ear_pt(0.0, -0.007, 0.104), 0.012, 0.005),
-        (_ear_pt(0.0, -0.002, 0.134), 0.007, 0.004),
+        (_ear_pt(0.0, -0.007, 0.018), 0.011, 0.005),
+        (_ear_pt(0.0, -0.009, 0.064), 0.015, 0.005),
+        (_ear_pt(0.0, -0.007, 0.112), 0.014, 0.005),
+        (_ear_pt(0.0, -0.002, 0.144), 0.008, 0.004),
     ]
     _create_tube_along_points(
         f"HareEarInner_{side_tag}",
         inner_pts,
         ring_segs=5,
         mat=mat_inner,
-        parent=parent,
-        flatten_normal=rot_m @ Vector((0.0, 1.0, 0.0)),
-    )
-
-    # Iconic dark velvety hare ear tips at the apex
-    tip_pts = [
-        (_ear_pt(0.0, 0.003, 0.124), 0.0175, 0.0090),
-        (_ear_pt(0.0, 0.006, 0.146), 0.0130, 0.0075),
-        (_ear_pt(0.0, 0.010, 0.164), 0.0065, 0.0045),
-    ]
-    _create_tube_along_points(
-        f"HareEarTip_{side_tag}",
-        tip_pts,
-        ring_segs=6,
-        mat=mat_tip,
         parent=parent,
         flatten_normal=rot_m @ Vector((0.0, 1.0, 0.0)),
     )
@@ -528,15 +513,94 @@ def _create_scout_arrow(
     fletch.rotation_euler = fwd.to_track_quat("Z", "Y").to_euler()
 
 
+def _create_hare_lantern(
+    paw_pos: Vector,
+    mat_iron: bpy.types.Material,
+    mat_glow: bpy.types.Material,
+    parent: bpy.types.Object,
+) -> bpy.types.Object:
+    """Create the glowing antique iron camping lantern held aloft by the Hare (matches portrait!)."""
+    # Handle hoop sits right at the raised paw; lantern body hangs straight down beneath it.
+    _create_torus(
+        "HareLanternHandle",
+        major_radius=0.020,
+        minor_radius=0.0035,
+        major_seg=10,
+        minor_seg=4,
+        loc=paw_pos + Vector((0.0, -0.006, -0.012)),
+        rot=(math.radians(90.0), 0.0, math.radians(15.0)),
+        mat=mat_iron,
+        parent=parent,
+    )
+    center = paw_pos + Vector((0.0, -0.008, -0.072))
+    # Cap dome + rim
+    cap = create_cyl(
+        "HareLanternCap",
+        r1=0.036,
+        r2=0.016,
+        depth=0.026,
+        verts=6,
+        loc=center + Vector((0.0, 0.0, 0.044)),
+        mat=mat_iron,
+    )
+    _parent_mesh(cap, parent)
+    finial = _create_uv_sphere(
+        "HareLanternFinial",
+        (0.010, 0.010, 0.010),
+        loc=center + Vector((0.0, 0.0, 0.058)),
+        segments=6,
+        ring_count=4,
+        mat=mat_iron,
+        parent=parent,
+    )
+    del finial
+    # Base plate
+    base = create_cyl(
+        "HareLanternBase",
+        r1=0.034,
+        r2=0.030,
+        depth=0.016,
+        verts=6,
+        loc=center + Vector((0.0, 0.0, -0.040)),
+        mat=mat_iron,
+    )
+    _parent_mesh(base, parent)
+    # 4 corner cage bars framing the warm glowing glass
+    for i in range(4):
+        ang = math.radians(45.0 + i * 90.0)
+        bar = create_cyl(
+            f"HareLanternBar_{i}",
+            r1=0.0038,
+            r2=0.0038,
+            depth=0.076,
+            verts=4,
+            loc=center + Vector((math.cos(ang) * 0.027, math.sin(ang) * 0.027, 0.002)),
+            mat=mat_iron,
+        )
+        _parent_mesh(bar, parent)
+    # Glowing lantern core
+    core = create_cyl(
+        "HareLanternCore",
+        r1=0.021,
+        r2=0.021,
+        depth=0.062,
+        verts=6,
+        loc=center + Vector((0.0, 0.0, 0.001)),
+        mat=mat_glow,
+    )
+    _parent_mesh(core, parent)
+    return _create_empty("SOCKET_halo_lantern", loc=center + Vector((0.0, 0.0, 0.002)), parent=parent, display_size=0.03)
+
+
 def _build_hare(variant: int = 0) -> tuple[bpy.types.Object, dict[str, bpy.types.Object]]:
     mat_tawny = get_mat("FurTawny")
     mat_light = get_mat("FurLight")
-    mat_dark = get_mat("FurDark")
-    mat_scarf = get_mat("CloakBlue" if variant == 1 else "ScarfRust")
+    mat_ear_pink = get_mat("EarPink")
+    mat_tunic = get_mat("CloakBlue" if variant == 1 else "TunicSage")
     mat_oak = get_mat("Oak")
-    mat_oak_light = get_mat("OakLight")
     mat_brass = get_mat("Brass")
     mat_iron = get_mat("Iron")
+    mat_glow = get_mat("LanternGlow")
     mat_recess = get_mat("RecessDark")
 
     # ── Rig hierarchy (exact requested names & pivots) ──
@@ -549,29 +613,41 @@ def _build_hare(variant: int = 0) -> tuple[bpy.types.Object, dict[str, bpy.types
     anim_leg_l = _create_empty("ANIM_leg_L", (-0.046, 0.008, 0.095), parent=anim_root, display_size=0.04)
     anim_leg_r = _create_empty("ANIM_leg_R", (0.046, 0.008, 0.095), parent=anim_root, display_size=0.04)
 
-    # ── BODY (ANIM_body) ──
-    _create_hare_torso(mat_tawny, anim_body)
+    # ── BODY (ANIM_body) — sage-green stitched woodland tunic (matches portrait!) ──
+    _create_hare_torso(mat_tunic, anim_body)
 
-    # Soft cream belly/chest patch
+    # Gentle warm cream chest V-neck peek under the open tunic collar
     _create_uv_sphere(
         "HareBellyPatch",
-        (0.044, 0.024, 0.066),
-        loc=(0.0, -0.050, 0.006),
+        (0.032, 0.022, 0.038),
+        loc=(0.0, -0.048, 0.072),
         segments=8,
         ring_count=6,
         mat=mat_light,
         parent=anim_body,
     )
 
-    # Diagonal leather satchel strap crossing cleanly over the cream belly patch
+    # Flared tunic skirt hem around lower torso
+    tunic_hem = create_cyl(
+        "HareTunicHem",
+        r1=0.078,
+        r2=0.068,
+        depth=0.042,
+        verts=10,
+        loc=(0.0, 0.006, -0.058),
+        mat=mat_tunic,
+    )
+    _parent_mesh(tunic_hem, anim_body)
+
+    # Diagonal leather satchel strap crossing cleanly over the sage tunic
     strap_pts = [
-        (Vector((-0.038, -0.038, 0.088)), 0.010, 0.0048),
-        (Vector((-0.012, -0.072, 0.042)), 0.011, 0.0048),
-        (Vector((0.028, -0.072, -0.008)), 0.011, 0.0048),
-        (Vector((0.068, -0.018, -0.032)), 0.011, 0.0048),
-        (Vector((0.056, 0.046, -0.006)), 0.011, 0.0048),
-        (Vector((0.014, 0.060, 0.044)), 0.011, 0.0048),
-        (Vector((-0.028, 0.034, 0.088)), 0.010, 0.0048),
+        (Vector((-0.038, -0.038, 0.088)), 0.011, 0.0052),
+        (Vector((-0.012, -0.074, 0.042)), 0.012, 0.0052),
+        (Vector((0.028, -0.074, -0.008)), 0.012, 0.0052),
+        (Vector((0.068, -0.018, -0.032)), 0.012, 0.0052),
+        (Vector((0.056, 0.046, -0.006)), 0.012, 0.0052),
+        (Vector((0.014, 0.062, 0.044)), 0.012, 0.0052),
+        (Vector((-0.028, 0.034, 0.088)), 0.011, 0.0052),
     ]
     _create_tube_along_points(
         "HareSatchelStrap",
@@ -584,8 +660,8 @@ def _build_hare(variant: int = 0) -> tuple[bpy.types.Object, dict[str, bpy.types
     # Brass buckle on the chest strap
     _create_bevel_box(
         "HareStrapBuckle",
-        (0.020, 0.010, 0.018),
-        loc=(-0.006, -0.076, 0.030),
+        (0.022, 0.010, 0.020),
+        loc=(-0.006, -0.078, 0.030),
         rot=(math.radians(8.0), math.radians(-38.0), 0.0),
         mat=mat_brass,
         parent=anim_body,
@@ -632,22 +708,19 @@ def _build_hare(variant: int = 0) -> tuple[bpy.types.Object, dict[str, bpy.types
         parent=anim_body,
     )
 
-    # Wrapped wool scarf collar around neck so ANIM_scarf connects seamlessly
+    # Soft folded sage tunic collar around neck (no red scarf!)
     _create_torus(
-        "HareScarfCollar",
-        major_radius=0.052,
-        minor_radius=0.018,
+        "HareTunicCollar",
+        major_radius=0.048,
+        minor_radius=0.012,
         major_seg=10,
-        minor_seg=6,
-        loc=(0.0, -0.004, 0.104),
+        minor_seg=5,
+        loc=(0.0, -0.004, 0.102),
         rot=(math.radians(8.0), 0.0, 0.0),
-        scale=(1.04, 0.96, 0.90),
-        mat=mat_scarf,
+        scale=(1.04, 0.96, 0.85),
+        mat=mat_tunic,
         parent=anim_body,
     )
-
-    # ── SCARF TAIL (ANIM_scarf) ──
-    _create_scarf_tails(mat_scarf, anim_scarf)
 
     # ── HEAD (ANIM_head) ──
     # Alert narrow hare cranium
@@ -694,8 +767,8 @@ def _build_hare(variant: int = 0) -> tuple[bpy.types.Object, dict[str, bpy.types
     for side_tag, sx in (("L", -1.0), ("R", 1.0)):
         _create_uv_sphere(
             f"HareCheek_{side_tag}",
-            (0.030, 0.042, 0.028),
-            loc=(sx * 0.044, -0.022, 0.028),
+            (0.022, 0.032, 0.022),
+            loc=(sx * 0.038, -0.022, 0.028),
             segments=7,
             ring_count=5,
             mat=mat_light,
@@ -704,7 +777,7 @@ def _build_hare(variant: int = 0) -> tuple[bpy.types.Object, dict[str, bpy.types
         # Alert glossy eyes + warm cream catchlight glint
         _create_uv_sphere(
             f"HareEye_{side_tag}",
-            (0.012, 0.011, 0.014),
+            (0.013, 0.011, 0.014),
             loc=(sx * 0.040, -0.058, 0.062),
             rot=(0.0, 0.0, math.radians(-sx * 18.0)),
             segments=8,
@@ -722,75 +795,64 @@ def _build_hare(variant: int = 0) -> tuple[bpy.types.Object, dict[str, bpy.types
             parent=anim_head,
         )
 
-    # Tall upright ears splayed naturally OUTWARD (negative Y roll -> -X, positive -> +X)
+    # Tall upright warm-tawny ears with soft pink inner cups (no black tips!)
     _create_hare_ear(
         side_tag="L",
         sx=-1.0,
-        tilt_roll=math.radians(-12.0),
+        tilt_roll=math.radians(-14.0),
         tilt_pitch=math.radians(10.0),
         mat_outer=mat_tawny,
-        mat_inner=mat_light,
-        mat_tip=mat_dark,
+        mat_inner=mat_ear_pink,
         parent=anim_head,
     )
     _create_hare_ear(
         side_tag="R",
         sx=1.0,
         tilt_roll=math.radians(18.0),
-        tilt_pitch=math.radians(14.0),
+        tilt_pitch=math.radians(12.0),
         mat_outer=mat_tawny,
-        mat_inner=mat_light,
-        mat_tip=mat_dark,
+        mat_inner=mat_ear_pink,
         parent=anim_head,
     )
 
-    # ── LEFT ARM + CARVED WOODEN SHORTBOW (ANIM_arm_L) ──
-    # Compute arm cylinder strictly from shoulder to paw so joint is always seamless!
+    # ── LEFT ARM (ANIM_arm_L — sage sleeve, poised naturally forward) ──
     sh_l = Vector((0.008, 0.004, 0.002))
-    paw_l_loc = Vector((-0.028, -0.066, -0.040))
+    paw_l_loc = Vector((-0.024, -0.058, -0.036))
     arm_l_vec = paw_l_loc - sh_l
     arm_l = create_cyl(
         "HareArm_L",
-        r1=0.018,
-        r2=0.014,
+        r1=0.020,
+        r2=0.015,
         depth=arm_l_vec.length + 0.014,
         verts=7,
         loc=(sh_l + paw_l_loc) * 0.5,
         rot=arm_l_vec.to_track_quat("Z", "Y").to_euler(),
-        mat=mat_tawny,
+        mat=mat_tunic,
     )
     _parent_mesh(arm_l, anim_arm_l)
     _create_uv_sphere(
         "HarePaw_L",
-        (0.019, 0.019, 0.017),
+        (0.018, 0.018, 0.016),
         loc=paw_l_loc,
         segments=7,
         ring_count=5,
-        mat=mat_light,
-        parent=anim_arm_l,
-    )
-    _create_shortbow(
-        paw_pos=paw_l_loc + Vector((-0.004, -0.012, 0.002)),
-        mat_wood=mat_oak_light,
-        mat_grip=mat_oak,
-        mat_brass=mat_brass,
-        mat_string=mat_iron,
+        mat=mat_tawny,
         parent=anim_arm_l,
     )
 
-    # ── RIGHT ARM + SCOUT ARROW (ANIM_arm_R) ──
+    # ── RIGHT ARM + GLOWING LANTERN (ANIM_arm_R — matches portrait & Lantern Dash!) ──
     sh_r = Vector((-0.008, 0.004, 0.002))
-    paw_r_loc = Vector((0.028, -0.060, -0.038))
+    paw_r_loc = Vector((0.068, -0.062, 0.064))
     arm_r_vec = paw_r_loc - sh_r
     arm_r = create_cyl(
         "HareArm_R",
-        r1=0.018,
-        r2=0.014,
+        r1=0.020,
+        r2=0.015,
         depth=arm_r_vec.length + 0.014,
         verts=7,
         loc=(sh_r + paw_r_loc) * 0.5,
         rot=arm_r_vec.to_track_quat("Z", "Y").to_euler(),
-        mat=mat_tawny,
+        mat=mat_tunic,
     )
     _parent_mesh(arm_r, anim_arm_r)
     _create_uv_sphere(
@@ -799,14 +861,13 @@ def _build_hare(variant: int = 0) -> tuple[bpy.types.Object, dict[str, bpy.types
         loc=paw_r_loc,
         segments=7,
         ring_count=5,
-        mat=mat_light,
+        mat=mat_tawny,
         parent=anim_arm_r,
     )
-    _create_scout_arrow(
-        paw_pos=paw_r_loc + Vector((0.002, -0.006, 0.002)),
-        mat_shaft=mat_oak_light,
-        mat_tip=mat_iron,
-        mat_fletch=mat_scarf,
+    _create_hare_lantern(
+        paw_pos=paw_r_loc + Vector((0.008, -0.010, -0.004)),
+        mat_iron=mat_iron,
+        mat_glow=mat_glow,
         parent=anim_arm_r,
     )
 
@@ -1189,6 +1250,7 @@ def main() -> None:
 
     bpy.context.scene.frame_set(1)
     bpy.context.view_layer.update()
+    ruffle_organic_meshes(bpy.context.scene)
 
     export_asset(
         asset_id=ASSET_ID,

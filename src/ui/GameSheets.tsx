@@ -3,7 +3,7 @@ import { ENEMY_SPECS } from '../game/constants';
 import {
   RUN_BOSS_ARCS, RUN_BUILD_COST, RUN_DEFAULT_SEEDS, RUN_KEEPERS,
   RUN_LANTERN_BUILD_COST, RUN_MAX_DAYS, RUN_PLAYS_PER_DAY, RUN_NIGHT_MODIFIERS, RUN_RELIC_SPECS, RUN_RULE_SPECS,
-  RUN_SPECIAL_SPECS, getCardCategoryMeta,
+  RUN_SPECIAL_SPECS, formatDamageBreakdown, getCardCategoryMeta,
 } from '../game/rules';
 import { getDawnStoryLine, getResultStoryLine } from '../game/story';
 import type { DawnReport, DraftOption, Snapshot } from '../game/runTypes';
@@ -189,6 +189,7 @@ function getDraftCardInfo(choice: DraftOption): {
 function Dawn({ snap: s, onContinueDawn, onPickDraft, onSkipDraft, view }: GameHudProps & { view: () => void }) {
   const r = s.dawnReport!;
   const draft = s.draftChoices.length > 0;
+  const damageItems = formatDamageBreakdown(r.damageBySource, s.runRule, 3);
   const mod = s.nextNightModifier && RUN_NIGHT_MODIFIERS[s.nextNightModifier];
   const wakes = s.pathheads.filter(th => th.activatesOnDay === s.day + 1);
   const changes = [
@@ -211,6 +212,14 @@ function Dawn({ snap: s, onContinueDawn, onPickDraft, onSkipDraft, view }: GameH
       {s.bossOutcome && <p>{s.bossOutcome}</p>}
       {changes && <p className="hud-danger">{changes}</p>}
       {!!r.fireHealed && <p className="hud-heal">Blackberry Bush restored {r.fireHealed} health.</p>}
+      {damageItems.length > 0 && (
+        <p className="hud-damage-line">
+          <strong>Damage:</strong>{' '}
+          {damageItems.map((item, i) => (
+            <span key={item.label}>{i > 0 ? ' · ' : ''}{item.label} {item.amount}</span>
+          ))}
+        </p>
+      )}
       <Harvest report={r} />
       <div className="hud-dawn-forecast">
         <strong>Next night · {s.nextNightTitle}</strong>

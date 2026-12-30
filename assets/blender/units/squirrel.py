@@ -35,6 +35,7 @@ from _lib import (
     link_obj,
     render_asset_preview,
     reset_scene,
+    ruffle_organic_meshes,
     smooth_shade,
 )
 
@@ -387,7 +388,7 @@ def _create_fluffy_tail(
         parent=parent,
     )
 
-    # Warm cream underside / inner curve highlight plume
+    # Warm cream underside / inner curve highlight plume (NO white tip ball — matches portrait!)
     cream_under_points = [
         (Vector((0.0, 0.018, 0.024)), 0.020, 0.016),
         (Vector((0.0, 0.056, 0.078)), 0.034, 0.024),
@@ -399,18 +400,6 @@ def _create_fluffy_tail(
         "SquirrelTailCreamUnder",
         cream_under_points,
         ring_segs=6,
-        mat=mat_light,
-        parent=parent,
-    )
-
-    # Fluffy cream plume tip puff capping the curled S-tail
-    _create_uv_sphere(
-        "SquirrelTailTipPuff",
-        (0.034, 0.038, 0.032),
-        loc=(0.0, 0.134, 0.296),
-        rot=(math.radians(-24.0), 0.0, 0.0),
-        segments=7,
-        ring_count=5,
         mat=mat_light,
         parent=parent,
     )
@@ -555,6 +544,176 @@ def _create_slingshot(
     )
 
 
+def _create_ranger_cloak(
+    mat_cloak: bpy.types.Material,
+    mat_brass: bpy.types.Material,
+    parent: bpy.types.Object,
+) -> None:
+    """Create the forest-green draped hooded ranger cloak with small brass clasp (matches portrait!)."""
+    # Folded hood/mantle ring around neck and upper shoulders
+    _create_torus(
+        "SquirrelCloakHoodCollar",
+        major_radius=0.066,
+        minor_radius=0.022,
+        major_seg=12,
+        minor_seg=6,
+        loc=(0.0, 0.002, 0.088),
+        rot=(math.radians(10.0), 0.0, 0.0),
+        scale=(1.10, 1.04, 0.92),
+        mat=mat_cloak,
+        parent=parent,
+    )
+    # Soft cowl fold resting behind neck
+    _create_uv_sphere(
+        "SquirrelCloakHoodFold",
+        (0.068, 0.044, 0.034),
+        loc=(0.0, 0.046, 0.098),
+        rot=(math.radians(-20.0), 0.0, 0.0),
+        segments=8,
+        ring_count=5,
+        mat=mat_cloak,
+        parent=parent,
+    )
+    # Draped cape wings curving cleanly around left and right shoulders
+    for side_tag, sx in (("L", -1.0), ("R", 1.0)):
+        cape_pts = [
+            (Vector((sx * 0.032, -0.020, 0.088)), 0.024, 0.011),
+            (Vector((sx * 0.068, 0.010, 0.048)), 0.034, 0.012),
+            (Vector((sx * 0.082, 0.026, -0.008)), 0.038, 0.012),
+            (Vector((sx * 0.084, 0.038, -0.066)), 0.036, 0.011),
+        ]
+        _create_tube_along_points(
+            f"SquirrelCloakWing_{side_tag}",
+            cape_pts,
+            ring_segs=6,
+            mat=mat_cloak,
+            parent=parent,
+        )
+    # Small brass clasp pin at throat
+    _create_uv_sphere(
+        "SquirrelCloakClasp",
+        (0.012, 0.010, 0.011),
+        loc=(0.0, -0.066, 0.084),
+        segments=6,
+        ring_count=4,
+        mat=mat_brass,
+        parent=parent,
+    )
+
+
+def _create_ranger_bow(
+    paw_pos: Vector,
+    mat_wood: bpy.types.Material,
+    mat_grip: bpy.types.Material,
+    mat_string: bpy.types.Material,
+    parent: bpy.types.Object,
+) -> None:
+    """Create the curved wooden longbow held forward by the Squirrel Archer (matches portrait!)."""
+    bow_rot = Euler((math.radians(8.0), math.radians(-10.0), math.radians(10.0)), "XYZ")
+    bow_mat = bow_rot.to_matrix()
+
+    def _bp(x: float, y: float, z: float) -> Vector:
+        return paw_pos + (bow_mat @ Vector((x, y, z)))
+
+    stave_local = [
+        (Vector((0.0, 0.046, -0.155)), 0.0065, 0.0055),
+        (Vector((0.0, 0.050, -0.112)), 0.0090, 0.0072),
+        (Vector((0.0, 0.022, -0.056)), 0.0118, 0.0088),
+        (Vector((0.0, 0.000, 0.000)), 0.0135, 0.0102),
+        (Vector((0.0, 0.022, 0.056)), 0.0118, 0.0088),
+        (Vector((0.0, 0.050, 0.112)), 0.0090, 0.0072),
+        (Vector((0.0, 0.046, 0.155)), 0.0065, 0.0055),
+    ]
+    _create_tube_along_points(
+        "SquirrelBowStave",
+        [(_bp(p.x, p.y, p.z), rx, ry) for p, rx, ry in stave_local],
+        ring_segs=6,
+        mat=mat_wood,
+        parent=parent,
+    )
+    grip = create_cyl(
+        "SquirrelBowGrip",
+        r1=0.015,
+        r2=0.015,
+        depth=0.052,
+        verts=6,
+        loc=_bp(0.0, 0.0, 0.0),
+        rot=tuple(bow_rot),
+        mat=mat_grip,
+    )
+    _parent_mesh(grip, parent)
+    p_bot = _bp(0.0, 0.046, -0.150)
+    p_top = _bp(0.0, 0.046, 0.150)
+    _create_tube_along_points(
+        "SquirrelBowString",
+        [(p_bot, 0.0024, 0.0024), (p_top, 0.0024, 0.0024)],
+        ring_segs=4,
+        mat=mat_string,
+        parent=parent,
+    )
+
+
+def _create_acorn_arrow(
+    paw_pos: Vector,
+    mat_shaft: bpy.types.Material,
+    mat_nut: bpy.types.Material,
+    mat_cap: bpy.types.Material,
+    mat_fletch: bpy.types.Material,
+    parent: bpy.types.Object,
+) -> None:
+    """Create the golden acorn-tipped arrow drawn horizontally across the bow (matches portrait!)."""
+    origin = paw_pos + Vector((-0.026, -0.018, 0.032))
+    fwd = Vector((-0.34, -0.92, 0.14)).normalized()
+    quat = fwd.to_track_quat("Z", "Y")
+    rot_e = quat.to_euler()
+
+    shaft = create_cyl(
+        "SquirrelArrowShaft",
+        r1=0.0045,
+        r2=0.0045,
+        depth=0.22,
+        verts=5,
+        loc=origin + fwd * 0.054,
+        rot=rot_e,
+        mat=mat_shaft,
+    )
+    _parent_mesh(shaft, parent)
+
+    # Golden acorn arrowhead
+    tip_pos = origin + fwd * 0.170
+    _create_uv_sphere(
+        "SquirrelArrowAcornNut",
+        (0.016, 0.016, 0.022),
+        loc=tip_pos + fwd * 0.006,
+        rot=rot_e,
+        segments=7,
+        ring_count=5,
+        mat=mat_nut,
+        parent=parent,
+    )
+    _create_uv_sphere(
+        "SquirrelArrowAcornCap",
+        (0.019, 0.019, 0.011),
+        loc=tip_pos - fwd * 0.008,
+        rot=rot_e,
+        segments=7,
+        ring_count=4,
+        mat=mat_cap,
+        parent=parent,
+    )
+    # Feather fletching at nock
+    fletch = _create_bevel_box(
+        "SquirrelArrowFletch",
+        (0.003, 0.020, 0.036),
+        loc=origin - fwd * 0.044,
+        rot=rot_e,
+        mat=mat_fletch,
+        parent=parent,
+        bevel=0.001,
+    )
+    del fletch
+
+
 def _build_squirrel(variant: int = 0) -> tuple[bpy.types.Object, dict[str, bpy.types.Object]]:
     mat_russet = get_mat("FurRusset")
     mat_light = get_mat("FurLight")
@@ -564,9 +723,7 @@ def _build_squirrel(variant: int = 0) -> tuple[bpy.types.Object, dict[str, bpy.t
     mat_thatch = get_mat("ThatchC")
     mat_brass = get_mat("Brass")
     mat_recess = get_mat("RecessDark")
-    # Variant 0: classic ScarfRust accents; Variant 1: warmer golden ThatchC neckerchief accent
-    mat_strap = get_mat("ScarfRust")
-    mat_scarf = get_mat("ThatchC" if variant == 1 else "ScarfRust")
+    mat_cloak = get_mat("ThatchC" if variant == 1 else "CloakForest")
 
     # ── Rig hierarchy (exact ANIM_* rigid node names & pivots) ──
     anim_root = _create_empty("ANIM_squirrel_root", (0.0, 0.0, 0.0), display_size=0.07)
@@ -592,19 +749,8 @@ def _build_squirrel(variant: int = 0) -> tuple[bpy.types.Object, dict[str, bpy.t
         parent=anim_body,
     )
 
-    # Ranger scarf collar at neck
-    _create_torus(
-        "SquirrelScarfCollar",
-        major_radius=0.054,
-        minor_radius=0.015,
-        major_seg=10,
-        minor_seg=5,
-        loc=(0.0, -0.006, 0.088),
-        rot=(math.radians(8.0), 0.0, 0.0),
-        scale=(1.04, 0.96, 0.80),
-        mat=mat_scarf,
-        parent=anim_body,
-    )
+    # Forest-green draped hooded ranger cloak (NO salmon scarf — matches portrait!)
+    _create_ranger_cloak(mat_cloak=mat_cloak, mat_brass=mat_brass, parent=anim_body)
 
     # Crossbody leather strap (from left shoulder to right hip pouch)
     _create_torus(
@@ -765,13 +911,7 @@ def _build_squirrel(variant: int = 0) -> tuple[bpy.types.Object, dict[str, bpy.t
         parent=anim_head,
     )
 
-    # Cute tilted acorn-cap ranger beret!
-    _create_acorn_beret(
-        mat_cap=mat_oak,
-        mat_rim=mat_oak_light,
-        mat_stem=mat_oak,
-        parent=anim_head,
-    )
+    # Sleek bare tufted ears — NO acorn beret hat (matches public/art/keepers/squirrel.jpg!)
 
     # ── BIG FLUFFY S-CURVED TAIL (ANIM_tail) ──
     _create_fluffy_tail(
@@ -780,19 +920,19 @@ def _build_squirrel(variant: int = 0) -> tuple[bpy.types.Object, dict[str, bpy.t
         parent=anim_tail,
     )
 
-    # ── LEFT ARM + GOLDEN ACORN (ANIM_arm_L) ──
+    # ── LEFT ARM + CURVED WOODEN LONGBOW (ANIM_arm_L — matches portrait & Archer role!) ──
     arm_l = create_cyl(
         "SquirrelArm_L",
         r1=0.021,
         r2=0.017,
-        depth=0.076,
+        depth=0.082,
         verts=8,
-        loc=(-0.012, -0.022, -0.016),
-        rot=(math.radians(52.0), math.radians(-16.0), math.radians(12.0)),
+        loc=(-0.012, -0.028, -0.012),
+        rot=(math.radians(60.0), math.radians(-14.0), math.radians(10.0)),
         mat=mat_russet,
     )
     _parent_mesh(arm_l, anim_arm_l)
-    paw_l_loc = Vector((-0.022, -0.050, -0.036))
+    paw_l_loc = Vector((-0.022, -0.062, -0.026))
     _create_uv_sphere(
         "SquirrelPaw_L",
         (0.020, 0.020, 0.018),
@@ -802,15 +942,15 @@ def _build_squirrel(variant: int = 0) -> tuple[bpy.types.Object, dict[str, bpy.t
         mat=mat_light,
         parent=anim_arm_l,
     )
-    _create_acorn(
-        loc=paw_l_loc + Vector((-0.008, -0.016, 0.018)),
-        rot=(math.radians(18.0), math.radians(-14.0), math.radians(12.0)),
-        mat_nut=mat_thatch,
-        mat_cap=mat_oak,
+    _create_ranger_bow(
+        paw_pos=paw_l_loc + Vector((-0.004, -0.012, 0.004)),
+        mat_wood=mat_oak_light,
+        mat_grip=mat_oak,
+        mat_string=mat_light,
         parent=anim_arm_l,
     )
 
-    # ── RIGHT ARM + CARVED FORKED SLINGSHOT (ANIM_arm_R) ──
+    # ── RIGHT ARM + GOLDEN ACORN-TIPPED ARROW (ANIM_arm_R) ──
     arm_r = create_cyl(
         "SquirrelArm_R",
         r1=0.021,
@@ -822,7 +962,7 @@ def _build_squirrel(variant: int = 0) -> tuple[bpy.types.Object, dict[str, bpy.t
         mat=mat_russet,
     )
     _parent_mesh(arm_r, anim_arm_r)
-    paw_r_loc = Vector((0.022, -0.054, -0.030))
+    paw_r_loc = Vector((0.016, -0.056, -0.024))
     _create_uv_sphere(
         "SquirrelPaw_R",
         (0.020, 0.020, 0.018),
@@ -832,11 +972,12 @@ def _build_squirrel(variant: int = 0) -> tuple[bpy.types.Object, dict[str, bpy.t
         mat=mat_light,
         parent=anim_arm_r,
     )
-    _create_slingshot(
-        paw_loc=paw_r_loc,
-        mat_wood=mat_oak_light,
-        mat_strap=mat_strap,
-        mat_pouch=mat_oak,
+    _create_acorn_arrow(
+        paw_pos=paw_r_loc + Vector((-0.006, -0.006, 0.002)),
+        mat_shaft=mat_oak_light,
+        mat_nut=mat_thatch,
+        mat_cap=mat_oak,
+        mat_fletch=mat_light,
         parent=anim_arm_r,
     )
 
@@ -1206,6 +1347,7 @@ def main() -> None:
 
     bpy.context.scene.frame_set(1)
     bpy.context.view_layer.update()
+    ruffle_organic_meshes(bpy.context.scene)
 
     export_asset(
         asset_id=ASSET_ID,

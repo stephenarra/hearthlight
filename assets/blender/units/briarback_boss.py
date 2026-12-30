@@ -34,6 +34,7 @@ from _lib import (
     link_obj,
     render_asset_preview,
     reset_scene,
+    ruffle_organic_meshes,
     smooth_shade,
 )
 
@@ -452,15 +453,15 @@ def _create_stag_skull_and_antlers(
         smooth=True,
     )
 
-    # Glowing amber forehead spirit rune diamond between the antlers
+    # Muted crimson forehead spirit rune diamond between the antlers (matches enemies.jpg!)
     _create_diamond_gem(
         "StagForeheadRune",
-        width=0.012,
+        width=0.015,
         depth=0.009,
-        height=0.022,
-        loc=(0.0, -0.038, 0.070),
+        height=0.026,
+        loc=(0.0, -0.039, 0.070),
         rot=(math.radians(32.0), 0.0, 0.0),
-        mat=mat_amber,
+        mat=get_mat("BriarMarkRed"),
         parent=anim_head,
     )
 
@@ -617,17 +618,19 @@ def _create_stag_skull_and_antlers(
             smooth=True,
         )
 
-        # Briar vine spiraling around the lower antler beam
+        # Green thorny briar vine spiraling clearly up the pale antler beam (matches enemies.jpg!)
         vine_pts = [
-            (Vector((sx * 0.048, 0.008, 0.092)), 0.0065, 0.0065),
-            (Vector((sx * 0.072, 0.046, 0.132)), 0.0060, 0.0060),
-            (Vector((sx * 0.118, 0.036, 0.184)), 0.0055, 0.0055),
-            (Vector((sx * 0.146, 0.070, 0.228)), 0.0048, 0.0048),
+            (Vector((sx * 0.042, 0.004, 0.088)), 0.0110, 0.0110),
+            (Vector((sx * 0.084, 0.048, 0.136)), 0.0100, 0.0100),
+            (Vector((sx * 0.114, 0.028, 0.190)), 0.0095, 0.0095),
+            (Vector((sx * 0.158, 0.078, 0.244)), 0.0085, 0.0085),
+            (Vector((sx * 0.172, 0.042, 0.308)), 0.0078, 0.0078),
+            (Vector((sx * 0.214, 0.070, 0.358)), 0.0068, 0.0068),
         ]
         _create_tube_along_points(
             f"StagAntlerBriar_{side_tag}",
             vine_pts,
-            ring_segs=4,
+            ring_segs=5,
             mat=mat_briar,
             parent=anim_head,
             smooth=False,
@@ -635,11 +638,11 @@ def _create_stag_skull_and_antlers(
 
 
 def _build_briarback_boss(variant: int = 0) -> tuple[bpy.types.Object, dict[str, bpy.types.Object]]:
-    mat_charcoal = get_mat("EnemyCharcoal")
-    mat_briar = get_mat("EnemyBriar")
-    mat_violet = get_mat("EnemyViolet")
+    mat_charcoal = get_mat("BriarFur")
+    mat_briar = get_mat("BriarVine")
+    mat_violet = get_mat("BriarVine")
     mat_bone = get_mat("EnemyBone")
-    mat_amber = get_mat("EnemyEyeAmber")
+    mat_amber = get_mat("EnemyEyeRed")
     del variant
 
     # ── Exact required rig hierarchy ──
@@ -659,15 +662,15 @@ def _build_briarback_boss(variant: int = 0) -> tuple[bpy.types.Object, dict[str,
     # ── BODY (ANIM_body) ──
     _create_stag_torso(mat_charcoal, anim_body)
 
-    # Glowing amber spirit rune diamond embedded prominently on the sternum chest
+    # Carved pale bone diamond embedded on the sternum chest (keeps forehead sigil as the sole crimson mark)
     _create_diamond_gem(
         "StagChestRune",
-        width=0.028,
-        depth=0.016,
-        height=0.048,
+        width=0.026,
+        depth=0.015,
+        height=0.044,
         loc=(0.0, -0.188, 0.032),
         rot=(math.radians(16.0), 0.0, 0.0),
-        mat=mat_amber,
+        mat=mat_bone,
         parent=anim_body,
     )
 
@@ -1160,6 +1163,7 @@ def main() -> None:
 
     bpy.context.scene.frame_set(1)
     bpy.context.view_layer.update()
+    ruffle_organic_meshes(bpy.context.scene)
     _print_bounds(root)
 
     export_asset(

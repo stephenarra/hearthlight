@@ -12,9 +12,11 @@ export interface PathheadArchOptions {
 }
 
 /**
- * Storybook timber pathhead gate marking where enemies enter the clearing.
- * - Active: open archway with a glowing signal lantern and warning pennant.
- * - Dormant: barred/closed archway with an unlit lantern until its opening day.
+ * Dark briar-and-iron enemy gate marking where foes enter the clearing.
+ * Styled to match the smoky charcoal enemies rather than cozy village timber:
+ * dark, jagged, and void of color except for a single accent on active gates.
+ * - Active: open spiked gable gate with one tattered accent banner & ember bead.
+ * - Dormant: barred, void-of-color iron-and-charcoal barricade until its opening day.
  */
 export function buildPathheadArch(
   shared: PainterlyUniforms,
@@ -24,18 +26,38 @@ export function buildPathheadArch(
   const group = new THREE.Group();
   group.name = active ? 'pathhead_arch_active' : isLateDormant ? 'pathhead_arch_dormant_late' : 'pathhead_arch_dormant';
 
+  // Neutral dark charcoal / weathered ash / forged iron palette (all routed through isEnemy wash).
+  // Soften toward surrounding unlit sketch tones outside light so unlit arches stay lower contrast.
+  const unlitEnemySoftness = active ? 0.52 : 0.62;
   const woodMat = createPainterlyMaterial(shared, {
-    color: active ? 0x6b472d : isLateDormant ? 0x625f58 : 0x76685d,
-    unlitTint: active ? 0xa38b74 : isLateDormant ? 0xa2a09a : 0xb5aa9e,
-    roughness: 0.9,
-    inkBias: active ? 0.11 : isLateDormant ? 0.11 : 0.07,
+    color: active ? '#232022' : isLateDormant ? '#1C1D20' : '#292626',
+    isEnemy: true,
+    unlitEnemySoftness,
+    roughness: 0.94,
+    inkBias: 0.14,
   });
-  const stoneMat = createPainterlyMaterial(shared, {
-    color: 0x878177,
-    unlitTint: 0xbcb4a8,
+  const ironMat = createPainterlyMaterial(shared, {
+    color: '#18171A',
+    isEnemy: true,
+    unlitEnemySoftness,
+    roughness: 0.68,
+    inkBias: 0.16,
+  });
+  const barMat = createPainterlyMaterial(shared, {
+    color: isLateDormant ? '#343439' : '#3C3938',
+    isEnemy: true,
+    unlitEnemySoftness,
     roughness: 0.92,
-    inkBias: 0.07,
+    inkBias: 0.12,
   });
+  const boneSealMat = createPainterlyMaterial(shared, {
+    color: isLateDormant ? '#605E5C' : '#757069',
+    isEnemy: true,
+    unlitEnemySoftness,
+    roughness: 0.88,
+    inkBias: 0.10,
+  });
+  const outlineColor = '#3B332E';
 
   const add = (
     geo: THREE.BufferGeometry,
@@ -43,7 +65,7 @@ export function buildPathheadArch(
     x: number,
     y: number,
     z: number,
-    outline = active ? 0.011 : 0.0085,
+    outline = active ? 0.010 : 0.0085,
     shadow = true,
   ) => {
     const mesh = new THREE.Mesh(geo, mat);
@@ -51,95 +73,117 @@ export function buildPathheadArch(
     mesh.castShadow = shadow;
     mesh.receiveShadow = shadow;
     mesh.raycast = () => {};
-    if (outline > 0) addInkOutline(mesh, outline);
+    if (outline > 0) addInkOutline(mesh, outline, outlineColor);
     group.add(mesh);
     return mesh;
   };
 
-  // Slightly bowed timber posts anchored straight into the painted dirt (no stone footing blocks).
-  for (const side of [-1, 1]) {
+  // Asymmetric crooked dark stakes with sharpened iron-tipped finials.
+  const posts: Array<{ side: -1 | 1; h: number; lean: number }> = [
+    { side: -1, h: 0.90, lean: -0.07 },
+    { side: 1, h: 0.84, lean: 0.05 },
+  ];
+  for (const { side, h, lean } of posts) {
     const post = add(
-      new THREE.CylinderGeometry(0.044, 0.058, 0.78, 7),
+      new THREE.CylinderGeometry(0.032, 0.064, h, 6),
       woodMat,
-      side * 0.35,
-      0.36,
+      side * 0.36,
+      h * 0.5 - 0.04,
       0,
-      active ? 0.011 : 0.0085,
     );
-    post.rotation.z = side * 0.06;
+    post.rotation.z = lean;
 
-    // Small diagonal corner brace tying each post into the arch.
-    const brace = add(
-      new THREE.BoxGeometry(0.16, 0.042, 0.044),
-      woodMat,
-      side * 0.27,
-      0.69,
+    // Sharpened dark stake tip jutting above the gable shoulder.
+    const tip = add(
+      new THREE.ConeGeometry(0.038, 0.17, 5),
+      ironMat,
+      side * 0.36 - Math.sin(lean) * (h * 0.5 + 0.06),
+      h - 0.01,
       0,
-      active ? 0.009 : 0.0075,
+      0.010,
     );
-    brace.rotation.z = side * -0.78;
+    tip.rotation.z = lean;
+
+    // Forged iron strap band gripping the lower post.
+    const band = add(
+      new THREE.CylinderGeometry(0.052, 0.056, 0.055, 6),
+      ironMat,
+      side * 0.36 + Math.sin(lean) * 0.12,
+      0.28,
+      0,
+      0.008,
+      false,
+    );
+    band.rotation.z = lean;
   }
 
-  // Curved arched timber lintel spanning overhead.
-  add(new THREE.TorusGeometry(0.35, 0.048, 6, 16, Math.PI), woodMat, 0, 0.62, 0, active ? 0.012 : 0.009);
+  // Jagged peaked gable crossbeams (sharp enemy silhouette instead of a rounded village arch).
+  const leftBeam = add(new THREE.BoxGeometry(0.54, 0.062, 0.068), woodMat, -0.19, 0.84, 0, 0.012);
+  leftBeam.rotation.z = 0.44;
+  const rightBeam = add(new THREE.BoxGeometry(0.54, 0.062, 0.068), woodMat, 0.19, 0.83, 0, 0.012);
+  rightBeam.rotation.z = -0.46;
 
-  // Small cap beam seated across the crown for a crisp storybook silhouette from above.
-  const crown = add(new THREE.BoxGeometry(0.34, 0.065, 0.12), woodMat, 0, 0.99, 0, active ? 0.010 : 0.008);
-  crown.rotation.z = 0.02;
+  // Iron outer thorns/spikes crowning the gable ridge.
+  for (const sp of [
+    { x: -0.22, y: 0.94, rotZ: 0.34, h: 0.16 },
+    { x: 0.0, y: 1.04, rotZ: -0.04, h: 0.24 },
+    { x: 0.22, y: 0.93, rotZ: -0.36, h: 0.15 },
+  ]) {
+    const spike = add(new THREE.ConeGeometry(0.028, sp.h, 4), ironMat, sp.x, sp.y, 0, 0.009);
+    spike.rotation.z = sp.rotZ;
+  }
 
-  // Hanging lantern suspended from the right post.
-  const hook = add(new THREE.BoxGeometry(0.13, 0.022, 0.022), woodMat, 0.26, 0.64, 0, 0.006, false);
-  hook.rotation.z = 0.05;
-  const bulbMat = active
-    ? createPainterlyMaterial(shared, {
-        color: '#FFD796',
-        emissive: accentHex,
-        emissiveStrength: 0.92,
-        alwaysLit: true,
-        roughness: 0.25,
-      })
-    : createPainterlyMaterial(shared, {
-        color: isLateDormant ? 0x4f565d : 0x5c534c,
-        unlitTint: isLateDormant ? 0x82898f : 0x8d857d,
-        roughness: 0.85,
-        inkBias: isLateDormant ? 0.14 : 0.12,
-      });
-  add(new THREE.CylinderGeometry(0.036, 0.030, 0.075, 6), bulbMat, 0.21, 0.56, 0, isLateDormant ? 0.012 : 0.010, false);
+  // Iron diamond plate binding the gable apex.
+  const apexPlate = add(new THREE.BoxGeometry(0.11, 0.11, 0.09), ironMat, 0, 0.91, 0, 0.009);
+  apexPlate.rotation.z = Math.PI * 0.25;
+
+  // Hanging dark iron chain & unlit charm (void of color on both active and dormant gates).
+  add(new THREE.CylinderGeometry(0.009, 0.009, 0.20, 4), ironMat, 0.22, 0.71, 0, 0.004, false);
+  add(new THREE.OctahedronGeometry(0.036, 0), ironMat, 0.22, 0.58, 0, 0.009, false);
 
   if (active) {
-    // Open entry: cloth warning pennant fluttering slightly on the left post.
-    const clothMat = createPainterlyMaterial(shared, {
-      color: accentHex,
-      unlitTint: `#${new THREE.Color(accentHex).lerp(new THREE.Color('#D8CFC2'), 0.35).getHexString()}`,
-      roughness: 0.82,
-      inkBias: 0.12,
+    // One restrained, darkened accent (muted into charcoal so it reads as a hint of route color).
+    const accentCol = new THREE.Color(accentHex);
+    const hsl = { h: 0, s: 0, l: 0 };
+    accentCol.getHSL(hsl);
+    accentCol.setHSL(hsl.h, hsl.s * 0.48, Math.min(hsl.l, 0.24));
+    const accentMat = createPainterlyMaterial(shared, {
+      color: `#${accentCol.getHexString()}`,
+      isEnemy: true,
+      unlitEnemySoftness,
+      roughness: 0.9,
+      inkBias: 0.10,
     });
-    clothMat.side = THREE.DoubleSide;
+    accentMat.side = THREE.DoubleSide;
+
+    // Small ragged swallowtail pennant hanging from the left gable beam.
     const pennant = new THREE.Shape();
     pennant.moveTo(0, 0);
-    pennant.lineTo(0.24, -0.02);
-    pennant.lineTo(0.18, -0.09);
-    pennant.lineTo(0.24, -0.16);
-    pennant.lineTo(0, -0.14);
+    pennant.lineTo(0.20, -0.03);
+    pennant.lineTo(0.13, -0.11);
+    pennant.lineTo(0.19, -0.20);
+    pennant.lineTo(0.08, -0.17);
+    pennant.lineTo(0.02, -0.23);
     pennant.closePath();
-    const flag = add(new THREE.ShapeGeometry(pennant), clothMat, -0.34, 0.84, 0.055, 0.011, false);
-    flag.rotation.y = 0.22;
+    const flag = add(new THREE.ShapeGeometry(pennant), accentMat, -0.34, 0.78, 0.055, 0.011, false);
+    flag.rotation.y = 0.24;
+    flag.rotation.z = -0.06;
   } else {
-    // Dormant entry: crossed wooden bars closing the gap until its opening day.
-    const barMat = createPainterlyMaterial(shared, {
-      color: isLateDormant ? 0x67645e : 0x827164,
-      unlitTint: isLateDormant ? 0xa3a098 : 0xbab0a4,
-      roughness: 0.92,
-      inkBias: isLateDormant ? 0.11 : 0.07,
-    });
-    const b1 = add(new THREE.BoxGeometry(0.74, 0.055, 0.04), barMat, 0, 0.38, 0.024, isLateDormant ? 0.010 : 0.008);
-    b1.rotation.z = 0.38;
-    const b2 = add(new THREE.BoxGeometry(0.74, 0.055, 0.04), barMat, 0, 0.38, -0.024, isLateDormant ? 0.010 : 0.008);
-    b2.rotation.z = -0.38;
+    // Dormant entry: void-of-color spiked barricade closing the gap until its opening day.
+    const b1 = add(new THREE.BoxGeometry(0.76, 0.058, 0.044), barMat, 0, 0.40, 0.024, 0.011);
+    b1.rotation.z = 0.40;
+    const b2 = add(new THREE.BoxGeometry(0.76, 0.058, 0.044), barMat, 0, 0.40, -0.024, 0.011);
+    b2.rotation.z = -0.40;
     if (isLateDormant) {
-      // Extra slate-ochre cross brace for Day 7+ long-sealed gates.
-      add(new THREE.BoxGeometry(0.72, 0.042, 0.036), barMat, 0, 0.22, 0.0, 0.009);
+      // Extra low bar and iron spikes for Day 7+ long-sealed gates.
+      add(new THREE.BoxGeometry(0.74, 0.046, 0.04), barMat, 0, 0.21, 0, 0.010);
+      for (const sx of [-0.18, 0, 0.18]) {
+        add(new THREE.ConeGeometry(0.022, 0.10, 4), ironMat, sx, 0.27, 0, 0.007, false);
+      }
     }
+    // Pale ash-bone binding clasp at the X intersection (neutral, no hue) so the barred gate reads clearly.
+    const clasp = add(new THREE.OctahedronGeometry(0.072, 0), boneSealMat, 0, 0.40, 0.025, 0.010, false);
+    clasp.scale.set(1, 1, 0.65);
   }
 
   return group;

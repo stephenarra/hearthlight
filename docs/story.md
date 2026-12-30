@@ -25,7 +25,7 @@ Regular raiders are mischievous woodland pests thriving in the dimness; the **bo
 
 ### Regular Raiders
 - **Weasel Runners** — Twitchy night-scouts darting down paths to scatter embers and smother the Fire.
-- **Stoat Raiders** — Clever thieves who hate being caught in light; they hunt Lanterns to push the color back.
+- **Raccoon Raiders** — Clever thieves who hate being caught in light; they hunt Lanterns to push the color back.
 - **Crow Flyers** — Bold scavengers swooping over walls to strip Berry Patches of winter stores.
 
 ### Boss Arcs
@@ -36,7 +36,7 @@ Regular raiders are mischievous woodland pests thriving in the dimness; the **bo
   - *Crow Matriarch* gathers the valley’s flocks into one hungry wave.
   - *Gale Warden* sweeps across the canopy to blow the Fire out from above.
 - **Siege Arc — The Overgrowth**
-  - *Twin Stoats* split your watch across the dark.
+  - *Twin Raccoons* split your watch across the dark.
   - *Rootbound Brute* marches slowly down the road, ancient bark reclaiming the clearing.
 
 ## Landmarks & Light Loops

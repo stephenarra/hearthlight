@@ -20,6 +20,7 @@ import {
   RUN_SHIFT_FIRE_RATE_BONUS,
   RUN_THORN_GARDEN_DAMAGE,
   RUN_THORN_GARDEN_YIELD_PENALTY,
+  formatDamageBreakdown,
   getCardBerryCost,
   getExtraPlayCost,
   rollBossArc,
@@ -726,5 +727,62 @@ describe('Roguelite redesign: opening rules, hand, dual-use cards & early drafts
         }
       }
     }
+  });
+
+  it('tracks non-overkill damage by source per night and formats rule buckets', () => {
+    const sim = new Sim(9003, 'badger');
+    sim.pickRunRule('last_light');
+    const e = makeDummyEnemy('dm1', 'weasel', { x: sim.firePos.x, y: sim.firePos.y }, 10);
+    sim.enemies = [e];
+    (sim as any).damageEnemy(e, 25, 'rule');
+    expect(e.hp).toBe(-15);
+
+    const e2 = makeDummyEnemy('dm2', 'weasel', { x: sim.firePos.x, y: sim.firePos.y }, 100);
+    sim.enemies = [e2];
+    (sim as any).damageEnemy(e2, 40, 'towers');
+    (sim as any).damageEnemy(e2, 20, 'hives');
+    (sim as any).damageEnemy(e2, 15, 'tactics');
+
+    // Split blast: Badger + Last Light attribute separately and clamp overkill to remaining hp.
+    const pos = { x: sim.firePos.x + 1, y: sim.firePos.y };
+    const tile = sim.grid[pos.y][pos.x];
+    tile.tileId = 'lantern';
+    tile.isPutOut = false;
+    tile.hp = 10;
+    const e3 = makeDummyEnemy('dm3', 'weasel', pos, RUN_LAST_LIGHT_BLAST_DAMAGE + 5);
+    sim.enemies = [e3];
+    (sim as any).putOutLanternAt(pos);
+
+    sim.enemies = [];
+    (sim as any).pendingSpawns = [];
+    (sim as any).resolveDawn();
+    const bySource = sim.dawnReport?.damageBySource;
+    expect(bySource?.rule).toBe(10 + RUN_LAST_LIGHT_BLAST_DAMAGE);
+    expect(bySource?.towers).toBe(40);
+    expect(bySource?.hives).toBe(20);
+    expect(bySource?.tactics).toBe(15);
+    expect(bySource?.other).toBe(5);
+
+    expect(formatDamageBreakdown(bySource, 'last_light', 3)).toEqual([
+      { label: 'Last Light', amount: 10 + RUN_LAST_LIGHT_BLAST_DAMAGE },
+      { label: 'Towers', amount: 60 },
+      { label: 'Tactics', amount: 15 },
+    ]);
+    expect(formatDamageBreakdown({ towers: 80, hives: 30, tactics: 50 }, 'crossfire', 3)).toEqual([
+      { label: 'Crossfire', amount: 80 },
+      { label: 'Tactics', amount: 50 },
+      { label: 'Beehives', amount: 30 },
+    ]);
+    expect(formatDamageBreakdown({ towers: 40, hives: 90, tactics: 50 }, 'great_swarm', 3)).toEqual([
+      { label: 'Great Swarm', amount: 90 },
+      { label: 'Tactics', amount: 50 },
+      { label: 'Towers', amount: 40 },
+    ]);
+
+    // Per-night reset clears the tally when the next night starts.
+    if (sim.draftChoices.length > 0) sim.skipDraft();
+    expect(sim.continueFromDawn()).toBe(true);
+    expect(sim.ringBell()).toBe(true);
+    expect((sim as any).damageBySourceTonight).toEqual({});
   });
 });

@@ -9,6 +9,7 @@ from .geometry import (
     create_rounded_box,
     link_obj,
     reset_scene,
+    ruffle_organic_meshes,
     smooth_shade,
 )
 from .export import blender_to_three, export_asset
@@ -28,5 +29,6 @@ __all__ = [
     "load_palette",
     "render_asset_preview",
     "reset_scene",
+    "ruffle_organic_meshes",
     "smooth_shade",
 ]
