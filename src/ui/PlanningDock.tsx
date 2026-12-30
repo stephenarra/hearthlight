@@ -131,6 +131,20 @@ export function PlanningDock(props: GameHudProps) {
           </div>
         )}
 
+        {saved && (
+          <div className="hud-upcoming-strip hud-saved-strip" aria-label="Saved tile">
+            <span className="hud-next-label">Saved</span>
+            <div className="hud-upcoming-list">
+              <button className="ui-tile-card hud-next-peek" disabled={manipulating} onClick={onPocket}
+                aria-label={(card ? 'Swap with ' : 'Play ') + saved.name + ' · ' + saved.shortDesc}
+                {...explain(pocket + ' (P)')}>
+                <CardPicture card={saved} size={58} />
+                <span className="hud-next-name">{saved.name}</span>
+              </button>
+            </div>
+          </div>
+        )}
+
         {!!s.upcomingCards.length && (
           <div className="hud-upcoming-strip" aria-label="Upcoming tiles">
             <span className="hud-next-label">Next in hand</span>
@@ -150,9 +164,9 @@ export function PlanningDock(props: GameHudProps) {
         <div className="hud-dock-actions parchment-panel">
           <div className="hud-action-stack">
             <div className="hud-action-subrow">
-              <button className="storybook-btn hud-btn-pocket" disabled={manipulating || (!saved && (!card || s.berries < s.pocketCost))}
+              <button className={'storybook-btn hud-btn-pocket' + (saved ? ' has-card' : '')} disabled={manipulating || (!saved && (!card || s.berries < s.pocketCost))}
                 onClick={onPocket} {...explain(pocket + ' (P)')}>
-                {saved ? <><CardPicture card={saved} size={27} />{card ? 'Swap' : 'Play saved'}</> : <>Save <Cost amount={s.pocketCost} /></>}
+                {saved ? (card ? 'Swap' : 'Play saved') : <>Save <Cost amount={s.pocketCost} /></>}
               </button>
               <button className="storybook-btn hud-btn-skip" disabled={manipulating || !card || (!free && (!s.canTrade || s.berries < s.skipCost))}
                 onClick={free ? onSkip : onTrade} {...explain(trade + (free ? ' (S)' : ' (T)'))}>
