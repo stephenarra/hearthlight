@@ -40,7 +40,7 @@
     "tris": 2846,
     "variant": 0
   },
-  "bee_hive": {
+  "beehive": {
     "animNodes": [],
     "bounds": {
       "max": [
@@ -61,7 +61,7 @@
     },
     "class": "prop",
     "drawCalls": 12,
-    "file": "bee_hive.glb",
+    "file": "beehive.glb",
     "sizeKb": 52.4,
     "sockets": {
       "hive_top": [
@@ -73,7 +73,7 @@
     "tris": 1956,
     "variant": 0
   },
-  "bell_shrine": {
+  "sunken_bell": {
     "animNodes": [
       "ANIM_bell"
     ],
@@ -96,7 +96,7 @@
     },
     "class": "landmark",
     "drawCalls": 15,
-    "file": "bell_shrine.glb",
+    "file": "sunken_bell.glb",
     "sizeKb": 90.8,
     "sockets": {
       "bell_pivot": [
@@ -471,7 +471,7 @@
     "tris": 2368,
     "variant": 0
   },
-  "hearth": {
+  "fire": {
     "animNodes": [
       "ANIM_flame"
     ],
@@ -494,7 +494,7 @@
     },
     "class": "landmark",
     "drawCalls": 23,
-    "file": "hearth.glb",
+    "file": "fire.glb",
     "sizeKb": 131.8,
     "sockets": {
       "halo_fire": [
@@ -551,7 +551,7 @@
     "tris": 4940,
     "variant": 0
   },
-  "lantern_post": {
+  "lantern": {
     "animNodes": [
       "ANIM_lantern"
     ],
@@ -574,7 +574,7 @@
     },
     "class": "prop",
     "drawCalls": 12,
-    "file": "lantern_post.glb",
+    "file": "lantern.glb",
     "sizeKb": 38.3,
     "sockets": {
       "halo_lamp": [
@@ -645,7 +645,7 @@
     "tris": 2705,
     "variant": 1
   },
-  "old_apiary": {
+  "old_bee_house": {
     "animNodes": [],
     "bounds": {
       "max": [
@@ -666,7 +666,7 @@
     },
     "class": "landmark",
     "drawCalls": 17,
-    "file": "old_apiary.glb",
+    "file": "old_bee_house.glb",
     "sizeKb": 192.0,
     "sockets": {
       "halo_apiary": [
@@ -765,7 +765,7 @@
     "tris": 2724,
     "variant": 0
   },
-  "squirrel_belfry": {
+  "acorn_tower": {
     "animNodes": [
       "ANIM_bell"
     ],
@@ -788,7 +788,7 @@
     },
     "class": "prop",
     "drawCalls": 21,
-    "file": "squirrel_belfry.glb",
+    "file": "acorn_tower.glb",
     "sizeKb": 119.6,
     "sockets": {
       "bell_pivot": [
@@ -1155,7 +1155,7 @@
     "tris": 2644,
     "variant": 2
   },
-  "watermill": {
+  "old_watermill": {
     "animNodes": [
       "ANIM_wheel"
     ],
@@ -1178,7 +1178,7 @@
     },
     "class": "landmark",
     "drawCalls": 25,
-    "file": "watermill.glb",
+    "file": "old_watermill.glb",
     "sizeKb": 172.0,
     "sockets": {
       "halo_door": [
@@ -1246,7 +1246,7 @@
     "tris": 1972,
     "variant": 0
   },
-  "wild_blackberry_thicket": {
+  "blackberry_bush": {
     "animNodes": [
       "ANIM_canopy"
     ],
@@ -1269,7 +1269,7 @@
     },
     "class": "landmark",
     "drawCalls": 13,
-    "file": "wild_blackberry_thicket.glb",
+    "file": "blackberry_bush.glb",
     "sizeKb": 113.0,
     "sockets": {
       "halo_thicket": [

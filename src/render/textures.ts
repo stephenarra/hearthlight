@@ -4,7 +4,7 @@ import * as THREE from 'three';
  * Color-space contract:
  * All procedural CanvasTextures in this module are tagged with `THREE.NoColorSpace`
  * so the raw sRGB byte values painted on each canvas are sampled directly inside
- * `hearthlightShader.ts` (which operates in perceptual sRGB space and writes
+ * `painterlyShader.ts` (which operates in perceptual sRGB space and writes
  * `gl_FragColor` straight out without double-gamma or ACESFilmic washout).
  *
  * This guarantees exact palette hex hits (#F3ECE0, #26263D, #FFB85C, #34241B).
@@ -74,7 +74,7 @@ function makeFallbackRoughnessTexture(val = 0.78): THREE.DataTexture {
 
 /**
  * Derive matched seamless tangent-space Normal Map (Sobel filter) & Roughness Map
- * directly from any procedural albedo CanvasTexture so every material in Hearthlight
+ * directly from any procedural albedo CanvasTexture so every material in the diorama
  * has true micro-surface relief and physically accurate specular response.
  */
 function buildDerivedPbrMaps(
@@ -303,7 +303,7 @@ function finalizeTexture(
   wrapT: THREE.Wrapping = THREE.RepeatWrapping
 ): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(canvas);
-  // Keep raw sRGB bytes for hearthlightShader (avoids double-gamma).
+  // Keep raw sRGB bytes for painterlyShader (avoids double-gamma).
   tex.colorSpace = THREE.NoColorSpace;
   tex.wrapS = wrapS;
   tex.wrapT = wrapT;
@@ -1236,7 +1236,7 @@ export function getBerryLeafWashTexture(): THREE.Texture {
   });
 }
 
-/** Airy terracotta hearthstone/brick masonry aligned to #C78259 with cream-parchment mortar. */
+/** Airy terracotta firestone/brick masonry aligned to #C78259 with cream-parchment mortar. */
 export function getBrickTexture(): THREE.Texture {
   return getOrCreate('brick', '#C78259', () => {
     const size = 256;
@@ -1289,7 +1289,7 @@ export function getBrickTexture(): THREE.Texture {
         ctx.lineWidth = 1.35;
         ctx.stroke();
 
-        // Fine hearth speckle
+        // Fine fire speckle
         ctx.fillStyle = '#6B4836';
         ctx.globalAlpha = 0.12;
         for (let k = 0; k < 4; k++) {

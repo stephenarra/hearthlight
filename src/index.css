@@ -1,5 +1,5 @@
 /* =========================================================================
- * The Unfaded Wood · Hearthlight Storybook Design Foundation
+ * Painted Light · Storybook Design Foundation
  * Cotton paper, walnut ink, cold-press tooth, ochre wash, indigo night.
  * ========================================================================= */
 
@@ -114,7 +114,7 @@ button {
   border: 0;
 }
 
-.hl-tnum {
+.ui-tnum {
   font-variant-numeric: tabular-nums;
 }
 
@@ -178,7 +178,7 @@ button {
   background-size: var(--paper-size), 100% 100%;
   border: 1px solid rgba(74, 54, 38, 0.28);
   box-shadow: var(--card-shadow);
-  filter: url(#hl-deckle);
+  filter: url(#ui-deckle);
 }
 
 .parchment-ribbon {
@@ -199,16 +199,16 @@ button {
   background-size: 180px 180px, 100% 100%, 100% 100%;
   border: 1px solid rgba(58, 38, 26, 0.26);
   box-shadow: var(--paper-shadow);
-  filter: url(#hl-deckle);
+  filter: url(#ui-deckle);
 }
 
 /* Soft feathered watercolor wash backing for map-edge clusters */
-.hl-wash-cluster {
+.ui-wash-cluster {
   position: relative;
   isolation: isolate;
 }
 
-.hl-wash-cluster::before {
+.ui-wash-cluster::before {
   content: '';
   position: absolute;
   inset: -18px -32px -16px -26px;
@@ -217,11 +217,11 @@ button {
   background:
     radial-gradient(ellipse at 30% 52%, rgba(251, 245, 232, 0.9) 0%, rgba(244, 236, 220, 0.58) 46%, rgba(232, 222, 204, 0) 78%),
     radial-gradient(ellipse at 70% 44%, rgba(248, 241, 226, 0.8) 0%, rgba(238, 229, 210, 0.44) 48%, rgba(226, 216, 198, 0) 78%);
-  filter: url(#hl-wash-bleed);
+  filter: url(#ui-wash-bleed);
   transition: background 0.8s ease;
 }
 
-.hl-wash-cluster--right::before {
+.ui-wash-cluster--right::before {
   inset: -16px -24px -16px -32px;
   background:
     radial-gradient(ellipse at 68% 48%, rgba(251, 245, 232, 0.86) 0%, rgba(244, 236, 220, 0.52) 44%, rgba(232, 222, 204, 0) 76%),
@@ -341,7 +341,7 @@ button {
   box-shadow: var(--paper-shadow);
 }
 
-.hl-stationery-icon-btn {
+.ui-stationery-icon-btn {
   position: relative;
   isolation: isolate;
   display: inline-flex;
@@ -359,7 +359,7 @@ button {
   transition: opacity 0.14s ease, transform 0.14s ease;
 }
 
-.hl-stationery-icon-btn::before {
+.ui-stationery-icon-btn::before {
   content: '';
   position: absolute;
   inset: 2px 1px;
@@ -371,17 +371,17 @@ button {
   transition: opacity 0.14s ease;
 }
 
-.hl-stationery-icon-btn:hover {
+.ui-stationery-icon-btn:hover {
   opacity: 1;
   transform: translateY(-1px);
 }
 
-.hl-stationery-icon-btn:hover::before {
+.ui-stationery-icon-btn:hover::before {
   opacity: 1;
 }
 
 /* ==================== WATERCOLOR CARD & PORTRAIT PRIMITIVES ==================== */
-.hl-tile-card {
+.ui-tile-card {
   position: relative;
   isolation: isolate;
   display: flex;
@@ -396,7 +396,7 @@ button {
   transition: transform 0.18s cubic-bezier(0.22, 0.88, 0.28, 1.12);
 }
 
-.hl-tile-card::before {
+.ui-tile-card::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -407,11 +407,11 @@ button {
   background-size: var(--paper-size), 100% 100%;
   border: 1px solid rgba(74, 54, 38, 0.3);
   box-shadow: var(--card-shadow);
-  filter: url(#hl-deckle);
+  filter: url(#ui-deckle);
   transition: box-shadow 0.16s ease, border-color 0.16s ease;
 }
 
-.hl-card-frame {
+.ui-card-frame {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -422,49 +422,49 @@ button {
   background-color: transparent;
 }
 
-.hl-card-frame--path {
+.ui-card-frame--path {
   background-image:
     radial-gradient(ellipse at 72% 30%, rgba(206, 192, 166, 0.28) 0%, rgba(206, 192, 166, 0) 64%),
     linear-gradient(180deg, rgba(218, 206, 184, 0.38) 0%, rgba(218, 206, 184, 0.1) 58%, rgba(255, 252, 245, 0) 86%);
 }
 
-.hl-card-frame--light {
+.ui-card-frame--light {
   background-image:
     radial-gradient(ellipse at 74% 24%, rgba(238, 204, 134, 0.34) 0%, rgba(238, 204, 134, 0) 62%),
     linear-gradient(180deg, rgba(240, 208, 138, 0.38) 0%, rgba(236, 204, 136, 0.1) 58%, rgba(255, 252, 245, 0) 86%);
 }
 
-.hl-card-frame--tower {
+.ui-card-frame--tower {
   background-image:
     radial-gradient(ellipse at 76% 24%, rgba(218, 168, 132, 0.32) 0%, rgba(218, 168, 132, 0) 62%),
     linear-gradient(180deg, rgba(224, 174, 140, 0.34) 0%, rgba(224, 174, 140, 0.1) 58%, rgba(255, 252, 245, 0) 86%);
 }
 
-.hl-card-frame--harvest {
+.ui-card-frame--harvest {
   background-image:
     radial-gradient(ellipse at 74% 24%, rgba(216, 160, 156, 0.32) 0%, rgba(216, 160, 156, 0) 62%),
     linear-gradient(180deg, rgba(222, 168, 164, 0.34) 0%, rgba(222, 168, 164, 0.1) 58%, rgba(255, 252, 245, 0) 86%);
 }
 
-.hl-card-frame--defense {
+.ui-card-frame--defense {
   background-image:
     radial-gradient(ellipse at 72% 24%, rgba(182, 198, 150, 0.32) 0%, rgba(182, 198, 150, 0) 62%),
     linear-gradient(180deg, rgba(180, 200, 152, 0.36) 0%, rgba(180, 200, 152, 0.1) 58%, rgba(255, 252, 245, 0) 86%);
 }
 
-.hl-card-frame--river {
+.ui-card-frame--river {
   background-image:
     radial-gradient(ellipse at 26% 26%, rgba(144, 192, 202, 0.32) 0%, rgba(144, 192, 202, 0) 60%),
     linear-gradient(180deg, rgba(158, 200, 208, 0.36) 0%, rgba(158, 200, 208, 0.1) 58%, rgba(255, 252, 245, 0) 86%);
 }
 
-.hl-card-frame--support {
+.ui-card-frame--support {
   background-image:
     radial-gradient(ellipse at 74% 24%, rgba(182, 192, 148, 0.34) 0%, rgba(182, 192, 148, 0) 62%),
     linear-gradient(180deg, rgba(232, 204, 138, 0.32) 0%, rgba(180, 196, 152, 0.12) 58%, rgba(255, 252, 245, 0) 86%);
 }
 
-.hl-card-art-window {
+.ui-card-art-window {
   width: 100%;
   display: flex;
   align-items: center;
@@ -476,7 +476,7 @@ button {
   mask-image: linear-gradient(180deg, #000 0%, #000 78%, rgba(0, 0, 0, 0) 100%);
 }
 
-.hl-watercolor-art {
+.ui-watercolor-art {
   display: block;
   width: 100%;
   height: 100%;
@@ -485,7 +485,7 @@ button {
   transform: scale(1.1);
 }
 
-.hl-card-name-ribbon {
+.ui-card-name-ribbon {
   position: relative;
   z-index: 2;
   width: 100%;
@@ -503,7 +503,7 @@ button {
   box-shadow: none;
 }
 
-.hl-squad-watercolor {
+.ui-keeper-watercolor {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -519,7 +519,7 @@ button {
   transition: border-color 0.14s ease, box-shadow 0.14s ease, filter 0.18s ease;
 }
 
-.hl-squad-watercolor img {
+.ui-keeper-watercolor img {
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -528,7 +528,7 @@ button {
   transform: scale(1.16);
 }
 
-.hl-squad-watercolor.is-active {
+.ui-keeper-watercolor.is-active {
   border-color: rgba(186, 122, 36, 0.85);
   box-shadow:
     0 0 0 2px rgba(235, 190, 102, 0.55),

@@ -3,14 +3,14 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { GRID_SIZE, HIGH_GROUND_ELEVATION } from '../src/game/constants';
 import { isTileLitByPosition } from '../src/game/network';
-import { TRAIL_KEEPERS, TRAIL_KEEPER_IDS, TRAIL_RELIC_SPECS } from '../src/game/trailRules';
-import { TrailSim } from '../src/game/trailSim';
+import { RUN_KEEPERS, RUN_KEEPER_IDS, RUN_RELIC_SPECS } from '../src/game/rules';
+import { Sim } from '../src/game/sim';
 import type { GridPos } from '../src/game/types';
-import type { TrailKeeperId } from '../src/game/trailTypes';
+import type { KeeperId } from '../src/game/runTypes';
 
 interface Args {
   seed: number;
-  keeper: TrailKeeperId;
+  keeper: KeeperId;
   model: string;
   maxCalls: number;
   saveDir: string;
@@ -22,8 +22,8 @@ function parseArgs(argv: string[]): Args {
     return idx >= 0 ? argv[idx + 1] : undefined;
   };
   const seed = Number(get('--seed') ?? '1');
-  const rawKeeper = (get('--keeper') ?? 'badger') as TrailKeeperId;
-  const keeper = TRAIL_KEEPER_IDS.includes(rawKeeper) ? rawKeeper : 'badger';
+  const rawKeeper = (get('--keeper') ?? 'badger') as KeeperId;
+  const keeper = RUN_KEEPER_IDS.includes(rawKeeper) ? rawKeeper : 'badger';
   const model = get('--model') ?? 'opencode-go/claude-haiku-5-5';
   const maxCalls = Number(get('--max-calls') ?? '75');
   return {
@@ -54,10 +54,10 @@ interface LlmReply {
   rawError?: string;
 }
 
-function renderAsciiMap(sim: TrailSim): string {
+function renderAsciiMap(sim: Sim): string {
   const thTips = new Map<string, string>();
   const thBody = new Map<string, string>();
-  sim.trailheads.forEach((th, idx) => {
+  sim.pathheads.forEach((th, idx) => {
     th.tiles.forEach((p, i) => {
       const k = `${p.x},${p.y}`;
       if (i === 0) thTips.set(k, String(idx + 1));
@@ -72,13 +72,13 @@ function renderAsciiMap(sim: TrailSim): string {
     for (let x = 0; x < GRID_SIZE; x++) {
       const k = `${x},${y}`;
       const t = sim.grid[y][x];
-      if (t.tileId === 'hearth') cells.push('H');
+      if (t.tileId === 'fire') cells.push('F');
       else if (thTips.has(k)) cells.push(thTips.get(k)!);
       else if (t.tileId === 'bridge') cells.push('=');
       else if (thBody.has(k)) cells.push(thBody.get(k)!);
-      else if (t.tileId === 'lantern_post') cells.push(t.isSnuffed ? 'x' : 'L');
-      else if (t.tileId === 'squirrel_belfry') cells.push('A');
-      else if (t.tileId === 'bee_hive') cells.push('B');
+      else if (t.tileId === 'lantern') cells.push(t.isPutOut ? 'x' : 'L');
+      else if (t.tileId === 'acorn_tower') cells.push('A');
+      else if (t.tileId === 'beehive') cells.push('B');
       else if (t.tileId === 'berry_patch') cells.push('P');
       else if (t.tileId === 'cottage') cells.push('c');
       else if (t.landmarkId) {
@@ -95,7 +95,7 @@ function renderAsciiMap(sim: TrailSim): string {
   return rows.join('\n');
 }
 
-function describeWave(sim: TrailSim): string {
+function describeWave(sim: Sim): string {
   const counts: Record<string, number> = {};
   for (const g of sim.wavePlan.groups) {
     for (const [k, v] of Object.entries(g.enemyCounts)) {
@@ -109,8 +109,8 @@ function describeWave(sim: TrailSim): string {
   return `Night ${sim.day}${title}: ${list || 'none'}`;
 }
 
-function buildDayOptions(sim: TrailSim): ActionOption[] {
-  const snap = sim.getTrailSnapshot();
+function buildDayOptions(sim: Sim): ActionOption[] {
+  const snap = sim.getRunSnapshot();
   const options: ActionOption[] = [];
   let nextId = 1;
 
@@ -121,7 +121,7 @@ function buildDayOptions(sim: TrailSim): ActionOption[] {
     for (let y = 0; y < GRID_SIZE; y++) {
       for (let x = 0; x < GRID_SIZE; x++) {
         const pos = { x, y };
-        const check = sim.canPlaceTrailCard(pos, card);
+        const check = sim.canPlaceCard(pos, card);
         if (!check.valid) continue;
         sim.setHoveredTile(pos);
         const hints = sim.hoverInfo?.hints ?? [];
@@ -160,7 +160,7 @@ function buildDayOptions(sim: TrailSim): ActionOption[] {
     const pocketHasSpot = (() => {
       for (let y = 0; y < GRID_SIZE; y++) {
         for (let x = 0; x < GRID_SIZE; x++) {
-          if (sim.canPlaceTrailCard({ x, y }, snap.pocketCard!).valid) return true;
+          if (sim.canPlaceCard({ x, y }, snap.pocketCard!).valid) return true;
         }
       }
       return false;
@@ -205,15 +205,15 @@ function buildDayOptions(sim: TrailSim): ActionOption[] {
   return options;
 }
 
-function buildDayPrompt(sim: TrailSim, options: ActionOption[]): string {
-  const snap = sim.getTrailSnapshot();
-  const keeper = TRAIL_KEEPERS[sim.keeperId];
-  const thLines = snap.trailheads.map((th, i) => {
+function buildDayPrompt(sim: Sim, options: ActionOption[]): string {
+  const snap = sim.getRunSnapshot();
+  const keeper = RUN_KEEPERS[sim.keeperId];
+  const thLines = snap.pathheads.map((th, i) => {
     const status = th.active ? 'active' : `dormant, wakes Day ${th.activatesOnDay}`;
-    return `Trail #${i + 1}: tip=(${th.tiles[0].x},${th.tiles[0].y}), len=${th.tiles.length}, corners=${th.corners}, ${status}${th.sealed ? ', SEALED' : ''}`;
+    return `Path #${i + 1}: tip=(${th.tiles[0].x},${th.tiles[0].y}), len=${th.tiles.length}, corners=${th.corners}, ${status}${th.sealed ? ', SEALED' : ''}`;
   });
   const relicList = snap.relics.length
-    ? snap.relics.map((id) => TRAIL_RELIC_SPECS[id].name).join(', ')
+    ? snap.relics.map((id) => RUN_RELIC_SPECS[id].name).join(', ')
     : 'none';
   const lmList = snap.landmarks
     .map((l) => `${l.name}@(${l.gridPos.x},${l.gridPos.y})[${l.isLit ? 'LIT' : 'dark'}: ${l.description}]`)
@@ -222,21 +222,21 @@ function buildDayPrompt(sim: TrailSim, options: ActionOption[]): string {
     ? `Active card (${snap.queueRemaining}/${snap.queueTotal} left): ${snap.activeCard.name} — ${snap.activeCard.shortDesc}`
     : `Queue done (${snap.queueTotal}/${snap.queueTotal} placed): buy +1 tile or Ring Bell`;
   const upcoming = snap.upcomingCards.map((c) => c.name).join(', ') || 'none';
-  const pocket = snap.pocketCard ? snap.pocketCard.name : 'empty';
+  const pocket = snap.pocketCard ? snap.pocketCard.name : 'meadow';
 
   return [
-    'You are playing Trailcraft (a cozy 9-night tile-defense roguelite). Play to win, and note anything confusing about rules/hints.',
+    'You are playing Painted Light (a cozy 9-night tile-defense roguelite). Play to win, and note anything confusing about rules/hints.',
     'Do NOT use any tools. Reply with ONE JSON object ONLY: {"choice":<id>,"reason":"<max 18 words>","confused":"<max 18 words or empty string>"}',
     '',
     `STATE: Day ${snap.day}/${snap.maxDays} | Map: ${snap.mapArchetype} | Keeper: ${keeper.name} (${keeper.shortDesc})`,
-    `HP: ${snap.hearthHp}/${snap.hearthMaxHp} | Berries: ${snap.berries} (+${snap.estimatedIncome} est. at Dawn) | Loops: ${snap.loopCount} | Bridges: ${snap.bridgeCount} | Relics: ${relicList}`,
+    `HP: ${snap.fireHp}/${snap.fireMaxHp} | Berries: ${snap.berries} (+${snap.estimatedIncome} est. at Dawn) | Loops: ${snap.loopCount} | Bridges: ${snap.bridgeCount} | Relics: ${relicList}`,
     `WAVE: ${describeWave(sim)}`,
     thLines.join(' | '),
     `Landmarks: ${lmList}`,
     activeText,
     `Next in queue: ${upcoming} | Pocket: ${pocket}`,
     '',
-    'MAP (H=Hearth 1/2=Trailhead tip a/b=trail ==bridge ~=creek #=cliff ^=high ground G=lit high ground L=lantern x=snuffed A=Acorn B=Hive P=Patch M=dark landmark *=lit landmark r=rich soil c=cottage :=lit empty .=unlit empty):',
+    'MAP (F=Fire 1/2=Pathhead tip a/b=path ==bridge ~=creek #=cliff ^=high ground G=lit high ground L=lantern x=putOut A=Acorn B=Hive P=Patch M=dark landmark *=lit landmark r=rich soil c=cottage :=lit empty .=unlit empty):',
     renderAsciiMap(sim),
     '',
     'LEGAL ACTIONS:',
@@ -246,20 +246,20 @@ function buildDayPrompt(sim: TrailSim, options: ActionOption[]): string {
   ].join('\n');
 }
 
-function buildDawnPrompt(sim: TrailSim, options: ActionOption[]): string {
-  const snap = sim.getTrailSnapshot();
+function buildDawnPrompt(sim: Sim, options: ActionOption[]): string {
+  const snap = sim.getRunSnapshot();
   const r = snap.dawnReport;
   const reportLine = r
-    ? `Earned +${r.totalEarned} berries (base ${r.baseIncome}, patches ${r.patchYield}, creek +${r.creekBonus}, loop +${r.loopBonus}, watermill +${r.watermillBonus}, millwheel +${r.millwheelBonus}, crowTithe +${r.crowTitheBonus}); snuffed=${r.lanternsSnuffed}, raided=${r.patchesRaided}.`
+    ? `Earned +${r.totalEarned} berries (base ${r.baseIncome}, patches ${r.patchYield}, creek +${r.creekBonus}, loop +${r.loopBonus}, watermill +${r.watermillBonus}, millwheel +${r.millwheelBonus}, crowTithe +${r.crowTitheBonus}); putOut=${r.lanternsPutOut}, raided=${r.patchesRaided}.`
     : '';
   return [
-    'You are playing Trailcraft — DAWN DRAFT. Do NOT use any tools.',
+    'You are playing Painted Light — DAWN DRAFT. Do NOT use any tools.',
     'Reply with ONE JSON object ONLY: {"choice":<id>,"reason":"<max 18 words>","confused":"<max 18 words or empty string>"}',
     '',
-    `STATE: After Day ${snap.day - 1} -> entering Day ${snap.day}/${snap.maxDays} | HP: ${snap.hearthHp}/${snap.hearthMaxHp} | Berries: ${snap.berries}`,
+    `STATE: After Day ${snap.day - 1} -> entering Day ${snap.day}/${snap.maxDays} | HP: ${snap.fireHp}/${snap.fireMaxHp} | Berries: ${snap.berries}`,
     `Next Wave: ${describeWave(sim)}`,
     reportLine,
-    `Relics: ${snap.relics.map((id) => TRAIL_RELIC_SPECS[id].name).join(', ') || 'none'}`,
+    `Relics: ${snap.relics.map((id) => RUN_RELIC_SPECS[id].name).join(', ') || 'none'}`,
     '',
     'DRAFT OPTIONS:',
     ...options.map((o) => `${o.id}: ${o.label}`),
@@ -350,7 +350,7 @@ function callOpenCode(model: string, prompt: string, validIds: Set<number>): Llm
 
 function main() {
   const args = parseArgs(process.argv.slice(2));
-  const sim = new TrailSim(args.seed, args.keeper);
+  const sim = new Sim(args.seed, args.keeper);
   const diary: string[] = [];
   const confusions: string[] = [];
   let calls = 0;
@@ -364,21 +364,21 @@ function main() {
   let buys = 0;
   let stoppedReason = '';
 
-  console.log(`Trailcraft LLM playtest: seed=${args.seed} (${sim.mapArchetype}), keeper=${args.keeper}, model=${args.model}, maxCalls=${args.maxCalls}`);
+  console.log(`Painted Light LLM playtest: seed=${args.seed} (${sim.mapArchetype}), keeper=${args.keeper}, model=${args.model}, maxCalls=${args.maxCalls}`);
 
   let guard = 0;
   while (sim.phase !== 'VICTORY' && sim.phase !== 'GAME_OVER' && guard++ < 120) {
     if (sim.phase === 'NIGHT_PHASE') {
-      const hpBefore = sim.hearthHp;
-      const snuffedBefore = sim.stats.lanternsSnuffed;
+      const hpBefore = sim.fireHp;
+      const putOutBefore = sim.stats.lanternsPutOut;
       let elapsed = 0;
       while (sim.phase === 'NIGHT_PHASE' && elapsed < 120) {
         sim.step(0.05);
         elapsed += 0.05;
       }
-      const dmg = hpBefore - sim.hearthHp;
-      const snuffed = sim.stats.lanternsSnuffed - snuffedBefore;
-      const line = `- **Night ${sim.day} resolved** in ${elapsed.toFixed(1)}s — HP ${hpBefore}→${sim.hearthHp}${dmg > 0 ? ` (-${dmg})` : ''}, snuffed=${snuffed}, phase=${sim.phase}`;
+      const dmg = hpBefore - sim.fireHp;
+      const putOut = sim.stats.lanternsPutOut - putOutBefore;
+      const line = `- **Night ${sim.day} resolved** in ${elapsed.toFixed(1)}s — HP ${hpBefore}→${sim.fireHp}${dmg > 0 ? ` (-${dmg})` : ''}, putOut=${putOut}, phase=${sim.phase}`;
       diary.push(line);
       console.log(line);
       continue;
@@ -416,7 +416,7 @@ function main() {
       diary.push(line);
       console.log(`[${calls}/${args.maxCalls} ${(reply.ms / 1000).toFixed(1)}s] ${line}`);
     } else if (sim.phase === 'DAWN_PHASE') {
-      const snap = sim.getTrailSnapshot();
+      const snap = sim.getRunSnapshot();
       if (snap.draftChoices.length > 0) {
         const options: ActionOption[] = snap.draftChoices.map((c, idx) => ({
           id: idx + 1,
@@ -456,19 +456,19 @@ function main() {
     }
   }
 
-  const snap = sim.getTrailSnapshot();
+  const snap = sim.getRunSnapshot();
   mkdirSync(args.saveDir, { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
   const outPath = join(args.saveDir, `llm-playtest-s${args.seed}-${args.keeper}-${stamp}.md`);
 
   const report = [
-    `# Trailcraft LLM Playtest — Seed ${args.seed} (${sim.mapArchetype}) · ${TRAIL_KEEPERS[args.keeper].name}`,
+    `# Painted Light LLM Playtest — Seed ${args.seed} (${sim.mapArchetype}) · ${RUN_KEEPERS[args.keeper].name}`,
     '',
     `- **Model:** \`${args.model}\``,
-    `- **Outcome:** **${sim.phase}** on Day ${snap.day}/${snap.maxDays} (HP ${snap.hearthHp}/${snap.hearthMaxHp})${stoppedReason ? ` — ${stoppedReason}` : ''}`,
-    `- **Stats:** Trail ${snap.totalTrailLength} · Bridges ${snap.stats.bridgesBuilt} · Loops ${snap.stats.loopsBuilt} · Landmarks ${snap.landmarks.filter((l) => l.isLit).length}/3 · Snuffed ${snap.stats.lanternsSnuffed} · End berries ${snap.berries}`,
+    `- **Outcome:** **${sim.phase}** on Day ${snap.day}/${snap.maxDays} (HP ${snap.fireHp}/${snap.fireMaxHp})${stoppedReason ? ` — ${stoppedReason}` : ''}`,
+    `- **Stats:** Path ${snap.totalPathLength} · Bridges ${snap.stats.bridgesBuilt} · Loops ${snap.stats.loopsBuilt} · Landmarks ${snap.landmarks.filter((l) => l.isLit).length}/3 · PutOut ${snap.stats.lanternsPutOut} · End berries ${snap.berries}`,
     `- **Actions:** Pockets ${pockets} · Skips ${skips} · Buys ${buys}`,
-    `- **Relics:** ${snap.relics.map((id) => TRAIL_RELIC_SPECS[id].name).join(', ') || 'none'}`,
+    `- **Relics:** ${snap.relics.map((id) => RUN_RELIC_SPECS[id].name).join(', ') || 'none'}`,
     `- **Calls / Tokens:** ${calls} calls (${parseErrors} parse fallbacks) · ${(totalMs / 1000).toFixed(1)}s total · in=${totalIn} (cache=${totalCache}) · out=${totalOut}`,
     '',
     '## Confusion Points Reported',
@@ -481,7 +481,7 @@ function main() {
 
   writeFileSync(outPath, report);
   console.log(`\nSaved report -> ${outPath}`);
-  console.log(`Outcome: ${sim.phase} D${snap.day} HP=${snap.hearthHp}/${snap.hearthMaxHp} | Trail=${snap.totalTrailLength} Loops=${snap.stats.loopsBuilt} Bridges=${snap.stats.bridgesBuilt} | Calls=${calls} ParseErr=${parseErrors} Time=${(totalMs / 1000).toFixed(1)}s`);
+  console.log(`Outcome: ${sim.phase} D${snap.day} HP=${snap.fireHp}/${snap.fireMaxHp} | Path=${snap.totalPathLength} Loops=${snap.stats.loopsBuilt} Bridges=${snap.stats.bridgesBuilt} | Calls=${calls} ParseErr=${parseErrors} Time=${(totalMs / 1000).toFixed(1)}s`);
 }
 
 main();

@@ -1,34 +1,34 @@
 import * as THREE from 'three';
 import {
   addInkOutline,
-  createHearthlightMaterial,
-  type HearthlightUniforms,
-} from './shaders/hearthlightShader';
+  createPainterlyMaterial,
+  type PainterlyUniforms,
+} from './shaders/painterlyShader';
 
-export interface TrailheadArchOptions {
+export interface PathheadArchOptions {
   active: boolean;
   accentHex?: string;
 }
 
 /**
- * Storybook timber trailhead gate marking where enemies enter the clearing.
+ * Storybook timber pathhead gate marking where enemies enter the clearing.
  * - Active: open archway with a glowing signal lantern and warning pennant.
  * - Dormant: barred/closed archway with an unlit lantern until its opening day.
  */
-export function buildTrailheadArch(
-  shared: HearthlightUniforms,
-  { active, accentHex = '#B24232' }: TrailheadArchOptions,
+export function buildPathheadArch(
+  shared: PainterlyUniforms,
+  { active, accentHex = '#B24232' }: PathheadArchOptions,
 ): THREE.Group {
   const group = new THREE.Group();
-  group.name = active ? 'trailhead_arch_active' : 'trailhead_arch_dormant';
+  group.name = active ? 'pathhead_arch_active' : 'pathhead_arch_dormant';
 
-  const woodMat = createHearthlightMaterial(shared, {
+  const woodMat = createPainterlyMaterial(shared, {
     color: active ? 0x6b472d : 0x76685d,
     unlitTint: active ? 0xa38b74 : 0xb5aa9e,
     roughness: 0.9,
     inkBias: active ? 0.11 : 0.07,
   });
-  const stoneMat = createHearthlightMaterial(shared, {
+  const stoneMat = createPainterlyMaterial(shared, {
     color: 0x878177,
     unlitTint: 0xbcb4a8,
     roughness: 0.92,
@@ -89,14 +89,14 @@ export function buildTrailheadArch(
   const hook = add(new THREE.BoxGeometry(0.13, 0.022, 0.022), woodMat, 0.26, 0.64, 0, 0.006, false);
   hook.rotation.z = 0.05;
   const bulbMat = active
-    ? createHearthlightMaterial(shared, {
+    ? createPainterlyMaterial(shared, {
         color: '#FFD796',
         emissive: accentHex,
         emissiveStrength: 0.92,
         alwaysLit: true,
         roughness: 0.25,
       })
-    : createHearthlightMaterial(shared, {
+    : createPainterlyMaterial(shared, {
         color: 0x5c534c,
         unlitTint: 0x8d857d,
         roughness: 0.85,
@@ -106,7 +106,7 @@ export function buildTrailheadArch(
 
   if (active) {
     // Open entry: cloth warning pennant fluttering slightly on the left post.
-    const clothMat = createHearthlightMaterial(shared, {
+    const clothMat = createPainterlyMaterial(shared, {
       color: accentHex,
       unlitTint: `#${new THREE.Color(accentHex).lerp(new THREE.Color('#D8CFC2'), 0.35).getHexString()}`,
       roughness: 0.82,
@@ -124,7 +124,7 @@ export function buildTrailheadArch(
     flag.rotation.y = 0.22;
   } else {
     // Dormant entry: crossed wooden bars closing the gap until its opening day.
-    const barMat = createHearthlightMaterial(shared, {
+    const barMat = createPainterlyMaterial(shared, {
       color: 0x827164,
       unlitTint: 0xbab0a4,
       roughness: 0.92,

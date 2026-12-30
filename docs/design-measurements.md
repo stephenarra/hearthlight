@@ -1,4 +1,4 @@
-# Hearthlight Design Measurements
+# Design Measurements
 
 Persistent record of our paired-seed design targets, baseline numbers, and ablation findings so future changes can verify they actually improve the game instead of adding noise.
 

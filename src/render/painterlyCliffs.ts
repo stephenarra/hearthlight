@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GRID_SIZE, MAX_LIGHTS, PALETTE, TILE_SIZE, gridToWorld } from '../game/constants';
 import type { TileNode } from '../game/types';
 import { attachGlbAsset } from './meshes/glbLoader';
-import { addInkOutline, type HearthlightUniforms } from './shaders/hearthlightShader';
+import { addInkOutline, type PainterlyUniforms } from './shaders/painterlyShader';
 import {
   getCliffRockTexture,
   getGrassTexture,
@@ -333,7 +333,7 @@ void main() {
   float verticalWash = smoothstep(0.06, 0.88, heightNorm);
   paintedAlbedo *= mix(vec3(0.90, 0.86, 0.82), vec3(1.04, 1.02, 0.96), verticalWash);
 
-  // Dynamic Hearth/Lantern light pool bloom (exact same wet-on-wet bleed logic as terrain)
+  // Dynamic Fire/Lantern light pool bloom (exact same wet-on-wet bleed logic as terrain)
   float rawPaint = 0.0;
   float ochreField = 0.0;
   float tealField = 0.0;
@@ -627,7 +627,7 @@ void main() {
 }
 `;
 
-function createCliffMaterial(shared: HearthlightUniforms): THREE.ShaderMaterial {
+function createCliffMaterial(shared: PainterlyUniforms): THREE.ShaderMaterial {
   const rockTex = getCliffRockTexture();
   const rockPbr = getPbrMapsForTexture(rockTex);
   const grassTex = getGrassTexture();
@@ -685,7 +685,7 @@ interface CliffTileInfo {
 interface NonCliffGuard {
   wx: number;
   wz: number;
-  tightness: number; // higher = keep cliff foot tighter (creek/path/hearth)
+  tightness: number; // higher = keep cliff foot tighter (creek/path/fire)
 }
 
 const CLIFF_PINE_VARIANTS = ['tree_pine', 'tree_pine_v1', 'tree_pine_v2'] as const;
@@ -707,7 +707,7 @@ export function getCliffLayoutKey(seed: number, grid: TileNode[][]): string {
 
 /** Build smooth, fused, hand-painted watercolor & dip-pen cliff ridges for every cliff cluster. */
 export function buildPainterlyCliffGroup(
-  shared: HearthlightUniforms,
+  shared: PainterlyUniforms,
   grid: TileNode[][],
   seed: number
 ): THREE.Group {
@@ -809,7 +809,7 @@ export function buildPainterlyCliffGroup(
           seenGuards.add(nk);
           const nw = gridToWorld(nx, ny);
           const tight =
-            nt.terrain === 'creek' || nt.tileId === 'bridge' || nt.tileId === 'cobble_path' || nt.tileId === 'hearth'
+            nt.terrain === 'creek' || nt.tileId === 'bridge' || nt.tileId === 'path' || nt.tileId === 'fire'
               ? 0.22
               : nt.placed
                 ? 0.14

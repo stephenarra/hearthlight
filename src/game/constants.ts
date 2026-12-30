@@ -19,22 +19,22 @@ import type {
 
 export const GRID_SIZE = 12;
 export const TILE_SIZE = 1.0;
-export const HEARTH_POS: GridPos = { x: 6, y: 6 };
+export const FIRE_POS: GridPos = { x: 6, y: 6 };
 export const MAX_DAYS = 10;
 export const MAX_LIGHTS = 32;
 export const COMBAT_STEP_SECONDS = 0.05;
 
-export const TETHER_RANGE = 2.5;
-export const STAINED_GLASS_TETHER_RANGE = 3.0;
-export const HEARTH_LIGHT_RADIUS = 2.3;
+export const LINK_RANGE = 2.5;
+export const STAINED_GLASS_LINK_RANGE = 3.0;
+export const FIRE_LIGHT_RADIUS = 2.3;
 export const LANTERN_LIGHT_RADIUS = 2.5;
-export const BELFRY_LIGHT_RADIUS = 1.0;
-export const BEE_HIVE_LIGHT_RADIUS = 0.8;
-export const BEE_HIVE_RANGE = 2.8;
-export const BEE_HIVE_DAMAGE = 8;
-export const BEE_HIVE_CROW_MULT = 3;
-export const BEE_HIVE_INTERVAL = 1.15;
-export const BELFRY_RANGE = 2.5;
+export const ACORN_TOWER_LIGHT_RADIUS = 1.0;
+export const BEEHIVE_LIGHT_RADIUS = 0.8;
+export const BEEHIVE_RANGE = 2.8;
+export const BEEHIVE_DAMAGE = 8;
+export const BEEHIVE_CROW_MULT = 3;
+export const BEEHIVE_INTERVAL = 1.15;
+export const ACORN_TOWER_RANGE = 2.5;
 export const OAK_RANGE = 3.5;
 export const HARE_PERSONAL_LIGHT = 1.5;
 export const SHRINE_STUN_RADIUS = 3.0;
@@ -52,7 +52,7 @@ export const HIGH_GROUND_SQUIRREL_DAMAGE_MULT = 1.2;
 export const GUARD_CREW_RADIUS = 1.5;
 export const SQUAD_CREW_SPEED_MULT = 1.3;
 export const COBBLE_PATH_SQUAD_SPEED_MULT = 1.3;
-export const BELFRY_DAMAGE_VALUE = 24;
+export const ACORN_TOWER_DAMAGE = 24;
 export const CREEK_SPLASH_DMG = 22;
 export const CREEK_SPLASH_SLOW_DUR = 2.0;
 export const CREEK_SPLASH_SLOW_FAC = 0.55;
@@ -76,7 +76,7 @@ export const SHORT_CAMPAIGN_MAPS = [
   { seed: 9021, archetype: 'twin_bridges' },
   { seed: 9003, archetype: 'open_clearing' },
 ] as const;
-export const SHORT_CAMPAIGN_CHARTERS = ['hearthwardens', 'riverfolk', 'lampliters'] as const;
+export const SHORT_CAMPAIGN_CHARTERS = ['fire_guards', 'river_friends', 'lamp_keepers'] as const;
 export const REROLL_COST = 2;
 export const REPAIR_COST = 3;
 export const RELOCATION_COST = 1;
@@ -84,48 +84,48 @@ export const REPAIR_COST_PER_TILE = 3;
 export const UPGRADE_COST = 7;
 export const BERRY_TRAINING_COST = 3;
 export const BERRY_CARD_COSTS: Record<CardTileKind, number> = {
-  cobble_path: 1, lantern_post: 3, berry_patch: 4, squirrel_belfry: 3, bee_hive: 3,
+  path: 1, lantern: 3, berry_patch: 4, acorn_tower: 3, beehive: 3,
 };
 
 export const FRONTIER_PALETTE_ORDER: readonly CardTileKind[] = [
-  'lantern_post',
-  'squirrel_belfry',
-  'bee_hive',
+  'lantern',
+  'acorn_tower',
+  'beehive',
   'berry_patch',
 ];
 
-export const BUILDING_UPGRADE_SPECS: Record<Exclude<CardTileKind, 'cobble_path'>, { name: string; cost: number; desc: string }> = {
-  lantern_post: { name: 'Grand Lantern', cost: 3, desc: '+0.7 light reach and +40% HP.' },
-  squirrel_belfry: { name: 'Tall Acorn Tower', cost: 4, desc: '+35% damage and +0.5 range.' },
-  bee_hive: { name: 'Royal Hive', cost: 4, desc: '+50% damage and +0.5 range.' },
+export const BUILDING_UPGRADE_SPECS: Record<Exclude<CardTileKind, 'path'>, { name: string; cost: number; desc: string }> = {
+  lantern: { name: 'Grand Lantern', cost: 3, desc: '+0.7 light reach and +40% HP.' },
+  acorn_tower: { name: 'Tall Acorn Tower', cost: 4, desc: '+35% damage and +0.5 range.' },
+  beehive: { name: 'Royal Hive', cost: 4, desc: '+50% damage and +0.5 range.' },
   berry_patch: { name: 'Lush Patch', cost: 4, desc: '+2 Dawn berries beside water, +1 inland.' },
 };
 
 export const SPECIAL_CARD_SPECS: Record<SpecialCardId, { name: string; tileId: CardTileKind; cost: number; shortDesc: string; theme: string }> = {
-  beacon_lantern: { name: 'Beacon Lantern', tileId: 'lantern_post', cost: 4, shortDesc: 'Shines 0.7 tiles farther than a Lantern Post.', theme: 'Light network' },
-  watchfire_post: { name: 'Watchfire Post', tileId: 'lantern_post', cost: 5, shortDesc: 'Zaps nearby ground raiders while lit.', theme: 'Burning perimeter' },
+  beacon_lantern: { name: 'Beacon Lantern', tileId: 'lantern', cost: 4, shortDesc: 'Shines 0.7 tiles farther than a Lantern.', theme: 'Light network' },
+  watchfire: { name: 'Watchfire Post', tileId: 'lantern', cost: 5, shortDesc: 'Zaps nearby ground raiders while lit.', theme: 'Burning perimeter' },
   riverside_patch: { name: 'Riverside Patch', tileId: 'berry_patch', cost: 6, shortDesc: '+2 extra berries at Dawn when lit, undamaged, and beside a Creek or Bridge.', theme: 'Harvest village' },
   bramble_patch: { name: 'Bramble Patch', tileId: 'berry_patch', cost: 5, shortDesc: 'Shoots thorns at Crows while lit and boosts nearby Beehives.', theme: 'Spiked orchard' },
-  lookout_belfry: { name: 'Lookout Belfry', tileId: 'squirrel_belfry', cost: 4, shortDesc: '+50% damage while an awake animal is within 1.5 tiles.', theme: 'Animal specialists' },
-  briar_hive: { name: 'Briar Hive', tileId: 'bee_hive', cost: 5, shortDesc: 'Stings ground and air raiders, slowing them 30%.', theme: 'Crowd control' },
-  prism_post: { name: 'Prism Post', tileId: 'lantern_post', cost: 4, shortDesc: 'Its lit tether wires burn raiders crossing them.', theme: 'Burning light web' },
+  lookout_tower: { name: 'Lookout Tower', tileId: 'acorn_tower', cost: 4, shortDesc: '+50% damage while an awake animal is within 1.5 tiles.', theme: 'Animal specialists' },
+  briar_hive: { name: 'Briar Hive', tileId: 'beehive', cost: 5, shortDesc: 'Stings ground and air raiders, slowing them 30%.', theme: 'Crowd control' },
+  prism_post: { name: 'Prism Post', tileId: 'lantern', cost: 4, shortDesc: 'Its lit link wires burn raiders crossing them.', theme: 'Burning light web' },
 };
 export const SPECIAL_CARD_PILLAR: Record<SpecialCardId, SpecialCardPillar> = {
   beacon_lantern: 'light',
-  watchfire_post: 'light',
+  watchfire: 'light',
   prism_post: 'light',
-  lookout_belfry: 'defense',
+  lookout_tower: 'defense',
   briar_hive: 'defense',
   riverside_patch: 'harvest',
   bramble_patch: 'harvest',
 };
 export const SPECIAL_CARD_IDS: SpecialCardId[] = [
   'beacon_lantern',
-  'watchfire_post',
+  'watchfire',
   'prism_post',
   'riverside_patch',
   'bramble_patch',
-  'lookout_belfry',
+  'lookout_tower',
   'briar_hive',
 ];
 
@@ -174,7 +174,7 @@ export const SPELL_CARD_SPECS: Record<SpellCardId, SpellCardSpec> = {
     name: 'Kindle',
     cost: 2,
     radius: 2.8,
-    shortDesc: 'Relights snuffed lanterns and restores 50% HP.',
+    shortDesc: 'Relights putOut lanterns and restores 50% HP.',
     pillar: 'light',
     accent: '#E07D32',
   },
@@ -190,10 +190,10 @@ export const SPELL_CARD_IDS: SpellCardId[] = [
 export const PRISM_WIRE_DAMAGE_PER_SEC = 18;
 export const UNIFIED_DRAFT_DAYS: readonly number[] = [1, 3, 5, 7];
 export const STARTER_DECK_SPECS: ReadonlyArray<{ kind: 'base'; tileId: CardTileKind } | { kind: 'spell'; spellId: SpellCardId }> = [
-  { kind: 'base', tileId: 'squirrel_belfry' },
-  { kind: 'base', tileId: 'squirrel_belfry' },
-  { kind: 'base', tileId: 'bee_hive' },
-  { kind: 'base', tileId: 'bee_hive' },
+  { kind: 'base', tileId: 'acorn_tower' },
+  { kind: 'base', tileId: 'acorn_tower' },
+  { kind: 'base', tileId: 'beehive' },
+  { kind: 'base', tileId: 'beehive' },
   { kind: 'base', tileId: 'berry_patch' },
   { kind: 'base', tileId: 'berry_patch' },
   { kind: 'spell', spellId: 'signal_flare' },
@@ -221,9 +221,9 @@ export const RUN_MODIFIER_SPECS: Record<RunModifierId, { id: RunModifierId; name
     boon: 'Water patches yield +1 extra berry',
     accent: '#5C8F55',
   },
-  trail_pack: {
-    id: 'trail_pack',
-    name: 'Trail Pack',
+  path_pack: {
+    id: 'path_pack',
+    name: 'Path Pack',
     twist: 'Ground raiders +8% HP',
     boon: 'Training costs −1 berry',
     accent: '#B56B3D',
@@ -234,7 +234,7 @@ export const ALL_RUN_MODIFIER_IDS: RunModifierId[] = [
   'crow_season',
   'long_nights',
   'wild_harvest',
-  'trail_pack',
+  'path_pack',
 ];
 
 export const SLOW_MO_SCALE = 0.2;
@@ -295,7 +295,7 @@ export const PALETTE = {
   cobbleLit: '#C8B8A2',
   woodBridge: '#9A6C48',
   roofThatch: '#D7B26A',
-  brickHearth: '#C78259',
+  brickFire: '#C78259',
   sageUi: '#84B3A4',
   berryRed: '#C24B4A',
   enemyCharcoal: '#1E1726',
@@ -317,8 +317,8 @@ export interface TileSpec {
 }
 
 export const TILE_SPECS: Record<TileKind, TileSpec> = {
-  empty: {
-    id: 'empty',
+  meadow: {
+    id: 'meadow',
     name: 'Meadow',
     category: 'terrain',
     shortDesc: 'Open woodland clearing.',
@@ -326,18 +326,18 @@ export const TILE_SPECS: Record<TileKind, TileSpec> = {
     baseLightRadius: 0,
     placeable: false,
   },
-  hearth: {
-    id: 'hearth',
-    name: 'Central Hearth',
+  fire: {
+    id: 'fire',
+    name: 'Fire',
     category: 'core',
     shortDesc: 'Your village fire. Keep it lit!',
     maxHp: 10,
-    baseLightRadius: HEARTH_LIGHT_RADIUS,
+    baseLightRadius: FIRE_LIGHT_RADIUS,
     placeable: false,
   },
-  cobble_path: {
-    id: 'cobble_path',
-    name: 'Stone Path',
+  path: {
+    id: 'path',
+    name: 'Path',
     category: 'path',
     shortDesc: 'Team runs faster. Put on a Creek to build a Bridge, or guide raiders past your towers.',
     maxHp: 999,
@@ -353,22 +353,22 @@ export const TILE_SPECS: Record<TileKind, TileSpec> = {
     baseLightRadius: 0,
     placeable: false,
   },
-  lantern_post: {
-    id: 'lantern_post',
-    name: 'Lantern Post',
+  lantern: {
+    id: 'lantern',
+    name: 'Lantern',
     category: 'utility',
-    shortDesc: 'Connect to the Hearth. Light reveals raiders for towers.',
+    shortDesc: 'Connect to the Fire. Light reveals raiders for towers.',
     maxHp: 65,
     baseLightRadius: LANTERN_LIGHT_RADIUS,
     placeable: true,
   },
-  squirrel_belfry: {
-    id: 'squirrel_belfry',
+  acorn_tower: {
+    id: 'acorn_tower',
     name: 'Acorn Tower',
     category: 'tower',
     shortDesc: 'Shoots lit ground raiders. Longer range on high ground or near the Oak. Needs light.',
     maxHp: 50,
-    baseLightRadius: BELFRY_LIGHT_RADIUS,
+    baseLightRadius: ACORN_TOWER_LIGHT_RADIUS,
     placeable: true,
   },
   berry_patch: {
@@ -380,13 +380,13 @@ export const TILE_SPECS: Record<TileKind, TileSpec> = {
     baseLightRadius: 0,
     placeable: true,
   },
-  bee_hive: {
-    id: 'bee_hive',
+  beehive: {
+    id: 'beehive',
     name: 'Beehive',
     category: 'tower',
     shortDesc: 'Hunts lit crows. Stings twice next to a Berry Patch, including corners. Needs light.',
     maxHp: 45,
-    baseLightRadius: BEE_HIVE_LIGHT_RADIUS,
+    baseLightRadius: BEEHIVE_LIGHT_RADIUS,
     placeable: true,
   },
   cottage: {
@@ -401,44 +401,44 @@ export const TILE_SPECS: Record<TileKind, TileSpec> = {
 };
 
 export const DECK_WEIGHTS: Record<CardTileKind, number> = {
-  cobble_path: 18,
-  lantern_post: 24,
-  squirrel_belfry: 16,
+  path: 18,
+  lantern: 24,
+  acorn_tower: 16,
   berry_patch: 16,
-  bee_hive: 12,
+  beehive: 12,
 };
 
 export const LANDMARK_SPECS: Record<
   LandmarkKind,
   { name: string; description: string; darkEffect: string; berryYield: number; lightRange?: number }
 > = {
-  abandoned_watermill: {
+  old_watermill: {
     name: 'Old Watermill',
     description: '+2 Berries at Dawn while Lit.',
     darkEffect: 'Raiders move +20% faster while dark.',
     berryYield: 2,
   },
-  ancient_hollow_oak: {
+  hollow_oak: {
     name: 'Hollow Oak',
     description: 'Fires acorns up to 3.5 tiles while Lit.',
     darkEffect: 'Raiders spawn with +15% HP while dark.',
     berryYield: 0,
     lightRange: OAK_RANGE,
   },
-  wild_blackberry_thicket: {
+  blackberry_bush: {
     name: 'Blackberry Bush',
-    description: 'Restores +1 Hearth HP on even Dawns (Days 2, 4, 6, 8) while Lit.',
+    description: 'Restores +1 Fire HP on even Dawns (Days 2, 4, 6, 8) while Lit.',
     darkEffect: 'Raiders near it heal 4 HP/s while dark.',
     berryYield: 0,
   },
-  sunken_bell_shrine: {
+  sunken_bell: {
     name: 'Sunken Bell',
     description: 'Rings every 10s while Lit, stunning nearby raiders.',
     darkEffect: '+1 Stoat targets lanterns each night while dark.',
     berryYield: 0,
     lightRange: SHRINE_STUN_RADIUS,
   },
-  old_apiary: {
+  old_bee_house: {
     name: 'Old Bee House',
     description: 'Animals deal +20% damage & attack 15% faster while Lit.',
     darkEffect: '+1 Crow raids Berry Patches each night while dark.',
@@ -447,78 +447,78 @@ export const LANDMARK_SPECS: Record<
 };
 
 export const BOON_SPECS: Record<BoonId, BoonSpec> = {
-  braided_wick: {
-    id: 'braided_wick',
+  sturdy_flame: {
+    id: 'sturdy_flame',
     name: 'Sturdy Flame',
     tagline: 'Lasts Longer',
     description: 'Lanterns take less damage & survive their first knockout hit at 1 HP.',
     accent: '#E8A838',
   },
-  stained_glass: {
-    id: 'stained_glass',
+  long_light: {
+    id: 'long_light',
     name: 'Long Light',
     tagline: 'Longer Reach',
     description: 'Light lines reach much farther (3 tiles), but Lanterns break easier (−25% HP).',
     accent: '#6CA6B0',
   },
-  briar_apiaries: {
-    id: 'briar_apiaries',
+  berry_bees: {
+    id: 'berry_bees',
     name: 'Berry Bees',
     tagline: 'Chases Crows',
     description: 'Lit Berry Patches send bees to chase nearby Crows.',
     accent: '#C97B32',
   },
-  river_current: {
-    id: 'river_current',
+  healing_creek: {
+    id: 'healing_creek',
     name: 'Healing Creek',
     tagline: 'Swift in Water',
     description: 'Otters are faster, tougher & stronger, and heal fast in Creeks.',
     accent: '#4F9DA6',
   },
-  twin_bellringers: {
-    id: 'twin_bellringers',
+  twin_acorns: {
+    id: 'twin_acorns',
     name: 'Twin Acorns',
     tagline: 'Double Shot',
     description: 'Acorn Towers and the Hollow Oak fire twice when supported by animals.',
     accent: '#9A634C',
   },
-  hearth_embers: {
-    id: 'hearth_embers',
+  fire_wave: {
+    id: 'fire_wave',
     name: 'Fire Wave',
     tagline: 'Hits & Fixes',
-    description: 'Hearth zaps nearby raiders and fixes nearby tiles.',
+    description: 'Fire zaps nearby raiders and fixes nearby tiles.',
     accent: '#D96B27',
   },
-  crows_tithe: {
-    id: 'crows_tithe',
+  crow_berries: {
+    id: 'crow_berries',
     name: 'Crow Berries',
     tagline: 'Bonus Berries',
     description: 'Every Crow you stop gives +2 berries.',
     accent: '#4F5D75',
   },
-  gilded_feast: {
-    id: 'gilded_feast',
+  golden_harvest: {
+    id: 'golden_harvest',
     name: 'Golden Harvest',
     tagline: 'Protects Berries',
     description: 'Protects a Berry Patch from the first raid each night and lowers the Harvest goal by 4.',
     accent: '#C99A2E',
   },
-  long_ember: {
-    id: 'long_ember',
+  easy_fixes: {
+    id: 'easy_fixes',
     name: 'Easy Fixes',
     tagline: 'Cheap Fix',
     description: 'Fixes & relights cost 1 less berry. Lanterns are tougher (+40% HP).',
     accent: '#C66B3D',
   },
-  wayfarers_bell: {
-    id: 'wayfarers_bell',
+  quick_bell: {
+    id: 'quick_bell',
     name: 'Quick Bell',
     tagline: 'Fast Powers',
     description: 'All animal powers recharge 25% faster.',
     accent: '#578275',
   },
-  starlit_spire: {
-    id: 'starlit_spire',
+  star_bonus: {
+    id: 'star_bonus',
     name: 'Star Bonus',
     tagline: 'Landmark Gift',
     description: 'Each lit Landmark gives +2 berries every morning.',
@@ -529,53 +529,53 @@ export const BOON_SPECS: Record<BoonId, BoonSpec> = {
 export const ALL_BOON_IDS: BoonId[] = Object.keys(BOON_SPECS) as BoonId[];
 
 export const CHARTER_SPECS: Record<CharterId, CharterSpec> = {
-  hearthwardens: {
-    id: 'hearthwardens',
+  fire_guards: {
+    id: 'fire_guards',
     name: 'Fire Guards',
     tagline: 'Safe & Steady',
     description: 'Fixes & relights cost 1 less berry; tougher Lanterns.',
     starterSquads: ['badger', 'hare'],
     startingBerries: STARTING_BERRIES,
-    startingBoon: 'long_ember',
+    startingBoon: 'easy_fixes',
     accent: '#D97A32',
   },
-  riverfolk: {
-    id: 'riverfolk',
+  river_friends: {
+    id: 'river_friends',
     name: 'River Friends',
     tagline: 'Fast in Water',
     description: 'Stronger, faster Otters that heal fast in Creeks.',
     starterSquads: ['otter', 'squirrel'],
     startingBerries: STARTING_BERRIES,
-    startingBoon: 'river_current',
+    startingBoon: 'healing_creek',
     accent: '#4F9DA6',
   },
-  foragers: {
-    id: 'foragers',
+  berry_pickers: {
+    id: 'berry_pickers',
     name: 'Berry Pickers',
     tagline: 'Guard the Harvest',
-    description: BOON_SPECS.gilded_feast.description,
+    description: BOON_SPECS.golden_harvest.description,
     starterSquads: ['badger', 'squirrel'],
     startingBerries: STARTING_BERRIES,
-    startingBoon: 'gilded_feast',
+    startingBoon: 'golden_harvest',
     accent: '#7FA352',
   },
-  lampliters: {
-    id: 'lampliters',
+  lamp_keepers: {
+    id: 'lamp_keepers',
     name: 'Lamp Keepers',
     tagline: 'Longer Light',
     description: 'Light lines reach much farther; Lanterns break easier.',
     starterSquads: ['hare', 'otter'],
     startingBerries: STARTING_BERRIES,
-    startingBoon: 'stained_glass',
+    startingBoon: 'long_light',
     accent: '#E8A838',
   },
 };
 
 export const ALL_CHARTER_IDS: CharterId[] = [
-  'hearthwardens',
-  'riverfolk',
-  'foragers',
-  'lampliters',
+  'fire_guards',
+  'river_friends',
+  'berry_pickers',
+  'lamp_keepers',
 ];
 
 /** Starting Charms are exclusive to their team and excluded from Dawn offers. */
@@ -615,12 +615,12 @@ export function getDailySeed(date = new Date()): number {
 }
 
 export const MAP_ARCHETYPE_LABELS: Record<
-  'winding_creek' | 'forked_delta' | 'highland_ridge' | 'corner_refuge' | 'twin_bridges' | 'open_clearing',
+  'winding_creek' | 'forked_river' | 'high_hill' | 'corner_refuge' | 'twin_bridges' | 'open_clearing',
   string
 > = {
   winding_creek: 'Winding Creek',
-  forked_delta: 'Forked River',
-  highland_ridge: 'High Hill',
+  forked_river: 'Forked River',
+  high_hill: 'High Hill',
   corner_refuge: 'Corner Refuge',
   twin_bridges: 'Twin Bridges',
   open_clearing: 'Open Clearing',
@@ -727,9 +727,9 @@ export interface EnemySpec {
   damage: number;
   attackInterval: number;
   moveSpeed: number;
-  hearthDamage: number;
+  fireDamage: number;
   isFlying: boolean;
-  priority: 'hearth' | 'lantern' | 'berry';
+  priority: 'fire' | 'lantern' | 'berry';
 }
 
 export const ENEMY_SPECS: Record<EnemyKind, EnemySpec> = {
@@ -740,9 +740,9 @@ export const ENEMY_SPECS: Record<EnemyKind, EnemySpec> = {
     damage: 11,
     attackInterval: 0.95,
     moveSpeed: 1.12,
-    hearthDamage: 1,
+    fireDamage: 1,
     isFlying: false,
-    priority: 'hearth',
+    priority: 'fire',
   },
   stoat: {
     kind: 'stoat',
@@ -751,7 +751,7 @@ export const ENEMY_SPECS: Record<EnemyKind, EnemySpec> = {
     damage: 19,
     attackInterval: 1.15,
     moveSpeed: 0.68,
-    hearthDamage: 2,
+    fireDamage: 2,
     isFlying: false,
     priority: 'lantern',
   },
@@ -762,7 +762,7 @@ export const ENEMY_SPECS: Record<EnemyKind, EnemySpec> = {
     damage: 12,
     attackInterval: 0.95,
     moveSpeed: 1.08,
-    hearthDamage: 1,
+    fireDamage: 1,
     isFlying: true,
     priority: 'berry',
   },
@@ -773,7 +773,7 @@ export const ENEMY_SPECS: Record<EnemyKind, EnemySpec> = {
     damage: 26,
     attackInterval: 1.05,
     moveSpeed: 0.56,
-    hearthDamage: 3,
+    fireDamage: 3,
     isFlying: false,
     priority: 'lantern',
   },
@@ -784,9 +784,9 @@ export const ENEMY_SPECS: Record<EnemyKind, EnemySpec> = {
     damage: 34,
     attackInterval: 1.25,
     moveSpeed: 0.42,
-    hearthDamage: 4,
+    fireDamage: 4,
     isFlying: false,
-    priority: 'hearth',
+    priority: 'fire',
   },
 };
 

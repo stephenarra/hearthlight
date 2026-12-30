@@ -1,10 +1,10 @@
-import { HEARTH_POS, TILE_SIZE, gridToWorld } from '../game/constants';
+import { FIRE_POS, TILE_SIZE, gridToWorld } from '../game/constants';
 import type { GridPos, TileNode } from '../game/types';
 
 export const BRIDGE_HALF_LENGTH = 0.54;
-export const HEARTH_PROP_OFFSET = { x: -0.12, z: -0.12 };
-export const HEARTH_TETHER_ANCHOR = { x: 0.43, y: 0.62, z: -0.16 };
-export const LANTERN_TETHER_HEIGHT = 0.71;
+export const FIRE_PROP_OFFSET = { x: -0.12, z: -0.12 };
+export const FIRE_LINK_ANCHOR = { x: 0.43, y: 0.62, z: -0.16 };
+export const LANTERN_LINK_HEIGHT = 0.71;
 
 const DIRECTIONS = [
   { x: 0, y: 1 },
@@ -17,20 +17,20 @@ type GroundPoint = { x: number; z: number };
 
 function hasOpenGround(tile: TileNode | undefined): boolean {
   return Boolean(tile && !tile.landmarkId && tile.terrain !== 'creek' &&
-    (tile.tileId === 'empty' || tile.tileId === 'cobble_path'));
+    (tile.tileId === 'meadow' || tile.tileId === 'path'));
 }
 
 export function getCottagePlacement(tile: TileNode, grid: TileNode[][]) {
   const { x, y } = tile.gridPos;
-  const hx = HEARTH_POS.x - x;
-  const hz = HEARTH_POS.y - y;
+  const hx = FIRE_POS.x - x;
+  const hz = FIRE_POS.y - y;
   const distance = Math.hypot(hx, hz) || 1;
   let bestScore = -Infinity;
   let front = DIRECTIONS[0];
   for (const dir of DIRECTIONS) {
     const neighbor = grid[y + dir.y]?.[x + dir.x];
     const hasFrontage = neighbor && neighbor.terrain !== 'creek' && !neighbor.landmarkId &&
-      neighbor.tileId !== 'cottage' && neighbor.tileId !== 'hearth';
+      neighbor.tileId !== 'cottage' && neighbor.tileId !== 'fire';
     const score = (dir.x * hx + dir.y * hz) / distance + (hasFrontage ? 1 : 0);
     if (score > bestScore) {
       bestScore = score;
@@ -55,8 +55,8 @@ export function getVillageFootpaths(
   bridgeRotation: (x: number, y: number) => number,
 ): GroundPoint[][] {
   const key = ({ x, y }: GridPos) => `${x},${y}`;
-  const queue = [HEARTH_POS];
-  const previous = new Map<string, GridPos | null>([[key(HEARTH_POS), null]]);
+  const queue = [FIRE_POS];
+  const previous = new Map<string, GridPos | null>([[key(FIRE_POS), null]]);
   for (const pos of queue) {
     for (const dir of DIRECTIONS) {
       const next = { x: pos.x + dir.x, y: pos.y + dir.y };
@@ -81,8 +81,8 @@ export function getVillageFootpaths(
       approach = [1, -1]
         .map((side) => ({ x: x + axis.x * side, y: y + axis.y * side }))
         .filter((pos) => previous.has(key(pos)))
-        .sort((a, b) => Math.hypot(a.x - HEARTH_POS.x, a.y - HEARTH_POS.y) -
-          Math.hypot(b.x - HEARTH_POS.x, b.y - HEARTH_POS.y))[0];
+        .sort((a, b) => Math.hypot(a.x - FIRE_POS.x, a.y - FIRE_POS.y) -
+          Math.hypot(b.x - FIRE_POS.x, b.y - FIRE_POS.y))[0];
       if (!approach) continue;
       const side = Math.sign((approach.x - x) * dx + (approach.y - y) * dz);
       endpoint = { x: world.x + dx * side * 0.49, z: world.z + dz * side * 0.49 };
@@ -117,14 +117,14 @@ export function structureClearance(tile: TileNode | undefined): number {
   if (!tile) return 0;
   if (tile.landmarkId) return 0.73;
   switch (tile.tileId) {
-    case 'hearth':
+    case 'fire':
     case 'cottage':
-    case 'squirrel_belfry':
+    case 'acorn_tower':
       return 0.76;
     case 'berry_patch':
       return 0.57;
-    case 'bee_hive':
-    case 'lantern_post':
+    case 'beehive':
+    case 'lantern':
       return 0.55;
     default:
       return 0;
@@ -215,8 +215,8 @@ export function getStructureGathering(
   const { x, y } = tile.gridPos;
   const center = gridToWorld(x, y);
   const cottage = tile.tileId === 'cottage' ? getCottagePlacement(tile, grid) : undefined;
-  const isHearth = tile.tileId === 'hearth';
-  const offset = isHearth ? HEARTH_PROP_OFFSET : cottage;
+  const isFire = tile.tileId === 'fire';
+  const offset = isFire ? FIRE_PROP_OFFSET : cottage;
   const prop = { x: center.x + (offset?.x ?? 0), z: center.z + (offset?.z ?? 0) };
   const isBerryPatch = tile.tileId === 'berry_patch';
   const front = cottage ? Math.PI / 2 - cottage.rotation : isBerryPatch ? Math.PI / 2 : 0.88;
@@ -227,7 +227,7 @@ export function getStructureGathering(
   let slots = [[minRadius + 0.03, -0.23], [minRadius + 0.09, 0.16], [minRadius - 0.14, 0.43]];
   if (isBerryPatch) {
     slots = [[0.46, 0.25], [0.55, -0.20], [0.10, 0.50]];
-  } else if (isHearth) {
+  } else if (isFire) {
     slots = [[0.49, -0.32], [0.56, 0.04], [0.43, 0.35]];
   }
   const obstacles: Array<GroundPoint & { radius: number }> = [];
@@ -265,8 +265,8 @@ export function getStructureGathering(
         const ground = grid[y + Math.round(dz / TILE_SIZE)]?.[x + Math.round(dx / TILE_SIZE)];
         if (!ground || ground.terrain === 'creek') cost += 12;
         const outside = Math.max(0, Math.max(Math.abs(dx), Math.abs(dz)) - TILE_SIZE * 0.48);
-        cost += (isHearth ? 16 : 5) * outside;
-        if (isHearth && ground?.tileId === 'cobble_path') cost += 1;
+        cost += (isFire ? 16 : 5) * outside;
+        if (isFire && ground?.tileId === 'path') cost += 1;
         if (isBerryPatch && dz > 0.30 && dz < 0.61 && Math.abs(dx) < 0.13) cost += 3;
         cost += 12 * Math.max(0, minRadius - Math.hypot(point.x - prop.x, point.z - prop.z));
         for (const obstacle of obstacles) {
@@ -289,7 +289,7 @@ export function getStructureGathering(
   // listener slightly toward the approach to keep the group visually open.
   const attention = [
     {
-      facing: facing(first, isBerryPatch || isHearth ? prop : second),
+      facing: facing(first, isBerryPatch || isFire ? prop : second),
       gesture: isBerryPatch ? 0.32 : 1,
     },
     { facing: facing(second, { x: first.x + 0.18, z: first.z + 0.24 }), gesture: 0.27 },

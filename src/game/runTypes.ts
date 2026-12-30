@@ -1,17 +1,17 @@
-import type { EnemyKind, GamePhase, GridPos, LandmarkNode, MapArchetype, TetherEdge, TileKind, WavePlan } from './types';
+import type { EnemyKind, GamePhase, GridPos, LandmarkNode, MapArchetype, LightLink, TileKind, WavePlan } from './types';
 
-export type TrailKeeperId = 'badger' | 'hare' | 'otter' | 'squirrel';
+export type KeeperId = 'badger' | 'hare' | 'otter' | 'squirrel';
 
-export type TrailRarity = 'common' | 'rare';
+export type Rarity = 'common' | 'rare';
 
-export type TrailCardKind =
-  | 'trail'
+export type CardKind =
+  | 'path'
   | 'lantern'
   | 'acorn'
   | 'hive'
   | 'patch';
 
-export type TrailSpecialId =
+export type SpecialId =
   | 'prism_post'
   | 'millwheel'
   | 'bramble_gate'
@@ -22,60 +22,60 @@ export type TrailSpecialId =
   | 'barricade'
   | 'bell_post'
   | 'flare_post'
-  | 'arc_conduit'
+  | 'spark_lantern'
   | 'thorn_orchard'
-  | 'switchback_post';
+  | 'corner_trap';
 
-export type TrailRelicId =
+export type RelicId =
   | 'short_wick'
   | 'winding_curse'
-  | 'crows_tithe'
-  | 'golden_tether'
+  | 'crow_berries'
+  | 'golden_link'
   | 'overgrowth'
   | 'river_song'
   | 'royal_jelly'
-  | 'ricochet_acorns'
-  | 'ember_tithe'
-  | 'loop_resonance'
+  | 'bouncing_acorns'
+  | 'ember_berries'
+  | 'loop_power'
   | 'tidebreaker';
 
-export type TrailNightModifierId =
+export type NightModifierId =
   | 'fog_bank'
   | 'heavy_rain'
-  | 'murmuration'
+  | 'crow_flock'
   | 'lantern_hunters'
   | 'new_moon';
 
-export interface TrailCard {
+export interface Card {
   uid: string;
-  kind: TrailCardKind;
-  specialId?: TrailSpecialId;
-  rarity?: TrailRarity;
+  kind: CardKind;
+  specialId?: SpecialId;
+  rarity?: Rarity;
   name: string;
   shortDesc: string;
   /** Underlying 3D diorama tile mesh used when placing this card. */
-  tileId: Extract<TileKind, 'cobble_path' | 'lantern_post' | 'squirrel_belfry' | 'bee_hive' | 'berry_patch'>;
+  tileId: Extract<TileKind, 'path' | 'lantern' | 'acorn_tower' | 'beehive' | 'berry_patch'>;
 }
 
-export type TrailDraftOption =
-  | { kind: 'card'; specialId: TrailSpecialId; rarity: TrailRarity; copies: number; name: string; shortDesc: string; cardKind: TrailCardKind }
-  | { kind: 'relic'; relicId: TrailRelicId; rarity: TrailRarity; name: string; shortDesc: string };
+export type DraftOption =
+  | { kind: 'card'; specialId: SpecialId; rarity: Rarity; copies: number; name: string; shortDesc: string; cardKind: CardKind }
+  | { kind: 'relic'; relicId: RelicId; rarity: Rarity; name: string; shortDesc: string };
 
-export interface TrailheadState {
+export interface PathheadState {
   id: string;
-  /** Trail grid coordinates ordered from Trailhead (spawn) -> tile adjacent to Hearth. */
+  /** Path grid coordinates ordered from Pathhead (spawn) -> tile adjacent to Fire. */
   tiles: GridPos[];
-  /** True once raiders actively spawn from this trailhead. */
+  /** True once raiders actively spawn from this pathhead. */
   active: boolean;
-  /** Day on which a dormant trailhead activates (1 if active from start). */
+  /** Day on which a dormant pathhead activates (1 if active from start). */
   activatesOnDay: number;
-  /** True if the trailhead has zero orthogonal empty tiles to extend into. */
+  /** True if the pathhead has zero orthogonal empty tiles to extend into. */
   sealed: boolean;
-  /** Number of 90-degree corners along this trail. */
+  /** Number of 90-degree corners along this path. */
   corners: number;
 }
 
-export interface TrailDawnReport {
+export interface DawnReport {
   dayCompleted: number;
   baseIncome: number;
   patchCount: number;
@@ -91,37 +91,37 @@ export interface TrailDawnReport {
   patchesRaided: number;
   patchesUnlit: number;
   patchesPaid: number;
-  hearthDamage: number;
-  damageByEnemyAndTrail: Array<{ kind: EnemyKind; trail: number | null; damage: number; count: number }>;
+  fireDamage: number;
+  damageByEnemyAndPath: Array<{ kind: EnemyKind; pathNumber: number | null; damage: number; count: number }>;
   lanternsLost: GridPos[];
   patchesLost: GridPos[];
-  hearthHealed?: number;
+  fireHealed?: number;
   totalEarned: number;
-  lanternsSnuffed: number;
+  lanternsPutOut: number;
   bridgesBuilt: number;
   loopsClosed: number;
   landmarksLit: number;
 }
 
-export interface TrailBreach {
+export interface Breach {
   kind: EnemyKind;
-  trail: number | null;
+  pathNumber: number | null;
   damage: number;
   path: GridPos[];
   lastCovered: GridPos | null;
 }
 
-export interface TrailNetworkPreview {
+export interface NetworkPreview {
   neighborPositions: GridPos[];
   wouldLightLandmarks: string[];
-  loopEdges?: TetherEdge[];
+  loopEdges?: LightLink[];
   loopBeneficiaries?: GridPos[];
   loopGround?: GridPos[];
   darkenedPositions?: GridPos[];
   litPositions?: GridPos[];
 }
 
-export interface TrailHoverInfo {
+export interface HoverInfo {
   pos: GridPos;
   valid: boolean;
   reason?: string;
@@ -134,36 +134,36 @@ export interface TrailHoverInfo {
   exits?: GridPos[];
 }
 
-export interface TrailSnapshot {
+export interface Snapshot {
   phase: GamePhase;
   day: number;
   maxDays: number;
   seed: number;
   mapArchetype: MapArchetype;
-  keeperId: TrailKeeperId;
-  hearthHp: number;
-  hearthMaxHp: number;
+  keeperId: KeeperId;
+  fireHp: number;
+  fireMaxHp: number;
   berries: number;
   estimatedIncome: number;
   skipCost: number;
   pocketCost: number;
   buyTileCost: number;
   canBuyCard: boolean;
-  buyCard: TrailCard | null;
+  buyCard: Card | null;
   canTrade: boolean;
-  tradeCard: TrailCard | null;
+  tradeCard: Card | null;
   draftSkipBonus: number;
   /** Active card currently being placed (top of today's queue). */
-  activeCard: TrailCard | null;
+  activeCard: Card | null;
   /** Next card peeking behind active card. */
-  nextCard: TrailCard | null;
+  nextCard: Card | null;
   /** All remaining cards queued after activeCard for today. */
-  upcomingCards: TrailCard[];
+  upcomingCards: Card[];
   /** Number of cards still remaining in today's queue (including activeCard). */
   queueRemaining: number;
   queueTotal: number;
   /** 1-slot reserve pocket. */
-  pocketCard: TrailCard | null;
+  pocketCard: Card | null;
   deckCount: number;
   discardCount: number;
   /** Free skip unlocked if the active card has zero legal tiles anywhere. */
@@ -172,28 +172,28 @@ export interface TrailSnapshot {
   freeLanternMovesLeft: number;
   /** Currently picked-up lantern pos while using the Hare move perk. */
   movingLanternFrom: GridPos | null;
-  selectedTrailIndex: number | null;
-  redrawingTrail: boolean;
-  redrawTrailIndices: number[];
+  selectedPathIndex: number | null;
+  redrawingPath: boolean;
+  redrawPathIndices: number[];
   towerMode: 'move' | 'priority' | null;
   movingTowerFrom: GridPos | null;
   priorityTower: GridPos | null;
   canMoveTower: boolean;
   towerMoveCost: number;
   hasTowers: boolean;
-  trailheads: TrailheadState[];
-  totalTrailLength: number;
+  pathheads: PathheadState[];
+  totalPathLength: number;
   bridgeCount: number;
   loopCount: number;
   loopBeneficiaries: number;
-  snuffedLanternCount: number;
-  relics: TrailRelicId[];
-  nightModifier: TrailNightModifierId | null;
-  nextNightModifier: TrailNightModifierId | null;
-  draftChoices: TrailDraftOption[];
-  dawnReport: TrailDawnReport | null;
+  putOutLanternCount: number;
+  relics: RelicId[];
+  nightModifier: NightModifierId | null;
+  nextNightModifier: NightModifierId | null;
+  draftChoices: DraftOption[];
+  dawnReport: DawnReport | null;
   defenseSummary: string;
-  bossTrail: number | null;
+  bossPath: number | null;
   bossOutcome: string;
   nextNightTitle: string;
   landmarks: LandmarkNode[];
@@ -204,15 +204,15 @@ export interface TrailSnapshot {
   speedPreference: 1 | 2;
   isPaused: boolean;
   muted: boolean;
-  hoverInfo: TrailHoverInfo | null;
+  hoverInfo: HoverInfo | null;
   /** End-of-run telemetry for replay motivation. */
   stats: {
-    bestTrailLength: number;
+    bestPathLength: number;
     loopsBuilt: number;
     bridgesBuilt: number;
     raidersStopped: number;
     crowsStopped: number;
-    lanternsSnuffed: number;
+    lanternsPutOut: number;
   };
   /** Reason string on defeat / summary line on victory. */
   resultSummary: string;

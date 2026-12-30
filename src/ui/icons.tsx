@@ -1,5 +1,5 @@
 import React, { useId } from 'react';
-import type { TrailRelicId, TrailSpecialId } from '../game/trailTypes';
+import type { RelicId, SpecialId } from '../game/runTypes';
 import type { BoonId, CardTileKind, EnemyKind, LandmarkKind, SeasonTheme, SpecialCardId, SpellCardId, SquadSpecies } from '../game/types';
 
 function useSafeId(prefix: string): string {
@@ -21,13 +21,13 @@ export const EnemyGlyph: React.FC<EnemyGlyphProps> = ({ kind, size = 28, classNa
       alt={label ?? ''}
       aria-hidden={label ? undefined : true}
       draggable={false}
-      className={className ? `tc-enemy-glyph ${className}` : 'tc-enemy-glyph'}
+      className={className ? `hud-enemy-glyph ${className}` : 'hud-enemy-glyph'}
       style={{ objectFit: 'contain', display: 'inline-block', verticalAlign: 'middle', ...style }}
     />
   );
 };
 
-export interface SquadPortraitProps {
+export interface KeeperPortraitProps {
   species: SquadSpecies;
   knockedOut?: boolean;
   active?: boolean;
@@ -35,26 +35,26 @@ export interface SquadPortraitProps {
   className?: string;
 }
 
-const SQUAD_WATERCOLOR_ART: Record<SquadSpecies, string> = {
-  badger: '/art/squads/badger.jpg',
-  hare: '/art/squads/hare.jpg',
-  otter: '/art/squads/otter.jpg',
-  squirrel: '/art/squads/squirrel.jpg',
+const KEEPER_WATERCOLOR_ART: Record<SquadSpecies, string> = {
+  badger: '/art/keepers/badger.jpg',
+  hare: '/art/keepers/hare.jpg',
+  otter: '/art/keepers/otter.jpg',
+  squirrel: '/art/keepers/squirrel.jpg',
 };
 
-export const SquadPortrait: React.FC<SquadPortraitProps> = ({
+export const KeeperPortrait: React.FC<KeeperPortraitProps> = ({
   species,
   knockedOut = false,
   active = false,
   size = 48,
   className,
 }) => {
-  const artUrl = SQUAD_WATERCOLOR_ART[species];
+  const artUrl = KEEPER_WATERCOLOR_ART[species];
   return (
     <span
       aria-hidden="true"
       className={[
-        'hl-squad-watercolor',
+        'ui-keeper-watercolor',
         active ? 'is-active' : '',
         knockedOut ? 'is-ko' : '',
         className ?? '',
@@ -74,7 +74,7 @@ export const SquadPortrait: React.FC<SquadPortraitProps> = ({
   );
 };
 
-export const SquadPortraitSvgFallback: React.FC<SquadPortraitProps> = ({
+export const KeeperPortraitSvgFallback: React.FC<KeeperPortraitProps> = ({
   species,
   knockedOut = false,
   active = false,
@@ -464,7 +464,7 @@ export const SquadPortraitSvgFallback: React.FC<SquadPortraitProps> = ({
 };
 
 // Each vignette keeps its original aspect ratio even in the narrow queue.
-const TRAIL_ART_CELLS: Partial<Record<TrailSpecialId, { src: string; atlasW: number; atlasH: number; x: number; y: number; w: number; h: number }>> = {
+const SPECIAL_ART_CELLS: Partial<Record<SpecialId, { src: string; atlasW: number; atlasH: number; x: number; y: number; w: number; h: number }>> = {
   barricade: { src: './art/tiles/specials.jpg', atlasW: 1536, atlasH: 1024, x: 0, y: 0, w: 512, h: 322 },
   bramble_gate: { src: './art/tiles/specials.jpg', atlasW: 1536, atlasH: 1024, x: 512, y: 0, w: 512, h: 322 },
   lantern_bridge: { src: './art/tiles/specials.jpg', atlasW: 1536, atlasH: 1024, x: 1024, y: 0, w: 512, h: 322 },
@@ -475,13 +475,13 @@ const TRAIL_ART_CELLS: Partial<Record<TrailSpecialId, { src: string; atlasW: num
   briar_hive: { src: './art/tiles/specials.jpg', atlasW: 1536, atlasH: 1024, x: 512, y: 681, w: 512, h: 343 },
   millwheel: { src: './art/tiles/specials.jpg', atlasW: 1536, atlasH: 1024, x: 1024, y: 681, w: 512, h: 343 },
   flare_post: { src: './art/tiles/rare_specials.jpg', atlasW: 1248, atlasH: 832, x: 0, y: 0, w: 624, h: 416 },
-  arc_conduit: { src: './art/tiles/rare_specials.jpg', atlasW: 1248, atlasH: 832, x: 624, y: 0, w: 624, h: 416 },
+  spark_lantern: { src: './art/tiles/rare_specials.jpg', atlasW: 1248, atlasH: 832, x: 624, y: 0, w: 624, h: 416 },
   thorn_orchard: { src: './art/tiles/rare_specials.jpg', atlasW: 1248, atlasH: 832, x: 0, y: 416, w: 624, h: 416 },
-  switchback_post: { src: './art/tiles/rare_specials.jpg', atlasW: 1248, atlasH: 832, x: 624, y: 416, w: 624, h: 416 },
+  corner_trap: { src: './art/tiles/rare_specials.jpg', atlasW: 1248, atlasH: 832, x: 624, y: 416, w: 624, h: 416 },
 };
 
 export interface TileCardArtProps {
-  specialId?: TrailSpecialId;
+  specialId?: SpecialId;
   tileId: CardTileKind;
   specialCardId?: SpecialCardId;
   size?: number;
@@ -490,10 +490,10 @@ export interface TileCardArtProps {
 
 const SPECIAL_CARD_RING_COLORS: Record<SpecialCardId, string> = {
   beacon_lantern: '#E8A838',
-  watchfire_post: '#D95B2B',
+  watchfire: '#D95B2B',
   riverside_patch: '#388C9E',
   bramble_patch: '#4F7A38',
-  lookout_belfry: '#B84244',
+  lookout_tower: '#B84244',
   briar_hive: '#7A4D8C',
   prism_post: '#D8A236',
 };
@@ -502,9 +502,9 @@ const SpecialCardEmblem: React.FC<{ specialCardId: SpecialCardId }> = ({ special
   const accent = SPECIAL_CARD_RING_COLORS[specialCardId];
   return (
     <span
-      className="hl-special-emblem"
+      className="ui-special-emblem"
       data-special={specialCardId}
-      style={{ '--hl-special-accent': accent } as React.CSSProperties}
+      style={{ '--ui-special-accent': accent } as React.CSSProperties}
       aria-hidden="true"
     >
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
@@ -515,7 +515,7 @@ const SpecialCardEmblem: React.FC<{ specialCardId: SpecialCardId }> = ({ special
             <path d="M12 2.8v2.8M12 18.4v2.8M2.8 12h2.8M18.4 12h2.8M5.5 5.5l2 2M16.5 16.5l2 2M18.5 5.5l-2 2M7.5 16.5l-2 2" stroke="#34241B" strokeWidth="0.9" />
           </g>
         )}
-        {specialCardId === 'watchfire_post' && (
+        {specialCardId === 'watchfire' && (
           <path
             d="M12.4 3.5c.6 3 4.2 4.6 4.2 8.7 0 3.2-2.2 5.9-4.9 5.9-2.8 0-4.9-2.3-4.6-5.2.2-1.8 1.2-3 2-3.9.2 1.2.8 1.9 1.3 2.1.8-2.2 1.6-4.2 2-7.6Z"
             fill="#FFD27D"
@@ -536,7 +536,7 @@ const SpecialCardEmblem: React.FC<{ specialCardId: SpecialCardId }> = ({ special
             <path d="M9.5 10.5l-2-3.5M14 8.5l2.5-3M11.5 12l2.5 3.5M16 9.5l3 2.5" stroke="#34241B" strokeWidth="1.6" />
           </g>
         )}
-        {specialCardId === 'lookout_belfry' && (
+        {specialCardId === 'lookout_tower' && (
           <g strokeLinecap="round" strokeLinejoin="round">
             <path d="M7 4.2v15.6" stroke="#FFF4E6" strokeWidth="2.1" />
             <path d="M7 5.2L19 9.5L7 14Z" fill="#FFE0D8" stroke="#34241B" strokeWidth="1.6" />
@@ -561,11 +561,11 @@ const SpecialCardEmblem: React.FC<{ specialCardId: SpecialCardId }> = ({ special
 };
 
 const TILE_WATERCOLOR_ART: Record<CardTileKind, string> = {
-  cobble_path: '/art/tiles/cobble_path.jpg',
-  lantern_post: '/art/tiles/lantern_post.jpg',
-  squirrel_belfry: '/art/tiles/squirrel_belfry.jpg',
+  path: '/art/tiles/path.jpg',
+  lantern: '/art/tiles/lantern.jpg',
+  acorn_tower: '/art/tiles/acorn_tower.jpg',
   berry_patch: '/art/tiles/berry_patch.jpg',
-  bee_hive: '/art/tiles/bee_hive.jpg',
+  beehive: '/art/tiles/beehive.jpg',
 };
 
 export const TileCardArt: React.FC<TileCardArtProps> = ({
@@ -580,10 +580,10 @@ export const TileCardArt: React.FC<TileCardArtProps> = ({
   const ink = '#34241B';
 
   if (specialId) {
-    const cell = TRAIL_ART_CELLS[specialId];
+    const cell = SPECIAL_ART_CELLS[specialId];
     if (cell) {
       return (
-        <svg className={`hl-watercolor-art ${className ?? ''}`} aria-hidden="true"
+        <svg className={`ui-watercolor-art ${className ?? ''}`} aria-hidden="true"
           width={size} height={size} viewBox={`0 0 ${cell.w} ${cell.h}`} style={{ transform: 'none' }}>
           <svg width={cell.w} height={cell.h} overflow="hidden">
             <image href={cell.src} x={-cell.x} y={-cell.y} width={cell.atlasW} height={cell.atlasH} />
@@ -598,12 +598,12 @@ export const TileCardArt: React.FC<TileCardArtProps> = ({
     const accent = SPECIAL_CARD_RING_COLORS[specialCardId];
     return (
       <span
-        className="hl-tile-art-special"
+        className="ui-tile-art-special"
         data-special={specialCardId}
-        style={{ '--hl-special-accent': accent } as React.CSSProperties}
+        style={{ '--ui-special-accent': accent } as React.CSSProperties}
       >
         {node}
-        <span className="hl-special-tint-ring" aria-hidden="true" />
+        <span className="ui-special-tint-ring" aria-hidden="true" />
         <SpecialCardEmblem specialCardId={specialCardId} />
       </span>
     );
@@ -678,13 +678,13 @@ export const TileCardArt: React.FC<TileCardArtProps> = ({
     return wrapIfSpecial(
       <img
         src={artUrl}
-        style={tileId === 'squirrel_belfry' ? { objectFit: 'contain', transform: 'none' } : undefined}
+        style={tileId === 'acorn_tower' ? { objectFit: 'contain', transform: 'none' } : undefined}
         alt=""
         width={size}
         height={size}
         aria-hidden="true"
         draggable={false}
-        className={className ? `hl-watercolor-art ${className}` : 'hl-watercolor-art'}
+        className={className ? `ui-watercolor-art ${className}` : 'ui-watercolor-art'}
       />,
     );
   }
@@ -720,7 +720,7 @@ export const TileCardArt: React.FC<TileCardArtProps> = ({
       </defs>
 
       <g clipPath={`url(#${id}-frame)`} strokeLinecap="round" strokeLinejoin="round">
-        {tileId === 'cobble_path' && (
+        {tileId === 'path' && (
           <>
             <rect x="3" y="3" width="58" height="58" fill={`url(#${id}-meadow)`} />
             {/* Subtle creek corner hinting bridge transform */}
@@ -755,7 +755,7 @@ export const TileCardArt: React.FC<TileCardArtProps> = ({
           </>
         )}
 
-        {tileId === 'lantern_post' && (
+        {tileId === 'lantern' && (
           <>
             <rect x="3" y="3" width="58" height="58" fill={`url(#${id}-twilight)`} />
             {/* Rolling mossy ground */}
@@ -788,7 +788,7 @@ export const TileCardArt: React.FC<TileCardArtProps> = ({
           </>
         )}
 
-        {tileId === 'squirrel_belfry' && (
+        {tileId === 'acorn_tower' && (
           <>
             {/* Sky + meadow wash */}
             <rect x="3" y="3" width="58" height="44" fill="#DCE9EE" />
@@ -899,7 +899,7 @@ interface SmallIconProps {
   style?: React.CSSProperties;
 }
 
-export const HearthIcon: React.FC<SmallIconProps> = ({ size = 20, className, style }) => (
+export const FireIcon: React.FC<SmallIconProps> = ({ size = 20, className, style }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
     <path d="M3.8 19.8 4.1 11C4.4 6.8 7.5 3.3 11.9 3.2c4.6-.1 7.6 3.4 8 7.8l.4 8.8Z" fill="#BA876C" stroke="#503528" strokeWidth="1.15" strokeLinejoin="round" />
     <path d="M15 8V1m0 .4 7 1.9L15 5.6Z" fill="#B84436" stroke="#653327" strokeLinejoin="round" strokeWidth="1"/>
@@ -931,7 +931,7 @@ export const BellIcon: React.FC<SmallIconProps> = ({ size = 20, className, style
   </svg>
 );
 
-export const TetherIcon: React.FC<SmallIconProps> = ({ size = 20, className, style }) => (
+export const LinkIcon: React.FC<SmallIconProps> = ({ size = 20, className, style }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
     <path d="M2 7 Q12 15 22 7" stroke="#34241B" strokeWidth="1.8" strokeLinecap="round" />
     <circle cx="6.5" cy="12" r="4.2" fill="#FFB85C" opacity="0.35" />
@@ -1006,7 +1006,7 @@ export interface LandmarkIconProps extends SmallIconProps {
 }
 
 export const LandmarkIcon: React.FC<LandmarkIconProps> = ({ landmarkId, size = 20, className, style }) => {
-  if (landmarkId === 'sunken_bell_shrine') {
+  if (landmarkId === 'sunken_bell') {
     return (
       <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
         <path d="M4 18.5 Q8 16.5 12 18.5 T20 18.5" stroke="#5A97A4" strokeWidth="2" strokeLinecap="round" />
@@ -1016,7 +1016,7 @@ export const LandmarkIcon: React.FC<LandmarkIconProps> = ({ landmarkId, size = 2
       </svg>
     );
   }
-  if (landmarkId === 'old_apiary') {
+  if (landmarkId === 'old_bee_house') {
     return (
       <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
         <path d="M7 18 C6.5 11.5 8.5 6 12 6 C15.5 6 17.5 11.5 17 18 Z" fill="#E3B152" stroke="#34241B" strokeWidth="1.7" strokeLinejoin="round" />
@@ -1027,7 +1027,7 @@ export const LandmarkIcon: React.FC<LandmarkIconProps> = ({ landmarkId, size = 2
       </svg>
     );
   }
-  if (landmarkId === 'abandoned_watermill') {
+  if (landmarkId === 'old_watermill') {
     return (
       <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
         <circle cx="12" cy="12" r="7.5" fill="#9E6E46" stroke="#34241B" strokeWidth="1.6" />
@@ -1038,7 +1038,7 @@ export const LandmarkIcon: React.FC<LandmarkIconProps> = ({ landmarkId, size = 2
       </svg>
     );
   }
-  if (landmarkId === 'ancient_hollow_oak') {
+  if (landmarkId === 'hollow_oak') {
     return (
       <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
         <path d="M9 20 L10 12 L14 12 L15 20 Z" fill="#7A5236" stroke="#34241B" strokeWidth="1.6" strokeLinejoin="round" />
@@ -1049,7 +1049,7 @@ export const LandmarkIcon: React.FC<LandmarkIconProps> = ({ landmarkId, size = 2
       </svg>
     );
   }
-  if (landmarkId === 'wild_blackberry_thicket') {
+  if (landmarkId === 'blackberry_bush') {
     return (
       <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
         <circle cx="9.5" cy="12" r="5" fill="#4E7534" stroke="#34241B" strokeWidth="1.4" />
@@ -1172,52 +1172,52 @@ export interface BoonIconProps extends SmallIconProps {
 }
 
 const BOON_WATERCOLOR_ART: Record<BoonId, string> = {
-  braided_wick: '/art/boons/braided_wick.jpg',
-  stained_glass: '/art/boons/stained_glass.jpg',
-  briar_apiaries: '/art/boons/briar_apiaries.jpg',
-  river_current: '/art/boons/river_current.jpg',
-  twin_bellringers: '/art/boons/twin_bellringers.jpg',
-  hearth_embers: '/art/boons/hearth_embers.jpg',
-  crows_tithe: '/art/boons/crows_tithe.jpg',
-  gilded_feast: '/art/boons/gilded_feast.jpg',
-  long_ember: '/art/boons/long_ember.jpg',
-  wayfarers_bell: '/art/boons/wayfarers_bell.jpg',
-  starlit_spire: '/art/boons/starlit_spire.jpg',
+  sturdy_flame: '/art/relics/sturdy_flame.jpg',
+  long_light: '/art/relics/long_light.jpg',
+  berry_bees: '/art/relics/berry_bees.jpg',
+  healing_creek: '/art/relics/healing_creek.jpg',
+  twin_acorns: '/art/relics/twin_acorns.jpg',
+  fire_wave: '/art/relics/fire_wave.jpg',
+  crow_berries: '/art/relics/crow_berries.jpg',
+  golden_harvest: '/art/relics/golden_harvest.jpg',
+  easy_fixes: '/art/relics/easy_fixes.jpg',
+  quick_bell: '/art/relics/quick_bell.jpg',
+  star_bonus: '/art/relics/star_bonus.jpg',
 };
 
-const TRAIL_RELIC_ART: Record<TrailRelicId, string> = {
-  short_wick: '/art/boons/hearth_embers.jpg',
-  winding_curse: '/art/boons/wayfarers_bell.jpg',
-  crows_tithe: '/art/boons/crows_tithe.jpg',
-  golden_tether: '/art/boons/braided_wick.jpg',
-  overgrowth: '/art/boons/briar_apiaries.jpg',
-  river_song: '/art/boons/river_current.jpg',
-  royal_jelly: '/art/boons/royal_jelly.jpg',
-  ricochet_acorns: '/art/boons/ricochet_acorns.jpg',
-  ember_tithe: '/art/boons/ember_tithe.jpg',
-  loop_resonance: '/art/boons/loop_resonance.jpg',
-  tidebreaker: '/art/boons/tidebreaker.jpg',
+const RELIC_ART: Record<RelicId, string> = {
+  short_wick: '/art/relics/fire_wave.jpg',
+  winding_curse: '/art/relics/quick_bell.jpg',
+  crow_berries: '/art/relics/crow_berries.jpg',
+  golden_link: '/art/relics/sturdy_flame.jpg',
+  overgrowth: '/art/relics/berry_bees.jpg',
+  river_song: '/art/relics/healing_creek.jpg',
+  royal_jelly: '/art/relics/royal_jelly.jpg',
+  bouncing_acorns: '/art/relics/bouncing_acorns.jpg',
+  ember_berries: '/art/relics/ember_berries.jpg',
+  loop_power: '/art/relics/loop_power.jpg',
+  tidebreaker: '/art/relics/tidebreaker.jpg',
 };
 
-export interface TrailRelicArtProps {
-  relicId: TrailRelicId;
+export interface RelicArtProps {
+  relicId: RelicId;
   size?: number;
   className?: string;
 }
 
-export const TrailRelicArt: React.FC<TrailRelicArtProps> = ({
+export const RelicArt: React.FC<RelicArtProps> = ({
   relicId,
   size = 96,
   className,
 }) => (
   <img
-    src={TRAIL_RELIC_ART[relicId]}
+    src={RELIC_ART[relicId]}
     alt=""
     width={size}
     height={size}
     aria-hidden="true"
     draggable={false}
-    className={className ? `hl-watercolor-art ${className}` : 'hl-watercolor-art'}
+    className={className ? `ui-watercolor-art ${className}` : 'ui-watercolor-art'}
   />
 );
 
@@ -1244,14 +1244,14 @@ export const BoonCardArt: React.FC<BoonCardArtProps> = ({
       height={size}
       aria-hidden="true"
       draggable={false}
-      className={className ? `hl-watercolor-art ${className}` : 'hl-watercolor-art'}
+      className={className ? `ui-watercolor-art ${className}` : 'ui-watercolor-art'}
     />
   );
 };
 
 export const BoonIcon: React.FC<BoonIconProps> = ({ boonId, size = 20, className, style }) => {
   switch (boonId) {
-    case 'braided_wick':
+    case 'sturdy_flame':
       return (
         <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
           <path d="M12 3.2 C15.2 6.8 17.2 9.6 17.2 13.2 C17.2 16.4 14.9 19 12 19 C9.1 19 6.8 16.4 6.8 13.2 C6.8 9.6 8.8 6.8 12 3.2 Z" fill="#F29E38" stroke="#34241B" strokeWidth="1.7" strokeLinejoin="round" />
@@ -1259,7 +1259,7 @@ export const BoonIcon: React.FC<BoonIconProps> = ({ boonId, size = 20, className
           <line x1="9" y1="20.6" x2="15" y2="20.6" stroke="#34241B" strokeWidth="2" strokeLinecap="round" />
         </svg>
       );
-    case 'stained_glass':
+    case 'long_light':
       return (
         <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
           <circle cx="12" cy="11" r="6.8" fill="#6CA6B0" stroke="#34241B" strokeWidth="1.7" />
@@ -1268,7 +1268,7 @@ export const BoonIcon: React.FC<BoonIconProps> = ({ boonId, size = 20, className
           <rect x="9.6" y="17.8" width="4.8" height="3.2" rx="1" fill="#34241B" stroke="#34241B" strokeWidth="1.2" />
         </svg>
       );
-    case 'briar_apiaries':
+    case 'berry_bees':
       return (
         <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
           <ellipse cx="9.2" cy="9" rx="3.4" ry="2.2" transform="rotate(-24 9.2 9)" fill="#EFF7FA" stroke="#34241B" strokeWidth="1.3" />
@@ -1278,7 +1278,7 @@ export const BoonIcon: React.FC<BoonIconProps> = ({ boonId, size = 20, className
           <line x1="14.2" y1="10.2" x2="14.2" y2="17.8" stroke="#34241B" strokeWidth="1.8" />
         </svg>
       );
-    case 'river_current':
+    case 'healing_creek':
       return (
         <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
           <path d="M3 10 Q7.5 6 12 10 T21 10" stroke="#4B96A6" strokeWidth="2.4" strokeLinecap="round" />
@@ -1286,7 +1286,7 @@ export const BoonIcon: React.FC<BoonIconProps> = ({ boonId, size = 20, className
           <path d="M12 4.5 L12 7.5 M10.5 6 L13.5 6" stroke="#5B803A" strokeWidth="1.8" strokeLinecap="round" />
         </svg>
       );
-    case 'twin_bellringers':
+    case 'twin_acorns':
       return (
         <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
           <path d="M8 6.5 C6 6.5 5 8.5 4.8 12 L3.8 14.5 L12.2 14.5 L11.2 12 C11 8.5 10 6.5 8 6.5 Z" fill="#EFC25C" stroke="#34241B" strokeWidth="1.5" strokeLinejoin="round" />
@@ -1295,7 +1295,7 @@ export const BoonIcon: React.FC<BoonIconProps> = ({ boonId, size = 20, className
           <circle cx="16" cy="18.3" r="1.2" fill="#34241B" />
         </svg>
       );
-    case 'hearth_embers':
+    case 'fire_wave':
       return (
         <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
           <circle cx="12" cy="12" r="7.5" fill="none" stroke="#D96B27" strokeWidth="1.8" strokeDasharray="3 2.5" />
@@ -1303,7 +1303,7 @@ export const BoonIcon: React.FC<BoonIconProps> = ({ boonId, size = 20, className
           <circle cx="12" cy="12" r="1.8" fill="#FFF3B8" />
         </svg>
       );
-    case 'crows_tithe':
+    case 'crow_berries':
       return (
         <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
           <path d="M3.5 11.5 C6.5 6 11 5.5 14.5 9.2 L12.5 13.5 C9.2 12.2 6.2 12.2 3.5 11.5 Z" fill="#4F5D75" stroke="#34241B" strokeWidth="1.6" strokeLinejoin="round" />
@@ -1312,7 +1312,7 @@ export const BoonIcon: React.FC<BoonIconProps> = ({ boonId, size = 20, className
           <circle cx="15.2" cy="15.6" r="2.2" fill="#FFF3B8" stroke="#A87424" strokeWidth="1" />
         </svg>
       );
-    case 'gilded_feast':
+    case 'golden_harvest':
       return (
         <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
           <path d="M4.2 14.5 H19.8 C19 17.6 16 19.6 12 19.6 C8 19.6 5 17.6 4.2 14.5 Z" fill="#E8B94E" stroke="#34241B" strokeWidth="1.7" strokeLinejoin="round" />
@@ -1322,7 +1322,7 @@ export const BoonIcon: React.FC<BoonIconProps> = ({ boonId, size = 20, className
           <path d="M12 6.2 L12 3.6 M10.6 4.8 L13.4 4.8" stroke="#D9A438" strokeWidth="1.5" strokeLinecap="round" />
         </svg>
       );
-    case 'long_ember':
+    case 'easy_fixes':
       return (
         <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
           <path d="M8.5 5.2 H15.5 L14.4 7.4 H9.6 Z" fill="#5E4332" stroke="#34241B" strokeWidth="1.5" strokeLinejoin="round" />
@@ -1331,7 +1331,7 @@ export const BoonIcon: React.FC<BoonIconProps> = ({ boonId, size = 20, className
           <path d="M7.6 18.6 H16.4 L15.4 20.6 H8.6 Z" fill="#5E4332" stroke="#34241B" strokeWidth="1.5" strokeLinejoin="round" />
         </svg>
       );
-    case 'wayfarers_bell':
+    case 'quick_bell':
       return (
         <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
           <path d="M4.2 9.2 Q2.4 12 4.2 14.8 M19.8 9.2 Q21.6 12 19.8 14.8" stroke="#578275" strokeWidth="1.8" strokeLinecap="round" />
@@ -1340,7 +1340,7 @@ export const BoonIcon: React.FC<BoonIconProps> = ({ boonId, size = 20, className
           <circle cx="12" cy="4.2" r="1.2" fill="#578275" stroke="#34241B" strokeWidth="1.1" />
         </svg>
       );
-    case 'starlit_spire':
+    case 'star_bonus':
     default:
       return (
         <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">

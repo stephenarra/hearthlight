@@ -1,26 +1,26 @@
 import * as THREE from 'three';
 import {
   ACORN_VOLLEY_RANGE,
-  BEE_HIVE_RANGE,
+  BEEHIVE_RANGE,
   CARDINAL_DIRS,
   GRID_SIZE,
-  HEARTH_POS,
+  FIRE_POS,
   LANTERN_LIGHT_RADIUS,
   OAK_RANGE,
   PALETTE,
   PATROL_LEASH_RADIUS,
   SHRINE_STUN_RADIUS,
-  TETHER_RANGE,
+  LINK_RANGE,
   TILE_SIZE,
   gridDist,
   gridToWorld,
   isInBounds,
   worldToGrid,
 } from '../game/constants';
-import { getTrailTowerRange } from '../game/trailRules';
-import type { TrailKeeperId } from '../game/trailTypes';
+import { getTowerRange } from '../game/rules';
+import type { KeeperId } from '../game/runTypes';
 import { getClosedLoopEdgeIds, previewPlacementLinks } from '../game/network';
-import { resolveTrailBadgeAnchor } from './boardView';
+import { resolvePathBadgeAnchor } from './boardView';
 import type {
   CardTileKind,
   GridPos,
@@ -29,13 +29,13 @@ import type {
   LightSource,
   Projectile,
   SquadState,
-  TetherEdge,
+  LightLink,
   TileNode,
   WavePlan,
 } from '../game/types';
 import { disposeObject3D, getBridgeRotationY } from './meshes/tileMeshes';
 import { getGlowHaloTexture } from './textures';
-import { HEARTH_PROP_OFFSET, HEARTH_TETHER_ANCHOR, LANTERN_TETHER_HEIGHT, structureClearance } from './villageLayout';
+import { FIRE_PROP_OFFSET, FIRE_LINK_ANCHOR, LANTERN_LINK_HEIGHT, structureClearance } from './villageLayout';
 import { createWatercolorIndicator, patrolPaint, selectionPaint } from './watercolorIndicator';
 
 export interface WavePreviewFigure {
@@ -46,7 +46,7 @@ export interface WavePreviewFigure {
   facingAngle: number;
 }
 
-interface TetherVisual {
+interface LinkVisual {
   id: string;
   group: THREE.Group;
   ropeMesh: THREE.Mesh;
@@ -57,7 +57,7 @@ interface TetherVisual {
   bulbs: THREE.Mesh[];
   bulbHalos: THREE.Sprite[];
   bulbMat: THREE.MeshBasicMaterial;
-  atHearth: boolean;
+  atFire: boolean;
   fromWorld: THREE.Vector3;
   toWorld: THREE.Vector3;
   createdAt: number;
@@ -914,7 +914,7 @@ function buildCurvedStrokeGeometry(
   const halfW = width * 0.5;
 
   for (let i = 0; i <= segments; i++) {
-    const t = i / segments; // 0 = tail (spawn side), 1 = leading head (Hearth side)
+    const t = i / segments; // 0 = tail (spawn side), 1 = leading head (Fire side)
     const d = dStart + (dEnd - dStart) * t;
     const u = Math.max(0.0, Math.min(1.0, d / totalLen));
     const pt = curve.getPointAt(u);
@@ -977,7 +977,7 @@ function buildPathRibbonGeometry(
     if (side.lengthSq() < 1e-6) side.set(1, 0, 0);
     else side.normalize();
 
-    // Organic hand-painted pressure swell & gentle taper at spawn/hearth ends
+    // Organic hand-painted pressure swell & gentle taper at spawn/fire ends
     const endFade = Math.min(1, t / 0.1, (1 - t) / 0.12);
     const widthVar =
       0.86 + 0.22 * Math.sin(t * 11.5 + seed) + 0.10 * Math.cos(t * 21.0 - seed * 1.4);
@@ -1021,18 +1021,18 @@ function getTileTopY(grid: TileNode[][], x: number, y: number): number {
   if (!tile) return 0.12;
   if (tile.terrain === 'creek') return tile.tileId === 'bridge' ? 0.245 : 0.03;
   const base = Math.max(0.08, tile.elevation || 0.12);
-  return tile.tileId === 'cobble_path' ? base + 0.042 : base;
+  return tile.tileId === 'path' ? base + 0.042 : base;
 }
 
 /** A feathered dirt wash along each stretch of dry ground, broken at the bridge deck. */
-export function buildGateTrail(grid: TileNode[][], roadPath: GridPos[]): THREE.Group {
-  const trail = new THREE.Group();
+export function buildGatePath(grid: TileNode[][], roadPath: GridPos[]): THREE.Group {
+  const path = new THREE.Group();
   const runs: THREE.Vector3[][] = [];
   let run: THREE.Vector3[] = [];
   for (let i = 0; i < roadPath.length; i++) {
     const p = roadPath[i];
     const tile = grid[p.y]?.[p.x];
-    if (!tile || tile.terrain === 'creek' || tile.tileId === 'bridge' || tile.tileId === 'hearth') {
+    if (!tile || tile.terrain === 'creek' || tile.tileId === 'bridge' || tile.tileId === 'fire') {
       if (run.length) runs.push(run);
       run = [];
       continue;
@@ -1047,13 +1047,13 @@ export function buildGateTrail(grid: TileNode[][], roadPath: GridPos[]): THREE.G
     run.push(point);
     const next = roadPath[i + 1];
     const nextTile = next && grid[next.y]?.[next.x];
-    if (nextTile && (nextTile.terrain === 'creek' || nextTile.tileId === 'bridge' || nextTile.tileId === 'hearth')) {
+    if (nextTile && (nextTile.terrain === 'creek' || nextTile.tileId === 'bridge' || nextTile.tileId === 'fire')) {
       run.push(approach(next, 0.39));
     }
   }
   if (run.length) runs.push(run);
   const stretches = runs.filter((points) => points.length >= 2);
-  if (!stretches.length) return trail;
+  if (!stretches.length) return path;
 
   const tex = createWatercolorWashStripTexture();
   tex.userData.sharedTexture = false;
@@ -1076,9 +1076,9 @@ export function buildGateTrail(grid: TileNode[][], roadPath: GridPos[]): THREE.G
     const wash = new THREE.Mesh(geo, mat);
     wash.renderOrder = 1;
     wash.raycast = () => {};
-    trail.add(wash);
+    path.add(wash);
   }
-  return trail;
+  return path;
 }
 
 function createSmokeDabTexture(): THREE.CanvasTexture {
@@ -1117,7 +1117,7 @@ function createSmokeDabTexture(): THREE.CanvasTexture {
 export class EffectsManager {
   public readonly group = new THREE.Group();
 
-  private tetherLayer = new THREE.Group();
+  private linkLayer = new THREE.Group();
   private previewLayer = new THREE.Group();
   private waveLayer = new THREE.Group();
   private dormantLayer = new THREE.Group();
@@ -1128,7 +1128,7 @@ export class EffectsManager {
   private isNight = false;
   private ambientLayer = new THREE.Group();
 
-  private tethers = new Map<string, TetherVisual>();
+  private links = new Map<string, LinkVisual>();
   private particles: BurstParticle[] = [];
   private sparkMatCache = new Map<string, THREE.MeshBasicMaterial>();
   private projectilePool: ProjectilePoolEntry[] = [];
@@ -1165,7 +1165,7 @@ export class EffectsManager {
   private birdWingGeo = new THREE.BoxGeometry(0.11, 0.012, 0.045);
   private acornBodyGeo = new THREE.SphereGeometry(0.068, 7, 6);
   private acornCapGeo = new THREE.CylinderGeometry(0.072, 0.052, 0.04, 7);
-  private trailBeadGeo = new THREE.SphereGeometry(0.026, 5, 4);
+  private pathBeadGeo = new THREE.SphereGeometry(0.026, 5, 4);
   private beeBodyGeo = new THREE.SphereGeometry(0.075, 8, 6);
   private beeWingGeo = new THREE.SphereGeometry(0.060, 7, 5);
   private beeGoldMat = new THREE.MeshBasicMaterial({ color: '#DEA746' });
@@ -1195,7 +1195,7 @@ export class EffectsManager {
 
   private acornBodyMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#8F5A2B') });
   private acornCapMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#4B3019') });
-  private trailBeadMats: THREE.MeshBasicMaterial[] = [];
+  private pathBeadMats: THREE.MeshBasicMaterial[] = [];
   private emberMat = new THREE.MeshBasicMaterial({
     color: new THREE.Color('#FFC65A'),
     transparent: true,
@@ -1284,7 +1284,7 @@ export class EffectsManager {
   private ghostOutline: THREE.LineSegments;
   private ghostFill: THREE.Mesh;
   private placementRangeGroup = new THREE.Group();
-  private previewTetherGroup = new THREE.Group();
+  private previewLinkGroup = new THREE.Group();
   private abilityArcGroup = new THREE.Group();
   private patrolRangeGroup = new THREE.Group();
   private buildingHoverGroup = new THREE.Group();
@@ -1306,7 +1306,7 @@ export class EffectsManager {
       this.waveLayer,
       this.dormantLayer,
       this.previewLayer,
-      this.tetherLayer,
+      this.linkLayer,
       this.projectileLayer,
       this.particleLayer,
       this.ambientLayer
@@ -1319,7 +1319,7 @@ export class EffectsManager {
     this.ringSanctumMesh.frustumCulled = false;
     this.ringSanctumMesh.renderOrder = 5;
     this.ringSanctumMesh.raycast = () => {};
-    this.tetherLayer.add(this.ringSanctumMesh);
+    this.linkLayer.add(this.ringSanctumMesh);
 
     this.darkStrongholdGeo.rotateX(-Math.PI * 0.5);
     this.darkStrongholdMesh.name = 'dark_stronghold_rings';
@@ -1327,7 +1327,7 @@ export class EffectsManager {
     this.darkStrongholdMesh.frustumCulled = false;
     this.darkStrongholdMesh.renderOrder = 4;
     this.darkStrongholdMesh.raycast = () => {};
-    this.tetherLayer.add(this.darkStrongholdMesh);
+    this.linkLayer.add(this.darkStrongholdMesh);
 
     this.bloomRingGeo.rotateX(-Math.PI * 0.5);
 
@@ -1367,7 +1367,7 @@ export class EffectsManager {
     this.previewLayer.add(this.validTilesGroup);
 
     this.placementRangeGroup.visible = false;
-    this.previewTetherGroup.visible = false;
+    this.previewLinkGroup.visible = false;
 
     // Soft painted watercolor move ring when hovering with a squad selected
     const moveRingMat = new THREE.MeshBasicMaterial({
@@ -1421,7 +1421,7 @@ export class EffectsManager {
     this.previewLayer.add(
       this.ghostGroup,
       this.placementRangeGroup,
-      this.previewTetherGroup,
+      this.previewLinkGroup,
       this.abilityArcGroup,
       this.patrolRangeGroup,
       this.buildingHoverGroup,
@@ -1429,10 +1429,10 @@ export class EffectsManager {
       this.spellPreviewGroup
     );
 
-    // Build per-bead fading cream trail materials for acorn arcs
+    // Build per-bead fading cream path materials for acorn arcs
     for (let i = 0; i < ACORN_TRAIL_BEADS; i++) {
       const fade = 1 - i / (ACORN_TRAIL_BEADS + 0.6);
-      this.trailBeadMats.push(
+      this.pathBeadMats.push(
         new THREE.MeshBasicMaterial({
           color: new THREE.Color('#FFF1C9'),
           transparent: true,
@@ -1491,24 +1491,24 @@ export class EffectsManager {
     const w = gridToWorld(pos.x, pos.y);
     const tile = isInBounds(pos.x, pos.y) ? grid[pos.y][pos.x] : undefined;
     const baseY = this.getTileTopY(grid, pos.x, pos.y);
-    const anchorOffset = tile?.tileId === 'hearth' ? 1.05 : 0.92;
+    const anchorOffset = tile?.tileId === 'fire' ? 1.05 : 0.92;
     return new THREE.Vector3(w.x, baseY + anchorOffset, w.z);
   }
 
-  private getTetherAnchorWorld(grid: TileNode[][], pos: GridPos): THREE.Vector3 {
+  private getLinkAnchorWorld(grid: TileNode[][], pos: GridPos): THREE.Vector3 {
     const w = gridToWorld(pos.x, pos.y);
     const baseY = this.getTileTopY(grid, pos.x, pos.y);
-    if (grid[pos.y][pos.x].tileId === 'hearth') {
+    if (grid[pos.y][pos.x].tileId === 'fire') {
       return new THREE.Vector3(
-        w.x + HEARTH_PROP_OFFSET.x + HEARTH_TETHER_ANCHOR.x,
-        baseY + HEARTH_TETHER_ANCHOR.y,
-        w.z + HEARTH_PROP_OFFSET.z + HEARTH_TETHER_ANCHOR.z
+        w.x + FIRE_PROP_OFFSET.x + FIRE_LINK_ANCHOR.x,
+        baseY + FIRE_LINK_ANCHOR.y,
+        w.z + FIRE_PROP_OFFSET.z + FIRE_LINK_ANCHOR.z
       );
     }
-    return new THREE.Vector3(w.x, baseY + LANTERN_TETHER_HEIGHT, w.z);
+    return new THREE.Vector3(w.x, baseY + LANTERN_LINK_HEIGHT, w.z);
   }
 
-  private makeTetherCurve(from: THREE.Vector3, to: THREE.Vector3): THREE.QuadraticBezierCurve3 {
+  private makeLinkCurve(from: THREE.Vector3, to: THREE.Vector3): THREE.QuadraticBezierCurve3 {
     const mid = from.clone().lerp(to, 0.5);
     mid.y -= Math.min(0.42, 0.14 + from.distanceTo(to) * 0.11);
     return new THREE.QuadraticBezierCurve3(from, mid, to);
@@ -1518,7 +1518,7 @@ export class EffectsManager {
   // 1. Catenary String Lights
   // ---------------------------------------------------------------------------
 
-  public updateTethers(tethers: TetherEdge[], grid: TileNode[][], simTime: number, nightFactor: number, networkVisible = false): void {
+  public updateLinks(links: LightLink[], grid: TileNode[][], simTime: number, nightFactor: number, networkVisible = false): void {
     this.currentGrid = grid;
     this.isNight = nightFactor > 0.4;
     this.ropeMat.opacity = networkVisible ? 0.94 : 0.62;
@@ -1528,30 +1528,30 @@ export class EffectsManager {
     this.prismRopeMat.opacity = Math.min(1, prismFlicker * (0.86 + nightFactor * 0.14));
     this.prismGlowMat.opacity = (0.26 + nightFactor * 0.24) * prismFlicker;
     const hasArcConduitInLoop = grid.some((row) =>
-      row.some((t) => t.tileId === 'lantern_post' && t.trailSpecialId === 'arc_conduit' && t.isConnectedToHearth && !t.isSnuffed && t.isInLightLoop),
+      row.some((t) => t.tileId === 'lantern' && t.pathSpecialId === 'spark_lantern' && t.isConnectedToFire && !t.isPutOut && t.isInLightLoop),
     );
-    const loopEdgeIds = hasArcConduitInLoop ? getClosedLoopEdgeIds(tethers) : null;
+    const loopEdgeIds = hasArcConduitInLoop ? getClosedLoopEdgeIds(links) : null;
 
-    for (const edge of tethers) {
+    for (const edge of links) {
       activeIds.add(edge.id);
       const isPrism =
-        grid[edge.from.y]?.[edge.from.x]?.trailSpecialId === 'prism_post' ||
-        grid[edge.to.y]?.[edge.to.x]?.trailSpecialId === 'prism_post' ||
+        grid[edge.from.y]?.[edge.from.x]?.pathSpecialId === 'prism_post' ||
+        grid[edge.to.y]?.[edge.to.x]?.pathSpecialId === 'prism_post' ||
         (!!loopEdgeIds && loopEdgeIds.has(edge.id));
-      let vis = this.tethers.get(edge.id);
+      let vis = this.links.get(edge.id);
 
       if (vis && ((vis.brokenBuilt && edge.snappedAt === null) || (vis.isPrism !== isPrism && edge.snappedAt === null))) {
-        this.disposeTetherVisual(vis);
+        this.disposeLinkVisual(vis);
         vis = undefined;
       }
       if (!vis) {
-        const fromW = this.getTetherAnchorWorld(grid, edge.from);
-        const toW = this.getTetherAnchorWorld(grid, edge.to);
-        const atHearth = grid[edge.from.y][edge.from.x].tileId === 'hearth' ||
-          grid[edge.to.y][edge.to.x].tileId === 'hearth';
-        vis = this.createTetherVisual(edge, fromW, toW, atHearth, isPrism);
-        this.tethers.set(edge.id, vis);
-        this.tetherLayer.add(vis.group);
+        const fromW = this.getLinkAnchorWorld(grid, edge.from);
+        const toW = this.getLinkAnchorWorld(grid, edge.to);
+        const atFire = grid[edge.from.y][edge.from.x].tileId === 'fire' ||
+          grid[edge.to.y][edge.to.x].tileId === 'fire';
+        vis = this.createLinkVisual(edge, fromW, toW, atFire, isPrism);
+        this.links.set(edge.id, vis);
+        this.linkLayer.add(vis.group);
       }
 
       vis.snappedAt = edge.snappedAt;
@@ -1559,7 +1559,7 @@ export class EffectsManager {
       if (edge.snappedAt !== null) {
         const snapAge = Math.max(0, simTime - edge.snappedAt);
         if (!vis.brokenBuilt) {
-          this.convertTetherToBroken(vis);
+          this.convertLinkToBroken(vis);
         }
         const droop = Math.min(1, snapAge * 2.4);
         if (vis.halfA && vis.halfB) {
@@ -1599,8 +1599,8 @@ export class EffectsManager {
         vis.bulbMat.color.set(glowColor);
         vis.bulbMat.opacity = edge.isLit ? (networkVisible ? 1 : 0.88 + nightFactor * 0.12) : 0.52;
 
-        const bulbScale = vis.isPrism ? 1.20 : vis.atHearth ? 0.92 : 1.05;
-        const baseHalo = edge.isLit ? (0.16 + nightFactor * 0.24) * (vis.atHearth ? 0.75 : 1) : 0;
+        const bulbScale = vis.isPrism ? 1.20 : vis.atFire ? 0.92 : 1.05;
+        const baseHalo = edge.isLit ? (0.16 + nightFactor * 0.24) * (vis.atFire ? 0.75 : 1) : 0;
         const haloStrength = vis.isPrism && edge.isLit ? Math.min(1, Math.max(0.32, baseHalo * 1.48)) : baseHalo;
         for (let i = 0; i < vis.bulbs.length; i++) {
           const bulbStart = i * 0.08;
@@ -1622,11 +1622,11 @@ export class EffectsManager {
       }
     }
 
-    // Remove stale tethers no longer in simulation list
-    for (const [id, vis] of this.tethers.entries()) {
+    // Remove stale links no longer in simulation list
+    for (const [id, vis] of this.links.entries()) {
       if (!activeIds.has(id)) {
-        this.disposeTetherVisual(vis);
-        this.tethers.delete(id);
+        this.disposeLinkVisual(vis);
+        this.links.delete(id);
       }
     }
 
@@ -1685,22 +1685,22 @@ export class EffectsManager {
     }
   }
 
-  private disposeTetherVisual(vis: TetherVisual): void {
-    this.tetherLayer.remove(vis.group);
+  private disposeLinkVisual(vis: LinkVisual): void {
+    this.linkLayer.remove(vis.group);
     disposeObject3D(vis.group);
     vis.bulbGeo.dispose();
     vis.bulbMat.dispose();
   }
 
-  private createTetherVisual(
-    edge: TetherEdge,
+  private createLinkVisual(
+    edge: LightLink,
     fromW: THREE.Vector3,
     toW: THREE.Vector3,
-    atHearth: boolean,
+    atFire: boolean,
     isPrism = false
-  ): TetherVisual {
+  ): LinkVisual {
     const group = new THREE.Group();
-    const curve = this.makeTetherCurve(fromW, toW);
+    const curve = this.makeLinkCurve(fromW, toW);
     const ropeGeo = new THREE.TubeGeometry(curve, 18, isPrism ? 0.018 : 0.013, isPrism ? 6 : 5, false);
     const totalIndices = ropeGeo.index ? ropeGeo.index.count : ropeGeo.attributes.position.count;
     const ropeMesh = new THREE.Mesh(ropeGeo, isPrism ? this.prismRopeMat : this.ropeMat);
@@ -1766,7 +1766,7 @@ export class EffectsManager {
       bulbs,
       bulbHalos,
       bulbMat,
-      atHearth,
+      atFire,
       fromWorld: fromW.clone(),
       toWorld: toW.clone(),
       createdAt: edge.createdAt,
@@ -1775,7 +1775,7 @@ export class EffectsManager {
     };
   }
 
-  private convertTetherToBroken(vis: TetherVisual): void {
+  private convertLinkToBroken(vis: LinkVisual): void {
     vis.brokenBuilt = true;
     vis.ropeMesh.visible = false;
     if (vis.prismGlowMesh) {
@@ -1809,7 +1809,7 @@ export class EffectsManager {
   }
 
   // ---------------------------------------------------------------------------
-  // 2. Incoming Wave Preview Trails (Ribbon Dashes + Chevrons, DAY_PHASE)
+  // 2. Incoming Wave Preview Paths (Ribbon Dashes + Chevrons, DAY_PHASE)
   // ---------------------------------------------------------------------------
 
   private waveRouteColor(kind: EnemyKind): string {
@@ -1890,7 +1890,7 @@ export class EffectsManager {
     this.wavePreviewHitBoxes.push(hitBox);
   }
 
-  public updateDormantTrailheads(
+  public updateDormantPathheads(
     heads: { pos: GridPos; activatesOnDay: number }[],
     grid: TileNode[][],
     visible: boolean,
@@ -2033,7 +2033,7 @@ export class EffectsManager {
           const refPath = Object.entries(grp.previewPaths).find(([k, pts]) => k !== 'crow' && pts && pts.length >= 2)?.[1];
           const dx = refPath ? refPath[0].x - refPath[1].x : 0;
           const dy = refPath ? refPath[0].y - refPath[1].y : 0;
-          const anchor = resolveTrailBadgeAnchor(grp.spawnTile, dx, dy, grid);
+          const anchor = resolvePathBadgeAnchor(grp.spawnTile, dx, dy, grid);
           const { pos: edgePos, normal, offset } = anchor;
           const edgeW = gridToWorld(edgePos.x, edgePos.y);
           markerOutward = normal;
@@ -2080,7 +2080,7 @@ export class EffectsManager {
           this.wavePreviewHitBoxes.push(marker);
         });
 
-        // Flowing dry-brush watercolor trails per enemy kind, extending out into the woods
+        // Flowing dry-brush watercolor paths per enemy kind, extending out into the woods
         const kinds = Object.keys(grp.previewPaths) as Array<keyof typeof grp.previewPaths>;
         for (let kIdx = 0; kIdx < kinds.length; kIdx++) {
           const kind = kinds[kIdx];
@@ -2126,7 +2126,7 @@ export class EffectsManager {
             }
           }
 
-          // Flow the watercolor brush straight from the edge badge through the arch into the trail.
+          // Flow the watercolor brush straight from the edge badge through the arch into the path.
           if (anchorToSpawnTile && !isCrow) {
             const p0 = pts[0];
             const p1 = pts[1];
@@ -2275,7 +2275,7 @@ export class EffectsManager {
   }
 
   // ---------------------------------------------------------------------------
-  // 3. Tile Placement Ghost, Radius Ring, Preview Tethers & Ability Arcs
+  // 3. Tile Placement Ghost, Radius Ring, Preview Links & Ability Arcs
   // ---------------------------------------------------------------------------
 
   public updateValidTilesOverlay(
@@ -2291,7 +2291,7 @@ export class EffectsManager {
     const usefulTiles = new Set(linkTiles.map(({ x, y }) => `${x},${y}`));
     const marks = validTiles.map(({ x, y }) => {
       const useful = usefulTiles.has(`${x},${y}`);
-      const powered = grid[y][x].isConnectedToHearth;
+      const powered = grid[y][x].isConnectedToFire;
       return { x, y, materialIndex: grid[y][x].terrain === 'creek' ? 4 : Number(powered) + 2 * Number(useful) };
     });
     const key = marks.map(({ x, y, materialIndex }) => `${x},${y}:${materialIndex}`).join('|');
@@ -2344,7 +2344,7 @@ export class EffectsManager {
     );
     ink.renderOrder = 22;
     ink.raycast = () => {};
-    this.previewTetherGroup.add(wash, ink);
+    this.previewLinkGroup.add(wash, ink);
   }
 
   public updatePlacementPreview(
@@ -2354,16 +2354,16 @@ export class EffectsManager {
     willAutoBridge: boolean,
     grid: TileNode[][],
     time: number,
-    tetherRange = TETHER_RANGE,
-    previewLinks?: { neighborPositions: GridPos[]; wouldLightLandmarks: string[]; loopEdges?: TetherEdge[] },
+    linkRange = LINK_RANGE,
+    previewLinks?: { neighborPositions: GridPos[]; wouldLightLandmarks: string[]; loopEdges?: LightLink[] },
     landmarks?: LandmarkNode[],
     lanternRadius = LANTERN_LIGHT_RADIUS,
-    keeper: TrailKeeperId = 'badger'
+    keeper: KeeperId = 'badger'
   ): void {
     if (!pos || !cardTileId || !isInBounds(pos.x, pos.y)) {
       this.ghostGroup.visible = false;
       this.placementRangeGroup.visible = false;
-      this.previewTetherGroup.visible = false;
+      this.previewLinkGroup.visible = false;
       this.lastPreviewKey = '';
       return;
     }
@@ -2381,14 +2381,14 @@ export class EffectsManager {
     fillMat.opacity = (valid ? 0.68 : 0.72) + Math.sin(time * 5.0) * 0.1;
     this.ghostFill.rotation.z = Math.sin(time * 0.9) * 0.05;
 
-    const lanternLinks = valid && (cardTileId === 'lantern_post' || (cardTileId === 'cobble_path' && previewLinks?.neighborPositions.length))
-      ? previewLinks ?? previewPlacementLinks(grid, landmarks ?? [], pos, cardTileId, tetherRange)
+    const lanternLinks = valid && (cardTileId === 'lantern' || (cardTileId === 'path' && previewLinks?.neighborPositions.length))
+      ? previewLinks ?? previewPlacementLinks(grid, landmarks ?? [], pos, cardTileId, linkRange)
       : null;
     const lmKey = lanternLinks?.wouldLightLandmarks.join(',') ?? '';
     const neighborKey = lanternLinks?.neighborPositions.map(({ x, y }) => `${x},${y}`).join(';') ?? '';
     let comboKey = '';
     const comboTargets: Array<{ pos: GridPos; color: string }> = [];
-    if (valid && cardTileId === 'bee_hive') {
+    if (valid && cardTileId === 'beehive') {
       for (let y = Math.max(0, pos.y - 1); y <= Math.min(GRID_SIZE - 1, pos.y + 1); y++) {
         for (let x = Math.max(0, pos.x - 1); x <= Math.min(GRID_SIZE - 1, pos.x + 1); x++) {
           if (x === pos.x && y === pos.y) continue;
@@ -2411,22 +2411,22 @@ export class EffectsManager {
       if (comboTargets.length > 0) comboKey = `bp${comboTargets.map((t) => `${t.pos.x},${t.pos.y}`).join(';')}`;
     }
 
-    const key = `${pos.x},${pos.y}|${cardTileId}|${valid ? 1 : 0}|${willAutoBridge ? 1 : 0}|${tetherRange.toFixed(2)}|${lanternRadius.toFixed(2)}|${lmKey}|${neighborKey}|${comboKey}`;
+    const key = `${pos.x},${pos.y}|${cardTileId}|${valid ? 1 : 0}|${willAutoBridge ? 1 : 0}|${linkRange.toFixed(2)}|${lanternRadius.toFixed(2)}|${lmKey}|${neighborKey}|${comboKey}`;
     if (key !== this.lastPreviewKey) {
       this.lastPreviewKey = key;
       this.previewPulseMats = [];
       this.clearGroup(this.placementRangeGroup);
-      this.clearGroup(this.previewTetherGroup);
+      this.clearGroup(this.previewLinkGroup);
 
-      const radius = cardTileId === 'lantern_post' ? lanternRadius
-        : cardTileId === 'bee_hive' ? BEE_HIVE_RANGE
-        : cardTileId === 'squirrel_belfry' ? getTrailTowerRange(grid[pos.y][pos.x].elevation, keeper)
+      const radius = cardTileId === 'lantern' ? lanternRadius
+        : cardTileId === 'beehive' ? BEEHIVE_RANGE
+        : cardTileId === 'acorn_tower' ? getTowerRange(grid[pos.y][pos.x].elevation, keeper)
         : 0;
       if (radius > 0) {
         this.addGroundPaint(this.placementRangeGroup, grid, pos, radius, valid ? selectionPaint : '#F68F84');
       }
 
-      // Pulsing thick combo link arcs (Beehive↔Berry Patch, Berry Patch↔Creek, Tower↔Hearth/Oak)
+      // Pulsing thick combo link arcs (Beehive↔Berry Patch, Berry Patch↔Creek, Tower↔Fire/Oak)
       if (valid && comboTargets.length > 0) {
         const fromW = this.getAnchorWorld(grid, pos);
         for (const ct of comboTargets) {
@@ -2445,24 +2445,24 @@ export class EffectsManager {
           const arcMesh = new THREE.Mesh(tubeGeo, pulseMat);
           arcMesh.renderOrder = 20;
           arcMesh.raycast = () => {};
-          this.previewTetherGroup.add(arcMesh);
+          this.previewLinkGroup.add(arcMesh);
           this.previewPulseMats.push(pulseMat);
         }
       }
 
-      // Preview catenary tether arcs & Landmark link lines for valid Lantern Post placement
+      // Preview catenary link arcs & Landmark link lines for valid Lantern placement
       if (lanternLinks) {
-        const fromW = this.getTetherAnchorWorld(grid, pos);
+        const fromW = this.getLinkAnchorWorld(grid, pos);
         const closesLoop = Boolean(previewLinks?.loopEdges?.length);
         for (const edge of previewLinks?.loopEdges ?? []) {
           if ((edge.from.x === pos.x && edge.from.y === pos.y) || (edge.to.x === pos.x && edge.to.y === pos.y)) continue;
-          const a = this.getTetherAnchorWorld(grid, edge.from);
-          const b = this.getTetherAnchorWorld(grid, edge.to);
-          this.addLanternPreviewLink(this.makeTetherCurve(a, b), true);
+          const a = this.getLinkAnchorWorld(grid, edge.from);
+          const b = this.getLinkAnchorWorld(grid, edge.to);
+          this.addLanternPreviewLink(this.makeLinkCurve(a, b), true);
         }
         for (const tPos of lanternLinks.neighborPositions) {
-          const toW = this.getTetherAnchorWorld(grid, tPos);
-          this.addLanternPreviewLink(this.makeTetherCurve(fromW, toW), closesLoop);
+          const toW = this.getLinkAnchorWorld(grid, tPos);
+          this.addLanternPreviewLink(this.makeLinkCurve(fromW, toW), closesLoop);
         }
 
         // Golden links identify dormant landmarks the previewed post would light.
@@ -2486,7 +2486,7 @@ export class EffectsManager {
 
     this.placementRangeGroup.visible = this.placementRangeGroup.children.length > 0;
 
-    this.previewTetherGroup.visible = this.previewTetherGroup.children.length > 0;
+    this.previewLinkGroup.visible = this.previewLinkGroup.children.length > 0;
   }
 
   private clampPointToRange(
@@ -2504,7 +2504,7 @@ export class EffectsManager {
     return { x: from.x + dx * scale, y: from.y + dy * scale };
   }
 
-  private findNearestSnuffedLantern(
+  private findNearestPutOutLantern(
     from: { x: number; y: number },
     grid: TileNode[][]
   ): GridPos | null {
@@ -2514,7 +2514,7 @@ export class EffectsManager {
       const row = grid[y];
       for (let x = 0; x < row.length; x++) {
         const tile = row[x];
-        if (tile.tileId === 'lantern_post' && tile.isSnuffed) {
+        if (tile.tileId === 'lantern' && tile.isPutOut) {
           const d = Math.hypot(x - from.x, y - from.y);
           if (d < bestDist) {
             bestDist = d;
@@ -2565,7 +2565,7 @@ export class EffectsManager {
     parent.add(mark);
   }
 
-  public updateBuildingHover(pos: GridPos | null, grid: TileNode[][], keeper: TrailKeeperId = 'badger'): void {
+  public updateBuildingHover(pos: GridPos | null, grid: TileNode[][], keeper: KeeperId = 'badger'): void {
     const tile = pos ? grid[pos.y]?.[pos.x] : undefined;
     const clearance = structureClearance(tile);
     if (!pos || !tile || clearance === 0) {
@@ -2573,11 +2573,11 @@ export class EffectsManager {
       return;
     }
 
-    const radius = tile.tileId === 'squirrel_belfry' ? getTrailTowerRange(tile.elevation, keeper)
-      : tile.tileId === 'bee_hive' ? BEE_HIVE_RANGE
-      : tile.landmarkId === 'ancient_hollow_oak' ? OAK_RANGE
-      : tile.landmarkId === 'sunken_bell_shrine' ? SHRINE_STUN_RADIUS
-      : tile.tileId === 'lantern_post' ? LANTERN_LIGHT_RADIUS
+    const radius = tile.tileId === 'acorn_tower' ? getTowerRange(tile.elevation, keeper)
+      : tile.tileId === 'beehive' ? BEEHIVE_RANGE
+      : tile.landmarkId === 'hollow_oak' ? OAK_RANGE
+      : tile.landmarkId === 'sunken_bell' ? SHRINE_STUN_RADIUS
+      : tile.tileId === 'lantern' ? LANTERN_LIGHT_RADIUS
       : 0;
     const key = `${pos.x},${pos.y}|${clearance}|${radius}`;
     if (key !== this.lastBuildingHoverKey || !this.buildingHoverGroup.visible) {
@@ -2612,10 +2612,10 @@ export class EffectsManager {
         : 'none';
     const sqX = Math.round(squad.pos.x * 2) / 2;
     const sqY = Math.round(squad.pos.y * 2) / 2;
-    const nearestSnuffed =
-      squad.species === 'hare' ? this.findNearestSnuffedLantern(squad.pos, grid) : null;
-    const snuffedKey = nearestSnuffed ? `${nearestSnuffed.x},${nearestSnuffed.y}` : 'none';
-    const key = `${squad.id}|${squad.species}|${sqX},${sqY}|${hoverKey}|${snuffedKey}`;
+    const nearestPutOut =
+      squad.species === 'hare' ? this.findNearestPutOutLantern(squad.pos, grid) : null;
+    const putOutKey = nearestPutOut ? `${nearestPutOut.x},${nearestPutOut.y}` : 'none';
+    const key = `${squad.id}|${squad.species}|${sqX},${sqY}|${hoverKey}|${putOutKey}`;
 
     if (key !== this.lastAbilityKey) {
       this.lastAbilityKey = key;
@@ -2711,16 +2711,16 @@ export class EffectsManager {
         const hareRange = 4.5;
         this.addGroundPaint(this.abilityArcGroup, grid, squad.pos, hareRange, selectionPaint);
 
-        // Dashed golden line to nearest snuffed lantern when one exists
-        if (nearestSnuffed) {
-          const lnW = gridToWorld(nearestSnuffed.x, nearestSnuffed.y);
-          const lnY = this.getTileTopY(grid, nearestSnuffed.x, nearestSnuffed.y);
+        // Dashed golden line to nearest putOut lantern when one exists
+        if (nearestPutOut) {
+          const lnW = gridToWorld(nearestPutOut.x, nearestPutOut.y);
+          const lnY = this.getTileTopY(grid, nearestPutOut.x, nearestPutOut.y);
           const lFrom = new THREE.Vector3(sqW.x, sqYTop + 0.32, sqW.z);
           const lTo = new THREE.Vector3(lnW.x, lnY + 0.42, lnW.z);
           const lMid = lFrom.clone().lerp(lTo, 0.5);
           lMid.y += 0.42;
           const lCurve = new THREE.QuadraticBezierCurve3(lFrom, lMid, lTo);
-          const snuffedLine = new THREE.Line(
+          const putOutLine = new THREE.Line(
             new THREE.BufferGeometry().setFromPoints(lCurve.getPoints(24)),
             new THREE.LineDashedMaterial({
               color: new THREE.Color('#FFE8B0'),
@@ -2731,9 +2731,9 @@ export class EffectsManager {
               depthWrite: false,
             })
           );
-          snuffedLine.computeLineDistances();
-          snuffedLine.raycast = () => {};
-          this.abilityArcGroup.add(snuffedLine);
+          putOutLine.computeLineDistances();
+          putOutLine.raycast = () => {};
+          this.abilityArcGroup.add(putOutLine);
         }
 
         if (hasHover && hoveredTile) {
@@ -3003,7 +3003,7 @@ export class EffectsManager {
   }
 
   // ---------------------------------------------------------------------------
-  // 4. Acorn Projectiles & Pooled Dashed Trail Beads
+  // 4. Acorn Projectiles & Pooled Dashed Path Beads
   // ---------------------------------------------------------------------------
 
   private acquireProjectilePoolEntry(index: number): ProjectilePoolEntry {
@@ -3024,7 +3024,7 @@ export class EffectsManager {
 
       const beads: THREE.Mesh[] = [];
       for (let b = 0; b < ACORN_TRAIL_BEADS; b++) {
-        const bead = new THREE.Mesh(this.trailBeadGeo, this.trailBeadMats[b]);
+        const bead = new THREE.Mesh(this.pathBeadGeo, this.pathBeadMats[b]);
         bead.userData.sharedGeometry = true;
         bead.userData.sharedMaterial = true;
         bead.raycast = () => {};
@@ -3094,12 +3094,12 @@ export class EffectsManager {
     _simDt: number,
     time: number,
     nightFactor: number,
-    hearthSmokeAnchor: THREE.Vector3 | null,
+    fireSmokeAnchor: THREE.Vector3 | null,
     lights: LightSource[],
     cottageSmokeAnchors?: THREE.Vector3[]
   ): void {
-    // 1. Hearth chimney smoke puffs (soft cotton watercolor dabs)
-    if (hearthSmokeAnchor) {
+    // 1. Fire chimney smoke puffs (soft cotton watercolor dabs)
+    if (fireSmokeAnchor) {
       this.smokeSpawnAccum += realDt;
       if (this.smokeSpawnAccum >= 0.42 && this.smokePuffs.length < MAX_SMOKE) {
         this.smokeSpawnAccum = 0;
@@ -3112,7 +3112,7 @@ export class EffectsManager {
         });
         mat.userData.sharedTexture = true;
         const puff = new THREE.Sprite(mat);
-        puff.position.copy(hearthSmokeAnchor);
+        puff.position.copy(fireSmokeAnchor);
         puff.scale.setScalar(0.24);
         puff.userData.sharedTexture = true;
         puff.raycast = () => {};
@@ -3174,17 +3174,17 @@ export class EffectsManager {
       (s.sprite.material as THREE.SpriteMaterial).opacity = 0.46 * (1 - p);
     }
 
-    // 1b. Gentle rising golden Hearth embers (more vivid at night)
-    if (hearthSmokeAnchor) {
+    // 1b. Gentle rising golden Fire embers (more vivid at night)
+    if (fireSmokeAnchor) {
       this.emberSpawnAccum += realDt;
       const spawnInterval = 0.28 - nightFactor * 0.1;
       if (this.emberSpawnAccum >= spawnInterval && this.embers.length < MAX_EMBERS) {
         this.emberSpawnAccum = 0;
         const ember = new THREE.Mesh(this.emberGeo, this.emberMat);
         ember.position.set(
-          hearthSmokeAnchor.x + (Math.random() - 0.5) * 0.14,
-          hearthSmokeAnchor.y - 0.04,
-          hearthSmokeAnchor.z + (Math.random() - 0.5) * 0.14
+          fireSmokeAnchor.x + (Math.random() - 0.5) * 0.14,
+          fireSmokeAnchor.y - 0.04,
+          fireSmokeAnchor.z + (Math.random() - 0.5) * 0.14
         );
         ember.userData.sharedGeometry = true;
         ember.userData.sharedMaterial = true;
@@ -3259,7 +3259,7 @@ export class EffectsManager {
       m.mesh.scale.setScalar(0.75 + Math.sin(t * 2.4) * 0.25);
     }
 
-    // 2c. Dawn Berry Orbs arcing into the Central Hearth
+    // 2c. Dawn Berry Orbs arcing into the Fire
     for (let i = this.berryOrbs.length - 1; i >= 0; i--) {
       const orb = this.berryOrbs[i];
       if (orb.delay > 0) {
@@ -3438,7 +3438,7 @@ export class EffectsManager {
     this.spawnHitSparks({ x: pos.x, y: pos.y ?? 0.2, z: pos.z }, '#D2BC96', 6);
   }
 
-  public spawnBerryOrb(fromPos: GridPos, targetPos: GridPos = HEARTH_POS, count = 2): void {
+  public spawnBerryOrb(fromPos: GridPos, targetPos: GridPos = FIRE_POS, count = 2): void {
     const fw = gridToWorld(fromPos.x, fromPos.y);
     const tw = gridToWorld(targetPos.x, targetPos.y);
     const orbCount = Math.min(5, Math.max(1, count));
@@ -3461,8 +3461,8 @@ export class EffectsManager {
     }
   }
 
-  public spawnDuskBirds(hearthPos: GridPos = HEARTH_POS): void {
-    const w = gridToWorld(hearthPos.x, hearthPos.y);
+  public spawnDuskBirds(firePos: GridPos = FIRE_POS): void {
+    const w = gridToWorld(firePos.x, firePos.y);
     const count = 9;
     for (let i = 0; i < count; i++) {
       const group = new THREE.Group();
@@ -3503,7 +3503,7 @@ export class EffectsManager {
     this.spawnHitSparks({ x: w.x, y: 0.75, z: w.z }, '#F2C14E', 14);
   }
 
-  public spawnHearthPulse(radius: number, pos = HEARTH_POS): void {
+  public spawnFirePulse(radius: number, pos = FIRE_POS): void {
     this.spawnBloomRing(pos, radius, '#FFB85C');
     const w = gridToWorld(pos.x, pos.y);
     this.spawnHitSparks({ x: w.x, y: 0.85, z: w.z }, '#FF9838', 12);
@@ -3823,11 +3823,11 @@ export class EffectsManager {
   }
 
   public dispose(): void {
-    for (const vis of this.tethers.values()) {
-      this.disposeTetherVisual(vis);
+    for (const vis of this.links.values()) {
+      this.disposeLinkVisual(vis);
     }
-    this.tethers.clear();
-    this.clearGroup(this.tetherLayer);
+    this.links.clear();
+    this.clearGroup(this.linkLayer);
     this.ringSanctumGeo.dispose();
     this.ringSanctumMat.map?.dispose();
     this.ringSanctumMat.dispose();
@@ -3866,10 +3866,10 @@ export class EffectsManager {
       mat.dispose();
     }
     this.sparkMatCache.clear();
-    for (const mat of this.trailBeadMats) {
+    for (const mat of this.pathBeadMats) {
       mat.dispose();
     }
-    this.trailBeadMats = [];
+    this.pathBeadMats = [];
 
     this.sparkGeo.dispose();
     this.bloomRingGeo.dispose();
@@ -3880,7 +3880,7 @@ export class EffectsManager {
     this.birdWingGeo.dispose();
     this.acornBodyGeo.dispose();
     this.acornCapGeo.dispose();
-    this.trailBeadGeo.dispose();
+    this.pathBeadGeo.dispose();
     this.beeBodyGeo.dispose();
     this.beeWingGeo.dispose();
     this.beeGoldMat.dispose();

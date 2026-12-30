@@ -1,13 +1,13 @@
 import * as THREE from 'three';
-import { HEARTH_POS, PALETTE } from '../../game/constants';
+import { FIRE_POS, PALETTE } from '../../game/constants';
 import type { EnemyKind, EnemyState, SquadSpecies, SquadState, TerrainKind } from '../../game/types';
 import { attachGlbAsset } from './glbLoader';
 import {
   addInkOutline,
-  createHearthlightMaterial,
+  createPainterlyMaterial,
   toSrgbColor,
-  type HearthlightUniforms,
-} from '../shaders/hearthlightShader';
+  type PainterlyUniforms,
+} from '../shaders/painterlyShader';
 import { getGlowHaloTexture, getSoftShadowTexture } from '../textures';
 import { bridgeDeckHeight, type Gathering } from '../villageLayout';
 import { createFootprintPaint } from '../watercolorIndicator';
@@ -380,7 +380,7 @@ function attachSquadUnitGlb(
   species: SquadSpecies,
   node: THREE.Group,
   fallback: THREE.Group,
-  shared: HearthlightUniforms,
+  shared: PainterlyUniforms,
   flashMats: THREE.ShaderMaterial[],
   scale: number,
   jitter: UnitAnimJitter
@@ -416,7 +416,7 @@ function attachEnemyUnitGlb(
   kind: EnemyKind,
   holder: THREE.Group,
   fallbackNodes: THREE.Object3D[],
-  shared: HearthlightUniforms,
+  shared: PainterlyUniforms,
   flashMats: THREE.ShaderMaterial[],
   eyeMats: THREE.ShaderMaterial[],
   scale: number,
@@ -498,20 +498,20 @@ function attachEnemyUnitGlb(
 // ---------------------------------------------------------------------------
 
 function buildBadgerCritter(
-  shared: HearthlightUniforms,
+  shared: PainterlyUniforms,
   flashMats: THREE.ShaderMaterial[],
   scale = 1.0
 ): THREE.Group {
   const g = new THREE.Group();
 
-  const furDark = createHearthlightMaterial(shared, { color: '#3F3834', inkBias: 0.04 });
-  const furWhite = createHearthlightMaterial(shared, { color: '#F2E9D8', inkBias: 0.02 });
-  const cloakMat = createHearthlightMaterial(shared, { color: SQUAD_CLOTH.badger, inkBias: 0.03 });
-  const woodMat = createHearthlightMaterial(shared, { color: '#A67248' });
-  const goldMat = createHearthlightMaterial(shared, { color: '#E8B654' });
-  const steelMat = createHearthlightMaterial(shared, { color: '#CDD3D6' });
-  const eyeMat = createHearthlightMaterial(shared, { color: '#241812', alwaysLit: true });
-  const glintMat = createHearthlightMaterial(shared, { color: '#FFF6E6', alwaysLit: true });
+  const furDark = createPainterlyMaterial(shared, { color: '#3F3834', inkBias: 0.04 });
+  const furWhite = createPainterlyMaterial(shared, { color: '#F2E9D8', inkBias: 0.02 });
+  const cloakMat = createPainterlyMaterial(shared, { color: SQUAD_CLOTH.badger, inkBias: 0.03 });
+  const woodMat = createPainterlyMaterial(shared, { color: '#A67248' });
+  const goldMat = createPainterlyMaterial(shared, { color: '#E8B654' });
+  const steelMat = createPainterlyMaterial(shared, { color: '#CDD3D6' });
+  const eyeMat = createPainterlyMaterial(shared, { color: '#241812', alwaysLit: true });
+  const glintMat = createPainterlyMaterial(shared, { color: '#FFF6E6', alwaysLit: true });
   flashMats.push(furDark, furWhite, cloakMat, woodMat, goldMat, steelMat);
 
   // Cozy stout body + gently draped wobbled slate-blue cloak
@@ -623,20 +623,20 @@ function buildBadgerCritter(
 }
 
 function buildHareCritter(
-  shared: HearthlightUniforms,
+  shared: PainterlyUniforms,
   flashMats: THREE.ShaderMaterial[],
   scale = 1.0,
   carryLantern = false
 ): { group: THREE.Group; bulb?: THREE.Mesh; halo?: THREE.Sprite } {
   const g = new THREE.Group();
 
-  const furMat = createHearthlightMaterial(shared, { color: '#E0C9AA', inkBias: 0.03 });
-  const earInner = createHearthlightMaterial(shared, { color: '#DCA49C', inkBias: 0.02 });
-  const tunicMat = createHearthlightMaterial(shared, { color: SQUAD_CLOTH.hare, inkBias: 0.03 });
-  const woodMat = createHearthlightMaterial(shared, { color: '#8C5F3B' });
-  const brassMat = createHearthlightMaterial(shared, { color: '#D4A44C' });
-  const eyeMat = createHearthlightMaterial(shared, { color: '#241811', alwaysLit: true });
-  const glintMat = createHearthlightMaterial(shared, { color: '#FFF6E6', alwaysLit: true });
+  const furMat = createPainterlyMaterial(shared, { color: '#E0C9AA', inkBias: 0.03 });
+  const earInner = createPainterlyMaterial(shared, { color: '#DCA49C', inkBias: 0.02 });
+  const tunicMat = createPainterlyMaterial(shared, { color: SQUAD_CLOTH.hare, inkBias: 0.03 });
+  const woodMat = createPainterlyMaterial(shared, { color: '#8C5F3B' });
+  const brassMat = createPainterlyMaterial(shared, { color: '#D4A44C' });
+  const eyeMat = createPainterlyMaterial(shared, { color: '#241811', alwaysLit: true });
+  const glintMat = createPainterlyMaterial(shared, { color: '#FFF6E6', alwaysLit: true });
   flashMats.push(furMat, earInner, tunicMat, woodMat, brassMat);
 
   // Softly flared bell-shaped moss-green storybook tunic
@@ -715,7 +715,7 @@ function buildHareCritter(
     const stick = makeMesh(new THREE.TubeGeometry(stickCurve, 10, 0.014, 6, false), woodMat, 0.012);
     g.add(stick);
 
-    const bulbMat = createHearthlightMaterial(shared, {
+    const bulbMat = createPainterlyMaterial(shared, {
       color: PALETTE.creamLight,
       emissive: PALETTE.amberGlow,
       emissiveStrength: 1.05,
@@ -752,19 +752,19 @@ function buildHareCritter(
 }
 
 function buildOtterCritter(
-  shared: HearthlightUniforms,
+  shared: PainterlyUniforms,
   flashMats: THREE.ShaderMaterial[],
   scale = 1.0
 ): THREE.Group {
   const g = new THREE.Group();
 
-  const furMat = createHearthlightMaterial(shared, { color: '#8A5638', inkBias: 0.04 });
-  const bellyMat = createHearthlightMaterial(shared, { color: '#EDE0C8', inkBias: 0.02 });
-  const scarfMat = createHearthlightMaterial(shared, { color: SQUAD_CLOTH.otter, inkBias: 0.03 });
-  const woodMat = createHearthlightMaterial(shared, { color: '#9E6E46' });
-  const steelMat = createHearthlightMaterial(shared, { color: '#D0D6DA' });
-  const eyeMat = createHearthlightMaterial(shared, { color: '#211812', alwaysLit: true });
-  const glintMat = createHearthlightMaterial(shared, { color: '#FFF6E6', alwaysLit: true });
+  const furMat = createPainterlyMaterial(shared, { color: '#8A5638', inkBias: 0.04 });
+  const bellyMat = createPainterlyMaterial(shared, { color: '#EDE0C8', inkBias: 0.02 });
+  const scarfMat = createPainterlyMaterial(shared, { color: SQUAD_CLOTH.otter, inkBias: 0.03 });
+  const woodMat = createPainterlyMaterial(shared, { color: '#9E6E46' });
+  const steelMat = createPainterlyMaterial(shared, { color: '#D0D6DA' });
+  const eyeMat = createPainterlyMaterial(shared, { color: '#211812', alwaysLit: true });
+  const glintMat = createPainterlyMaterial(shared, { color: '#FFF6E6', alwaysLit: true });
   flashMats.push(furMat, bellyMat, scarfMat, woodMat, steelMat);
 
   // Soft sleek otter torso + cream belly
@@ -843,19 +843,19 @@ function buildOtterCritter(
 }
 
 function buildSquirrelCritter(
-  shared: HearthlightUniforms,
+  shared: PainterlyUniforms,
   flashMats: THREE.ShaderMaterial[],
   scale = 1.0
 ): THREE.Group {
   const g = new THREE.Group();
 
-  const furMat = createHearthlightMaterial(shared, { color: '#C96A36', inkBias: 0.03 });
-  const bellyMat = createHearthlightMaterial(shared, { color: '#F2E3C8', inkBias: 0.02 });
-  const tunicMat = createHearthlightMaterial(shared, { color: SQUAD_CLOTH.squirrel, inkBias: 0.03 });
-  const woodMat = createHearthlightMaterial(shared, { color: '#8C5B35' });
-  const goldMat = createHearthlightMaterial(shared, { color: '#E8B849' });
-  const eyeMat = createHearthlightMaterial(shared, { color: '#211812', alwaysLit: true });
-  const glintMat = createHearthlightMaterial(shared, { color: '#FFF6E6', alwaysLit: true });
+  const furMat = createPainterlyMaterial(shared, { color: '#C96A36', inkBias: 0.03 });
+  const bellyMat = createPainterlyMaterial(shared, { color: '#F2E3C8', inkBias: 0.02 });
+  const tunicMat = createPainterlyMaterial(shared, { color: SQUAD_CLOTH.squirrel, inkBias: 0.03 });
+  const woodMat = createPainterlyMaterial(shared, { color: '#8C5B35' });
+  const goldMat = createPainterlyMaterial(shared, { color: '#E8B849' });
+  const eyeMat = createPainterlyMaterial(shared, { color: '#211812', alwaysLit: true });
+  const glintMat = createPainterlyMaterial(shared, { color: '#FFF6E6', alwaysLit: true });
   flashMats.push(furMat, bellyMat, tunicMat, woodMat, goldMat);
 
   // Body + cozy forest-green vest + cream chest
@@ -923,7 +923,7 @@ function buildSquirrelCritter(
 // Public Squad Builder
 // ---------------------------------------------------------------------------
 
-export function buildSquadVisual(shared: HearthlightUniforms, squad: SquadState): SquadVisual {
+export function buildSquadVisual(shared: PainterlyUniforms, squad: SquadState): SquadVisual {
   const group = new THREE.Group();
   group.name = `squad_${squad.id}_${squad.species}`;
 
@@ -1089,7 +1089,7 @@ export function buildSquadVisual(shared: HearthlightUniforms, squad: SquadState)
 // Public Enemy Builder (crisp charcoal/violet silhouettes + walnut-plum ink)
 // ---------------------------------------------------------------------------
 
-export function buildEnemyVisual(shared: HearthlightUniforms, enemy: EnemyState): CritterVisual {
+export function buildEnemyVisual(shared: PainterlyUniforms, enemy: EnemyState): CritterVisual {
   const group = new THREE.Group();
   group.name = `enemy_${enemy.id}_${enemy.kind}`;
 
@@ -1098,19 +1098,19 @@ export function buildEnemyVisual(shared: HearthlightUniforms, enemy: EnemyState)
   const critterNodes: THREE.Group[] = [];
 
   const enemyInk = '#20151C';
-  const bodyMat = createHearthlightMaterial(shared, {
+  const bodyMat = createPainterlyMaterial(shared, {
     color: PALETTE.enemyCharcoal,
     isEnemy: true,
     inkBias: 0.09,
   });
-  const cloakMat = createHearthlightMaterial(shared, {
+  const cloakMat = createPainterlyMaterial(shared, {
     color: PALETTE.enemyViolet,
     emissive: '#8A5FA8',
     emissiveStrength: 0.28,
     isEnemy: true,
     inkBias: 0.08,
   });
-  const woodMat = createHearthlightMaterial(shared, {
+  const woodMat = createPainterlyMaterial(shared, {
     color: '#4E3932',
     isEnemy: true,
   });
@@ -1122,7 +1122,7 @@ export function buildEnemyVisual(shared: HearthlightUniforms, enemy: EnemyState)
         : enemy.kind === 'briarback_boss'
           ? '#FFA94D'
           : PALETTE.enemyEye;
-  const eyeMat = createHearthlightMaterial(shared, {
+  const eyeMat = createPainterlyMaterial(shared, {
     color: eyeColor,
     emissive: eyeColor,
     emissiveStrength: 2.1,
@@ -1272,7 +1272,7 @@ export function buildEnemyVisual(shared: HearthlightUniforms, enemy: EnemyState)
     }
 
     // Iron hook staff carrying a stolen glowing amber lantern cage
-    const ironMat = createHearthlightMaterial(shared, { color: '#2F2C38', isEnemy: true });
+    const ironMat = createPainterlyMaterial(shared, { color: '#2F2C38', isEnemy: true });
     flashMats.push(ironMat);
     const staff = new THREE.Group();
     staff.position.set(0.28, 0.30, 0.12);
@@ -1285,7 +1285,7 @@ export function buildEnemyVisual(shared: HearthlightUniforms, enemy: EnemyState)
     hook.rotation.z = -0.3;
     staff.add(hook);
 
-    const stolenGlowMat = createHearthlightMaterial(shared, {
+    const stolenGlowMat = createPainterlyMaterial(shared, {
       color: '#FFD07B',
       emissive: '#FF8C2E',
       emissiveStrength: 1.45,
@@ -1325,9 +1325,9 @@ export function buildEnemyVisual(shared: HearthlightUniforms, enemy: EnemyState)
     group.add(buildGroundShadowDisc(0.58, 0.34));
   } else if (enemy.kind === 'briarback_boss') {
     const unit = new THREE.Group();
-    const boneMat = createHearthlightMaterial(shared, { color: '#DCD4C2', inkBias: 0.08 });
-    const briarMat = createHearthlightMaterial(shared, { color: '#2F2138', isEnemy: true, inkBias: 0.10 });
-    const runeMat = createHearthlightMaterial(shared, {
+    const boneMat = createPainterlyMaterial(shared, { color: '#DCD4C2', inkBias: 0.08 });
+    const briarMat = createPainterlyMaterial(shared, { color: '#2F2138', isEnemy: true, inkBias: 0.10 });
+    const runeMat = createPainterlyMaterial(shared, {
       color: '#FF9E44',
       emissive: '#FF6A2B',
       emissiveStrength: 1.6,
@@ -1410,7 +1410,7 @@ export function buildEnemyVisual(shared: HearthlightUniforms, enemy: EnemyState)
     group.add(buildGroundShadowDisc(0.72, 0.36));
   } else {
     // 'crow' — sweeping raven with articulated left/right feathered wings
-    const beakMat = createHearthlightMaterial(shared, { color: '#E2B44E', alwaysLit: true });
+    const beakMat = createPainterlyMaterial(shared, { color: '#E2B44E', alwaysLit: true });
     flashMats.push(beakMat);
 
     const bodyGroup = new THREE.Group();
@@ -1652,9 +1652,9 @@ export function updateSquadVisual(
   const canIdle = !squad.isKnockedOut && !squad.shieldwallActive && squad.attackAnimTimer <= 0;
   const chat = gathering && allowConversation && canIdle;
   const watch = openGround && !targetMoving && canIdle && squad.attackCooldown <= 0;
-  const hearthDx = squad.pos.x - HEARTH_POS.x;
-  const hearthDz = squad.pos.y - HEARTH_POS.y;
-  const outward = Math.atan2(hearthDx, hearthDz);
+  const fireDx = squad.pos.x - FIRE_POS.x;
+  const fireDz = squad.pos.y - FIRE_POS.y;
+  const outward = Math.atan2(fireDx, fireDz);
   const watchPhase = squad.pos.x * 1.7 + squad.pos.y * 2.3;
   for (let i = 0; i < critterNodes.length; i++) {
     const node = critterNodes[i];

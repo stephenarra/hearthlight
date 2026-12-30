@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { attachGlbAsset } from '../render/meshes/glbLoader';
-import { createSharedUniforms } from '../render/shaders/hearthlightShader';
+import { createSharedUniforms } from '../render/shaders/painterlyShader';
 
 type ClipName = 'idle' | 'walk' | 'attack';
 type UnitId = 'badger' | 'hare' | 'otter' | 'squirrel';

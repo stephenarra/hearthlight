@@ -1,5 +1,5 @@
 {
-  "name": "hearthlight",
+  "name": "painted-light",
   "private": true,
   "version": "2.0.0",
   "type": "module",
@@ -10,8 +10,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "balance:trail": "node scripts/trail-metrics.mjs",
-    "playtest:llm": "node scripts/trail-llm-playtest.mjs",
+    "balance": "node scripts/metrics.mjs",
+    "playtest:llm": "node scripts/llm-playtest.mjs",
     "perf:browser": "node scripts/perf-browser.mjs"
   },
   "dependencies": {

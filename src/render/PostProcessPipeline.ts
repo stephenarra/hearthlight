@@ -4,7 +4,7 @@ import { getParchmentGrainTexture } from './textures';
 export type QualityTier = 'high' | 'balanced' | 'low';
 
 /**
- * Real-time AAA HDR Post-Processing Pipeline for Hearthlight.
+ * Real-time AAA HDR Post-Processing Pipeline for the diorama.
  *
  * Passes:
  *   1. Scene HDR target (HalfFloat + DepthTexture) with Halton(2,3) TAA jitter

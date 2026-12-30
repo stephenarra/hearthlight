@@ -15,9 +15,9 @@ import {
 } from '../render/meshes/tileMeshes';
 import {
   applySeasonThemeToUniforms,
-  createHearthlightMaterial,
+  createPainterlyMaterial,
   createSharedUniforms,
-} from '../render/shaders/hearthlightShader';
+} from '../render/shaders/painterlyShader';
 
 type ClipName = 'idle' | 'walk' | 'attack';
 type RenderStyle = 'watercolor' | 'raw';
@@ -321,7 +321,7 @@ export function AssetStudio({ initialAsset = null, initialLineup = null }: Studi
 
     // Meadow stage + wooden diorama plinth
     const stageGroup = new THREE.Group();
-    const lawnMat = createHearthlightMaterial(shared, {
+    const lawnMat = createPainterlyMaterial(shared, {
       color: SEASON_BG.autumn.ground,
       inkBias: 0.04,
       roughness: 0.96,
@@ -332,7 +332,7 @@ export function AssetStudio({ initialAsset = null, initialLineup = null }: Studi
     lawnMesh.userData.sharedMaterial = true;
     stageGroup.add(lawnMesh);
 
-    const plinthMat = createHearthlightMaterial(shared, {
+    const plinthMat = createPainterlyMaterial(shared, {
       color: '#4F3C2E',
       inkBias: 0.08,
       roughness: 0.9,
@@ -906,7 +906,7 @@ export function AssetStudio({ initialAsset = null, initialLineup = null }: Studi
           {sidebarOpen && (
             <div>
               <div style={{ fontFamily: "'Fraunces', serif", fontWeight: 700, fontSize: 15 }}>
-                Hearthlight Studio
+                Asset Studio
               </div>
               <div style={{ fontSize: 11.5, opacity: 0.72 }}>
                 {manifest ? `${Object.keys(manifest).length} GLBs + ${PROC_TREES.length} proc trees` : 'Loading manifest…'}

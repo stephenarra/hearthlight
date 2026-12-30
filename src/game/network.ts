@@ -1,9 +1,9 @@
 import {
   GRID_SIZE,
-  HEARTH_POS,
+  FIRE_POS,
   LANTERN_LIGHT_RADIUS,
   MAX_LIGHTS,
-  TETHER_RANGE,
+  LINK_RANGE,
   gridDist,
   gridToWorld,
   isInBounds,
@@ -16,25 +16,25 @@ import type {
   LightSource,
   SquadState,
   TemporaryLight,
-  TetherEdge,
+  LightLink,
   TileNode,
 } from './types';
 
-const TETHER_EPS = 0.01;
+const LINK_EPS = 0.01;
 const TILE_LIGHT_EPS = 0.05;
 const LANDMARK_LIGHT_EPS = 0.15;
-const SNAPPED_TETHER_RETENTION_SEC = 2.5;
+const SNAPPED_LINK_RETENTION_SEC = 2.5;
 const LANDMARK_LIT_RADIUS = 1.85;
 
-/** Finds the Hearth tile on a grid (falls back to HEARTH_POS). */
-export function findHearthPos(grid: TileNode[][]): GridPos {
+/** Finds the Fire tile on a grid (falls back to FIRE_POS). */
+export function findFirePos(grid: TileNode[][]): GridPos {
   for (let y = 0; y < grid.length; y++) {
     const row = grid[y];
     for (let x = 0; x < row.length; x++) {
-      if (row[x].tileId === 'hearth') return row[x].gridPos;
+      if (row[x].tileId === 'fire') return row[x].gridPos;
     }
   }
-  return HEARTH_POS;
+  return FIRE_POS;
 }
 
 function comparePos(a: GridPos, b: GridPos): number {
@@ -52,36 +52,36 @@ function canonicalPair(a: GridPos, b: GridPos): { from: GridPos; to: GridPos } {
 /**
  * Returns a canonical sorted edge identifier `"x1,y1-x2,y2"`.
  */
-export function tetherId(a: GridPos, b: GridPos): string {
+export function linkId(a: GridPos, b: GridPos): string {
   const { from, to } = canonicalPair(a, b);
   return `${from.x},${from.y}-${to.x},${to.y}`;
 }
 
 /**
- * Returns true if the tile actively relays String-Light Tethers in the BFS network.
- * Hearths, unextinguished Lantern Posts and Lantern Bridges relay light.
+ * Returns true if the tile actively relays String-Light Links in the BFS network.
+ * The Fire, lit Lanterns, and Lantern Bridges relay light.
  */
 export function isLightSourceNode(tile: TileNode): boolean {
-  if (tile.tileId === 'hearth') return true;
-  if (tile.tileId === 'lantern_post' || tile.trailSpecialId === 'lantern_bridge') return !tile.isSnuffed;
+  if (tile.tileId === 'fire') return true;
+  if (tile.tileId === 'lantern' || tile.pathSpecialId === 'lantern_bridge') return !tile.isPutOut;
   return false;
 }
 
 export interface NetworkUpdateResult {
-  tethers: TetherEdge[];
+  links: LightLink[];
   connectedNodes: GridPos[];
   newlyLitLandmarks: LandmarkNode[];
   newlyDarkenedLandmarks: LandmarkNode[];
-  newlyConnectedTethers: TetherEdge[];
-  newlySnappedTethers: TetherEdge[];
+  newlyConnectedLinks: LightLink[];
+  newlySnappedLinks: LightLink[];
 }
 
 /**
- * Recomputes the Hearth-rooted String-Light Tether graph via BFS.
+ * Recomputes the Fire-rooted String-Light Link graph via BFS.
  *
- * Updates `tile.isConnectedToHearth` and `tile.tetheredNeighbors` in place,
+ * Updates `tile.isConnectedToFire` and `tile.linkedNeighbors` in place,
  * updates `landmark.isLit` in place, and reconciles active vs recently snapped
- * `TetherEdge` records. Note: `tile.currentLightRadius` is left untouched so
+ * `LightLink` records. Note: `tile.currentLightRadius` is left untouched so
  * the simulation/renderer can smoothly tween watercolor bloom & drain.
  */
 export function distPointToSegment(
@@ -130,8 +130,8 @@ function segmentsIntersectOrTouch(
   );
 }
 
-export function getClosedLoopEdgeIds(tethers: TetherEdge[]): Set<string> {
-  const litEdges = tethers.filter((e) => e.isLit && e.snappedAt === null);
+export function getClosedLoopEdgeIds(links: LightLink[]): Set<string> {
+  const litEdges = links.filter((e) => e.isLit && e.snappedAt === null);
   const adj = new Map<string, Set<string>>();
   for (const e of litEdges) {
     const a = tileKey(e.from.x, e.from.y);
@@ -173,7 +173,7 @@ export function getClosedLoopEdgeIds(tethers: TetherEdge[]): Set<string> {
 
 /**
  * Computes which tiles lie inside or on the boundary of any closed loop (cycle)
- * in the connected relay tether graph using 2-core pruning + boundary flood-fill.
+ * in the connected relay link graph using 2-core pruning + boundary flood-fill.
  */
 function markRingLitTiles(
   grid: TileNode[][],
@@ -277,9 +277,9 @@ function markRingLitTiles(
 export function recomputeNetwork(
   grid: TileNode[][],
   landmarks: LandmarkNode[],
-  prevTethers: TetherEdge[],
+  prevLinks: LightLink[],
   nowTime: number,
-  tetherRange: number = TETHER_RANGE,
+  linkRange: number = LINK_RANGE,
   lightRadiusMultiplier: number = 1.0,
   detectLoops: boolean = false,
 ): NetworkUpdateResult {
@@ -288,16 +288,16 @@ export function recomputeNetwork(
   for (let y = 0; y < GRID_SIZE; y++) {
     for (let x = 0; x < GRID_SIZE; x++) {
       const tile = grid[y][x];
-      tile.isConnectedToHearth = false;
+      tile.isConnectedToFire = false;
       tile.isInLightLoop = false;
-      tile.tetheredNeighbors = [];
+      tile.linkedNeighbors = [];
       if (isLightSourceNode(tile)) {
         relayNodes.push(tile);
       }
     }
   }
 
-  // 2. Build relay adjacency within tetherRange (integer-indexed, squared-dist filter).
+  // 2. Build relay adjacency within linkRange (integer-indexed, squared-dist filter).
   const relayCount = relayNodes.length;
   const adj: number[][] = new Array(relayCount);
   const relayIdxByCell = new Int16Array(GRID_SIZE * GRID_SIZE);
@@ -307,35 +307,35 @@ export function recomputeNetwork(
     const p = relayNodes[i].gridPos;
     relayIdxByCell[p.y * GRID_SIZE + p.x] = i;
   }
-  const maxTetherDist = tetherRange + TETHER_EPS;
-  const maxTetherDistSq = maxTetherDist * maxTetherDist;
+  const maxLinkDist = linkRange + LINK_EPS;
+  const maxLinkDistSq = maxLinkDist * maxLinkDist;
   for (let i = 0; i < relayCount; i++) {
     const ap = relayNodes[i].gridPos;
     for (let j = i + 1; j < relayCount; j++) {
       const bp = relayNodes[j].gridPos;
       const dx = ap.x - bp.x;
       const dy = ap.y - bp.y;
-      if (dx * dx + dy * dy <= maxTetherDistSq) {
+      if (dx * dx + dy * dy <= maxLinkDistSq) {
         adj[i].push(j);
         adj[j].push(i);
       }
     }
   }
 
-  // 3. BFS starting from the Hearth tile using index cursor (no shift, no string keys).
+  // 3. BFS starting from the Fire tile using index cursor (no shift, no string keys).
   const connectedNodes: GridPos[] = [];
   const connectedRelayTiles: TileNode[] = [];
   const connectedRelayIndices: number[] = [];
   const visited = new Uint8Array(relayCount);
-  const hearthPos = findHearthPos(grid);
+  const firePos = findFirePos(grid);
   const queue: number[] = [];
 
-  const hearthIdx = isInBounds(hearthPos.x, hearthPos.y)
-    ? relayIdxByCell[hearthPos.y * GRID_SIZE + hearthPos.x]
+  const fireIdx = isInBounds(firePos.x, firePos.y)
+    ? relayIdxByCell[firePos.y * GRID_SIZE + firePos.x]
     : -1;
-  if (hearthIdx !== -1) {
-    visited[hearthIdx] = 1;
-    queue.push(hearthIdx);
+  if (fireIdx !== -1) {
+    visited[fireIdx] = 1;
+    queue.push(fireIdx);
   }
 
   if (queue.length > 0) {
@@ -344,7 +344,7 @@ export function recomputeNetwork(
     while (head < queue.length) {
       const curIdx = queue[head++];
       const cur = relayNodes[curIdx];
-      cur.isConnectedToHearth = true;
+      cur.isConnectedToFire = true;
       connectedRelayTiles.push(cur);
       connectedRelayIndices.push(curIdx);
       connectedNodes.push({ x: cur.gridPos.x, y: cur.gridPos.y });
@@ -360,7 +360,7 @@ export function recomputeNetwork(
     }
   }
 
-  // 4. Populate tetheredNeighbors and active tether edge map between connected relays.
+  // 4. Populate linkedNeighbors and active link edge map between connected relays.
   const activeEdges = new Map<string, { from: GridPos; to: GridPos }>();
   for (let i = 0; i < connectedRelayIndices.length; i++) {
     const aIdx = connectedRelayIndices[i];
@@ -370,13 +370,13 @@ export function recomputeNetwork(
       const bIdx = neighbors[ni];
       if (!visited[bIdx]) continue;
       const b = relayNodes[bIdx];
-      a.tetheredNeighbors.push({ x: b.gridPos.x, y: b.gridPos.y });
-      const id = tetherId(a.gridPos, b.gridPos);
+      a.linkedNeighbors.push({ x: b.gridPos.x, y: b.gridPos.y });
+      const id = linkId(a.gridPos, b.gridPos);
       if (!activeEdges.has(id)) {
         activeEdges.set(id, canonicalPair(a.gridPos, b.gridPos));
       }
     }
-    a.tetheredNeighbors.sort(comparePos);
+    a.linkedNeighbors.sort(comparePos);
   }
 
   if (detectLoops) {
@@ -384,7 +384,7 @@ export function recomputeNetwork(
   }
 
   // 5. Mark passive tiles within any connected relay node's light radius as lit.
-  //    Relay nodes (hearth/lantern_post) and snuffed lanterns strictly follow BFS connectivity.
+  //    Relay nodes (fire/lantern) and putOut lanterns strictly follow BFS connectivity.
   const connectedCount = connectedRelayTiles.length;
   const relayX = new Float64Array(connectedCount);
   const relayY = new Float64Array(connectedCount);
@@ -401,14 +401,14 @@ export function recomputeNetwork(
     const row = grid[y];
     for (let x = 0; x < GRID_SIZE; x++) {
       const tile = row[x];
-      if (tile.isConnectedToHearth || tile.isSnuffed || isLightSourceNode(tile)) {
+      if (tile.isConnectedToFire || tile.isPutOut || isLightSourceNode(tile)) {
         continue;
       }
       for (let i = 0; i < connectedCount; i++) {
         const dx = x - relayX[i];
         const dy = y - relayY[i];
         if (dx * dx + dy * dy <= relayRadSq[i]) {
-          tile.isConnectedToHearth = true;
+          tile.isConnectedToFire = true;
           break;
         }
       }
@@ -433,20 +433,20 @@ export function recomputeNetwork(
     }
   }
 
-  // 7. Reconcile tether edges, retaining recently snapped edges for 2.5s animation.
-  const prevById = new Map<string, TetherEdge>();
-  for (const edge of prevTethers) {
+  // 7. Reconcile link edges, retaining recently snapped edges for 2.5s animation.
+  const prevById = new Map<string, LightLink>();
+  for (const edge of prevLinks) {
     prevById.set(edge.id, edge);
   }
 
-  const tethers: TetherEdge[] = [];
-  const newlyConnectedTethers: TetherEdge[] = [];
-  const newlySnappedTethers: TetherEdge[] = [];
+  const links: LightLink[] = [];
+  const newlyConnectedLinks: LightLink[] = [];
+  const newlySnappedLinks: LightLink[] = [];
 
   for (const [id, pair] of activeEdges.entries()) {
     const prev = prevById.get(id);
     if (prev && prev.isLit) {
-      tethers.push({
+      links.push({
         id,
         from: pair.from,
         to: pair.to,
@@ -455,7 +455,7 @@ export function recomputeNetwork(
         createdAt: prev.createdAt,
       });
     } else {
-      const created: TetherEdge = {
+      const created: LightLink = {
         id,
         from: pair.from,
         to: pair.to,
@@ -463,15 +463,15 @@ export function recomputeNetwork(
         snappedAt: null,
         createdAt: nowTime,
       };
-      tethers.push(created);
-      newlyConnectedTethers.push(created);
+      links.push(created);
+      newlyConnectedLinks.push(created);
     }
   }
 
-  for (const prev of prevTethers) {
+  for (const prev of prevLinks) {
     if (activeEdges.has(prev.id)) continue;
     if (prev.isLit) {
-      const snapped: TetherEdge = {
+      const snapped: LightLink = {
         id: prev.id,
         from: { x: prev.from.x, y: prev.from.y },
         to: { x: prev.to.x, y: prev.to.y },
@@ -479,13 +479,13 @@ export function recomputeNetwork(
         snappedAt: nowTime,
         createdAt: prev.createdAt,
       };
-      tethers.push(snapped);
-      newlySnappedTethers.push(snapped);
+      links.push(snapped);
+      newlySnappedLinks.push(snapped);
     } else if (
       prev.snappedAt !== null &&
-      nowTime - prev.snappedAt < SNAPPED_TETHER_RETENTION_SEC
+      nowTime - prev.snappedAt < SNAPPED_LINK_RETENTION_SEC
     ) {
-      tethers.push({
+      links.push({
         id: prev.id,
         from: { x: prev.from.x, y: prev.from.y },
         to: { x: prev.to.x, y: prev.to.y },
@@ -496,27 +496,27 @@ export function recomputeNetwork(
     }
   }
 
-  tethers.sort((a, b) => a.id.localeCompare(b.id));
+  links.sort((a, b) => a.id.localeCompare(b.id));
 
   return {
-    tethers,
+    links,
     connectedNodes,
     newlyLitLandmarks,
     newlyDarkenedLandmarks,
-    newlyConnectedTethers,
-    newlySnappedTethers,
+    newlyConnectedLinks,
+    newlySnappedLinks,
   };
 }
 
 function tileLightHeightAndIntensity(tile: TileNode): { y: number; intensity: number } {
   switch (tile.tileId) {
-    case 'hearth':
+    case 'fire':
       return { y: tile.elevation + 0.55, intensity: 1.0 };
-    case 'lantern_post':
+    case 'lantern':
       return { y: tile.elevation + 0.65, intensity: 1.0 };
-    case 'squirrel_belfry':
+    case 'acorn_tower':
       return { y: tile.elevation + 0.85, intensity: 0.78 };
-    case 'bee_hive':
+    case 'beehive':
       return { y: tile.elevation + 0.65, intensity: 0.68 };
     case 'cottage':
       return { y: tile.elevation + 0.45, intensity: 0.72 };
@@ -528,7 +528,7 @@ function tileLightHeightAndIntensity(tile: TileNode): { y: number; intensity: nu
 /**
  * Computes up to MAX_LIGHTS (32) active shader LightSources sorted by radius descending.
  * Optionally accepts `landmarks` to match exact `landmark.isLit` state; if omitted,
- * falls back to `tile.landmarkId !== undefined && tile.isConnectedToHearth`.
+ * falls back to `tile.landmarkId !== undefined && tile.isConnectedToFire`.
  */
 export function computeLightSources(
   grid: TileNode[][],
@@ -552,7 +552,7 @@ export function computeLightSources(
           radius: tile.currentLightRadius * lightRadiusMultiplier,
           intensity,
         });
-      } else if (!landmarks && tile.landmarkId !== undefined && tile.isConnectedToHearth) {
+      } else if (!landmarks && tile.landmarkId !== undefined && tile.isConnectedToFire) {
         const world = gridToWorld(x, y);
         sources.push({
           x: world.x,
@@ -616,7 +616,7 @@ export function computeLightSources(
 }
 
 /**
- * Returns true if the given grid tile is lit by the Hearth network or a living squad aura.
+ * Returns true if the given grid tile is lit by the Fire network or a living squad aura.
  */
 export function isTileLitByPosition(
   grid: TileNode[][],
@@ -624,7 +624,7 @@ export function isTileLitByPosition(
   squads?: SquadState[],
 ): boolean {
   if (!isInBounds(pos.x, pos.y)) return false;
-  if (grid[pos.y][pos.x].isConnectedToHearth) return true;
+  if (grid[pos.y][pos.x].isConnectedToFire) return true;
 
   if (squads) {
     for (const squad of squads) {
@@ -641,7 +641,7 @@ export function isTileLitByPosition(
 
 /**
  * Deterministic check for whether continuous grid point (x, y) lies inside active light
- * from the Hearth network, lit landmarks, or living squads with a personal lantern.
+ * from the Fire network, lit landmarks, or living squads with a personal lantern.
  * Uses baseLightRadius * lightRadiusMultiplier (not animated currentLightRadius) so
  * combat outcomes are independent of frame rate and game speed.
  */
@@ -658,7 +658,7 @@ export function isPointLit(
     const row = grid[gy];
     for (let gx = 0; gx < GRID_SIZE; gx++) {
       const tile = row[gx];
-      if (!tile.isConnectedToHearth || tile.isSnuffed || tile.baseLightRadius <= 0.01) continue;
+      if (!tile.isConnectedToFire || tile.isPutOut || tile.baseLightRadius <= 0.01) continue;
       const radius = tile.baseLightRadius * lightRadiusMultiplier;
       const dx = x - gx;
       const dy = y - gy;
@@ -740,7 +740,7 @@ export function getLightCoverageAt(
 }
 
 /**
- * Previews which connected relay nodes would tether to a newly placed Lantern Post
+ * Previews which connected relay nodes would link to a newly placed Lantern
  * and which currently dormant landmarks would be illuminated by it.
  */
 export function previewPlacementLinks(
@@ -748,15 +748,15 @@ export function previewPlacementLinks(
   landmarks: LandmarkNode[],
   pos: GridPos,
   tileId: CardTileKind,
-  tetherRange: number = TETHER_RANGE,
+  linkRange: number = LINK_RANGE,
   lightRadius: number = LANTERN_LIGHT_RADIUS,
 ): { neighborPositions: GridPos[]; wouldLightLandmarks: string[] } {
-  if (tileId !== 'lantern_post' || !isInBounds(pos.x, pos.y)) {
+  if (tileId !== 'lantern' || !isInBounds(pos.x, pos.y)) {
     return { neighborPositions: [], wouldLightLandmarks: [] };
   }
 
-  const maxTetherDist = tetherRange + TETHER_EPS;
-  const maxTetherDistSq = maxTetherDist * maxTetherDist;
+  const maxLinkDist = linkRange + LINK_EPS;
+  const maxLinkDistSq = maxLinkDist * maxLinkDist;
   const px = pos.x;
   const py = pos.y;
   const neighborPositions: GridPos[] = [];
@@ -764,14 +764,14 @@ export function previewPlacementLinks(
   for (let y = 0; y < GRID_SIZE; y++) {
     const dy = py - y;
     const dySq = dy * dy;
-    if (dySq > maxTetherDistSq) continue;
+    if (dySq > maxLinkDistSq) continue;
     const row = grid[y];
     for (let x = 0; x < GRID_SIZE; x++) {
       const tile = row[x];
-      if (!tile.isConnectedToHearth || !isLightSourceNode(tile)) continue;
+      if (!tile.isConnectedToFire || !isLightSourceNode(tile)) continue;
       if (x === px && y === py) continue;
       const dx = px - x;
-      if (dx * dx + dySq <= maxTetherDistSq) {
+      if (dx * dx + dySq <= maxLinkDistSq) {
         neighborPositions.push({ x, y });
       }
     }

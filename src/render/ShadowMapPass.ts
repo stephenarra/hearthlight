@@ -4,7 +4,7 @@ import * as THREE from 'three';
  * Dedicated orthographic directional Shadow Depth Map pass.
  *
  * Uses a clean DepthTexture + override MeshDepthMaterial so every custom
- * ShaderMaterial in Hearthlight (tiles, cottages, landmarks, trees, bridges,
+ * ShaderMaterial in the diorama (tiles, cottages, landmarks, trees, bridges,
  * squads, enemies) automatically casts and receives soft PCF contact shadows
  * with zero dependency on Three.js internal shader chunks.
  */

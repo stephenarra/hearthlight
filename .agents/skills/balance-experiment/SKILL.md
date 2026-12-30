@@ -1,13 +1,13 @@
 ---
 name: balance-experiment
 description: >-
-  Run and interpret paired Hearthlight balance comparisons, factorial matrices,
+  Run and interpret paired balance comparisons, factorial matrices,
   and rule or map-tuning experiments. Use when changing game rules, costs, card
   weights, squad upgrades, wave pacing, win conditions, or map layouts, or when
   evaluating headless bot reports in balance-reports/.
 ---
 
-# Hearthlight Balance Experiment Workflow
+# Balance Experiment Workflow
 
 Follow this workflow when testing rule, economy, wave, or map changes so
 conclusions hold up from a fresh Day-1 run in the real UI—not just in a single
@@ -38,7 +38,7 @@ Inspect the generated `report.md` and `report.json` under `balance-reports/` for
 Compare baseline vs. candidate across the full health profile (see [holistic-metrics.md](../../../docs/holistic-metrics.md) for metric definitions):
 
 - Multi-opening maps (distinct viable Day-1 openings)
-- Win-path mix (Illumination / Harvest / Hearthkeeper)
+- Win-path mix (Illumination / Harvest / Firekeeper)
 - Charter spread and strategy spread
 - Early/midgame spending conflicts and dusk surplus berries (p90)
 - Late-game crowding (Day-7 tiles) and near-defeat rate

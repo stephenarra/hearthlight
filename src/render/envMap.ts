@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 /**
- * Procedural HDRI Environment Map generator for Hearthlight.
+ * Procedural HDRI Environment Map generator for the diorama.
  *
  * Encodes true HDR radiance (range 0..8.0) into universally filterable RGBM
  * RGBA8 equirectangular textures (zero float-texture extension failures across
@@ -13,7 +13,7 @@ const ENV_WIDTH = 256;
 const ENV_HEIGHT = 128;
 export const ENV_RGBM_RANGE = 8.0;
 
-export interface HearthlightEnvMaps {
+export interface PainterlyEnvMaps {
   dayTex: THREE.DataTexture;
   nightTex: THREE.DataTexture;
   sunDirDay: THREE.Vector3;
@@ -186,7 +186,7 @@ function buildEnvTexture(
         g += moonHalo * 0.78 + moonDisk * 0.96;
         b += moonHalo * 0.96 + moonDisk * 1.08;
 
-        // Faint warm amber hearth bounce from lower hemisphere
+        // Faint warm amber fire bounce from lower hemisphere
         if (dy < 0.05) {
           const gBlend = smoothstep(0.05, -0.25, dy);
           const warmBounce = Math.exp(-Math.abs(dy + 0.35) * 2.4) * 0.5;
@@ -212,7 +212,7 @@ function buildEnvTexture(
   return tex;
 }
 
-export function createHearthlightEnvMaps(): HearthlightEnvMaps {
+export function createPainterlyEnvMaps(): PainterlyEnvMaps {
   // Golden-hour afternoon sun slightly left-front-high so buildings cast lush diagonal shadows
   const sunDirDay = new THREE.Vector3(0.48, 0.72, 0.42).normalize();
   // Silver moon tilted slightly opposite for dramatic nocturnal rim & water reflections

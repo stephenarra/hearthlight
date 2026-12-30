@@ -1,5 +1,5 @@
 import { ENEMY_SPECS, GRID_SIZE, SHORT_CAMPAIGN_NIGHTS, sameTile } from './constants';
-import { findHearthPos } from './network';
+import { findFirePos } from './network';
 import { createRng } from './mapGen';
 import {
   findNearestBerryOrEconomy,
@@ -38,7 +38,7 @@ interface DirectorSchedule {
   midBossDay: 5 | 6;
   fogDays: Set<number>;
   earlyMurmuration: boolean;
-  murmurationDay: number;
+  crowFlockDay: number;
   finalBossWeather: 'clear' | 'fog';
   finalBossExtraCrows: boolean;
   day1Variant: 'runner_pack' | 'crow_scout';
@@ -258,16 +258,16 @@ function buildDirectorSchedule(seed: number): DirectorSchedule {
   }
 
   const earlyMurmuration = rng() < 0.55;
-  let murmurationDay = 8;
+  let crowFlockDay = 8;
   if (earlyMurmuration) {
     const candidates = [5, 6, 7, 8].filter(
       (d) => d !== midBossDay && !fogDays.has(d),
     );
     if (candidates.length > 0) {
-      murmurationDay = pickFrom(candidates, rng);
+      crowFlockDay = pickFrom(candidates, rng);
     }
   } else if (fogDays.has(8)) {
-    murmurationDay = 7;
+    crowFlockDay = 7;
   }
 
   const finalBossWeather: 'clear' | 'fog' = rng() < 0.3 ? 'fog' : 'clear';
@@ -276,7 +276,7 @@ function buildDirectorSchedule(seed: number): DirectorSchedule {
     rng() < 0.35 ? 'crow_scout' : 'runner_pack';
 
   const archetypesByDay: Record<number, WaveArchetype> = {
-    1: day1Variant === 'crow_scout' ? 'murmuration' : 'runner_pack',
+    1: day1Variant === 'crow_scout' ? 'crow_flock' : 'runner_pack',
   };
 
   let prevNonBoss: WaveArchetype | undefined = archetypesByDay[1];
@@ -291,9 +291,9 @@ function buildDirectorSchedule(seed: number): DirectorSchedule {
       prevNonBoss = 'fog_bank';
       continue;
     }
-    if (day === murmurationDay) {
-      archetypesByDay[day] = 'murmuration';
-      prevNonBoss = 'murmuration';
+    if (day === crowFlockDay) {
+      archetypesByDay[day] = 'crow_flock';
+      prevNonBoss = 'crow_flock';
       continue;
     }
 
@@ -322,7 +322,7 @@ function buildDirectorSchedule(seed: number): DirectorSchedule {
     midBossDay,
     fogDays,
     earlyMurmuration,
-    murmurationDay,
+    crowFlockDay,
     finalBossWeather,
     finalBossExtraCrows,
     day1Variant,
@@ -342,7 +342,7 @@ function getForecastTag(archetype: WaveArchetype, isDay1CrowScout = false, isFog
       return 'Creek Attack';
     case 'fog_bank':
       return 'Foggy Night';
-    case 'murmuration':
+    case 'crow_flock':
       return 'Crow Flock';
     case 'siege':
       return 'Two-Side Attack';
@@ -380,8 +380,8 @@ function composeArchetypeSpec(
         stoats: 0,
         crows: 1,
         weather: 'clear',
-        archetype: 'murmuration',
-        forecastTag: getForecastTag('murmuration', true),
+        archetype: 'crow_flock',
+        forecastTag: getForecastTag('crow_flock', true),
         flavorText: 'Five weasel scouts arrive beneath a single watchful crow.',
       };
     }
@@ -424,7 +424,7 @@ function composeArchetypeSpec(
         forecastTag: getForecastTag('boss_night', false, true),
         nightTitle: 'The Pale Stag',
         bossKind: 'briarback_boss',
-        flavorText: 'Mist cloaks the hollow as The Pale Stag marches on the Hearth!',
+        flavorText: 'Mist cloaks the hollow as The Pale Stag marches on the Fire!',
       };
     }
     if (schedule.finalBossExtraCrows) {
@@ -451,7 +451,7 @@ function composeArchetypeSpec(
       forecastTag: getForecastTag('boss_night'),
       nightTitle: 'The Pale Stag',
       bossKind: 'briarback_boss',
-      flavorText: 'The Pale Stag marches on the Central Hearth! Hold until Dawn.',
+      flavorText: 'The Pale Stag marches on the Fire! Hold until Dawn.',
     };
   }
 
@@ -522,7 +522,7 @@ function composeArchetypeSpec(
         flavorText: 'Thick fog dims every lamp—watch your lights!',
       };
     }
-    case 'murmuration': {
+    case 'crow_flock': {
       const crows = Math.max(day >= 7 ? 10 : 6, base.crows + 4);
       const weasels = Math.max(6, base.weasels - 4);
       const stoats = Math.max(1, base.stoats - 1);
@@ -531,7 +531,7 @@ function composeArchetypeSpec(
         weasels,
         stoats,
         crows,
-        weather: 'murmuration',
+        weather: 'crow_flock',
         archetype,
         forecastTag: getForecastTag(archetype),
         nightTitle: 'Crow Flock',
@@ -588,7 +588,7 @@ function getEndlessWaveSpec(day: number, seed: number): DayWaveSpec {
     'lantern_raiders',
     'creek_flank',
     'fog_bank',
-    'murmuration',
+    'crow_flock',
     'siege',
   ];
   const prevRng = createRng((seed ^ Math.imul(day - 1, 0x9e3779b1)) >>> 0);
@@ -649,13 +649,13 @@ function getEndlessWaveSpec(day: number, seed: number): DayWaveSpec {
         nightTitle: 'Foggy Dusk',
         flavorText: `Night ${day}: choking mist rolls across the hollow.`,
       };
-    case 'murmuration':
+    case 'crow_flock':
       return {
         edges: 3,
         weasels: Math.max(16, baseWeasels - 4),
         stoats: Math.max(4, baseStoats - 1),
         crows: baseCrows + 7,
-        weather: 'murmuration',
+        weather: 'crow_flock',
         archetype,
         forecastTag: getForecastTag(archetype),
         nightTitle: 'Crow Flock',
@@ -695,7 +695,7 @@ function getDayWaveSpec(day: number, seed: number, shortCampaign: boolean): DayW
 }
 
 function targetPriority(kind: EnemyKind, objective?: WaveObjective) {
-  if (objective === 'hearth') return 'hearth';
+  if (objective === 'fire') return 'fire';
   if (objective === 'lantern' && kind === 'weasel') return 'lantern';
   return ENEMY_SPECS[kind].priority;
 }
@@ -708,21 +708,21 @@ export function findWaveTarget(
   objective?: WaveObjective,
   includeDamagedPatches = false,
 ): GridPos {
-  const hearthPos = findHearthPos(grid);
+  const firePos = findFirePos(grid);
   const priority = targetPriority(kind, objective);
-  if (priority === 'lantern') return findNearestLitLantern(grid, from) ?? hearthPos;
-  if (priority === 'berry') return findNearestBerryOrEconomy(grid, landmarks, from, includeDamagedPatches) ?? hearthPos;
-  return hearthPos;
+  if (priority === 'lantern') return findNearestLitLantern(grid, from) ?? firePos;
+  if (priority === 'berry') return findNearestBerryOrEconomy(grid, landmarks, from, includeDamagedPatches) ?? firePos;
+  return firePos;
 }
 
 const enemyKinds = Object.keys(ENEMY_SPECS) as EnemyKind[];
 
-export function getWaveRoutes(plan: WavePlan, hearthPos?: GridPos) {
+export function getWaveRoutes(plan: WavePlan, firePos?: GridPos) {
   return plan.groups.flatMap(group => enemyKinds.flatMap(kind => {
     const count = group.enemyCounts[kind] ?? 0;
     const target = group.previewTargets[kind];
     if (!count || !target) return [];
-    const priority = hearthPos && sameTile(target, hearthPos) ? 'hearth' : targetPriority(kind, plan.objective);
+    const priority = firePos && sameTile(target, firePos) ? 'fire' : targetPriority(kind, plan.objective);
     return [{ edge: group.edge, kind, count, priority, path: group.previewPaths[kind] ?? [] }];
   }));
 }
@@ -775,14 +775,14 @@ export function recomputeWavePreviews(
 }
 
 const waveObjectives: Partial<Record<WaveArchetype, WaveObjective>> = {
-  runner_pack: 'hearth',
-  siege: 'hearth',
+  runner_pack: 'fire',
+  siege: 'fire',
   lantern_raiders: 'lantern',
-  murmuration: 'harvest',
+  crow_flock: 'harvest',
 };
 
 const WAVE_OBJECTIVE_TEXT: Record<WaveObjective, string> = {
-  hearth: 'The pack heads straight for the Hearth. Cover the approaches.',
+  fire: 'The pack heads straight for the Fire. Cover the approaches.',
   lantern: 'Weasels join the stoats in attacking lit lanterns. Protect the posts that power your defenses.',
   harvest: 'Crows strip the harvest from berry patches and fly off. Guard the patches from the air.',
 };
@@ -867,7 +867,7 @@ export function buildWavePlan(
   if (contestedStrongholdsEnabled) {
     for (const lm of landmarks) {
       if (lm.isLit) continue;
-      if (lm.landmarkId !== 'sunken_bell_shrine' && lm.landmarkId !== 'old_apiary') continue;
+      if (lm.landmarkId !== 'sunken_bell' && lm.landmarkId !== 'old_bee_house') continue;
       let nearestIdx = 0;
       let nearestDist = Infinity;
       for (let i = 0; i < groups.length; i++) {
@@ -879,7 +879,7 @@ export function buildWavePlan(
         }
       }
       const counts = groups[nearestIdx].enemyCounts;
-      if (lm.landmarkId === 'sunken_bell_shrine') {
+      if (lm.landmarkId === 'sunken_bell') {
         counts.stoat = (counts.stoat ?? 0) + 1;
       } else {
         counts.crow = (counts.crow ?? 0) + 1;

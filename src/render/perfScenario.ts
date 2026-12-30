@@ -1,24 +1,24 @@
-import type { TrailSim } from '../game/trailSim';
+import type { Sim } from '../game/sim';
 import { gridDist } from '../game/constants';
-import { getTrailTowerRange, isWithinTrailTowerRange, TRAIL_MAX_DAYS } from '../game/trailRules';
+import { getTowerRange, isWithinTowerRange, RUN_MAX_DAYS } from '../game/rules';
 import type { GridPos } from '../game/types';
 
 // The browser benchmark plays the same queue and waves as a player. Do not inject
 // enemies or bypass planning, as that misses the cost of a developed village.
-function playCard(sim: TrailSim): boolean {
+function playCard(sim: Sim): boolean {
   const card = sim.activeCard;
   if (!card) return false;
   let best: GridPos | null = null;
   let bestScore = -Infinity;
-  const route = sim.trailheads.flatMap(head => head.tiles);
+  const route = sim.pathheads.flatMap(head => head.tiles);
   for (const row of sim.grid) for (const tile of row) {
     const p = tile.gridPos;
-    if (!sim.canPlaceTrailCard(p, card).valid) continue;
-    const dist = gridDist(p, sim.hearthPos);
+    if (!sim.canPlaceCard(p, card).valid) continue;
+    const dist = gridDist(p, sim.firePos);
     let score = -dist;
     if (card.kind === 'acorn' || card.kind === 'hive') {
-      const range = getTrailTowerRange(tile.elevation, sim.keeperId);
-      score += 4 * route.filter(t => isWithinTrailTowerRange(p, t, range)).length;
+      const range = getTowerRange(tile.elevation, sim.keeperId);
+      score += 4 * route.filter(t => isWithinTowerRange(p, t, range)).length;
     } else if (card.kind === 'lantern') {
       score += 2 * dist + route.filter(t => gridDist(p, t) < 2).length;
     } else if (card.kind === 'patch') {
@@ -32,8 +32,8 @@ function playCard(sim: TrailSim): boolean {
   return best ? sim.placeActiveCardAt(best) : sim.skipActiveCard();
 }
 
-export function playPerfNight(sim: TrailSim, target = 1): boolean {
-  if (!Number.isInteger(target) || target < 1 || target > TRAIL_MAX_DAYS) return false;
+export function playPerfNight(sim: Sim, target = 1): boolean {
+  if (!Number.isInteger(target) || target < 1 || target > RUN_MAX_DAYS) return false;
   sim.startGame(9003, 'squirrel');
   for (let day = 1; day <= target; day++) {
     while (sim.activeCard || sim.buyExtraCard()) {

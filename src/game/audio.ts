@@ -9,7 +9,7 @@ export interface AudioStateInput {
 }
 
 /**
- * Procedural Web Audio synthesizer for Hearthlight's cozy woodland foley
+ * Procedural Web Audio synthesizer for the game's cozy woodland foley
  * and ambient soundscape. Safe no-op in headless/Node environments where
  * AudioContext is unavailable.
  */
@@ -42,7 +42,7 @@ export class AudioEngine {
   private lastHitAt = -Infinity;
   private lastBlockAt = -Infinity;
   private lastFireAt = -Infinity;
-  private lastTetherAt = -Infinity;
+  private lastLinkAt = -Infinity;
   private lastRaidAt = -Infinity;
 
   public isRunning(): boolean {
@@ -174,7 +174,7 @@ export class AudioEngine {
       return;
     }
 
-    // Gentle hearth crackle pop during Day & Night
+    // Gentle fire crackle pop during Day & Night
     if (Math.random() < (this.state.isSlowMo ? 0.14 : 0.28)) {
       const ctx = this.ctx;
       const start = ctx.currentTime;
@@ -443,9 +443,9 @@ export class AudioEngine {
         this.playTone(392 * j, 0.11, 'sine', 0.11, 0.02, 520 * j);
         break;
 
-      case 'TETHER_CONNECTED': {
-        if (now - this.lastTetherAt < 180) return;
-        this.lastTetherAt = now;
+      case 'LINK_CONNECTED': {
+        if (now - this.lastLinkAt < 180) return;
+        this.lastLinkAt = now;
         this.playTone(587.33 * j, 0.24, 'sine', 0.085, 0, 783.99 * j);
         break;
       }
@@ -458,7 +458,7 @@ export class AudioEngine {
         this.playNoise(0.11, 950 * j, 0.08, 0.01, 'bandpass', 1.6);
         break;
 
-      case 'TETHER_SNAPPED':
+      case 'LINK_SNAPPED':
         this.duckCombat(0.35);
         // Crisp lantern-glass clink + twangy snapping cord & pitch drop
         this.playTone(1860 * j, 0.09, 'sine', 0.06, 0, 1480 * j);
@@ -467,7 +467,7 @@ export class AudioEngine {
         this.playNoise(0.09, 1950, 0.1, 0, 'bandpass', 2.6);
         break;
 
-      case 'LANTERN_SNUFFED':
+      case 'LANTERN_PUT_OUT':
         this.duckCombat(0.55);
         // Crisp glass clink + soft breathy flame-whoosh extinguish with pitch drop
         this.playTone(1580 * j, 0.1, 'sine', 0.065, 0, 920 * j);
@@ -566,7 +566,7 @@ export class AudioEngine {
         }
         break;
 
-      case 'HEARTH_DAMAGED':
+      case 'FIRE_DAMAGED':
         this.duckCombat(0.55);
         // Low wood impact, splinter transient, and scattered falling embers.
         this.playNoise(0.16, 320 * j, 0.24, 0, 'bandpass', 1.1);
@@ -623,7 +623,7 @@ export class AudioEngine {
         this.playTone(1046.5 * j, 0.09, 'triangle', 0.035, 0.005);
         break;
 
-      case 'HEARTH_PULSE':
+      case 'FIRE_PULSE':
         // Warm ember whoosh + soft golden chime
         this.playNoise(0.38, 420 * j, 0.13, 0, 'lowpass', 0.9);
         this.playTone(293.66, 0.5, 'sine', 0.14, 0.02, 196);

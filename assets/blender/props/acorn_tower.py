@@ -7,7 +7,7 @@ warm hanging amber lantern, and an animated cast-brass bell pivoted cleanly at t
 upper crossbar yoke.
 
 Run headless:
-  Blender --background --python assets/blender/props/squirrel_belfry.py -- [--variant 0] [--skip-preview]
+  Blender --background --python assets/blender/props/acorn_tower.py -- [--variant 0] [--skip-preview]
 """
 
 from __future__ import annotations
@@ -41,7 +41,7 @@ from _lib import (
     smooth_shade,
 )
 
-ASSET_ID = "squirrel_belfry"
+ASSET_ID = "acorn_tower"
 ASSET_CLASS = "prop"
 
 
@@ -303,7 +303,7 @@ def _create_cast_bell(
     return link_obj(obj)
 
 
-def build_squirrel_belfry(variant: int = 0) -> bpy.types.Object:
+def build_acorn_tower(variant: int = 0) -> bpy.types.Object:
     rng = random.Random(3042 + variant)
     reset_scene()
 
@@ -812,7 +812,7 @@ def build_squirrel_belfry(variant: int = 0) -> bpy.types.Object:
 
 def main() -> None:
     args = parse_args()
-    root = build_squirrel_belfry(variant=args.variant)
+    root = build_acorn_tower(variant=args.variant)
     export_asset(ASSET_ID, ASSET_CLASS, root, variant=args.variant)
     render_asset_preview(ASSET_ID, skip_preview=args.skip_preview)
 
