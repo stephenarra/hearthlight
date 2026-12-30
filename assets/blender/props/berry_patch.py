@@ -1,8 +1,12 @@
 """
-Hearthlight procedural storybook woodland berry patch (Blender 5.3.1).
+Hearthlight storybook kitchen-garden berry patch (Blender 5.3.1).
+
+A low, tidy Beatrix Potter strawberry/berry plot with neat raised dark-soil rows,
+weathered oak edging, sculpted leafy rosettes, nestled teardrop ruby berries,
+and dainty cream blossoms.
 
 Run headless:
-  Blender --background --python assets/blender/props/berry_patch.py -- [--variant 0] [--skip-preview]
+  /Applications/Blender.app/Contents/MacOS/Blender --background --python assets/blender/props/berry_patch.py -- [--variant 0] [--skip-preview]
 """
 
 from __future__ import annotations
@@ -15,9 +19,8 @@ from pathlib import Path
 
 import bmesh
 import bpy
-from mathutils import Euler, Vector
+from mathutils import Matrix, Vector
 
-# Ensure assets/blender is importable when invoked by Blender directly.
 BLENDER_ROOT = Path(__file__).resolve().parents[1]
 if str(BLENDER_ROOT) not in sys.path:
     sys.path.insert(0, str(BLENDER_ROOT))
@@ -41,44 +44,50 @@ ASSET_CLASS = "prop"
 
 def parse_args() -> argparse.Namespace:
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
-    parser = argparse.ArgumentParser(description="Build Hearthlight berry patch prop GLB.")
+    parser = argparse.ArgumentParser(description="Build Hearthlight kitchen-garden berry patch GLB.")
     parser.add_argument("--variant", type=int, default=0, help="Procedural variation seed offset.")
     parser.add_argument("--skip-preview", action="store_true", help="Skip EEVEE preview PNG.")
     return parser.parse_args(argv)
 
 
-def _create_moss_pad(
+def _create_soil_ridge(
     name: str,
-    rx: float,
-    ry: float,
+    length: float,
+    width: float,
     height: float,
+    loc: tuple[float, float, float],
     rng: random.Random,
     mat: bpy.types.Material,
-    segs: int = 20,
+    segs_x: int = 16,
+    segs_y: int = 8,
 ) -> bpy.types.Object:
-    """Organic slightly scalloped domed mossy garden bed resting flush on z=0."""
+    """Rounded raised garden row mound along X with soft organic clod wobble."""
     bm = bmesh.new()
-    top_center = bm.verts.new((0.0, 0.0, height))
-    bot_center = bm.verts.new((0.0, 0.0, 0.0))
-    ring_inner = []
-    ring_mid = []
-    ring_bot = []
-
+    grid: list[list[bmesh.types.BMVert]] = []
     phase = rng.uniform(0.0, math.tau)
-    for i in range(segs):
-        a = (i / segs) * math.tau
-        wobble = 1.0 + 0.07 * math.sin(a * 3.0 + phase) + 0.04 * math.cos(a * 5.0 - phase)
-        ca, sa = math.cos(a) * wobble, math.sin(a) * wobble
-        ring_inner.append(bm.verts.new((ca * rx * 0.52, sa * ry * 0.52, height * 0.90)))
-        ring_mid.append(bm.verts.new((ca * rx * 0.86, sa * ry * 0.86, height * 0.62)))
-        ring_bot.append(bm.verts.new((ca * rx, sa * ry, 0.0)))
+    for ix in range(segs_x + 1):
+        u = ix / segs_x
+        x = (u - 0.5) * length
+        # Gently taper row ends down into the bed so ridges look hand-raked
+        end_taper = math.sin(min(1.0, max(0.0, u)) * math.pi) ** 0.42
+        row: list[bmesh.types.BMVert] = []
+        for iy in range(segs_y + 1):
+            v = iy / segs_y
+            y = (v - 0.5) * width
+            arch = math.sin(v * math.pi)
+            wob = 0.004 * math.sin(u * 13.0 + phase) + 0.003 * math.cos(v * 9.0 + u * 7.0)
+            z = max(0.0, height * (arch ** 0.72) * end_taper + wob * arch)
+            row.append(bm.verts.new((x, y, z)))
+        grid.append(row)
 
-    for i in range(segs):
-        ni = (i + 1) % segs
-        bm.faces.new((top_center, ring_inner[i], ring_inner[ni]))
-        bm.faces.new((ring_inner[i], ring_mid[i], ring_mid[ni], ring_inner[ni]))
-        bm.faces.new((ring_mid[i], ring_bot[i], ring_bot[ni], ring_mid[ni]))
-        bm.faces.new((bot_center, ring_bot[ni], ring_bot[i]))
+    for ix in range(segs_x):
+        for iy in range(segs_y):
+            bm.faces.new((
+                grid[ix][iy],
+                grid[ix + 1][iy],
+                grid[ix + 1][iy + 1],
+                grid[ix][iy + 1],
+            ))
 
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     mesh = bpy.data.meshes.new(name)
@@ -86,36 +95,208 @@ def _create_moss_pad(
     bm.free()
     smooth_shade(mesh)
     obj = bpy.data.objects.new(name, mesh)
+    obj.location = loc
     obj.data.materials.append(mat)
     return link_obj(obj)
 
 
-def _create_petal_tuft(
+def _create_leaf_blade(
+    bm: bmesh.types.BMesh,
+    origin: Vector,
+    yaw: float,
+    pitch: float,
+    length: float,
+    width: float,
+    cup: float,
+) -> None:
+    """Append a gently curved, cupped botanical strawberry/berry leaf blade into bm."""
+    # Spine runs along local +X, width along +Y, arch/cup along +Z
+    stations = [
+        (0.00, 0.000, 0.000),
+        (0.28, width * 0.46, length * 0.09),
+        (0.62, width * 0.52, length * 0.11),
+        (0.86, width * 0.28, length * 0.05),
+        (1.00, 0.000, -length * 0.03),
+    ]
+    rot = Matrix.Rotation(yaw, 4, "Z") @ Matrix.Rotation(pitch, 4, "Y")
+
+    def xform(lx: float, ly: float, lz: float) -> Vector:
+        return origin + (rot @ Vector((lx, ly, lz)))
+
+    center_verts = []
+    left_verts = []
+    right_verts = []
+    for t, hw, arch_z in stations:
+        lx = t * length
+        if hw <= 1e-4:
+            v = bm.verts.new(xform(lx, 0.0, arch_z))
+            center_verts.append(v)
+            left_verts.append(v)
+            right_verts.append(v)
+        else:
+            center_verts.append(bm.verts.new(xform(lx, 0.0, arch_z - cup * 0.45)))
+            left_verts.append(bm.verts.new(xform(lx, hw, arch_z + cup)))
+            right_verts.append(bm.verts.new(xform(lx, -hw, arch_z + cup)))
+
+    for i in range(len(stations) - 1):
+        c0, c1 = center_verts[i], center_verts[i + 1]
+        l0, l1 = left_verts[i], left_verts[i + 1]
+        r0, r1 = right_verts[i], right_verts[i + 1]
+        # Left half
+        if l0 != c0 and l1 != c1:
+            bm.faces.new((c0, c1, l1, l0))
+        elif l0 == c0 and l1 != c1:
+            bm.faces.new((c0, c1, l1))
+        elif l0 != c0 and l1 == c1:
+            bm.faces.new((c0, c1, l0))
+        # Right half
+        if r0 != c0 and r1 != c1:
+            bm.faces.new((c0, r0, r1, c1))
+        elif r0 == c0 and r1 != c1:
+            bm.faces.new((c0, r1, c1))
+        elif r0 != c0 and r1 == c1:
+            bm.faces.new((c0, r0, c1))
+
+
+def _create_plant_rosette(
     name: str,
-    scale: tuple[float, float, float],
+    loc: tuple[float, float, float],
+    scale: float,
+    rng: random.Random,
+    leaf_mat: bpy.types.Material,
+    leaf_light_mat: bpy.types.Material,
+    petal_mat: bpy.types.Material,
+    core_mat: bpy.types.Material,
+    has_blossom: bool = False,
+) -> list[bpy.types.Object]:
+    """Sculpted strawberry/berry plant rosette: lower wide fan + upper young crown leaves."""
+    objs: list[bpy.types.Object] = []
+    base = Vector(loc)
+
+    # Outer mature leaves fanning gracefully low over the soil ridge
+    bm_outer = bmesh.new()
+    n_outer = 5 + rng.randint(0, 1)
+    start_yaw = rng.uniform(0.0, math.tau)
+    for i in range(n_outer):
+        yaw = start_yaw + (i / n_outer) * math.tau + rng.uniform(-0.18, 0.18)
+        pitch = rng.uniform(0.10, 0.28)
+        length = (0.095 + rng.uniform(-0.012, 0.016)) * scale
+        width = (0.068 + rng.uniform(-0.008, 0.010)) * scale
+        _create_leaf_blade(bm_outer, Vector((0.0, 0.0, 0.014 * scale)), yaw, pitch, length, width, 0.010 * scale)
+    bmesh.ops.recalc_face_normals(bm_outer, faces=bm_outer.faces)
+    m_outer = bpy.data.meshes.new(f"{name}_Outer")
+    bm_outer.to_mesh(m_outer)
+    bm_outer.free()
+    smooth_shade(m_outer)
+    o_outer = bpy.data.objects.new(f"{name}_Outer", m_outer)
+    o_outer.location = base
+    o_outer.data.materials.append(leaf_mat)
+    objs.append(link_obj(o_outer))
+
+    # Inner sunlit young leaves rising slightly at the crown
+    bm_inner = bmesh.new()
+    n_inner = 3 + rng.randint(0, 1)
+    inner_start = start_yaw + math.pi / n_outer + rng.uniform(-0.2, 0.2)
+    for i in range(n_inner):
+        yaw = inner_start + (i / n_inner) * math.tau + rng.uniform(-0.2, 0.2)
+        pitch = rng.uniform(-0.34, -0.14)
+        length = (0.072 + rng.uniform(-0.01, 0.01)) * scale
+        width = (0.052 + rng.uniform(-0.006, 0.008)) * scale
+        _create_leaf_blade(bm_inner, Vector((0.0, 0.0, 0.022 * scale)), yaw, pitch, length, width, 0.009 * scale)
+    bmesh.ops.recalc_face_normals(bm_inner, faces=bm_inner.faces)
+    m_inner = bpy.data.meshes.new(f"{name}_Inner")
+    bm_inner.to_mesh(m_inner)
+    bm_inner.free()
+    smooth_shade(m_inner)
+    o_inner = bpy.data.objects.new(f"{name}_Inner", m_inner)
+    o_inner.location = base
+    o_inner.data.materials.append(leaf_light_mat)
+    objs.append(link_obj(o_inner))
+
+    if has_blossom:
+        # Dainty 5-petal cream strawberry flower hovering gently above the crown
+        ang = rng.uniform(0.0, math.tau)
+        b_pos = base + Vector((math.cos(ang) * 0.024 * scale, math.sin(ang) * 0.024 * scale, 0.058 * scale))
+        bm_f = bmesh.new()
+        for i in range(5):
+            pa = (i / 5.0) * math.tau
+            _create_leaf_blade(
+                bm_f,
+                Vector((0.0, 0.0, 0.0)),
+                pa,
+                -0.12,
+                0.026 * scale,
+                0.020 * scale,
+                0.002 * scale,
+            )
+        bmesh.ops.recalc_face_normals(bm_f, faces=bm_f.faces)
+        m_f = bpy.data.meshes.new(f"{name}_Blossom")
+        bm_f.to_mesh(m_f)
+        bm_f.free()
+        smooth_shade(m_f)
+        o_f = bpy.data.objects.new(f"{name}_Blossom", m_f)
+        o_f.location = b_pos
+        o_f.rotation_euler = (rng.uniform(-0.22, 0.22), rng.uniform(-0.22, 0.22), 0.0)
+        o_f.data.materials.append(petal_mat)
+        objs.append(link_obj(o_f))
+
+        core = create_pebble(
+            f"{name}_Core",
+            (0.009 * scale, 0.009 * scale, 0.007 * scale),
+            (b_pos.x, b_pos.y, b_pos.z + 0.003 * scale),
+            mat=core_mat,
+            subdiv=1,
+            jitter=0.0,
+            flatten_bottom=None,
+        )
+        objs.append(core)
+
+    return objs
+
+
+def _create_berry_teardrop(
+    name: str,
     loc: tuple[float, float, float],
     rot: tuple[float, float, float],
+    radius: float,
+    length: float,
     mat: bpy.types.Material,
 ) -> bpy.types.Object:
-    """Compact 8-tri octahedron petal/leaf accent."""
+    """Softly tapered plump strawberry/berry profile (not a toy sphere)."""
     bm = bmesh.new()
-    sx, sy, sz = scale
-    verts = [
-        bm.verts.new((sx, 0.0, 0.0)),
-        bm.verts.new((-sx, 0.0, 0.0)),
-        bm.verts.new((0.0, sy, 0.0)),
-        bm.verts.new((0.0, -sy, 0.0)),
-        bm.verts.new((0.0, 0.0, sz)),
-        bm.verts.new((0.0, 0.0, -sz * 0.6)),
+    rings = [
+        (-0.50 * length, 0.00),
+        (-0.34 * length, 0.56 * radius),
+        (-0.08 * length, 0.96 * radius),
+        (0.22 * length, 1.00 * radius),
+        (0.42 * length, 0.68 * radius),
+        (0.50 * length, 0.00),
     ]
-    bm.faces.new((verts[0], verts[2], verts[4]))
-    bm.faces.new((verts[2], verts[1], verts[4]))
-    bm.faces.new((verts[1], verts[3], verts[4]))
-    bm.faces.new((verts[3], verts[0], verts[4]))
-    bm.faces.new((verts[2], verts[0], verts[5]))
-    bm.faces.new((verts[1], verts[2], verts[5]))
-    bm.faces.new((verts[3], verts[1], verts[5]))
-    bm.faces.new((verts[0], verts[3], verts[5]))
+    segs = 8
+    ring_verts: list[bmesh.types.BMVert | list[bmesh.types.BMVert]] = []
+    for rz, rr in rings:
+        if rr <= 1e-5:
+            ring_verts.append(bm.verts.new((0.0, 0.0, rz)))
+        else:
+            rv = []
+            for i in range(segs):
+                a = (i / segs) * math.tau
+                rv.append(bm.verts.new((math.cos(a) * rr, math.sin(a) * rr, rz)))
+            ring_verts.append(rv)
+
+    for ri in range(len(rings) - 1):
+        r0, r1 = ring_verts[ri], ring_verts[ri + 1]
+        if isinstance(r0, bmesh.types.BMVert) and isinstance(r1, list):
+            for i in range(segs):
+                bm.faces.new((r0, r1[(i + 1) % segs], r1[i]))
+        elif isinstance(r0, list) and isinstance(r1, bmesh.types.BMVert):
+            for i in range(segs):
+                bm.faces.new((r0[i], r0[(i + 1) % segs], r1))
+        elif isinstance(r0, list) and isinstance(r1, list):
+            for i in range(segs):
+                ni = (i + 1) % segs
+                bm.faces.new((r0[i], r0[ni], r1[ni], r1[i]))
+
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     mesh = bpy.data.meshes.new(name)
     bm.to_mesh(mesh)
@@ -128,91 +309,9 @@ def _create_petal_tuft(
     return link_obj(obj)
 
 
-def _add_split_rail(
-    add_fn,
-    name: str,
-    p0: Vector,
-    p1: Vector,
-    radius: float,
-    mat: bpy.types.Material,
-) -> None:
-    """Connect two 3D points with a rustic slightly tapered timber rail."""
-    delta = p1 - p0
-    length = delta.length
-    mid = (p0 + p1) * 0.5
-    quat = Vector((0.0, 0.0, 1.0)).rotation_difference(delta.normalized())
-    rail = create_cyl(
-        name,
-        radius,
-        radius * 0.90,
-        length + 0.025,
-        verts=6,
-        loc=(mid.x, mid.y, mid.z),
-        rot=quat.to_euler(),
-        mat=mat,
-    )
-    add_fn(rail)
-
-
-def _add_blossom(
-    add_fn,
-    name: str,
-    center: Vector,
-    normal: Vector,
-    petal_mat: bpy.types.Material,
-    core_mat: bpy.types.Material,
-    scale: float = 1.0,
-) -> None:
-    """Create a tiny 5-petal woodland blossom oriented along a bush surface normal."""
-    basis_quat = Vector((0.0, 0.0, 1.0)).rotation_difference(normal.normalized())
-    holder = bpy.data.objects.new(name, None)
-    holder.location = center
-    holder.rotation_euler = basis_quat.to_euler()
-    add_fn(link_obj(holder))
-
-    for i in range(5):
-        ang = (i / 5.0) * math.tau
-        px = math.cos(ang) * 0.020 * scale
-        py = math.sin(ang) * 0.020 * scale
-        petal = _create_petal_tuft(
-            f"{name}_P{i}",
-            (0.017 * scale, 0.011 * scale, 0.007 * scale),
-            (px, py, 0.003 * scale),
-            (0.0, -0.18, ang),
-            petal_mat,
-        )
-        petal.parent = holder
-
-    core = create_pebble(
-        f"{name}_Core",
-        (0.010 * scale, 0.010 * scale, 0.008 * scale),
-        (0.0, 0.0, 0.007 * scale),
-        mat=core_mat,
-        subdiv=0,
-        jitter=0.0,
-        flatten_bottom=None,
-    )
-    core.parent = holder
-
-
 def build_berry_patch(variant: int = 0) -> bpy.types.Object:
-    rng = random.Random(4100 + variant * 137)
+    rng = random.Random(5200 + variant * 137)
     reset_scene()
-
-    # Palette-driven materials only (zero hardcoded colors).
-    mat_grass = get_mat("GrassBase")
-    mat_moss = get_mat("Moss")
-    mat_moss_lt = get_mat("MossLight")
-    mat_leaf = get_mat("Leaf")
-    mat_stone_a = get_mat("StoneA")
-    mat_stone_b = get_mat("StoneB")
-    mat_stone_c = get_mat("StoneC")
-    mat_oak = get_mat("Oak")
-    mat_oak_lt = get_mat("OakLight")
-    mat_bark = get_mat("Bark")
-    mat_berry_red = get_mat("FlowerA")
-    mat_berry_gold = get_mat("FlowerB")
-    mat_petal = get_mat("Plaster")
 
     root = create_root("BerryPatchRoot")
 
@@ -220,364 +319,162 @@ def build_berry_patch(variant: int = 0) -> bpy.types.Object:
         obj.parent = root
         return obj
 
-    # ------------------------------------------------------------------
-    # 1. Soft mossy ground pad (max footprint kept comfortably <= 0.84)
-    # ------------------------------------------------------------------
-    pad_rx, pad_ry, pad_h = 0.34, 0.30, 0.052
-    add(_create_moss_pad("MossPad", pad_rx, pad_ry, pad_h, rng, mat_grass, segs=20))
+    soil_mat = get_mat("GardenSoil")
+    soil_dark_mat = get_mat("GardenSoilDark")
+    oak_mat = get_mat("Oak")
+    oak_light_mat = get_mat("OakLight")
+    leaf_mat = get_mat("CropLeaf")
+    leaf_light_mat = get_mat("CropLeafLight")
+    berry_mat = get_mat("GardenBerry")
+    berry_bright_mat = get_mat("GardenBerryBright")
+    blossom_mat = get_mat("BlossomCream")
+    flower_b_mat = get_mat("FlowerB")
+    stone_mat = get_mat("StoneB")
 
-    # Rich inner mossy bed cushions beneath the bramble bushes
-    for i, (cx, cy, sx, sy, sz) in enumerate([
-        (-0.08, 0.06, 0.16, 0.13, 0.036),
-        (0.11, 0.04, 0.14, 0.12, 0.034),
-        (-0.02, -0.09, 0.13, 0.11, 0.030),
-    ]):
-        add(
-            create_pebble(
-                f"InnerMoss_{i}",
-                (sx, sy, sz),
-                (cx, cy, pad_h * 0.66),
-                (0.0, 0.0, rng.uniform(0.0, math.tau)),
-                mat=mat_moss if i % 2 == 0 else mat_moss_lt,
-                subdiv=0,
-                jitter=0.14,
-                flatten_bottom=0.45,
-                rng=rng,
-            )
-        )
-
-    # ------------------------------------------------------------------
-    # 2. Low stacked mossy edge pebbles ringing the plot
-    # ------------------------------------------------------------------
-    stone_mats = [mat_stone_a, mat_stone_b, mat_stone_c]
-    pebble_count = 15
-    for i in range(pebble_count):
-        t = i / pebble_count
-        ang = t * math.tau + rng.uniform(-0.06, 0.06)
-        # Leave a tiny welcoming gap at the front (-Y, ang ~ 3*pi/2)
-        if abs((ang - 1.5 * math.pi + math.pi) % math.tau - math.pi) < 0.24:
-            continue
-        rx = (pad_rx + 0.005) * rng.uniform(0.94, 1.02)
-        ry = (pad_ry + 0.005) * rng.uniform(0.94, 1.02)
-        px = math.cos(ang) * rx
-        py = math.sin(ang) * ry
-        pw = rng.uniform(0.056, 0.074)
-        pd = rng.uniform(0.040, 0.052)
-        ph = rng.uniform(0.032, 0.044)
-        add(
-            create_pebble(
-                f"EdgeStone_{i}",
-                (pw, pd, ph),
-                (px, py, ph * 0.42),
-                (rng.uniform(-0.07, 0.07), rng.uniform(-0.07, 0.07), ang + math.pi * 0.5),
-                mat=rng.choice(stone_mats),
-                subdiv=0,
-                jitter=0.13,
-                flatten_bottom=0.58,
-                rng=rng,
-            )
-        )
-
-    # Small front stepping pebble in the gap
-    add(
-        create_pebble(
-            "StepStone",
-            (0.062, 0.044, 0.022),
-            (0.015, -pad_ry - 0.010, 0.011),
-            (0.0, 0.0, rng.uniform(-0.2, 0.2)),
-            mat=mat_stone_b,
-            subdiv=0,
-            jitter=0.10,
-            flatten_bottom=0.65,
-            rng=rng,
-        )
+    # 1. Low tilled garden bed base (dark furrow floor resting flush on z=0)
+    bed_w = 0.72
+    bed_d = 0.64
+    base_floor = create_rounded_box(
+        "SoilFloor",
+        (bed_w - 0.03, bed_d - 0.03, 0.044),
+        loc=(0.0, 0.0, 0.022),
+        bevel=0.014,
+        segs=1,
+        mat=soil_dark_mat,
+        jitter=0.004,
+        rng=rng,
     )
+    add(base_floor)
 
-    # A few stacked secondary stones tucked solidly onto back/side edge stones
-    for i, (sx, sy, sz, sc) in enumerate([
-        (-0.27, 0.16, 0.052, (0.044, 0.032, 0.022)),
-        (0.28, 0.14, 0.050, (0.042, 0.030, 0.022)),
-        (0.24, -0.17, 0.046, (0.038, 0.028, 0.020)),
-    ]):
-        add(
-            create_pebble(
-                f"StackStone_{i}",
-                sc,
-                (sx, sy, sz),
-                (rng.uniform(-0.1, 0.1), rng.uniform(-0.1, 0.1), rng.uniform(0.0, math.tau)),
-                mat=rng.choice(stone_mats),
-                subdiv=0,
-                jitter=0.14,
-                flatten_bottom=0.55,
-                rng=rng,
-            )
-        )
-
-    # Tiny moss puffs nestled between edge pebbles
-    for i, (mx, my, mz) in enumerate([
-        (-0.30, 0.04, 0.048),
-        (0.30, 0.02, 0.046),
-        (-0.14, 0.27, 0.050),
-        (0.14, -0.25, 0.044),
-        (-0.22, -0.18, 0.042),
-    ]):
-        add(
-            create_pebble(
-                f"RimMoss_{i}",
-                (rng.uniform(0.034, 0.046), rng.uniform(0.028, 0.038), rng.uniform(0.018, 0.026)),
-                (mx, my, mz),
-                (0.0, 0.0, rng.uniform(0.0, math.tau)),
-                mat=mat_moss_lt if i % 2 == 0 else mat_moss,
-                subdiv=0,
-                jitter=0.18,
-                flatten_bottom=0.50,
-                rng=rng,
-            )
-        )
-
-    # ------------------------------------------------------------------
-    # 3. Tiny wooden garden stakes & split-rail fence corners
-    # ------------------------------------------------------------------
-    # Back-left corner split-rail pair
-    bl_a = Vector((-0.30, 0.11, 0.0))
-    bl_b = Vector((-0.19, 0.26, 0.0))
-    bl_c = Vector((-0.02, 0.28, 0.0))
-    stakes = [
-        ("Stake_BL_A", bl_a, 0.22, (0.05, -0.07, 0.1)),
-        ("Stake_BL_B", bl_b, 0.25, (-0.04, -0.05, 0.0)),
-        ("Stake_BL_C", bl_c, 0.21, (-0.06, 0.04, 0.2)),
-        # Back-right corner pair
-        ("Stake_BR_A", Vector((0.20, 0.24, 0.0)), 0.24, (-0.05, 0.06, 0.1)),
-        ("Stake_BR_B", Vector((0.31, 0.09, 0.0)), 0.20, (0.06, 0.08, -0.1)),
-        # Front-left tiny marker stake
-        ("Stake_Marker", Vector((-0.23, -0.19, 0.0)), 0.19, (0.04, -0.09, 0.18)),
+    # 2. Low hand-hewn oak border timbers (ankle-high frame, ~0.072m tall — cozy, never a box house)
+    plank_h = 0.068
+    plank_t = 0.042
+    frame_specs = [
+        ("BoardBack",  (bed_w + 0.03, plank_t, plank_h), (0.0,  bed_d * 0.5, plank_h * 0.48), (0.02, 0.01, -0.018), oak_mat),
+        ("BoardFront", (bed_w + 0.02, plank_t, plank_h * 0.92), (0.0, -bed_d * 0.5, plank_h * 0.44), (-0.015, -0.012, 0.014), oak_light_mat),
+        ("BoardLeft",  (plank_t, bed_d + 0.02, plank_h * 0.96), (-bed_w * 0.5, 0.0, plank_h * 0.46), (0.01, -0.02, 0.016), oak_light_mat),
+        ("BoardRight", (plank_t, bed_d + 0.02, plank_h * 0.94), ( bed_w * 0.5, 0.0, plank_h * 0.45), (-0.01, 0.018, -0.012), oak_mat),
     ]
-    for s_name, base, h, rot in stakes:
-        center = Vector((base.x, base.y, h * 0.45))
-        add(
-            create_cyl(
-                s_name,
-                0.020,
-                0.015,
-                h,
-                verts=6,
-                loc=tuple(center),
-                rot=rot,
-                mat=mat_oak,
-            )
-        )
-        # Flush tapered cap aligned exactly along the stake's local +Z axis.
-        tip_offset = Euler(rot).to_matrix() @ Vector((0.0, 0.0, h * 0.5 + 0.010))
-        add(
-            create_cyl(
-                f"{s_name}_Tip",
-                0.0155,
-                0.006,
-                0.022,
-                verts=6,
-                loc=tuple(center + tip_offset),
-                rot=rot,
-                mat=mat_oak_lt,
-            )
-        )
+    for name, size, loc, rot, mat in frame_specs:
+        add(create_rounded_box(name, size, loc=loc, rot=rot, bevel=0.010, segs=1, mat=mat, jitter=0.005, rng=rng))
 
-    # Split rails joining the back-left corner and back-right corner
-    _add_split_rail(add, "Rail_BL_Top_1", Vector((-0.30, 0.11, 0.165)), Vector((-0.19, 0.26, 0.185)), 0.011, mat_oak_lt)
-    _add_split_rail(add, "Rail_BL_Bot_1", Vector((-0.30, 0.11, 0.105)), Vector((-0.19, 0.26, 0.118)), 0.010, mat_oak_lt)
-    _add_split_rail(add, "Rail_BL_Top_2", Vector((-0.19, 0.26, 0.180)), Vector((-0.02, 0.28, 0.158)), 0.011, mat_oak_lt)
-    _add_split_rail(add, "Rail_BR_Top", Vector((0.20, 0.24, 0.172)), Vector((0.31, 0.09, 0.148)), 0.011, mat_oak_lt)
-    _add_split_rail(add, "Rail_BR_Bot", Vector((0.20, 0.24, 0.108)), Vector((0.31, 0.09, 0.096)), 0.010, mat_oak_lt)
+    # Stubby crooked corner pegs anchoring the low raised bed into the meadow
+    for idx, (px, py) in enumerate([
+        (-bed_w * 0.5, -bed_d * 0.5),
+        ( bed_w * 0.5, -bed_d * 0.5),
+        (-bed_w * 0.5,  bed_d * 0.5),
+        ( bed_w * 0.5,  bed_d * 0.5),
+    ]):
+        peg_h = 0.115 + rng.uniform(-0.008, 0.014)
+        add(create_cyl(
+            f"CornerPeg_{idx}",
+            0.028,
+            0.023,
+            peg_h,
+            verts=7,
+            loc=(px, py, peg_h * 0.47),
+            rot=(rng.uniform(-0.05, 0.05), rng.uniform(-0.05, 0.05), rng.uniform(0.0, math.tau)),
+            mat=oak_mat if idx % 2 == 0 else oak_light_mat,
+        ))
 
-    # Cute tiny wooden garden marker plaque mounted cleanly on front-left stake
-    marker_rot = (0.04, -0.09, 0.18)
-    marker_center = Vector((-0.23, -0.19, 0.19 * 0.45))
-    marker_pos = marker_center + (Euler(marker_rot).to_matrix() @ Vector((0.0, -0.016, 0.048)))
-    add(
-        create_rounded_box(
-            "MarkerSign",
-            (0.088, 0.018, 0.042),
-            tuple(marker_pos),
-            (0.04, -0.06, 0.42),
-            bevel=0.004,
-            segs=1,
-            mat=mat_oak_lt,
+    # 3. Three neat parallel raised dark-soil rows (running along X so all 3 ridges face SE camera)
+    row_ys = [0.19, 0.00, -0.19]
+    for ri, ry in enumerate(row_ys):
+        add(_create_soil_ridge(
+            f"SoilRow_{ri}",
+            length=0.62,
+            width=0.125,
+            height=0.064,
+            loc=(0.0, ry, 0.036),
             rng=rng,
-        )
-    )
+            mat=soil_mat,
+            segs_x=14,
+            segs_y=6,
+        ))
 
-    # ------------------------------------------------------------------
-    # 4. 4 plump layered leafy bramble bushes + twig stems
-    # ------------------------------------------------------------------
-    bush_specs = [
-        # (name, center_x, center_y, base_z, radius, height, berry_preference)
-        ("HeroBush", -0.07, 0.07, 0.048, 0.165, 0.25, "red"),
-        ("RightBush", 0.13, 0.05, 0.046, 0.145, 0.21, "gold"),
-        ("FrontLeftBush", -0.10, -0.09, 0.042, 0.125, 0.17, "mixed"),
-        ("FrontRightBush", 0.11, -0.10, 0.042, 0.115, 0.155, "red"),
+    # 4. Sculpted leafy strawberry/berry rosettes neatly planted in a 4x3 grid + nestled teardrop berries
+    plant_layout = [
+        # Back row (4 plants)
+        (-0.22, 0.19, 0.96, False),
+        (-0.07, 0.19, 1.04, True),
+        ( 0.08, 0.19, 0.98, False),
+        ( 0.22, 0.19, 0.94, False),
+        # Middle row (4 plants)
+        (-0.22, 0.00, 1.00, False),
+        (-0.07, 0.00, 1.06, False),
+        ( 0.08, 0.00, 1.02, True),
+        ( 0.22, 0.00, 0.96, False),
+        # Front row (4 plants)
+        (-0.22, -0.19, 1.02, True),
+        (-0.07, -0.19, 1.04, False),
+        ( 0.08, -0.19, 0.98, False),
+        ( 0.22, -0.19, 0.96, False),
     ]
 
-    foliage_centers: list[tuple[Vector, tuple[float, float, float], str]] = []
+    for idx, (px, py, sc, has_blossom) in enumerate(plant_layout):
+        pz = 0.086
+        jitter_x = rng.uniform(-0.012, 0.012)
+        jitter_y = rng.uniform(-0.010, 0.010)
+        p_pos = (px + jitter_x, py + jitter_y, pz)
+        for obj in _create_plant_rosette(
+            f"Plant_{idx}",
+            p_pos,
+            sc * 0.86,
+            rng,
+            leaf_mat,
+            leaf_light_mat,
+            blossom_mat,
+            flower_b_mat,
+            has_blossom=has_blossom,
+        ):
+            add(obj)
 
-    for b_name, bx, by, bz, br, bh, b_pref in bush_specs:
-        # Subtle woody bramble stem tucked inside the bush base
-        add(
-            create_cyl(
-                f"{b_name}_Stem",
-                0.018,
-                0.010,
-                bh * 0.62,
-                verts=5,
-                loc=(bx, by, bz + bh * 0.24),
-                rot=(rng.uniform(-0.18, 0.18), rng.uniform(-0.18, 0.18), 0.0),
-                mat=mat_bark,
-            )
-        )
-
-        # Base darker leafy cushion (plump rounded icosphere seated into moss pad)
-        base_pos = Vector((bx, by, bz + bh * 0.36))
-        base_scale = (br * 1.02, br * 0.96, bh * 0.50)
-        add(
-            create_pebble(
-                f"{b_name}_Base",
-                base_scale,
-                tuple(base_pos),
-                (rng.uniform(-0.06, 0.06), rng.uniform(-0.06, 0.06), rng.uniform(0.0, math.tau)),
-                mat=mat_leaf,
-                subdiv=1,
-                jitter=0.08,
-                flatten_bottom=None,
-                rng=rng,
-            )
-        )
-
-        # 2 mid layered moss lobes
-        for k in range(2):
-            ang = k * math.pi + rng.uniform(-0.5, 0.5)
-            off_r = br * 0.32
-            m_pos = Vector((
-                bx + math.cos(ang) * off_r,
-                by + math.sin(ang) * off_r,
-                bz + bh * (0.58 + k * 0.07),
-            ))
-            m_scale = (br * (0.74 - k * 0.06), br * (0.68 - k * 0.05), bh * 0.40)
-            add(
-                create_pebble(
-                    f"{b_name}_Mid_{k}",
-                    m_scale,
-                    tuple(m_pos),
-                    (rng.uniform(-0.08, 0.08), rng.uniform(-0.08, 0.08), rng.uniform(0.0, math.tau)),
-                    mat=mat_moss if k == 0 else mat_moss_lt,
-                    subdiv=1,
-                    jitter=0.08,
-                    flatten_bottom=None,
-                    rng=rng,
-                )
-            )
-            foliage_centers.append((m_pos, m_scale, b_pref))
-
-        # Bright sunlit crown tuft (wider rounded puff for cozy silhouette)
-        crown_pos = Vector((bx + rng.uniform(-0.02, 0.02), by + rng.uniform(-0.02, 0.02), bz + bh * 0.86))
-        crown_scale = (br * 0.60, br * 0.56, bh * 0.34)
-        add(
-            create_pebble(
-                f"{b_name}_Crown",
-                crown_scale,
-                tuple(crown_pos),
-                (rng.uniform(-0.08, 0.08), rng.uniform(-0.08, 0.08), rng.uniform(0.0, math.tau)),
-                mat=mat_moss_lt,
-                subdiv=1,
-                jitter=0.08,
-                flatten_bottom=None,
-                rng=rng,
-            )
-        )
-        foliage_centers.append((crown_pos, crown_scale, b_pref))
-
-    # ------------------------------------------------------------------
-    # 5. Clusters of vibrant crimson & golden woodland berries
-    # ------------------------------------------------------------------
-    cluster_count = 0
-    for idx, (c_pos, c_scale, pref) in enumerate(foliage_centers):
-        # Place 1–2 berry clusters on the sunlit/front-facing hemisphere of each lobe
-        n_clusters = 2 if idx % 3 == 0 else 1
-        for ci in range(n_clusters):
-            az = rng.uniform(-math.pi * 0.92, math.pi * 0.18)
-            el = rng.uniform(0.22, 0.82)
-            normal = Vector((
-                math.cos(el) * math.cos(az),
-                math.cos(el) * math.sin(az),
-                math.sin(el),
-            )).normalized()
-            anchor = Vector((
-                c_pos.x + normal.x * c_scale[0] * 0.94,
-                c_pos.y + normal.y * c_scale[1] * 0.94,
-                c_pos.z + normal.z * c_scale[2] * 0.94,
+        # Nestle 3 softly sculpted ruby berries on the soil ridge peeking out around each rosette
+        base_angle = -math.pi * 0.5 + rng.uniform(-0.35, 0.35)  # Bias forward toward SE camera (-Y)
+        for bi in range(3):
+            ba = base_angle + (bi - 1) * 1.15 + rng.uniform(-0.2, 0.2)
+            dist = (0.068 + rng.uniform(-0.006, 0.012)) * sc
+            bx = p_pos[0] + math.cos(ba) * dist
+            by = p_pos[1] + math.sin(ba) * dist
+            bz = 0.084 + rng.uniform(-0.005, 0.008)
+            r_b = rng.uniform(0.021, 0.026)
+            l_b = r_b * rng.uniform(2.1, 2.4)
+            tilt_x = math.sin(ba) * 0.95
+            tilt_y = -math.cos(ba) * 0.95
+            add(_create_berry_teardrop(
+                f"Berry_{idx}_{bi}",
+                (bx, by, bz),
+                (tilt_x, tilt_y, rng.uniform(-0.3, 0.3)),
+                r_b,
+                l_b,
+                berry_bright_mat if bi == 1 else berry_mat,
             ))
 
-            if pref == "red":
-                b_mat = mat_berry_red if rng.random() > 0.22 else mat_berry_gold
-            elif pref == "gold":
-                b_mat = mat_berry_gold if rng.random() > 0.28 else mat_berry_red
-            else:
-                b_mat = mat_berry_red if (cluster_count + ci) % 2 == 0 else mat_berry_gold
+    # 5. Small soft rounded garden stones grounding the outer front-left & back-left timber edge
+    for si, (sx, sy, sscale) in enumerate([
+        (-0.37, -0.21, (0.052, 0.040, 0.032)),
+        (-0.35, -0.10, (0.036, 0.030, 0.024)),
+        (-0.36,  0.22, (0.048, 0.038, 0.030)),
+    ]):
+        add(create_pebble(
+            f"EdgeStone_{si}",
+            sscale,
+            (sx, sy, sscale[2] * 0.42),
+            rot=(0.0, 0.0, rng.uniform(0.0, math.tau)),
+            mat=stone_mat,
+            subdiv=1,
+            jitter=0.14,
+            flatten_bottom=0.55,
+            rng=rng,
+        ))
 
-            # Tight 2–3 berry cluster
-            berries_in_cluster = 3 if (cluster_count % 2 == 0) else 2
-            tangent_u = normal.cross(Vector((0.0, 0.0, 1.0)))
-            if tangent_u.length < 1e-4:
-                tangent_u = Vector((1.0, 0.0, 0.0))
-            tangent_u.normalize()
-            tangent_v = normal.cross(tangent_u).normalized()
-
-            for bi in range(berries_in_cluster):
-                ang = (bi / berries_in_cluster) * math.tau + rng.uniform(-0.2, 0.2)
-                spread = 0.015 if berries_in_cluster == 3 else 0.012
-                b_pos = anchor + tangent_u * (math.cos(ang) * spread) + tangent_v * (math.sin(ang) * spread)
-                br = rng.uniform(0.014, 0.019)
-                add(
-                    create_pebble(
-                        f"Berry_{cluster_count}_{bi}",
-                        (br, br, br * 0.96),
-                        tuple(b_pos),
-                        mat=b_mat,
-                        subdiv=0,
-                        jitter=0.06,
-                        flatten_bottom=None,
-                        rng=rng,
-                    )
-                )
-            cluster_count += 1
-
-    # ------------------------------------------------------------------
-    # 6. 2 tiny woodland blossoms perched cleanly on outer bush shoulders
-    # ------------------------------------------------------------------
-    _add_blossom(
-        add,
-        "Blossom_FL",
-        Vector((-0.145, -0.175, 0.168)),
-        Vector((-0.42, -0.78, 0.52)),
-        mat_petal,
-        mat_berry_gold,
-        scale=1.18,
-    )
-    _add_blossom(
-        add,
-        "Blossom_BR",
-        Vector((0.205, -0.005, 0.215)),
-        Vector((0.68, -0.45, 0.58)),
-        mat_petal,
-        mat_berry_gold,
-        scale=1.08,
-    )
-
-    bpy.context.view_layer.update()
     return root
 
 
 def main() -> None:
     args = parse_args()
-    root = build_berry_patch(variant=args.variant)
-    export_asset(ASSET_ID, ASSET_CLASS, root, variant=args.variant)
+    build_berry_patch(variant=args.variant)
+    export_asset(ASSET_ID, ASSET_CLASS, variant=args.variant)
     render_asset_preview(ASSET_ID, skip_preview=args.skip_preview)
 
 

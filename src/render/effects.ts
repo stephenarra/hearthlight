@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import {
   ACORN_VOLLEY_RANGE,
   BEE_HIVE_RANGE,
-  BELFRY_RANGE,
   CARDINAL_DIRS,
   GRID_SIZE,
   HEARTH_POS,
@@ -18,7 +17,10 @@ import {
   isInBounds,
   worldToGrid,
 } from '../game/constants';
-import { findHearthPos, previewPlacementLinks } from '../game/network';
+import { getTrailTowerRange } from '../game/trailRules';
+import type { TrailKeeperId } from '../game/trailTypes';
+import { getClosedLoopEdgeIds, previewPlacementLinks } from '../game/network';
+import { resolveTrailBadgeAnchor } from './boardView';
 import type {
   CardTileKind,
   GridPos,
@@ -35,6 +37,14 @@ import { disposeObject3D, getBridgeRotationY } from './meshes/tileMeshes';
 import { getGlowHaloTexture } from './textures';
 import { HEARTH_PROP_OFFSET, HEARTH_TETHER_ANCHOR, LANTERN_TETHER_HEIGHT, structureClearance } from './villageLayout';
 import { createWatercolorIndicator, patrolPaint, selectionPaint } from './watercolorIndicator';
+
+export interface WavePreviewFigure {
+  kind: EnemyKind;
+  count: number;
+  x: number;
+  z: number;
+  facingAngle: number;
+}
 
 interface TetherVisual {
   id: string;
@@ -174,56 +184,6 @@ function createRingSanctumTexture(): THREE.CanvasTexture {
   return texture;
 }
 
-function createRichSoilTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 128;
-  const ctx = canvas.getContext('2d')!;
-  const grad = ctx.createRadialGradient(64, 64, 6, 64, 64, 58);
-  grad.addColorStop(0.0, 'rgba(220, 206, 124, 0.28)');
-  grad.addColorStop(0.55, 'rgba(130, 176, 98, 0.26)');
-  grad.addColorStop(0.86, 'rgba(196, 176, 86, 0.34)');
-  grad.addColorStop(1.0, 'rgba(130, 176, 98, 0.0)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 128, 128);
-
-  // Subtle dashed outer golden-emerald ring
-  ctx.strokeStyle = 'rgba(218, 198, 102, 0.72)';
-  ctx.lineWidth = 3;
-  ctx.setLineDash([9, 7]);
-  ctx.beginPath();
-  ctx.arc(64, 64, 46, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.setLineDash([]);
-
-  // Three tiny painted leaf sprouts at corners for clear silhouette in unlit ink
-  ctx.fillStyle = 'rgba(118, 166, 92, 0.88)';
-  ctx.strokeStyle = 'rgba(58, 52, 34, 0.55)';
-  ctx.lineWidth = 1.6;
-  const leaves = [
-    { x: 64, y: 20, rot: 0 },
-    { x: 26, y: 86, rot: -2.1 },
-    { x: 102, y: 86, rot: 2.1 },
-  ];
-  for (const leaf of leaves) {
-    ctx.save();
-    ctx.translate(leaf.x, leaf.y);
-    ctx.rotate(leaf.rot);
-    ctx.beginPath();
-    ctx.moveTo(0, -8);
-    ctx.quadraticCurveTo(7, -1, 0, 8);
-    ctx.quadraticCurveTo(-7, -1, 0, -8);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
-}
-
 function createDarkStrongholdTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 128;
@@ -269,9 +229,10 @@ const PLACEMENT_MARKS = [
   { powered: true, useful: false },
   { powered: false, useful: true },
   { powered: true, useful: true },
+  { powered: false, useful: true, crossing: true },
 ];
 
-function createPlacementMarkTexture(powered: boolean, useful: boolean): THREE.CanvasTexture {
+function createPlacementMarkTexture(powered: boolean, useful: boolean, crossing = false): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 96;
   canvas.height = 96;
@@ -287,18 +248,19 @@ function createPlacementMarkTexture(powered: boolean, useful: boolean): THREE.Ca
     ctx.lineWidth = 3.5;
     ctx.stroke(path);
   };
-  ink(new Path2D('M 9 26 L 9 9 L 26 9 M 70 9 L 87 9 L 87 26 M 87 70 L 87 87 L 70 87 M 26 87 L 9 87 L 9 70'), '#FFF3D9');
-
-  if (powered) {
+  ink(new Path2D('M 9 26 L 9 9 L 26 9 M 70 9 L 87 9 L 87 26 M 87 70 L 87 87 L 70 87 M 26 87 L 9 87 L 9 70'), crossing ? '#8AD2F0' : '#A9DD75');
+  if (crossing) {
+    ink(new Path2D('M 26 54 Q 48 24 70 54 M 30 61 H 66 M 37 43 V 61 M 59 43 V 61'), '#8AD2F0');
+  } else if (powered) {
     const x = useful ? 33 : 48;
     const lantern = new Path2D(`M ${x - 9} 43 L ${x} 35 L ${x + 9} 43 L ${x + 7} 59 L ${x - 7} 59 Z`);
     ctx.fillStyle = '#B57735';
     ctx.fill(lantern);
     ink(lantern, '#FFE5A3');
   }
-  if (useful) {
+  if (useful && !crossing) {
     const x = powered ? 60 : 49;
-    ink(new Path2D(`M ${x - 9} 48 L ${x - 3} 55 L ${x + 10} 40`), '#C9EFE9');
+    ink(new Path2D(`M ${x - 9} 48 L ${x - 3} 55 L ${x + 10} 40`), '#B4ED84');
   }
 
   const texture = new THREE.CanvasTexture(canvas);
@@ -1162,6 +1124,8 @@ export class EffectsManager {
   private projectileLayer = new THREE.Group();
   private particleLayer = new THREE.Group();
   private textLayer = new THREE.Group();
+  private textScene = new THREE.Scene();
+  private isNight = false;
   private ambientLayer = new THREE.Group();
 
   private tethers = new Map<string, TetherVisual>();
@@ -1183,7 +1147,9 @@ export class EffectsManager {
   private currentGrid: TileNode[][] | null = null;
 
   private wavePlanKey = '';
-  private wavePreviewHitBoxes: THREE.Sprite[] = [];
+  private wavePreviewHitBoxes: THREE.Object3D[] = [];
+  private wavePreviewFigures: WavePreviewFigure[] = [];
+  private wavePreviewSerial = 0;
   private waveRibbonMats: THREE.MeshBasicMaterial[] = [];
   private waveRibbonMeta: Array<{ mesh: THREE.Mesh; pathT: number; isCrow: boolean; isBoss: boolean }> = [];
   private waveChevrons: THREE.Mesh[] = [];
@@ -1293,18 +1259,6 @@ export class EffectsManager {
   });
   private ringSanctumMesh = new THREE.InstancedMesh(this.ringSanctumGeo, this.ringSanctumMat, GRID_SIZE * GRID_SIZE);
   private ringSanctumDummy = new THREE.Object3D();
-  private richSoilGeo = new THREE.PlaneGeometry(0.96, 0.96);
-  private richSoilMat = new THREE.MeshBasicMaterial({
-    map: createRichSoilTexture(),
-    color: 0xffffff,
-    transparent: true,
-    opacity: 0.78,
-    depthWrite: false,
-  });
-  private richSoilMesh = new THREE.InstancedMesh(this.richSoilGeo, this.richSoilMat, GRID_SIZE * GRID_SIZE);
-  private richSoilDummy = new THREE.Object3D();
-  private richSoilLitColor = new THREE.Color('#fff5cf');
-  private richSoilUnlitColor = new THREE.Color('#8f9c88');
   private darkStrongholdGeo = new THREE.PlaneGeometry(1.56, 1.56);
   private darkStrongholdMat = new THREE.MeshBasicMaterial({
     map: createDarkStrongholdTexture(),
@@ -1316,13 +1270,13 @@ export class EffectsManager {
   private darkStrongholdDummy = new THREE.Object3D();
   private validTilesGroup = new THREE.Group();
   private validTileGeo = new THREE.PlaneGeometry(0.88, 0.88);
-  private placementMarkMaterials = PLACEMENT_MARKS.map(({ powered, useful }) =>
+  private placementMarkMaterials = PLACEMENT_MARKS.map(({ powered, useful, crossing }) =>
     new THREE.MeshBasicMaterial({
-      map: createPlacementMarkTexture(powered, useful),
+      map: createPlacementMarkTexture(powered, useful, crossing),
       transparent: true,
       opacity: 0.92,
       depthWrite: false,
-      depthTest: false,
+      depthTest: true,
     })
   );
   private lastValidKey = '';
@@ -1342,6 +1296,7 @@ export class EffectsManager {
   private lastPreviewKey = '';
   private lastDormantKey = '';
   private lastAbilityKey = '';
+  private activeEdgeBadgeAnchors: Array<{ pos: THREE.Vector3; normal: THREE.Vector3 }> = [];
   private lastPatrolRangeKey = '';
   private lastBuildingHoverKey = '';
 
@@ -1354,9 +1309,9 @@ export class EffectsManager {
       this.tetherLayer,
       this.projectileLayer,
       this.particleLayer,
-      this.ambientLayer,
-      this.textLayer
+      this.ambientLayer
     );
+    this.textScene.add(this.textLayer);
 
     this.ringSanctumGeo.rotateX(-Math.PI * 0.5);
     this.ringSanctumMesh.name = 'ring_of_light_sanctum';
@@ -1365,14 +1320,6 @@ export class EffectsManager {
     this.ringSanctumMesh.renderOrder = 5;
     this.ringSanctumMesh.raycast = () => {};
     this.tetherLayer.add(this.ringSanctumMesh);
-
-    this.richSoilGeo.rotateX(-Math.PI * 0.5);
-    this.richSoilMesh.name = 'rich_soil_marks';
-    this.richSoilMesh.count = 0;
-    this.richSoilMesh.frustumCulled = false;
-    this.richSoilMesh.renderOrder = 3;
-    this.richSoilMesh.raycast = () => {};
-    this.tetherLayer.add(this.richSoilMesh);
 
     this.darkStrongholdGeo.rotateX(-Math.PI * 0.5);
     this.darkStrongholdMesh.name = 'dark_stronghold_rings';
@@ -1571,18 +1518,26 @@ export class EffectsManager {
   // 1. Catenary String Lights
   // ---------------------------------------------------------------------------
 
-  public updateTethers(tethers: TetherEdge[], grid: TileNode[][], simTime: number, nightFactor: number): void {
+  public updateTethers(tethers: TetherEdge[], grid: TileNode[][], simTime: number, nightFactor: number, networkVisible = false): void {
     this.currentGrid = grid;
+    this.isNight = nightFactor > 0.4;
+    this.ropeMat.opacity = networkVisible ? 0.94 : 0.62;
+    this.ropeMat.color.set(networkVisible ? '#A36721' : '#4E3927');
     const activeIds = new Set<string>();
     const prismFlicker = 0.88 + Math.sin(simTime * 8.5) * 0.08 + Math.sin(simTime * 14.3) * 0.04;
     this.prismRopeMat.opacity = Math.min(1, prismFlicker * (0.86 + nightFactor * 0.14));
     this.prismGlowMat.opacity = (0.26 + nightFactor * 0.24) * prismFlicker;
+    const hasArcConduitInLoop = grid.some((row) =>
+      row.some((t) => t.tileId === 'lantern_post' && t.trailSpecialId === 'arc_conduit' && t.isConnectedToHearth && !t.isSnuffed && t.isInLightLoop),
+    );
+    const loopEdgeIds = hasArcConduitInLoop ? getClosedLoopEdgeIds(tethers) : null;
 
     for (const edge of tethers) {
       activeIds.add(edge.id);
       const isPrism =
-        grid[edge.from.y]?.[edge.from.x]?.specialCardId === 'prism_post' ||
-        grid[edge.to.y]?.[edge.to.x]?.specialCardId === 'prism_post';
+        grid[edge.from.y]?.[edge.from.x]?.trailSpecialId === 'prism_post' ||
+        grid[edge.to.y]?.[edge.to.x]?.trailSpecialId === 'prism_post' ||
+        (!!loopEdgeIds && loopEdgeIds.has(edge.id));
       let vis = this.tethers.get(edge.id);
 
       if (vis && ((vis.brokenBuilt && edge.snappedAt === null) || (vis.isPrism !== isPrism && edge.snappedAt === null))) {
@@ -1639,13 +1594,13 @@ export class EffectsManager {
               : '#FFD25A'
             : nightFactor > 0.3
               ? '#FFB85C'
-              : '#FFE39C'
-          : '#7B746B';
+              : '#FFD466'
+          : '#6B5B4E';
         vis.bulbMat.color.set(glowColor);
-        vis.bulbMat.opacity = edge.isLit ? (vis.atHearth && !vis.isPrism ? 0.74 : 0.96) : 0.45;
+        vis.bulbMat.opacity = edge.isLit ? (networkVisible ? 1 : 0.88 + nightFactor * 0.12) : 0.52;
 
-        const bulbScale = vis.isPrism ? 1.16 : vis.atHearth ? 0.76 : 1;
-        const baseHalo = edge.isLit ? (0.14 + nightFactor * 0.44) * (vis.atHearth ? 0.5 : 1) : 0;
+        const bulbScale = vis.isPrism ? 1.20 : vis.atHearth ? 0.92 : 1.05;
+        const baseHalo = edge.isLit ? (0.16 + nightFactor * 0.24) * (vis.atHearth ? 0.75 : 1) : 0;
         const haloStrength = vis.isPrism && edge.isLit ? Math.min(1, Math.max(0.32, baseHalo * 1.48)) : baseHalo;
         for (let i = 0; i < vis.bulbs.length; i++) {
           const bulbStart = i * 0.08;
@@ -1693,39 +1648,8 @@ export class EffectsManager {
     this.ringSanctumMesh.count = ringCount;
     this.ringSanctumMesh.visible = ringCount > 0;
     if (ringCount > 0) {
-      this.ringSanctumMat.opacity = 0.68 + nightFactor * 0.14;
+      this.ringSanctumMat.opacity = networkVisible ? 0.78 : 0.16 + nightFactor * 0.12;
       this.ringSanctumMesh.instanceMatrix.needsUpdate = true;
-    }
-  }
-
-  public updateRichSoil(grid: TileNode[][], time: number): void {
-    let count = 0;
-    for (let gy = 0; gy < GRID_SIZE; gy++) {
-      for (let gx = 0; gx < GRID_SIZE; gx++) {
-        const tile = grid[gy]?.[gx];
-        if (!tile?.isRichSoil) continue;
-        const w = gridToWorld(gx, gy);
-        const y = this.getTileTopY(grid, gx, gy) + 0.022;
-        const pulse = 1 + Math.sin(time * 1.4 + gx * 0.9 + gy * 0.6) * 0.025;
-        this.richSoilDummy.position.set(w.x, y, w.z);
-        this.richSoilDummy.scale.set(pulse, 1, pulse);
-        this.richSoilDummy.rotation.set(0, 0, 0);
-        this.richSoilDummy.updateMatrix();
-        this.richSoilMesh.setMatrixAt(count, this.richSoilDummy.matrix);
-        this.richSoilMesh.setColorAt(
-          count,
-          tile.isConnectedToHearth ? this.richSoilLitColor : this.richSoilUnlitColor
-        );
-        count++;
-      }
-    }
-    this.richSoilMesh.count = count;
-    this.richSoilMesh.visible = count > 0;
-    if (count > 0) {
-      this.richSoilMesh.instanceMatrix.needsUpdate = true;
-      if (this.richSoilMesh.instanceColor) {
-        this.richSoilMesh.instanceColor.needsUpdate = true;
-      }
     }
   }
 
@@ -1777,7 +1701,7 @@ export class EffectsManager {
   ): TetherVisual {
     const group = new THREE.Group();
     const curve = this.makeTetherCurve(fromW, toW);
-    const ropeGeo = new THREE.TubeGeometry(curve, 18, isPrism ? 0.016 : 0.0085, isPrism ? 6 : 5, false);
+    const ropeGeo = new THREE.TubeGeometry(curve, 18, isPrism ? 0.018 : 0.013, isPrism ? 6 : 5, false);
     const totalIndices = ropeGeo.index ? ropeGeo.index.count : ropeGeo.attributes.position.count;
     const ropeMesh = new THREE.Mesh(ropeGeo, isPrism ? this.prismRopeMat : this.ropeMat);
     ropeMesh.raycast = () => {};
@@ -1801,7 +1725,7 @@ export class EffectsManager {
     });
     const bulbs: THREE.Mesh[] = [];
     const bulbHalos: THREE.Sprite[] = [];
-    const bulbGeo = new THREE.SphereGeometry(0.044, 7, 6);
+    const bulbGeo = new THREE.SphereGeometry(0.050, 7, 6);
     for (let i = 1; i <= 5; i++) {
       const p = curve.getPoint(i / 6);
       const bulb = new THREE.Mesh(bulbGeo, bulbMat);
@@ -1873,8 +1797,8 @@ export class EffectsManager {
       dropB
     );
 
-    const halfA = new THREE.Mesh(new THREE.TubeGeometry(curveA, 8, 0.008, 5, false), this.ropeMat);
-    const halfB = new THREE.Mesh(new THREE.TubeGeometry(curveB, 8, 0.008, 5, false), this.ropeMat);
+    const halfA = new THREE.Mesh(new THREE.TubeGeometry(curveA, 8, 0.012, 5, false), this.ropeMat);
+    const halfB = new THREE.Mesh(new THREE.TubeGeometry(curveB, 8, 0.012, 5, false), this.ropeMat);
     halfA.userData.sharedMaterial = true;
     halfB.userData.sharedMaterial = true;
     halfA.raycast = () => {};
@@ -1895,64 +1819,75 @@ export class EffectsManager {
     return '#B24232';
   }
 
-  private createWaveMarker(kind: EnemyKind, count: number): THREE.Sprite {
+  private drawTintedBrushTexture(
+    ctx: CanvasRenderingContext2D,
+    source: CanvasImageSource,
+    colorHex: string,
+    dx: number,
+    dy: number,
+    dw: number,
+    dh: number,
+    alpha: number,
+  ): void {
+    const tmp = document.createElement('canvas');
+    tmp.width = Math.max(1, Math.round(dw));
+    tmp.height = Math.max(1, Math.round(dh));
+    const tctx = tmp.getContext('2d')!;
+    tctx.drawImage(source, 0, 0, tmp.width, tmp.height);
+    tctx.globalCompositeOperation = 'source-in';
+    tctx.fillStyle = colorHex;
+    tctx.fillRect(0, 0, tmp.width, tmp.height);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(tmp, dx, dy);
+    ctx.restore();
+  }
+
+  private createWaveCountLabel(kind: EnemyKind, count: number): THREE.Sprite {
     const canvas = document.createElement('canvas');
-    canvas.width = 512;
-    canvas.height = 256;
+    canvas.width = 256;
+    canvas.height = 128;
     const ctx = canvas.getContext('2d')!;
+    ctx.clearRect(0, 0, 256, 128);
+
+    const routeColor = this.waveRouteColor(kind);
+    this.drawTintedBrushTexture(ctx, this.routeWashStripTex.image as HTMLCanvasElement, '#F6EEDC', 8, 14, 240, 100, 0.92);
+    this.drawTintedBrushTexture(ctx, this.routeDashTexs[0].image as HTMLCanvasElement, '#FBF4E4', 18, 22, 220, 84, 0.82);
+    this.drawTintedBrushTexture(ctx, this.routeWashStripTex.image as HTMLCanvasElement, routeColor, 6, 16, 244, 96, 0.28);
+    this.drawTintedBrushTexture(ctx, this.routeDashTexs[0].image as HTMLCanvasElement, routeColor, 14, 22, 228, 84, 0.44);
+    this.drawTintedBrushTexture(ctx, this.routeDashTexs[2].image as HTMLCanvasElement, routeColor, 24, 28, 208, 72, 0.24);
+
+    ctx.font = 'bold 72px Georgia, serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = 'rgba(251, 243, 226, 0.94)';
+    ctx.lineWidth = 10;
+    ctx.strokeText(`×${count}`, 128, 66, 200);
+    ctx.fillStyle = '#33221C';
+    ctx.fillText(`×${count}`, 128, 66, 200);
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.minFilter = THREE.LinearFilter;
     const marker = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: texture, transparent: true, opacity: 0.88, depthTest: false, depthWrite: false,
+      map: texture, transparent: true, opacity: 0.98, depthTest: false, depthWrite: false,
     }));
-    marker.scale.set(1.3, 0.65, 1);
+    marker.scale.set(1.42, 0.71, 1);
     marker.renderOrder = 20;
     marker.userData.enemyKind = kind;
-
-    const draw = (portrait?: HTMLImageElement) => {
-      ctx.clearRect(0, 0, 512, 256);
-      // An irregular paper wash joins the portrait and count into one marker.
-      ctx.fillStyle = 'rgba(242, 232, 212, 0.94)';
-      ctx.beginPath();
-      ctx.moveTo(42, 66); ctx.quadraticCurveTo(67, 36, 109, 43);
-      ctx.quadraticCurveTo(162, 29, 211, 47); ctx.lineTo(422, 53);
-      ctx.quadraticCurveTo(467, 61, 472, 96); ctx.lineTo(468, 166);
-      ctx.quadraticCurveTo(458, 199, 424, 201); ctx.lineTo(204, 209);
-      ctx.quadraticCurveTo(143, 224, 91, 208); ctx.quadraticCurveTo(45, 205, 35, 170);
-      ctx.closePath(); ctx.fill();
-      // Tint the paper with the same pigment as this enemy's route.
-      ctx.save();
-      ctx.globalAlpha = 0.25;
-      ctx.fillStyle = this.waveRouteColor(kind);
-      ctx.fill();
-      ctx.restore();
-      if (portrait) {
-        // Feather the portrait's edges into the wash, without a circular frame.
-        const art = document.createElement('canvas');
-        art.width = 220; art.height = 190;
-        const ac = art.getContext('2d')!;
-        ac.drawImage(portrait, 0, 0, 220, 190);
-        ac.globalCompositeOperation = 'destination-in';
-        for (const [x0, y0, x1, y1] of [
-          [0, 0, 32, 0], [220, 0, 188, 0], [0, 0, 0, 25], [0, 190, 0, 162],
-        ]) {
-          const fade = ac.createLinearGradient(x0, y0, x1, y1);
-          fade.addColorStop(0, 'rgba(0,0,0,0)'); fade.addColorStop(1, 'rgba(0,0,0,1)');
-          ac.fillStyle = fade; ac.fillRect(0, 0, 220, 190);
-        }
-        ctx.drawImage(art, 40, 32);
-      }
-      ctx.font = 'bold 76px Georgia, serif';
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#49382f'; ctx.fillText(`×${count}`, 349, 126, 175);
-      texture.needsUpdate = true;
-    };
-    draw();
-    const portrait = new Image();
-    portrait.onload = () => draw(portrait);
-    portrait.src = `./art/enemies/portraits/${kind}.png`;
     return marker;
+  }
+
+  public getWavePreviewFigures(): WavePreviewFigure[] {
+    return this.wavePreviewFigures;
+  }
+
+  public getWavePreviewSerial(): number {
+    return this.wavePreviewSerial;
+  }
+
+  public addWavePreviewHitBox(hitBox: THREE.Object3D): void {
+    this.wavePreviewHitBoxes.push(hitBox);
   }
 
   public updateDormantTrailheads(
@@ -1996,7 +1931,15 @@ export class EffectsManager {
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillStyle = '#4f3827';
-        ctx.fillText(`Day ${h.activatesOnDay}`, 128, 49);
+        ctx.fillText(`Day ${h.activatesOnDay}`, 154, 49);
+        ctx.beginPath();
+        ctx.strokeStyle = '#4f3827';
+        ctx.lineWidth = 5;
+        ctx.moveTo(39, 39); ctx.quadraticCurveTo(59, 62, 80, 39);
+        ctx.moveTo(44, 45); ctx.lineTo(38, 51);
+        ctx.moveTo(59, 50); ctx.lineTo(59, 60);
+        ctx.moveTo(74, 45); ctx.lineTo(80, 51);
+        ctx.stroke();
 
         const tex = new THREE.CanvasTexture(canvas);
         tex.colorSpace = THREE.SRGBColorSpace;
@@ -2007,10 +1950,11 @@ export class EffectsManager {
           depthWrite: false,
         });
         const sprite = new THREE.Sprite(mat);
-        const w = gridToWorld(h.pos.x, h.pos.y);
-        const baseY = this.getTileTopY(grid, h.pos.x, h.pos.y) + 0.72;
-        sprite.position.set(w.x, baseY, w.z);
-        sprite.scale.set(1.18, 0.44, 1);
+        const tipW = gridToWorld(h.pos.x, h.pos.y);
+        // Hover cleanly right above the closed dormant arch—no speculative edge route yet.
+        const baseY = this.getTileTopY(grid, h.pos.x, h.pos.y) + 1.24;
+        sprite.position.set(tipW.x, baseY, tipW.z);
+        sprite.scale.set(1.42, 0.53, 1);
         sprite.userData.baseY = baseY;
         sprite.renderOrder = 22;
         this.dormantLayer.add(sprite);
@@ -2018,6 +1962,7 @@ export class EffectsManager {
     }
     // Gentle idle bob
     this.dormantLayer.children.forEach((child, idx) => {
+      if (!(child instanceof THREE.Sprite)) return;
       const baseY = (child.userData.baseY as number | undefined) ?? child.position.y;
       child.position.y = baseY + Math.sin(time * 2.1 + idx) * 0.035;
     });
@@ -2037,7 +1982,11 @@ export class EffectsManager {
     anchorToSpawnTile = false
   ): void {
     this.waveLayer.visible = visible;
-    if (!visible) return;
+    if (!visible) {
+      this.wavePreviewFigures = [];
+      this.wavePlanKey = '';
+      return;
+    }
 
     const key = `${anchorToSpawnTile ? 1 : 0}|${plan.day}|${plan.groups
       .map((g) => {
@@ -2055,9 +2004,12 @@ export class EffectsManager {
       this.wavePlanKey = key;
       this.clearGroup(this.waveLayer);
       this.wavePreviewHitBoxes = [];
+      this.wavePreviewFigures = [];
+      this.wavePreviewSerial++;
       this.waveRibbonMats = [];
       this.waveRibbonMeta = [];
       this.waveChevrons = [];
+      this.activeEdgeBadgeAnchors = [];
 
       for (const grp of plan.groups) {
         const spawnW = gridToWorld(grp.spawnTile.x, grp.spawnTile.y);
@@ -2073,27 +2025,57 @@ export class EffectsManager {
         const isGroundGroup = entries.some((e) => e.kind !== 'crow');
         const tipAnchor = anchorToSpawnTile && isGroundGroup;
         let markerOutward = edgeOutward;
+        let badgeBase = new THREE.Vector3(spawnW.x, 0, spawnW.z).addScaledVector(
+          edgeOutward,
+          anchorToSpawnTile ? 0.36 : 3.4,
+        );
         if (tipAnchor) {
           const refPath = Object.entries(grp.previewPaths).find(([k, pts]) => k !== 'crow' && pts && pts.length >= 2)?.[1];
-          if (refPath && refPath.length >= 2) {
-            const p0 = gridToWorld(refPath[0].x, refPath[0].y);
-            const p1 = gridToWorld(refPath[1].x, refPath[1].y);
-            const dx = p0.x - p1.x;
-            const dz = p0.z - p1.z;
-            const len = Math.hypot(dx, dz);
-            if (len > 0.01) markerOutward = new THREE.Vector3(dx / len, 0, dz / len);
+          const dx = refPath ? refPath[0].x - refPath[1].x : 0;
+          const dy = refPath ? refPath[0].y - refPath[1].y : 0;
+          const anchor = resolveTrailBadgeAnchor(grp.spawnTile, dx, dy, grid);
+          const { pos: edgePos, normal, offset } = anchor;
+          const edgeW = gridToWorld(edgePos.x, edgePos.y);
+          markerOutward = normal;
+          badgeBase = new THREE.Vector3(edgeW.x, 0, edgeW.z).addScaledVector(normal, offset);
+          const originBase = badgeBase.clone();
+          const tangent = new THREE.Vector3(-normal.z, 0, normal.x);
+          for (const shift of [0, 1.9, -1.9, 3.8, -3.8]) {
+            const cand = originBase.clone().addScaledVector(tangent, shift);
+            const g = worldToGrid(cand.x, cand.z);
+            const tile = grid[g.y]?.[g.x];
+            const mid = originBase.clone().lerp(cand, 0.5);
+            const midG = worldToGrid(mid.x, mid.z);
+            const midTile = grid[midG.y]?.[midG.x];
+            const blockedSpot = Boolean(
+              shift !== 0 && (
+                (tile && (tile.terrain === 'creek' || tile.isCliff))
+                || (midTile && (midTile.terrain === 'creek' || midTile.isCliff))
+              ),
+            );
+            const crowded = this.activeEdgeBadgeAnchors.some((a) => Math.hypot(a.pos.x - cand.x, a.pos.z - cand.z) < 1.85);
+            if (!crowded && !blockedSpot) {
+              badgeBase = cand;
+              break;
+            }
           }
         }
-        // In Trailcraft, ground raiders spawn right on the trailhead tip rather than
-        // marching in from off-board, so avoid projecting the marker 3.4 tiles outward
-        // along the nearest map edge (which jumps wildly when a tile crosses a diagonal).
-        const trailLead = tipAnchor ? 0.5 : 3.4;
+        this.activeEdgeBadgeAnchors.push({ pos: badgeBase.clone(), normal: markerOutward.clone() });
         const sideways = new THREE.Vector3(-markerOutward.z, 0, markerOutward.x);
         entries.forEach((entry, index) => {
-          const marker = this.createWaveMarker(entry.kind, entry.count);
-          marker.position.set(spawnW.x, tipAnchor ? 1.08 : 0.9, spawnW.z);
-          marker.position.addScaledVector(markerOutward, trailLead);
-          marker.position.addScaledVector(sideways, (index - (entries.length - 1) / 2) * 1.5);
+          const offset = (index - (entries.length - 1) / 2) * 1.7;
+          const figureX = badgeBase.x + sideways.x * offset;
+          const figureZ = badgeBase.z + sideways.z * offset;
+          this.wavePreviewFigures.push({
+            kind: entry.kind,
+            count: entry.count,
+            x: figureX,
+            z: figureZ,
+            facingAngle: Math.atan2(-markerOutward.x, -markerOutward.z),
+          });
+          const marker = this.createWaveCountLabel(entry.kind, entry.count);
+          const labelY = entry.kind === 'briarback_boss' ? 2.15 : entry.kind === 'crow' ? 1.72 : entry.kind === 'stoat_boss' ? 1.55 : 1.18;
+          marker.position.set(figureX, labelY, figureZ);
           this.waveLayer.add(marker);
           this.wavePreviewHitBoxes.push(marker);
         });
@@ -2144,16 +2126,26 @@ export class EffectsManager {
             }
           }
 
-          // Lead in from the woodland side of the spawn edge for off-board waves,
-          // or keep a tight stub right at the Trailhead tip in Trailcraft.
+          // Flow the watercolor brush straight from the edge badge through the arch into the trail.
           if (anchorToSpawnTile && !isCrow) {
             const p0 = pts[0];
             const p1 = pts[1];
             const dx = p0.x - p1.x;
             const dz = p0.z - p1.z;
             const len = Math.hypot(dx, dz);
-            const tipDir = len > 0.01 ? new THREE.Vector3(dx / len, 0, dz / len) : edgeOutward;
-            pts.unshift(p0.clone().addScaledVector(tipDir, 0.35));
+            const tipDir = len > 0.01 ? new THREE.Vector3(dx / len, 0, dz / len) : markerOutward;
+            const badgePt = new THREE.Vector3(badgeBase.x, p0.y, badgeBase.z);
+            const distToBadge = p0.distanceTo(badgePt);
+            if (distToBadge > 0.55) {
+              const archPt = p0.clone().addScaledVector(tipDir, 0.24);
+              const midPt = badgePt.clone().lerp(archPt, 0.5);
+              midPt.y = p0.y;
+              pts.unshift(archPt);
+              pts.unshift(midPt);
+              pts.unshift(badgePt);
+            } else {
+              pts.unshift(p0.clone().addScaledVector(tipDir, 0.35));
+            }
           } else {
             const entrance = pts[0].clone();
             pts.unshift(entrance.clone().addScaledVector(edgeOutward, 1.4));
@@ -2300,7 +2292,7 @@ export class EffectsManager {
     const marks = validTiles.map(({ x, y }) => {
       const useful = usefulTiles.has(`${x},${y}`);
       const powered = grid[y][x].isConnectedToHearth;
-      return { x, y, materialIndex: Number(powered) + 2 * Number(useful) };
+      return { x, y, materialIndex: grid[y][x].terrain === 'creek' ? 4 : Number(powered) + 2 * Number(useful) };
     });
     const key = marks.map(({ x, y, materialIndex }) => `${x},${y}:${materialIndex}`).join('|');
     if (key === this.lastValidKey) return;
@@ -2312,7 +2304,7 @@ export class EffectsManager {
       const mark = new THREE.Mesh(this.validTileGeo, this.placementMarkMaterials[materialIndex]);
       mark.rotation.x = -Math.PI * 0.5;
       mark.position.set(w.x, this.getTileTopY(grid, x, y) + 0.07, w.z);
-      mark.renderOrder = 26;
+      mark.renderOrder = 11;
       mark.userData.sharedGeometry = true;
       mark.userData.sharedMaterial = true;
       mark.raycast = () => {};
@@ -2363,9 +2355,10 @@ export class EffectsManager {
     grid: TileNode[][],
     time: number,
     tetherRange = TETHER_RANGE,
-    previewLinks?: { neighborPositions: GridPos[]; wouldLightLandmarks: string[] },
+    previewLinks?: { neighborPositions: GridPos[]; wouldLightLandmarks: string[]; loopEdges?: TetherEdge[] },
     landmarks?: LandmarkNode[],
-    lanternRadius = LANTERN_LIGHT_RADIUS
+    lanternRadius = LANTERN_LIGHT_RADIUS,
+    keeper: TrailKeeperId = 'badger'
   ): void {
     if (!pos || !cardTileId || !isInBounds(pos.x, pos.y)) {
       this.ghostGroup.visible = false;
@@ -2388,27 +2381,14 @@ export class EffectsManager {
     fillMat.opacity = (valid ? 0.68 : 0.72) + Math.sin(time * 5.0) * 0.1;
     this.ghostFill.rotation.z = Math.sin(time * 0.9) * 0.05;
 
-    const lanternLinks = valid && cardTileId === 'lantern_post'
+    const lanternLinks = valid && (cardTileId === 'lantern_post' || (cardTileId === 'cobble_path' && previewLinks?.neighborPositions.length))
       ? previewLinks ?? previewPlacementLinks(grid, landmarks ?? [], pos, cardTileId, tetherRange)
       : null;
     const lmKey = lanternLinks?.wouldLightLandmarks.join(',') ?? '';
     const neighborKey = lanternLinks?.neighborPositions.map(({ x, y }) => `${x},${y}`).join(';') ?? '';
     let comboKey = '';
     const comboTargets: Array<{ pos: GridPos; color: string }> = [];
-    if (valid && cardTileId === 'squirrel_belfry') {
-      const hearth = findHearthPos(grid);
-      if (gridDist(pos, hearth) <= 1.5 + 1e-6) {
-        comboTargets.push({ pos: hearth, color: '#D97218' });
-      }
-      if (landmarks) {
-        for (const lm of landmarks) {
-          if (lm.landmarkId === 'ancient_hollow_oak' && gridDist(pos, lm.gridPos) <= 1.5 + 1e-6) {
-            comboTargets.push({ pos: lm.gridPos, color: '#D97218' });
-          }
-        }
-      }
-      if (comboTargets.length > 0) comboKey = `hw${comboTargets.length}`;
-    } else if (valid && cardTileId === 'bee_hive') {
+    if (valid && cardTileId === 'bee_hive') {
       for (let y = Math.max(0, pos.y - 1); y <= Math.min(GRID_SIZE - 1, pos.y + 1); y++) {
         for (let x = Math.max(0, pos.x - 1); x <= Math.min(GRID_SIZE - 1, pos.x + 1); x++) {
           if (x === pos.x && y === pos.y) continue;
@@ -2440,7 +2420,7 @@ export class EffectsManager {
 
       const radius = cardTileId === 'lantern_post' ? lanternRadius
         : cardTileId === 'bee_hive' ? BEE_HIVE_RANGE
-        : cardTileId === 'squirrel_belfry' ? BELFRY_RANGE + (comboTargets.length > 0 ? 0.5 : 0)
+        : cardTileId === 'squirrel_belfry' ? getTrailTowerRange(grid[pos.y][pos.x].elevation, keeper)
         : 0;
       if (radius > 0) {
         this.addGroundPaint(this.placementRangeGroup, grid, pos, radius, valid ? selectionPaint : '#F68F84');
@@ -2473,7 +2453,13 @@ export class EffectsManager {
       // Preview catenary tether arcs & Landmark link lines for valid Lantern Post placement
       if (lanternLinks) {
         const fromW = this.getTetherAnchorWorld(grid, pos);
-        const closesLoop = lanternLinks.neighborPositions.length >= 2;
+        const closesLoop = Boolean(previewLinks?.loopEdges?.length);
+        for (const edge of previewLinks?.loopEdges ?? []) {
+          if ((edge.from.x === pos.x && edge.from.y === pos.y) || (edge.to.x === pos.x && edge.to.y === pos.y)) continue;
+          const a = this.getTetherAnchorWorld(grid, edge.from);
+          const b = this.getTetherAnchorWorld(grid, edge.to);
+          this.addLanternPreviewLink(this.makeTetherCurve(a, b), true);
+        }
         for (const tPos of lanternLinks.neighborPositions) {
           const toW = this.getTetherAnchorWorld(grid, tPos);
           this.addLanternPreviewLink(this.makeTetherCurve(fromW, toW), closesLoop);
@@ -2579,7 +2565,7 @@ export class EffectsManager {
     parent.add(mark);
   }
 
-  public updateBuildingHover(pos: GridPos | null, grid: TileNode[][], landmarks: LandmarkNode[]): void {
+  public updateBuildingHover(pos: GridPos | null, grid: TileNode[][], keeper: TrailKeeperId = 'badger'): void {
     const tile = pos ? grid[pos.y]?.[pos.x] : undefined;
     const clearance = structureClearance(tile);
     if (!pos || !tile || clearance === 0) {
@@ -2587,12 +2573,7 @@ export class EffectsManager {
       return;
     }
 
-    const highWatch = tile.tileId === 'squirrel_belfry' && (
-      gridDist(pos, findHearthPos(grid)) <= 1.5 + 1e-6 ||
-      landmarks.some((landmark) =>
-        landmark.landmarkId === 'ancient_hollow_oak' && gridDist(pos, landmark.gridPos) <= 1.5 + 1e-6)
-    );
-    const radius = tile.tileId === 'squirrel_belfry' ? BELFRY_RANGE + (highWatch ? 0.5 : 0)
+    const radius = tile.tileId === 'squirrel_belfry' ? getTrailTowerRange(tile.elevation, keeper)
       : tile.tileId === 'bee_hive' ? BEE_HIVE_RANGE
       : tile.landmarkId === 'ancient_hollow_oak' ? OAK_RANGE
       : tile.landmarkId === 'sunken_bell_shrine' ? SHRINE_STUN_RADIUS
@@ -3522,9 +3503,9 @@ export class EffectsManager {
     this.spawnHitSparks({ x: w.x, y: 0.75, z: w.z }, '#F2C14E', 14);
   }
 
-  public spawnHearthPulse(radius: number): void {
-    this.spawnBloomRing(HEARTH_POS, radius, '#FFB85C');
-    const w = gridToWorld(HEARTH_POS.x, HEARTH_POS.y);
+  public spawnHearthPulse(radius: number, pos = HEARTH_POS): void {
+    this.spawnBloomRing(pos, radius, '#FFB85C');
+    const w = gridToWorld(pos.x, pos.y);
     this.spawnHitSparks({ x: w.x, y: 0.85, z: w.z }, '#FF9838', 12);
   }
 
@@ -3777,47 +3758,45 @@ export class EffectsManager {
     this.spawnHitSparks(pos, '#261E30', count, INK_SPLATTER_PALETTE);
   }
 
-  public spawnFloatingText(pos: { x: number; y: number; z: number }, text: string, color = '#FFF1C9'): void {
+  // Text is composited directly on the final frame to keep the ink out of
+  // the bloom pyramid and temporal history during fast combat.
+  public drawLabels(renderer: THREE.WebGLRenderer, camera: THREE.Camera): void {
+    if (!this.floatingTexts.length) return;
+    const autoClear = renderer.autoClear;
+    renderer.autoClear = false;
+    renderer.render(this.textScene, camera);
+    renderer.autoClear = autoClear;
+  }
+
+  public spawnFloatingText(pos: { x: number; y: number; z: number }, text: string, _color = '#FFF1C9'): void {
+    if (/^lit[!.]?$/i.test(text.trim())) return;
     const canvas = document.createElement('canvas');
-    canvas.width = 288;
-    canvas.height = 76;
     const ctx = canvas.getContext('2d')!;
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.font = '700 42px "Caveat", "Crimson Pro", Georgia, serif';
+    const font = 'bold 48px "Crimson Pro", Georgia, serif';
+    ctx.font = font;
+    canvas.width = Math.min(920, Math.ceil(ctx.measureText(text).width) + 52);
+    canvas.height = 80;
+    ctx.font = font;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.lineJoin = 'round';
-    ctx.lineCap = 'round';
-
-    // Soft bright cream paper halo so handwritten text sings against both twilight & wash
-    ctx.save();
-    ctx.shadowColor = '#FFF6E3';
-    ctx.shadowBlur = 10;
-    ctx.lineWidth = 9;
-    ctx.strokeStyle = 'rgba(255, 246, 227, 0.82)';
-    ctx.strokeText(text, canvas.width * 0.5, canvas.height * 0.52);
-    ctx.restore();
-
-    // Warm walnut-sepia ink stroke
-    ctx.lineWidth = 5;
-    ctx.strokeStyle = '#34241B';
-    ctx.strokeText(text, canvas.width * 0.5, canvas.height * 0.52);
-
-    ctx.fillStyle = color;
-    ctx.fillText(text, canvas.width * 0.5, canvas.height * 0.52);
-
+    ctx.fillStyle = this.isNight ? 'rgba(31,32,62,.95)' : 'rgba(255,245,217,.96)';
+    ctx.beginPath();
+    ctx.roundRect(3, 4, canvas.width - 6, 72, [24, 14, 25, 19]);
+    ctx.fill();
+    ctx.fillStyle = this.isNight ? '#FFF3DA' : '#482F22';
+    ctx.fillText(text, canvas.width * 0.5, 42, canvas.width - 24);
     const texture = new THREE.CanvasTexture(canvas);
-    texture.colorSpace = THREE.NoColorSpace;
+    texture.colorSpace = THREE.SRGBColorSpace;
     texture.minFilter = THREE.LinearFilter;
     const mat = new THREE.SpriteMaterial({
-      map: texture,
+      map: texture, toneMapped: false,
       transparent: true,
       depthTest: false,
       depthWrite: false,
     });
     const sprite = new THREE.Sprite(mat);
     sprite.position.set(pos.x, pos.y, pos.z);
-    sprite.scale.set(1.88, 0.5, 1);
+    sprite.scale.set(canvas.width / 150, canvas.height / 150, 1);
     sprite.renderOrder = 40;
     sprite.raycast = () => {};
     this.textLayer.add(sprite);
@@ -3852,9 +3831,6 @@ export class EffectsManager {
     this.ringSanctumGeo.dispose();
     this.ringSanctumMat.map?.dispose();
     this.ringSanctumMat.dispose();
-    this.richSoilGeo.dispose();
-    this.richSoilMat.map?.dispose();
-    this.richSoilMat.dispose();
     this.darkStrongholdGeo.dispose();
     this.darkStrongholdMat.map?.dispose();
     this.darkStrongholdMat.dispose();

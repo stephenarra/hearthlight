@@ -42,6 +42,8 @@ export class AudioEngine {
   private lastHitAt = -Infinity;
   private lastBlockAt = -Infinity;
   private lastFireAt = -Infinity;
+  private lastTetherAt = -Infinity;
+  private lastRaidAt = -Infinity;
 
   public isRunning(): boolean {
     return this.ctx !== null && this.ctx.state === 'running';
@@ -421,6 +423,14 @@ export class AudioEngine {
     }
   }
 
+  public playProductiveLoop(): void {
+    if (this.muted) return;
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((n, idx) => {
+      this.playTone(n, 0.36, 'sine', 0.12, idx * 0.055);
+    });
+  }
+
   public playEvent(event: SimEvent): void {
     if (this.muted) return;
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -434,12 +444,19 @@ export class AudioEngine {
         break;
 
       case 'TETHER_CONNECTED': {
-        const notes = [523.25, 659.25, 783.99, 1046.5];
-        notes.forEach((n, idx) => {
-          this.playTone(n, 0.35, 'sine', 0.13, idx * 0.055);
-        });
+        if (now - this.lastTetherAt < 180) return;
+        this.lastTetherAt = now;
+        this.playTone(587.33 * j, 0.24, 'sine', 0.085, 0, 783.99 * j);
         break;
       }
+
+      case 'BERRY_TRAMPLED':
+        if (now - this.lastRaidAt < 250) return;
+        this.lastRaidAt = now;
+        this.duckCombat(0.22);
+        this.playTone(320 * j, 0.12, 'triangle', 0.1, 0, 175 * j);
+        this.playNoise(0.11, 950 * j, 0.08, 0.01, 'bandpass', 1.6);
+        break;
 
       case 'TETHER_SNAPPED':
         this.duckCombat(0.35);

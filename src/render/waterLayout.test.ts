@@ -16,10 +16,10 @@ describe('diorama water layout', () => {
     const { paths, junctions } = traceWaterLayout(grid);
     expect(paths).toHaveLength(2);
     expect(new Set(paths.flatMap(({ cells }) => cells))).toEqual(new Set(creekTiles));
-    expect(junctions).toEqual(new Set([{ x: 6, y: 8 }]));
-    expect(paths[0].cells).toContainEqual({ x: 6, y: 8 });
+    expect(junctions).toEqual(new Set([{ x: 7, y: 9 }]));
+    expect(paths[0].cells).toContainEqual({ x: 7, y: 9 });
     expect(paths[1]).toEqual({
-      cells: [{ x: 6, y: 8 }, { x: 6, y: 9 }],
+      cells: [{ x: 7, y: 9 }, { x: 7, y: 10 }, { x: 7, y: 11 }],
       extendStart: false,
       extendEnd: true,
     });
@@ -32,10 +32,10 @@ describe('diorama water layout', () => {
     expect(paths).toHaveLength(1);
     const [river] = paths;
     expect(new Set(river.cells)).toEqual(new Set(creekTiles));
-    expect(river.cells[0]).toEqual({ x: 2, y: 0 });
-    expect(river.cells.at(-1)).toEqual({ x: 9, y: 7 });
+    expect(river.cells[0]).toEqual({ x: 3, y: 0 });
+    expect(river.cells.at(-1)).toEqual({ x: 11, y: 8 });
     expect(river.cells.filter(({ x, y }) => grid[y][x].tileId === 'bridge')).toEqual([
-      { x: 3, y: 3 }, { x: 6, y: 7 },
+      { x: 4, y: 4 }, { x: 7, y: 8 },
     ]);
   });
 });

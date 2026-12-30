@@ -271,19 +271,9 @@ def build_watermill(variant: int = 0) -> bpy.types.Object:
     roof_drop = 0.35
 
     # ------------------------------------------------------------------
-    # 1. Sturdy mossy cobblestone lower story seated cleanly on z = 0.0
+    # 1. Clean masonry lower story seated straight on z = 0.0
+    #    (keeps functional stone wall & quoins; drops protruding plinth collar & pebble scatter)
     # ------------------------------------------------------------------
-    add(
-        create_rounded_box(
-            "StoneBasePlinth",
-            (w_stone + 0.036, d_stone + 0.036, 0.055),
-            (cx, 0.0, 0.0275),
-            bevel=0.008,
-            segs=1,
-            mat=mat_stone_c,
-            rng=rng,
-        )
-    )
     add(
         create_rounded_box(
             "StoneCore",
@@ -323,54 +313,6 @@ def build_watermill(variant: int = 0) -> bpy.types.Object:
     # Scattered mossy fieldstones along the watermill foundation
     door_x = cx - 0.09
     front_stone_y = -d_stone * 0.5
-    for row in range(3):
-        rz = 0.040 + row * 0.082
-        # Front & back walls
-        for sy in (-1, 1):
-            n = 6
-            for i in range(n):
-                u = (i / (n - 1)) * 2.0 - 1.0
-                px = cx + u * (w_stone * 0.42)
-                if sy == -1 and abs(px - door_x) < 0.115:
-                    continue
-                if sy == -1 and row == 2 and px > cx + 0.06:
-                    continue
-                py = sy * (d_stone * 0.5 + 0.014) + rng.uniform(-0.006, 0.006)
-                add(
-                    create_pebble(
-                        f"WallStone_{row}_{sy}_{i}",
-                        (rng.uniform(0.052, 0.068), rng.uniform(0.024, 0.032), rng.uniform(0.028, 0.038)),
-                        (px, py, rz + rng.uniform(-0.004, 0.004)),
-                        (rng.uniform(-0.05, 0.05), rng.uniform(-0.05, 0.05), rng.uniform(-0.08, 0.08)),
-                        mat=rng.choice(stone_mats),
-                        subdiv=0,
-                        jitter=0.14,
-                        flatten_bottom=None,
-                        rng=rng,
-                    )
-                )
-        # Left & right stone walls
-        for sx in (-1, 1):
-            n = 5
-            for i in range(n):
-                u = (i / (n - 1)) * 2.0 - 1.0
-                py = u * (d_stone * 0.36)
-                if sx == 1 and abs(py) < 0.085 and row >= 1:
-                    continue
-                px = cx + sx * (w_stone * 0.5 + 0.014) + rng.uniform(-0.006, 0.006)
-                add(
-                    create_pebble(
-                        f"WallStoneS_{row}_{sx}_{i}",
-                        (rng.uniform(0.024, 0.032), rng.uniform(0.050, 0.064), rng.uniform(0.028, 0.038)),
-                        (px, py, rz + rng.uniform(-0.004, 0.004)),
-                        (rng.uniform(-0.05, 0.05), rng.uniform(-0.05, 0.05), rng.uniform(-0.08, 0.08)),
-                        mat=rng.choice(stone_mats),
-                        subdiv=0,
-                        jitter=0.14,
-                        flatten_bottom=None,
-                        rng=rng,
-                    )
-                )
 
     # Thick moss cushions clinging to the damp river-side masonry
     for mx, my, mz in [

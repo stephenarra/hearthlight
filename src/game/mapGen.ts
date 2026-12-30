@@ -57,7 +57,46 @@ interface CreekTemplate {
  * - preserves dry village tiles for starter lantern, berry patch, and cottages
  * - leaves all non-creek outer edge midpoints connected to (5,5) via dry land or bridges
  */
-const CREEK_TEMPLATES: CreekTemplate[] = [
+const BASE_GRID_SIZE = 10;
+
+function scaleTemplateToGrid(t: CreekTemplate): CreekTemplate {
+  const pad = Math.floor((GRID_SIZE - BASE_GRID_SIZE) / 2);
+  if (pad <= 0) return t;
+  const shift = (p: GridPos): GridPos => ({ x: p.x + pad, y: p.y + pad });
+  const creek: GridPos[] = [];
+  const seen = new Set<string>();
+  const addCreek = (p: GridPos) => {
+    if (!isInBounds(p.x, p.y)) return;
+    const k = tileKey(p.x, p.y);
+    if (seen.has(k)) return;
+    seen.add(k);
+    creek.push(p);
+  };
+  for (const p of t.creek) {
+    const sp = shift(p);
+    addCreek(sp);
+    if (p.x === 0) for (let x = sp.x - 1; x >= 0; x--) addCreek({ x, y: sp.y });
+    if (p.x === BASE_GRID_SIZE - 1) for (let x = sp.x + 1; x < GRID_SIZE; x++) addCreek({ x, y: sp.y });
+    if (p.y === 0) for (let y = sp.y - 1; y >= 0; y--) addCreek({ x: sp.x, y });
+    if (p.y === BASE_GRID_SIZE - 1) for (let y = sp.y + 1; y < GRID_SIZE; y++) addCreek({ x: sp.x, y });
+  }
+  return {
+    ...t,
+    hearthPos: t.hearthPos ? shift(t.hearthPos) : undefined,
+    creek,
+    bridges: t.bridges.map(shift),
+    cobbleStubs: t.cobbleStubs.map(shift),
+    highGround: t.highGround?.map(shift),
+    cliffs: t.cliffs?.map(shift),
+    starterLantern: shift(t.starterLantern),
+    starterBerry: shift(t.starterBerry),
+    starterCottage: shift(t.starterCottage),
+    extraCottage: shift(t.extraCottage),
+  };
+}
+
+const CREEK_TEMPLATES: CreekTemplate[] = (
+[
   {
     name: 'sw_to_east',
     archetype: 'winding_creek',
@@ -213,9 +252,10 @@ const CREEK_TEMPLATES: CreekTemplate[] = [
     starterCottage: { x: 4, y: 6 },
     extraCottage: { x: 6, y: 6 },
   },
-];
+] as CreekTemplate[]).map(scaleTemplateToGrid);
 
-const CANDIDATE_EDGE_TILES: GridPos[] = [3, 4, 5, 6].flatMap((i) => [
+const EDGE_MID = Math.floor(GRID_SIZE / 2);
+const CANDIDATE_EDGE_TILES: GridPos[] = [EDGE_MID - 2, EDGE_MID - 1, EDGE_MID, EDGE_MID + 1].flatMap((i) => [
   { x: i, y: 0 }, // north
   { x: GRID_SIZE - 1, y: i }, // east
   { x: i, y: GRID_SIZE - 1 }, // south
@@ -288,7 +328,7 @@ function chooseLandmarkPositions(
   hearthPos: GridPos = HEARTH_POS,
 ): Record<string, GridPos> {
   const isCenteredHearth = sameTile(hearthPos, HEARTH_POS);
-  const maxHearthDist = isCenteredHearth ? 5.4 : 6.8;
+  const maxHearthDist = isCenteredHearth ? 6.4 : 7.4;
   const minLanternDist = LANTERN_LIGHT_RADIUS + 0.25; // strictly dormant at start
   const minPairDist = 3.2;
 
@@ -381,8 +421,8 @@ function chooseLandmarkPositions(
   };
 
   const picked =
-    findTriple(true, 3.6, maxHearthDist) ??
-    findTriple(false, 3.6, maxHearthDist) ??
+    findTriple(true, 4.2, maxHearthDist) ??
+    findTriple(false, 4.2, maxHearthDist) ??
     findTriple(true, 3.16, maxHearthDist) ??
     findTriple(false, 3.16, maxHearthDist) ??
     findTriple(false, 3.16, 8.0);
@@ -654,55 +694,6 @@ export function generateMap(seed?: number): {
       shrineReady: landmarkId === 'sunken_bell_shrine' ? true : undefined,
     };
   });
-
-  // Rich Outer Soil: deterministically pick 5 dry, non-cliff, non-landmark, empty tiles
-  // strictly outside Hearth light, preferring tiles adjacent to creeks or near landmarks.
-  const richEligible: GridPos[] = [];
-  for (let y = 0; y < GRID_SIZE; y++) {
-    for (let x = 0; x < GRID_SIZE; x++) {
-      const tile = grid[y][x];
-      if (tile.terrain === 'creek' || tile.isCliff || tile.landmarkId) continue;
-      if (tile.placed || tile.tileId !== 'empty') continue;
-      const p = { x, y };
-      if (gridDist(p, hearthPos) < 3.2) continue;
-      richEligible.push(p);
-    }
-  }
-  const preferredRich: GridPos[] = [];
-  const otherRich: GridPos[] = [];
-  for (const p of richEligible) {
-    const nearCreek = isOrthogonallyAdjacentToCreek(p, creekSet);
-    const nearLandmark = landmarks.some((lm) => gridDist(p, lm.gridPos) <= 2.0);
-    if (nearCreek || nearLandmark) preferredRich.push(p);
-    else otherRich.push(p);
-  }
-  const shuffleRich = (arr: GridPos[]): GridPos[] => {
-    const out = arr.slice();
-    for (let i = out.length - 1; i > 0; i--) {
-      const j = Math.floor(rng() * (i + 1));
-      [out[i], out[j]] = [out[j], out[i]];
-    }
-    return out;
-  };
-  const orderedRich = [...shuffleRich(preferredRich), ...shuffleRich(otherRich)];
-  const pickedRich: GridPos[] = [];
-  for (const p of orderedRich) {
-    if (pickedRich.length >= 5) break;
-    if (pickedRich.every((prev) => gridDist(p, prev) >= 1.5)) {
-      pickedRich.push(p);
-    }
-  }
-  if (pickedRich.length < 5) {
-    for (const p of orderedRich) {
-      if (pickedRich.length >= 5) break;
-      if (!pickedRich.some((prev) => sameTile(p, prev))) {
-        pickedRich.push(p);
-      }
-    }
-  }
-  for (const p of pickedRich) {
-    grid[p.y][p.x].isRichSoil = true;
-  }
 
   // Establish the opening light network and visibility.
   recomputeNetwork(grid, landmarks, [], 0);

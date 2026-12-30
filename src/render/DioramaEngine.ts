@@ -20,9 +20,9 @@ import {
   sameTile,
   worldToGrid,
 } from '../game/constants';
-import { findHearthPos, isTileLitByPosition, previewPlacementLinks, recomputeNetwork } from '../game/network';
-import { canPlaceTile, findPath, getTileSynergies } from '../game/pathfinding';
-import { getMapSpawnGates, recomputeWavePreviews } from '../game/waves';
+import { isTileLitByPosition, previewPlacementLinks, recomputeNetwork } from '../game/network';
+import { canPlaceTile, getTileSynergies } from '../game/pathfinding';
+import { recomputeWavePreviews } from '../game/waves';
 import type {
   CardTileKind,
   EdgeSide,
@@ -45,10 +45,16 @@ import type {
   TileNode,
   WavePlan,
 } from '../game/types';
+import type { TrailKeeperId, TrailheadState } from '../game/trailTypes';
+import { getTrailTowerRange, isWithinTrailTowerRange } from '../game/trailRules';
+import type { TrailSim } from '../game/trailSim';
+import { playPerfNight } from './perfScenario';
 import { createBoardMark, type BoardMark } from './boardMarks';
+import { buildTrailheadArch } from './trailheadArch';
 import { fitBoard, getBoardBounds, getBoardViewport } from './boardView';
 import { getLedgeRim, makeWoodlandLedge } from './woodlandLedge';
-import { buildGateTrail, EffectsManager } from './effects';
+import { buildPainterlyCliffGroup, getCliffLayoutKey } from './painterlyCliffs';
+import { EffectsManager } from './effects';
 import { createHearthlightEnvMaps, type HearthlightEnvMaps } from './envMap';
 import { LIGHTMAP_WORLD_HALF, LightMapField } from './lightmap';
 import { PostProcessPipeline, type QualityTier } from './PostProcessPipeline';
@@ -76,12 +82,24 @@ import {
   addInkOutline,
   applySeasonThemeToUniforms,
   createHearthlightMaterial,
+  bindInkLightMap,
   createSharedUniforms,
   disposeOutlineMaterials,
   type HearthlightUniforms,
 } from './shaders/hearthlightShader';
 
 export interface DioramaSim {
+  keeperId?: TrailKeeperId;
+  hearthPos?: GridPos;
+  priorityTower?: GridPos | null;
+  movingTowerFrom?: GridPos | null;
+  movingLanternFrom?: GridPos | null;
+  towerMode?: 'move' | 'priority' | null;
+  trailheads?: TrailheadState[];
+  breaches?: { path: GridPos[]; lastCovered?: GridPos | null }[];
+  raidedPatches?: GridPos[];
+  hoverInfo?: { blockedTips?: GridPos[]; exits?: GridPos[] } | null;
+  isPlanningPointLit?(pos: GridPos): boolean;
   phase: GamePhase;
   day: number;
   seed: number;
@@ -113,7 +131,9 @@ export interface DioramaSim {
     pos: GridPos,
     tileId: CardTileKind,
     specialCardId?: SpecialCardId
-  ): { neighborPositions: GridPos[]; wouldLightLandmarks: string[] };
+  ): { neighborPositions: GridPos[]; wouldLightLandmarks: string[];
+    loopEdges?: TetherEdge[]; loopBeneficiaries?: GridPos[]; loopGround?: GridPos[];
+    darkenedPositions?: GridPos[]; litPositions?: GridPos[] };
   getWavePlanPreview?(pos: GridPos, card: TileCard): WavePlan | null;
   getDormantTrailheads?(): { pos: GridPos; activatesOnDay: number }[];
   castSpellAt?(pos: GridPos): boolean;
@@ -135,6 +155,8 @@ export interface DioramaCallbacks {
   onAudioEvent: (ev: SimEvent) => void;
   onPreviewEnemy: (kind: EnemyKind) => void;
   onBoardAction?: (pos: GridPos) => boolean;
+  onBoardCancel?: () => void;
+  onContextLost?: (lost: boolean) => void;
   onAnnounce?: (text: string) => void;
 }
 
@@ -147,7 +169,7 @@ interface TileCacheEntry {
   smokeAnchor?: THREE.Vector3;
 }
 
-const DAY_BG = new THREE.Color('#F3ECE0');
+const DAY_BG = new THREE.Color(PALETTE.parchment);
 const NIGHT_BG = new THREE.Color('#1E1E32');
 const DEFAULT_TARGET = new THREE.Vector3(0, 0.12, 0.46);
 const ISO_OFFSET_DIR = new THREE.Vector3(0.34, 0.56, 0.42).normalize();
@@ -188,7 +210,7 @@ export class DioramaEngine {
   private lowDprCap = 1.0;
   private frameEmaMs = 16.6;
   private slowFrameStreak = 0;
-  private governorWarmup = 1.5;
+  private governorWarmup = 4.0;
   private shadowFrameCounter = 0;
   private motionPreference: MediaQueryList | undefined;
   private reducedMotion = false;
@@ -212,8 +234,15 @@ export class DioramaEngine {
 
   private tileCache = new Map<string, TileCacheEntry>();
   private crewRings = new Map<string, THREE.Mesh>();
-  private gateMarkersGroup = new THREE.Group();
-  private lastGateSeed: number | null = null;
+  private terrainAccents = new THREE.Group();
+  private cliffLayer = new THREE.Group();
+  private lastCliffLayoutKey = '';
+  private trailheadArchLayer = new THREE.Group();
+  private lastTrailheadArchKey = '';
+  private previewEnemyLayer = new THREE.Group();
+  private previewEnemyVisuals = new Map<string, CritterVisual>();
+  private lastPreviewEnemyKey = '';
+  private lastTerrainSeed: number | null = null;
   private squadVisuals = new Map<string, SquadVisual>();
   private enemyVisuals = new Map<string, CritterVisual>();
   private renderedGrid: DioramaSim['grid'] | null = null;
@@ -234,7 +263,10 @@ export class DioramaEngine {
   private boardFit: ReturnType<typeof fitBoard> | null = null;
   private boardWidth = 1;
   private boardHeight = 1;
-  private fitWaveDay: number | null = null;
+  private fitRevision = '';
+  private networkVisible = false;
+  private entryShift = new THREE.Vector2();
+  private pendingTouch: { pos: GridPos; uid: string | null; mode: string | null } | null = null;
   private cameraPhase: GamePhase | null = null;
   private cameraTarget = new THREE.Vector3();
   private entryStart: number | null = null;
@@ -308,7 +340,7 @@ export class DioramaEngine {
     quality?: QualityTier;
     dpr?: number;
     startGame?: () => void;
-    startNight?: () => void;
+    startNight?: (day?: number) => boolean;
     selectFirstCard?: () => void;
     getPassStats?: () => Record<string, unknown>;
     getSceneBreakdown?: () => Record<string, unknown>;
@@ -410,13 +442,17 @@ export class DioramaEngine {
     if (lmUniforms.uLightMapWorldHalf) {
       lmUniforms.uLightMapWorldHalf.value = LIGHTMAP_WORLD_HALF;
     }
+    bindInkLightMap(this.lightMap.texture);
     this.effects = new EffectsManager();
 
     this.tileGroup.name = 'tile_layer';
     this.unitGroup.name = 'unit_layer';
     this.markLayer.add(...Object.values(this.marks));
     this.effects.group.add(this.markLayer);
-    this.scene.add(this.tileGroup, this.gateMarkersGroup, this.unitGroup, this.effects.group);
+    this.cliffLayer.name = 'painterly_cliff_layer';
+    this.trailheadArchLayer.name = 'trailhead_arch_layer';
+    this.previewEnemyLayer.name = 'wave_preview_enemy_layer';
+    this.scene.add(this.tileGroup, this.terrainAccents, this.cliffLayer, this.trailheadArchLayer, this.unitGroup, this.previewEnemyLayer, this.effects.group);
 
     this.rebuildWorld();
     this.updateCameraTransform(0);
@@ -429,14 +465,7 @@ export class DioramaEngine {
     this.callbacks.onSnapshot(this.sim.getSnapshot());
 
     if (typeof window !== 'undefined' && (window as unknown as { __HEARTHLIGHT_PERF_ENABLE__?: boolean }).__HEARTHLIGHT_PERF_ENABLE__) {
-      const simAny = this.sim as unknown as {
-        quality?: QualityTier;
-    dpr?: number;
-    startGame?: () => void;
-        ringBell?: () => boolean;
-        ringDuskBell?: () => void;
-        selectCard?: (uid: string | null) => void;
-      };
+      const trailSim = this.sim as TrailSim;
       this.postProcess.lastPassStats.enabled = true;
       const gl = this.renderer.getContext();
       const dbg = gl.getExtension('WEBGL_debug_renderer_info');
@@ -460,14 +489,11 @@ export class DioramaEngine {
         enemies: 0,
         squads: 0,
         lights: 0,
-        startGame: () => simAny.startGame?.(),
-        startNight: () => {
-          if (simAny.ringBell) simAny.ringBell();
-          else simAny.ringDuskBell?.();
-        },
+        startGame: () => trailSim.startGame(9003, 'squirrel'),
+        startNight: (day) => playPerfNight(trailSim, day),
         selectFirstCard: () => {
           const first = this.sim.hand[0];
-          if (first) simAny.selectCard?.(first.uid);
+          if (first) trailSim.selectCard?.(first.uid);
         },
         getPassStats: () => ({
           ...this.postProcess.lastPassStats,
@@ -518,7 +544,23 @@ export class DioramaEngine {
     this.rafId = requestAnimationFrame(this.loop);
   }
 
+  public setNetworkVisible(visible: boolean): void {
+    this.networkVisible = visible;
+  }
+
+  public captureBoard(): string {
+    const previous = this.markLayer.visible;
+    this.markLayer.visible = false;
+    try {
+      this.postProcess.render(this.scene, this.camera, this.sim.nightFactor, this.elapsedTime);
+      return this.renderer.domElement.toDataURL('image/png');
+    } finally {
+      this.markLayer.visible = previous;
+    }
+  }
+
   public resetCamera(): void {
+    this.fitRevision = "";
     this.camZoom = 1.0;
     this.camPan.set(0, 0);
     this.entryStart = null;
@@ -567,9 +609,11 @@ export class DioramaEngine {
     this.boardHeight = height;
     const portraitBlend = THREE.MathUtils.clamp((0.85 - this.camera.aspect) / 0.35, 0, 1);
     this.tempOffsetDir.copy(ISO_OFFSET_DIR).lerp(PORTRAIT_OFFSET_DIR, portraitBlend).normalize();
-    const points = getBoardBounds(this.sim.landmarks, getMapSpawnGates(this.sim.grid, this.sim.seed), this.sim.wavePlan);
-    this.boardFit = fitBoard(points, this.tempOffsetDir, this.camera.fov, width, height, getBoardViewport(width, height));
-    this.fitWaveDay = this.sim.wavePlan.day;
+    const { grid, wavePlan, hand } = this.sim;
+    const points = getBoardBounds(grid, wavePlan, pos =>
+      Boolean(this.sim.isPlanningPointLit?.(pos) || hand.some(card => card.uid === this.sim.selectedCardUid && this.sim.getCardPlacement?.(pos, card).valid)));
+    const viewport = getBoardViewport(width, height, this.container.parentElement ?? document);
+    this.boardFit = fitBoard(points, this.tempOffsetDir, this.camera.fov, width, height, viewport);
   }
 
   private triggerShake(intensity: number, duration: number): void {
@@ -581,6 +625,62 @@ export class DioramaEngine {
     }
   }
 
+  private syncTrailheadArches(plan: WavePlan): void {
+    const heads = this.sim.trailheads ?? [];
+    if (!heads.length) {
+      if (this.trailheadArchLayer.children.length > 0) {
+        disposeObject3D(this.trailheadArchLayer);
+        this.trailheadArchLayer.clear();
+        this.lastTrailheadArchKey = '';
+      }
+      return;
+    }
+    const bossByTip = new Map<string, string>();
+    for (const grp of plan.groups) {
+      const k = `${grp.spawnTile.x},${grp.spawnTile.y}`;
+      if (grp.enemyCounts.briarback_boss) bossByTip.set(k, '#5B2B78');
+      else if (grp.enemyCounts.stoat_boss) bossByTip.set(k, '#8E2B4E');
+    }
+    const key =
+      `${this.worldRevision}|` +
+      heads
+        .map((th) => {
+          const t0 = th.tiles[0];
+          const t1 = th.tiles[1];
+          const accent = t0 ? bossByTip.get(`${t0.x},${t0.y}`) ?? '#B24232' : '#B24232';
+          return `${th.id}:${th.active ? 1 : 0}:${t0?.x ?? -1},${t0?.y ?? -1}:${t1?.x ?? -1},${t1?.y ?? -1}:${accent}`;
+        })
+        .join('|');
+    if (key === this.lastTrailheadArchKey) return;
+    this.lastTrailheadArchKey = key;
+
+    while (this.trailheadArchLayer.children.length > 0) {
+      const child = this.trailheadArchLayer.children[0];
+      this.trailheadArchLayer.remove(child);
+      disposeObject3D(child);
+    }
+
+    for (const th of heads) {
+      if (!th.tiles.length) continue;
+      const tip = th.tiles[0];
+      const prev = th.tiles[1] ?? this.sim.hearthPos;
+      const dx = prev.x - tip.x;
+      const dy = prev.y - tip.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = dx / len;
+      const ny = dy / len;
+      const w = gridToWorld(tip.x, tip.y);
+      const groundY = this.getElevationAtContinuous(tip.x, tip.y);
+      const accentHex = bossByTip.get(`${tip.x},${tip.y}`) ?? '#B24232';
+      const arch = buildTrailheadArch(this.sharedUniforms, { active: th.active, accentHex });
+      // Sit just toward the outer entry side of the tip tile so enemies walk cleanly through it.
+      arch.position.set(w.x - nx * 0.24, groundY, w.z - ny * 0.24);
+      arch.rotation.y = Math.atan2(nx, ny);
+      this.trailheadArchLayer.add(arch);
+    }
+    this.shadowPass.invalidateCache();
+  }
+
   private updateCameraTransform(time: number): void {
     const isTitle = this.sim.phase === 'TITLE';
     if (this.cameraPhase === 'TITLE' && this.sim.phase === 'DAY_PHASE') {
@@ -589,6 +689,19 @@ export class DioramaEngine {
         this.entryStart = time;
         this.entryPosition.copy(this.camera.position);
         this.entryTarget.copy(this.cameraTarget);
+      }
+    }
+    if (this.sim.phase === 'DAY_PHASE') {
+      const revision = `${this.worldRevision}:${this.sim.day}:${this.sim.selectedCardUid}`;
+      if (revision !== this.fitRevision && this.camZoom === 1 && this.camPan.lengthSq() === 0) {
+        if (this.cameraPhase === 'DAY_PHASE' && !this.reducedMotion) {
+          this.entryStart = time;
+          this.entryPosition.copy(this.camera.position);
+          this.entryTarget.copy(this.cameraTarget);
+        }
+        this.entryShift.set(this.camera.view?.offsetX ?? 0, this.camera.view?.offsetY ?? 0);
+        this.updateBoardFit(this.boardWidth, this.boardHeight);
+        this.fitRevision = revision;
       }
     }
     this.cameraPhase = this.sim.phase;
@@ -629,17 +742,18 @@ export class DioramaEngine {
       if (t === 1) this.entryStart = null;
     }
     const { boardWidth: width, boardHeight: height } = this;
-    const shift = isTitle ? 0 : (this.boardFit?.viewShiftY ?? 0) * entryProgress;
-    if (shift !== (this.camera.view?.offsetY ?? 0) || width !== this.camera.view?.width || height !== this.camera.view?.height) {
-      this.camera.setViewOffset(width, height, 0, shift, width, height);
+    const shiftX = isTitle ? 0 : THREE.MathUtils.lerp(this.entryShift.x, this.boardFit?.viewShiftX ?? 0, entryProgress);
+    const shift = isTitle ? 0 : THREE.MathUtils.lerp(this.entryShift.y, this.boardFit?.viewShiftY ?? 0, entryProgress);
+    if (shiftX !== (this.camera.view?.offsetX ?? 0) || shift !== (this.camera.view?.offsetY ?? 0) || width !== this.camera.view?.width || height !== this.camera.view?.height) {
+      this.camera.setViewOffset(width, height, shiftX, shift, width, height);
     }
     this.camera.lookAt(this.cameraTarget);
     this.camera.updateMatrixWorld();
   }
 
   private getEffectiveMaxDpr(): number {
-    if (this.qualityTier === 'low') return this.lowDprCap;
-    if (this.qualityTier === 'balanced') return 1.25;
+    if (this.qualityTier === 'low') return this.isCoarsePointer ? this.lowDprCap : 1.25;
+    if (this.qualityTier === 'balanced') return this.isCoarsePointer ? 1.25 : 1.5;
     return this.isCoarsePointer ? 1.5 : 2.0;
   }
 
@@ -665,16 +779,18 @@ export class DioramaEngine {
     if (rawFrameMs <= 0 || rawFrameMs > 2500) return;
     const clamped = Math.min(250, rawFrameMs);
     this.frameEmaMs = this.frameEmaMs * 0.85 + clamped * 0.15;
-    if (this.frameEmaMs > 28) {
+    const downgradeMs = this.isCoarsePointer ? 32 : 42;
+    const neededStreak = this.isCoarsePointer ? 24 : 45;
+    if (this.frameEmaMs > downgradeMs) {
       this.slowFrameStreak++;
-      if (this.slowFrameStreak >= 18) {
+      if (this.slowFrameStreak >= neededStreak) {
         this.slowFrameStreak = 0;
         if (this.qualityTier === 'high') {
           this.applyQualityTier('balanced');
         } else if (this.qualityTier === 'balanced') {
           this.applyQualityTier('low');
-        } else if (this.frameEmaMs > 46 && this.lowDprCap > 0.8) {
-          this.lowDprCap = 0.8;
+        } else if (this.isCoarsePointer && this.frameEmaMs > 55 && this.lowDprCap > 0.85) {
+          this.lowDprCap = 0.85;
           this.handleResize();
         }
       }
@@ -710,7 +826,7 @@ export class DioramaEngine {
     this.hoverPreviewSourcePlan = null;
     this.focusedPlanSource = null;
     this.overlayWavePlan = null;
-    this.lastGateSeed = null;
+    this.lastTerrainSeed = null;
     this.firstTowerHelp = !this.sim.grid.some((row) => row.some((tile) => TILE_SPECS[tile.tileId].category === 'tower'));
     this.lastHearthHp = this.sim.getSnapshot().hearthHp;
     this.shakeTimer = 0;
@@ -725,6 +841,7 @@ export class DioramaEngine {
       this.lightMap = new LightMapField();
       const lmUniforms = this.sharedUniforms as LightMapUniforms;
       if (lmUniforms.uLightMap) lmUniforms.uLightMap.value = this.lightMap.texture;
+      bindInkLightMap(this.lightMap.texture);
       this.postProcess.resetHistory();
     }
     this.updateBoardFit(Math.max(1, this.container.clientWidth), Math.max(1, this.container.clientHeight));
@@ -760,6 +877,7 @@ export class DioramaEngine {
       disposeObject3D(vis.group);
     }
     this.enemyVisuals.clear();
+    this.clearWavePreviewFigures();
 
     this.hearthSmokeAnchor = null;
     this.cottageSmokeAnchors = [];
@@ -783,84 +901,15 @@ export class DioramaEngine {
     return this.landmarkLookup.get(y * GRID_SIZE + x);
   }
 
-  private addCliff(group: THREE.Group, tile: TileNode): void {
-    const { x, y } = tile.gridPos;
-    const v = tile.variant;
-    const top = Math.max(0.12, tile.elevation) + 0.42 + v * 0.22;
-    const rock = createHearthlightMaterial(this.sharedUniforms, {
-      color: v > 0.5 ? 0x9d8c7b : 0x847e76, unlitTint: 0xe1d8c9, roughness: 0.94, inkBias: 0.15,
-    });
-    const moss = createHearthlightMaterial(this.sharedUniforms, {
-      color: 0x758352, unlitTint: 0xe2d8c6, roughness: 0.94, inkBias: 0.09,
-    });
-    const rims = [
-      getLedgeRim(v, 0.58, 0.055, 0.18),
-      getLedgeRim(v, 0.52, top * 0.45, 0.24),
-      getLedgeRim(v, 0.45, top - 0.09, 0.15),
-    ];
-    // Stretch shared shoulders toward their neighbors so a ridge reads as one rock shelf.
-    for (const rim of rims) {
-      for (const point of rim) {
-        const dx = Math.abs(point.x) > Math.abs(point.z) ? Math.sign(point.x) : 0;
-        const dz = dx === 0 ? Math.sign(point.z) : 0;
-        if (this.sim.grid[y + dz]?.[x + dx]?.isCliff) {
-          point.x += dx * 0.12;
-          point.z += dz * 0.12;
-        }
-      }
+  private clearCliffLayer(): void {
+    while (this.cliffLayer.children.length > 0) {
+      const child = this.cliffLayer.children[0];
+      this.cliffLayer.remove(child);
+      const disposeMat = child.userData?.disposeCliffMaterial as (() => void) | undefined;
+      disposeObject3D(child);
+      disposeMat?.();
     }
-    const crag = new THREE.Mesh(makeWoodlandLedge(rims), rock);
-    crag.castShadow = crag.receiveShadow = true;
-    addInkOutline(crag, 0.011);
-    group.add(crag);
-    const capRim = rims[2].map((point, i) => point.clone()
-      .add(new THREE.Vector3(0, 0.055 + Math.sin(i * 2 + v) * 0.035, 0))
-      .multiply(new THREE.Vector3(0.91, 1, 0.91)));
-    const cap = new THREE.Mesh(makeWoodlandLedge([rims[2], capRim]), moss);
-    cap.receiveShadow = true;
-    addInkOutline(cap, 0.008);
-    group.add(cap);
-
-    const strokes: THREE.Vector3[] = [];
-    for (let i = 0; i < rims[0].length; i++) {
-      const next = (i + 1) % rims[0].length;
-      const lower = rims[1][i].clone().lerp(rims[1][next], 0.16);
-      const upper = rims[2][i].clone().lerp(rims[2][next], 0.35);
-      lower.multiply(new THREE.Vector3(1.022, 1, 1.022));
-      upper.multiply(new THREE.Vector3(1.022, 1, 1.022));
-      strokes.push(lower, upper);
-      if ((i + x + y) % 2 === 0) {
-        const nick = lower.clone().lerp(upper, 0.48);
-        const corner = rims[1][i].clone().lerp(rims[0][i], 0.42);
-        corner.multiply(new THREE.Vector3(1.022, 1, 1.022));
-        strokes.push(nick, lower, lower, corner);
-      }
-    }
-    group.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(strokes), new THREE.LineBasicMaterial({
-      color: 0x605346, transparent: true, opacity: 0.55, depthWrite: false,
-    })));
-
-    if (v > 0.42) {
-      const bark = createHearthlightMaterial(this.sharedUniforms, { color: 0x715345, unlitTint: 0xc5b7a5 });
-      const leaves = createHearthlightMaterial(this.sharedUniforms, {
-        color: 0x517250, unlitTint: 0xc6cabc, isFoliage: true, inkBias: 0.12,
-      });
-      const sapling = new THREE.Group();
-      sapling.position.set((v - 0.52) * 0.39, top - 0.04, (v * 3 % 1 - 0.5) * 0.30);
-      sapling.rotation.z = (v - 0.68) * 0.42;
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.024, 0.24, 5), bark);
-      trunk.position.y = 0.12;
-      sapling.add(trunk);
-      for (let i = 0; i < 3; i++) {
-        const bough = new THREE.Mesh(new THREE.ConeGeometry(0.155 - i * 0.027, 0.19, 7), leaves);
-        bough.position.set(i * 0.012, 0.17 + i * 0.075, 0);
-        bough.rotation.y = v + i * 0.4;
-        bough.castShadow = true;
-        addInkOutline(bough, 0.008);
-        sapling.add(bough);
-      }
-      group.add(sapling);
-    }
+    this.lastCliffLayoutKey = '';
   }
 
   private addUpgradeSilhouette(tile: TileNode, group: THREE.Object3D): THREE.Mesh | undefined {
@@ -1008,6 +1057,33 @@ export class DioramaEngine {
       arm.rotation.z = 0.08;
       add(new THREE.ConeGeometry(0.105, 0.135, 10), brass, 0.21, 0.74, 0);
       add(new THREE.SphereGeometry(0.032, 6, 6), brass, 0.21, 0.65, 0);
+    } else if (tile.trailSpecialId === 'flare_post') {
+      const flare = createHearthlightMaterial(this.sharedUniforms, {
+        color: 0xff9f45, emissive: '#ff6f28', emissiveStrength: 0.9, alwaysLit: true,
+      });
+      const brass = createHearthlightMaterial(this.sharedUniforms, {
+        color: 0xc98d36, unlitTint: 0xc8b08a, roughness: 0.4, metalness: 0.48, inkBias: 0.1,
+      });
+      add(new THREE.CylinderGeometry(0.11, 0.075, 0.16, 8), brass, 0, 0.78, 0);
+      const flame = add(new THREE.ConeGeometry(0.095, 0.24, 8), flare, 0, 0.96, 0);
+      flame.castShadow = false;
+      const halo = add(new THREE.TorusGeometry(0.15, 0.014, 6, 12), brass, 0, 0.84, 0);
+      halo.rotation.x = Math.PI / 2;
+      beacon = flame;
+    } else if (tile.trailSpecialId === 'arc_conduit') {
+      const arcGlow = createHearthlightMaterial(this.sharedUniforms, {
+        color: 0xffe69a, emissive: '#6ad2d8', emissiveStrength: 0.88, alwaysLit: true,
+      });
+      const copper = createHearthlightMaterial(this.sharedUniforms, {
+        color: 0xb8753e, unlitTint: 0xb8a38d, roughness: 0.36, metalness: 0.55, inkBias: 0.1,
+      });
+      for (const y of [0.68, 0.79]) {
+        const coil = add(new THREE.TorusGeometry(0.125, 0.018, 6, 12), copper, 0, y, 0);
+        coil.rotation.x = Math.PI / 2;
+      }
+      const orb = add(new THREE.SphereGeometry(0.105, 10, 8), arcGlow, 0, 0.92, 0);
+      orb.castShadow = false;
+      beacon = orb;
     } else if (tile.trailSpecialId === 'barricade') {
       const stakeMat = createHearthlightMaterial(this.sharedUniforms, {
         color: 0x6e4d33, unlitTint: 0xa8927c, roughness: 0.9, inkBias: 0.16,
@@ -1043,6 +1119,33 @@ export class DioramaEngine {
         bulb.castShadow = false;
         beacon = bulb;
       }
+    } else if (tile.trailSpecialId === 'thorn_orchard') {
+      const thorn = createHearthlightMaterial(this.sharedUniforms, {
+        color: 0x4f324d, unlitTint: 0x7d6b7c, roughness: 0.85, inkBias: 0.14,
+      });
+      const tip = createHearthlightMaterial(this.sharedUniforms, {
+        color: 0xd99242, unlitTint: 0xb99d7a, roughness: 0.55, inkBias: 0.1,
+      });
+      for (const angle of [0, (Math.PI * 2) / 3, (Math.PI * 4) / 3]) {
+        const px = Math.cos(angle) * 0.28;
+        const pz = Math.sin(angle) * 0.28;
+        const spike = add(new THREE.ConeGeometry(0.048, 0.32, 5), thorn, px, topY + 0.18, pz);
+        spike.rotation.z = -Math.cos(angle) * 0.28;
+        spike.rotation.x = Math.sin(angle) * 0.28;
+      }
+      add(new THREE.TorusGeometry(0.24, 0.022, 6, 12), tip, 0, topY + 0.28, 0).rotation.x = Math.PI / 2;
+    } else if (tile.trailSpecialId === 'switchback_post') {
+      const brass = createHearthlightMaterial(this.sharedUniforms, {
+        color: 0xcf9b42, unlitTint: 0xbba47d, roughness: 0.4, metalness: 0.48, inkBias: 0.1,
+      });
+      for (const side of [-0.26, 0.26]) {
+        add(new THREE.CylinderGeometry(0.036, 0.046, 0.38, 6), wood, side, topY + 0.19, 0);
+        add(new THREE.ConeGeometry(0.055, 0.09, 6), brass, side, topY + 0.41, 0);
+      }
+      const chevL = add(new THREE.BoxGeometry(0.32, 0.055, 0.042), brass, -0.09, topY + 0.26, 0);
+      chevL.rotation.z = 0.42;
+      const chevR = add(new THREE.BoxGeometry(0.32, 0.055, 0.042), brass, 0.09, topY + 0.26, 0);
+      chevR.rotation.z = -0.42;
     }
 
     // Tier 2 vertical upgrade language (shared crisp gold trim + raised crown, stacks with Special Cards)
@@ -1102,7 +1205,6 @@ export class DioramaEngine {
             }
           }
           const visual = buildTileMesh(this.sharedUniforms, tile, lm, grid);
-          if (tile.isCliff) this.addCliff(visual.group, tile);
           const beaconGlow = tile.tier === 2 || tile.specialCardId || tile.trailSpecialId
             ? this.addUpgradeSilhouette(tile, visual.animRefs.hitGroup ?? visual.group)
             : undefined;
@@ -1210,69 +1312,13 @@ export class DioramaEngine {
         }
       }
     }
-    if (this.lastGateSeed !== this.sim.seed) {
-      this.lastGateSeed = this.sim.seed;
-      while (this.gateMarkersGroup.children.length > 0) {
-        const child = this.gateMarkersGroup.children[0];
-        this.gateMarkersGroup.remove(child);
+    if (this.lastTerrainSeed !== this.sim.seed) {
+      this.lastTerrainSeed = this.sim.seed;
+      while (this.terrainAccents.children.length > 0) {
+        const child = this.terrainAccents.children[0];
+        this.terrainAccents.remove(child);
         disposeObject3D(child);
       }
-      const postMat = createHearthlightMaterial(this.sharedUniforms, {
-        color: 0x4b382e,
-        unlitTint: 0x6f5e54,
-        roughness: 0.92,
-        inkBias: 0.18,
-      });
-      const bannerMat = createHearthlightMaterial(this.sharedUniforms, {
-        color: 0xb8423a,
-        unlitTint: 0x9c4e48,
-        roughness: 0.85,
-        doubleSided: true,
-        inkBias: 0.16,
-      });
-      const gates = getMapSpawnGates(grid, this.sim.seed);
-      for (const gate of gates) {
-        const { x, y } = gate.spawnTile;
-        const t = grid[y]?.[x];
-        if (!t) continue;
-        const w = gridToWorld(x, y);
-        const g = new THREE.Group();
-        const outDir =
-          gate.edge === 'north' ? { dx: 0, dz: -1, rotY: 0 } :
-          gate.edge === 'south' ? { dx: 0, dz: 1, rotY: Math.PI } :
-          gate.edge === 'west' ? { dx: -1, dz: 0, rotY: Math.PI / 2 } :
-          { dx: 1, dz: 0, rotY: -Math.PI / 2 };
-        g.position.set(w.x + outDir.dx * 0.36, Math.max(0.08, t.elevation || 0.12), w.z + outDir.dz * 0.36);
-        g.rotation.y = outDir.rotY;
-
-        for (const sx of [-0.30, 0.30]) {
-          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.06, 0.56, 6), postMat);
-          post.position.set(sx, 0.28, 0);
-          post.rotation.z = sx < 0 ? 0.08 : -0.08;
-          post.castShadow = true;
-          addInkOutline(post, 0.014);
-          g.add(post);
-
-          const pennant = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.24, 3), bannerMat);
-          pennant.position.set(sx + (sx < 0 ? 0.08 : -0.08), 0.44, 0.02);
-          pennant.rotation.z = sx < 0 ? -Math.PI / 2 + 0.35 : Math.PI / 2 - 0.35;
-          addInkOutline(pennant, 0.012);
-          g.add(pennant);
-        }
-        const lintel = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.065, 0.065), postMat);
-        lintel.position.set(0, 0.52, 0);
-        lintel.rotation.z = 0.04;
-        lintel.castShadow = true;
-        addInkOutline(lintel, 0.013);
-        g.add(lintel);
-
-        this.gateMarkersGroup.add(g);
-
-        // Soft feathered watercolor trail from each permanent gate toward the Hearth
-        const roadPath = findPath(grid, gate.spawnTile, findHearthPos(grid), { mode: 'enemy_ground', allowUnplaced: true });
-        this.gateMarkersGroup.add(buildGateTrail(grid, roadPath));
-      }
-
       // Natural watercolor terrain cues (readable from frame 1 without placeholder boxes)
       const ridgeEdgeMat = createHearthlightMaterial(this.sharedUniforms, {
         color: 0x998e79,
@@ -1298,6 +1344,47 @@ export class DioramaEngine {
         roughness: 0.85,
         inkBias: 0.06,
       });
+      const sketchGridPts: THREE.Vector3[] = [];
+      const cornerHash = (a: number, b: number) => Math.sin(a * 12.9898 + b * 78.233 + this.sim.seed * 0.17) * 43758.5453;
+      const jitter = (a: number, b: number) => ((cornerHash(a, b) - Math.floor(cornerHash(a, b))) - 0.5);
+      // Hand-drawn sketchy corner '+' ticks across every playable dry tile so unlit areas read clearly
+      for (let cy = 0; cy <= GRID_SIZE; cy++) {
+        for (let cx = 0; cx <= GRID_SIZE; cx++) {
+          const adjTiles = ([[0, 0], [-1, 0], [0, -1], [-1, -1]] as const)
+            .map(([dx, dy]) => grid[cy + dy]?.[cx + dx])
+            .filter((nt): nt is TileNode => Boolean(nt && nt.terrain !== 'creek' && !nt.isCliff));
+          if (adjTiles.length === 0) continue;
+          const wx = (cx - GRID_SIZE * 0.5) * TILE_SIZE;
+          const wz = (cy - GRID_SIZE * 0.5) * TILE_SIZE;
+          const wy = Math.max(...adjTiles.map((nt) => Math.max(0.08, nt.elevation || 0.12))) + 0.014;
+          const jx = jitter(cx, cy) * 0.032;
+          const jz = jitter(cx + 31, cy + 17) * 0.032;
+          const len = 0.075 + Math.abs(jitter(cx + 7, cy + 43)) * 0.055;
+          const tilt = jitter(cx + 19, cy + 5) * 0.018;
+          sketchGridPts.push(
+            new THREE.Vector3(wx - len + jx, wy, wz + jz - tilt),
+            new THREE.Vector3(wx + len + jx, wy, wz + jz + tilt),
+            new THREE.Vector3(wx + jx - tilt, wy, wz - len + jz),
+            new THREE.Vector3(wx + jx + tilt, wy, wz + len + jz),
+          );
+          // Subtle corner '+' ticks only (drop busy broken edge dashes across the painted clearing)
+        }
+      }
+      if (sketchGridPts.length > 0) {
+        const gridLines = new THREE.LineSegments(
+          new THREE.BufferGeometry().setFromPoints(sketchGridPts),
+          new THREE.LineBasicMaterial({
+            color: 0x5c4c3f,
+            transparent: true,
+            opacity: 0.12,
+            depthWrite: false,
+          }),
+        );
+        gridLines.name = 'unlit_sketch_grid';
+        gridLines.renderOrder = 1;
+        this.terrainAccents.add(gridLines);
+      }
+
       for (let ty = 0; ty < GRID_SIZE; ty++) {
         for (let tx = 0; tx < GRID_SIZE; tx++) {
           const tile = grid[ty][tx];
@@ -1313,13 +1400,13 @@ export class DioramaEngine {
             lip.position.set(tw.x, baseY, tw.z);
             lip.receiveShadow = true;
             addInkOutline(lip, 0.011);
-            this.gateMarkersGroup.add(lip);
+            this.terrainAccents.add(lip);
 
             const grassRim = highRim.map((point) => new THREE.Vector3(point.x * 0.94, 0.007, point.z * 0.94));
             const cap = new THREE.Mesh(makeWoodlandLedge([highRim, grassRim]), ridgeGrassMat);
             cap.position.set(tw.x, baseY, tw.z);
             cap.receiveShadow = true;
-            this.gateMarkersGroup.add(cap);
+            this.terrainAccents.add(cap);
           }
 
           // 2) Subtle reeds & pale blossoms on fertile creek-side banks (+1 berry bonus)
@@ -1335,14 +1422,23 @@ export class DioramaEngine {
               const reed = new THREE.Mesh(new THREE.ConeGeometry(0.028, 0.13, 5), reedMat);
               reed.position.set(tw.x + wx * 0.36 + perpX * s, baseY + 0.06, tw.z + wy * 0.36 + perpZ * s);
               reed.rotation.z = s * 0.45;
-              this.gateMarkersGroup.add(reed);
+              this.terrainAccents.add(reed);
             }
             const flower = new THREE.Mesh(new THREE.SphereGeometry(0.032, 6, 5), blossomMat);
             flower.position.set(tw.x + wx * 0.32 - perpX * 0.04, baseY + 0.04, tw.z + wy * 0.32 - perpZ * 0.04);
-            this.gateMarkersGroup.add(flower);
+            this.terrainAccents.add(flower);
           }
         }
       }
+    }
+
+    const cliffLayoutKey = getCliffLayoutKey(this.sim.seed, grid);
+    if (this.lastCliffLayoutKey !== cliffLayoutKey) {
+      this.clearCliffLayer();
+      this.lastCliffLayoutKey = cliffLayoutKey;
+      const cliffs = buildPainterlyCliffGroup(this.sharedUniforms, grid, this.sim.seed);
+      this.cliffLayer.add(cliffs);
+      geometryChanged = true;
     }
 
     if (geometryChanged) {
@@ -1590,6 +1686,109 @@ export class DioramaEngine {
     return normal.y > 0.43;
   }
 
+  private previewEnemyState(kind: EnemyKind, facingAngle: number): EnemyState {
+    return {
+      id: `preview_${kind}`,
+      kind,
+      pos: { x: 0, y: 0 },
+      path: [],
+      pathIndex: 0,
+      hp: 1,
+      maxHp: 1,
+      damage: 0,
+      moveSpeed: 0,
+      attackCooldown: 0,
+      attackInterval: 1,
+      targetTile: null,
+      targetSquadId: null,
+      slowTimer: 0,
+      slowFactor: 1,
+      facingAngle,
+      attackAnimTimer: 0,
+      hitFlashTimer: 0,
+      isFlying: kind === 'crow',
+      knockbackTimer: 0,
+      knockbackVel: { x: 0, y: 0 },
+    };
+  }
+
+  private clearWavePreviewFigures(): void {
+    for (const vis of this.previewEnemyVisuals.values()) {
+      this.previewEnemyLayer.remove(vis.group);
+      disposeObject3D(vis.group);
+    }
+    this.previewEnemyVisuals.clear();
+    this.lastPreviewEnemyKey = '';
+  }
+
+  private syncWavePreviewFigures(time: number, dt: number): void {
+    const visible = this.sim.phase === 'DAY_PHASE';
+    this.previewEnemyLayer.visible = visible;
+    if (!visible) {
+      if (this.previewEnemyVisuals.size > 0) this.clearWavePreviewFigures();
+      return;
+    }
+
+    const figures = this.effects.getWavePreviewFigures();
+    const key = `${this.effects.getWavePreviewSerial()}|${figures.map((figure) => `${figure.kind}:${figure.count}:${figure.x.toFixed(2)},${figure.z.toFixed(2)}`).join('|')}`;
+    if (key !== this.lastPreviewEnemyKey) {
+      this.clearWavePreviewFigures();
+      this.lastPreviewEnemyKey = key;
+      figures.forEach((figure, index) => {
+        const vis = buildEnemyVisual(this.sharedUniforms, this.previewEnemyState(figure.kind, figure.facingAngle));
+        vis.group.scale.setScalar(1.28);
+        vis.hitBox.userData.enemyKind = figure.kind;
+        const hpBar = vis.group.userData.hpBar as { sprite?: THREE.Object3D } | undefined;
+        if (hpBar?.sprite) hpBar.sprite.visible = false;
+        this.previewEnemyVisuals.set(`${figure.kind}:${index}`, vis);
+        this.previewEnemyLayer.add(vis.group);
+        this.effects.addWavePreviewHitBox(vis.hitBox);
+      });
+    }
+
+    figures.forEach((figure, index) => {
+      const vis = this.previewEnemyVisuals.get(`${figure.kind}:${index}`);
+      if (!vis) return;
+      const grid = worldToGrid(figure.x, figure.z);
+      const groundY = this.getElevationAtContinuous(grid.x, grid.y);
+      vis.group.position.set(figure.x, groundY, figure.z);
+      this.freezePreviewEnemy(vis, figure.facingAngle);
+    });
+  }
+
+  private freezePreviewEnemy(vis: CritterVisual, facingAngle: number): void {
+    vis.group.rotation.y = facingAngle;
+    const glbHolder = vis.group.userData.glbHolder as THREE.Group | undefined;
+    const rig = glbHolder?.userData.glbRig as {
+      mixer: THREE.AnimationMixer;
+      actions: Partial<Record<'idle' | 'walk' | 'attack', THREE.AnimationAction>>;
+      active: 'idle' | 'walk' | 'attack';
+    } | undefined;
+    if (rig) {
+      const idle = rig.actions.idle;
+      if (idle) {
+        if (rig.active !== 'idle' || !idle.isRunning()) {
+          rig.actions.walk?.stop();
+          rig.actions.attack?.stop();
+          idle.reset().play();
+          rig.active = 'idle';
+        }
+        idle.time = 0;
+        idle.paused = true;
+      } else {
+        rig.actions.walk?.stop();
+        rig.actions.attack?.stop();
+      }
+      rig.mixer.timeScale = 0;
+      rig.mixer.update(0);
+    }
+    const crowBody = vis.group.userData.crowBody as THREE.Group | undefined;
+    if (crowBody) {
+      crowBody.position.y = 1.05;
+      crowBody.rotation.set(0.12, 0, 0);
+    }
+  }
+
   private syncEnemies(time: number, dt: number): void {
     const activeIds = new Set<string>();
     for (const enemy of this.sim.enemies) {
@@ -1734,7 +1933,16 @@ export class DioramaEngine {
           break;
         }
         case 'HEARTH_PULSE':
-          this.effects.spawnHearthPulse(ev.radius);
+          this.effects.spawnHearthPulse(ev.radius, ev.pos ?? this.sim.hearthPos);
+          break;
+        case 'RIVER_SPLASH': {
+          const w = gridToWorld(ev.pos.x, ev.pos.y);
+          this.effects.spawnBloomRing(ev.pos, 0.8, '#57ACD5');
+          this.effects.spawnHitSparks({ ...w, y: 0.36 }, '#9AD8FA', 8);
+          break;
+        }
+        case 'ENEMY_REVEALED':
+          this.effects.spawnBloomRing(ev.pos, 0.72, '#C44538');
           break;
         case 'APIARY_STING':
           this.effects.spawnApiarySting(ev.from, ev.to, ev.kind);
@@ -1927,13 +2135,12 @@ export class DioramaEngine {
     }
 
     // Effects layers
-    this.effects.updateTethers(this.sim.tethers, this.sim.grid, this.sim.simTime, this.sim.nightFactor);
-    this.effects.updateRichSoil(this.sim.grid, this.elapsedTime);
+    this.effects.updateTethers(this.sim.tethers, this.sim.grid, this.sim.simTime, this.sim.nightFactor, this.networkVisible);
     this.effects.updateDarkStrongholds(
       this.sim.landmarks,
       this.sim.grid,
       this.elapsedTime,
-      this.sim.landmarks.some((l) => Boolean(l.darkEffect))
+      false
     );
     this.effects.updateWavePreviews(
       displayWavePlan,
@@ -1942,12 +2149,14 @@ export class DioramaEngine {
       this.elapsedTime,
       Boolean(this.sim.getWavePlanPreview)
     );
+    this.syncWavePreviewFigures(this.elapsedTime, realDt);
     this.effects.updateDormantTrailheads(
       this.sim.getDormantTrailheads?.() ?? [],
       this.sim.grid,
       this.sim.phase === 'DAY_PHASE',
       this.elapsedTime
     );
+    this.syncTrailheadArches(displayWavePlan);
 
     const selectedSquad = this.sim.squads.find((s) => s.id === this.sim.selectedSquadId) ?? null;
     const isArmed = Boolean(selectedSquad && this.sim.armedAbilitySquadId === selectedSquad.id);
@@ -2048,7 +2257,8 @@ export class DioramaEngine {
         tetherRange,
         previewLinks,
         this.sim.landmarks,
-        selectedCard.specialCardId === 'beacon_lantern' ? 3.2 : undefined
+        selectedCard.specialCardId === 'beacon_lantern' ? 3.2 : undefined,
+        this.sim.keeperId
       );
       this.effects.updateMoveHover(null, false, this.sim.grid, this.elapsedTime);
     } else {
@@ -2067,7 +2277,7 @@ export class DioramaEngine {
         ? this.hoveredBuilding ?? hover
         : null,
       this.sim.grid,
-      this.sim.landmarks
+      this.sim.keeperId
     );
 
     this.effects.updateAbilityArc(
@@ -2146,6 +2356,7 @@ export class DioramaEngine {
         this.scene.matrixWorldAutoUpdate = false;
       }
       this.postProcess.render(this.scene, this.camera, this.sim.nightFactor, this.elapsedTime);
+      this.effects.drawLabels(this.renderer, this.camera);
       this.scene.matrixWorldAutoUpdate = prevMatrixAuto;
       tAfterPost = perf ? performance.now() : 0;
 
@@ -2239,6 +2450,7 @@ export class DioramaEngine {
   }
 
   private clearTouchPreview(): void {
+    this.pendingTouch = null;
     this.touchPlacement = this.touchDragged = false;
     this.touchTarget = null;
     this.hoveredBuilding = null;
@@ -2472,7 +2684,7 @@ export class DioramaEngine {
       } catch {
         // ignore capture errors on synthetic events
       }
-      this.touchPlacement = this.sim.phase === 'DAY_PHASE' && this.sim.selectedCardUid !== null;
+      this.touchPlacement = this.sim.phase === 'DAY_PHASE' && Boolean(this.sim.selectedCardUid || this.sim.towerMode || this.sim.movingLanternFrom || this.sim.movingTowerFrom);
       this.touchDragged = false;
       this.touchTarget = null;
       if (this.touchPlacement) this.previewTouchPlacement(e);
@@ -2558,11 +2770,8 @@ export class DioramaEngine {
   }
 
   private actOnBoard(pos: GridPos, pointerSquadId: string | null, input: 'mouse' | 'touch' | 'keyboard'): void {
-    if (this.callbacks.onBoardAction?.(pos)) {
-      this.sim.setHoveredTile(null);
-      this.forceSnapshot();
-      return;
-    }
+    const act = () => this.sim.phase === 'DAY_PHASE' &&
+      (this.callbacks.onBoardAction ? this.callbacks.onBoardAction(pos) : this.sim.handleTileLeftClick(pos));
     this.sim.setHoveredTile(pos);
     const spellCard = this.getActiveSpellCard();
     if (spellCard?.spellCardId) {
@@ -2580,18 +2789,12 @@ export class DioramaEngine {
     const announce = this.callbacks.onAnnounce;
     if (card) {
       const check = this.checkPlacement(pos, card);
-      const wasSnuffed = this.sim.grid[pos.y][pos.x].isSnuffed;
-      if (this.sim.handleTileLeftClick(pos)) {
-        if (input === 'touch') this.sim.selectCard?.(null);
+      if (act()) {
         this.sim.setHoveredTile(null);
         this.suppressedHover = { pos, uid: card.uid };
         const name = this.getTileName(pos);
         const power = this.getTilePower(pos);
-        const action = wasSnuffed ? 'Relit' : 'Built';
-        const { x, z } = gridToWorld(pos.x, pos.y);
-        const ground = this.getElevationAtContinuous(pos.x, pos.y);
-        this.effects.spawnFloatingText({ x, y: ground + 1.24, z }, `${name} · ${power}`, '#fff0c9');
-        announce?.(`${action} ${name}. ${power}.`);
+        announce?.(`Built ${name}. ${power}.`);
       } else {
         announce?.(check.reason ?? `Could not place ${card.name} here.`);
       }
@@ -2600,12 +2803,12 @@ export class DioramaEngine {
       const squad = this.sim.squads.find((candidate) => candidate.id === previousSquad);
       const wasAiming = Boolean(this.sim.armedAbilitySquadId);
       let result = '';
-      if (this.selectBuildingAt(pos)) {
+      if (!this.callbacks.onBoardAction && this.selectBuildingAt(pos)) {
         result = this.sim.selectedTilePos ? `Selected ${this.getTileName(pos)}.` : 'Building deselected.';
       } else if (pointerSquadId && !wasAiming) {
         this.sim.selectSquad(previousSquad === pointerSquadId ? null : pointerSquadId);
       } else {
-        const acted = this.sim.handleTileLeftClick(pos);
+        const acted = act();
         if (acted && wasAiming) result = this.sim.armedAbilitySquadId ? 'Power cannot target this tile.' : `${squad?.name ?? 'Squad'} used its power.`;
         else if (acted && squad && previousSquad === this.sim.selectedSquadId) result = `${squad.name} moving to ${this.getTileName(pos)}.`;
         else if (!acted && squad) result = `${squad.name} cannot reach this tile.`;
@@ -2646,10 +2849,24 @@ export class DioramaEngine {
     if (isTouch && this.touchPlacement) {
       this.previewTouchPlacement(e);
       const tile = this.touchTarget;
+      const uid = this.sim.selectedCardUid;
+      const mode = this.sim.towerMode ?? null;
+      const previous = this.pendingTouch;
+      const commit = this.touchDragged || Boolean(tile && previous && previous.uid === uid &&
+        previous.mode === mode && sameTile(previous.pos, tile));
+      const marker = !this.touchDragged && this.raycastWavePreview(e);
+      const card = this.getSelectedCard();
       this.touchPlacement = this.touchDragged = false;
       this.touchTarget = null;
-      if (tile && this.sim.selectedCardUid) this.actOnBoard(tile, null, 'touch');
-      else {
+      this.pendingTouch = null;
+      if (marker && (!tile || !card || !this.checkPlacement(tile, card).valid)) {
+        this.callbacks.onPreviewEnemy(marker);
+      } else if (tile && commit) {
+        this.actOnBoard(tile, null, 'touch');
+      } else if (tile) {
+        this.pendingTouch = { pos: tile, uid, mode };
+        this.announceKeyboardTile(tile);
+      } else {
         this.sim.setHoveredTile(null);
         this.forceSnapshot();
       }
@@ -2659,7 +2876,8 @@ export class DioramaEngine {
 
     if (!isTouch && e.button === 2) {
       const tile = this.raycastGridTile(e);
-      if (tile) this.sim.handleTileRightClick(tile);
+      if (this.callbacks.onBoardCancel) this.callbacks.onBoardCancel();
+      else if (tile) this.sim.handleTileRightClick(tile);
       else this.sim.handleEscape();
       this.sim.setHoveredTile(null);
       this.forceSnapshot();
@@ -2669,12 +2887,13 @@ export class DioramaEngine {
     if (document.elementFromPoint(e.clientX, e.clientY) !== this.renderer.domElement) return;
 
     const aiming = this.sim.selectedCardUid || this.sim.armedAbilitySquadId;
-    const previewKind = !aiming ? this.raycastWavePreview(e) : null;
+    const ground = this.raycastGridTile(e);
+    const card = this.getSelectedCard();
+    const previewKind = !aiming || !ground || (card && !this.checkPlacement(ground, card).valid) ? this.raycastWavePreview(e) : null;
     if (previewKind) {
       this.callbacks.onPreviewEnemy(previewKind);
       return;
     }
-    const ground = this.raycastGridTile(e);
     const building = ground && !aiming ? this.raycastBuilding(ground) : null;
     const squadId = !aiming ? this.raycastSquadHitBox(e) : null;
     const squadTile = this.sim.squads.find((squad) => squad.id === squadId)?.currentTile;
@@ -2726,10 +2945,12 @@ export class DioramaEngine {
   private onWebGLContextLost = (e: Event): void => {
     e.preventDefault();
     this.contextLost = true;
+    this.callbacks.onContextLost?.(true);
   };
 
   private onWebGLContextRestored = (): void => {
     this.contextLost = false;
+    this.callbacks.onContextLost?.(false);
     this.handleResize();
     this.refreshWorld();
   };
@@ -2740,7 +2961,7 @@ export class DioramaEngine {
     const target = e.target instanceof HTMLElement ? e.target : null;
     if (target?.closest(BOARD_TOOLS_SELECTOR)) return;
     const k = e.key.toLowerCase();
-    if (['w', 'a', 's', 'd'].includes(k)) {
+    if (e.shiftKey && ['w', 'a', 's', 'd'].includes(k)) {
       this.entryStart = null;
       this.keysDown.add(k);
       return;
@@ -2748,6 +2969,7 @@ export class DioramaEngine {
     const direction = ARROW_DIRECTIONS[k];
     if (direction || (k === 'enter' && target === this.renderer.domElement)) {
       e.preventDefault();
+      e.stopImmediatePropagation();
       this.entryStart = null;
       this.renderer.domElement.focus({ preventScroll: true });
       const focused = this.keyboardTile ?? this.sim.hoveredTile ?? this.sim.selectedTilePos
@@ -2771,7 +2993,8 @@ export class DioramaEngine {
       e.preventDefault();
       e.stopImmediatePropagation();
       this.keyboardTile = null;
-      this.sim.handleEscape();
+      if (this.callbacks.onBoardCancel) this.callbacks.onBoardCancel();
+      else this.sim.handleEscape();
       this.sim.setHoveredTile(null);
       this.forceSnapshot();
       this.callbacks.onAnnounce?.('Map action canceled.');
@@ -2879,10 +3102,16 @@ export class DioramaEngine {
     for (const vis of this.enemyVisuals.values()) {
       disposeObject3D(vis.group);
     }
+    for (const vis of this.previewEnemyVisuals.values()) {
+      disposeObject3D(vis.group);
+    }
+    this.previewEnemyVisuals.clear();
     this.tileCache.clear();
     this.squadVisuals.clear();
     this.enemyVisuals.clear();
-    disposeObject3D(this.gateMarkersGroup);
+    disposeObject3D(this.terrainAccents);
+    this.clearCliffLayer();
+    disposeObject3D(this.trailheadArchLayer);
     for (const ring of this.crewRings.values()) disposeObject3D(ring);
     this.crewRings.clear();
 

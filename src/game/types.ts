@@ -175,7 +175,6 @@ export interface TileNode {
   wickSavedThisNight?: boolean; // Braided Wick boon guard per night
   isInLightLoop?: boolean; // enclosed or bordered by a closed lantern tether loop
   growthStacks?: number; // permanent +10% dmg stacks from surviving adjacent Berry Patches
-  isRichSoil?: boolean; // fertile outer clearing soil (+2 Dawn berries when lit & safe)
 }
 
 export interface LandmarkNode {
@@ -295,11 +294,14 @@ export interface Projectile {
   slowFactor: number;
   slowDuration: number;
   aoeRadius: number;
+  bounced?: boolean;
 }
 
 export interface SpawnGroupPlan {
   edge: EdgeSide;
   spawnTile: GridPos;
+  trailIndex?: number;
+  dormantUntilDay?: number;
   enemyCounts: Partial<Record<EnemyKind, number>>;
   previewPaths: Partial<Record<EnemyKind, GridPos[]>>;
   previewTargets: Partial<Record<EnemyKind, GridPos>>;
@@ -316,6 +318,7 @@ export interface WavePlan {
   weather: NightWeather;
   nightTitle?: string;
   bossKind?: 'stoat_boss' | 'briarback_boss';
+  crowTargets?: GridPos[];
   archetype?: WaveArchetype;
   forecastTag?: string;
 }
@@ -383,7 +386,9 @@ export type SimEvent =
   | { type: 'BELL_TOLL'; gridPos: GridPos; radius: number }
   | { type: 'BOON_CHOSEN'; boonId: BoonId }
   | { type: 'BOSS_SPAWNED'; kind: 'stoat_boss' | 'briarback_boss'; pos: GridPos }
-  | { type: 'HEARTH_PULSE'; radius: number }
+  | { type: 'HEARTH_PULSE'; radius: number; pos?: GridPos }
+  | { type: 'RIVER_SPLASH'; pos: GridPos }
+  | { type: 'ENEMY_REVEALED'; kind: EnemyKind; pos: GridPos }
   | { type: 'APIARY_STING'; from: GridPos; to: { x: number; y: number }; kind?: StingKind }
   | { type: 'FEAST_OFFERED'; amount: number; total: number; goal: number }
   | { type: 'SPELL_CAST'; spellId: SpellCardId; gridPos: GridPos; radius: number }
@@ -499,7 +504,6 @@ export interface HudSnapshot {
     wouldLightLandmarks?: string[];
     isInLightLoop?: boolean;
     wouldCloseLoop?: boolean;
-    isRichSoil?: boolean;
     towerForecast?: { lit: boolean; edges: EdgeSide[]; crowEdges: EdgeSide[] };
   } | null;
   dawnReport: DawnReport | null;

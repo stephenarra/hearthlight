@@ -2,19 +2,14 @@ import {
   BEE_HIVE_CROW_MULT,
   BEE_HIVE_DAMAGE,
   BEE_HIVE_INTERVAL,
-  BEE_HIVE_LIGHT_RADIUS,
   BEE_HIVE_RANGE,
   BELFRY_DAMAGE_VALUE,
-  BELFRY_LIGHT_RADIUS,
-  BELFRY_RANGE,
   CARDINAL_DIRS,
   COMBAT_STEP_SECONDS,
   ENEMY_SPECS,
   GRID_SIZE,
   HEARTH_LIGHT_RADIUS,
   HIGH_GROUND_ELEVATION,
-  HIGH_GROUND_SQUIRREL_DAMAGE_MULT,
-  HIGH_GROUND_SQUIRREL_RANGE_BONUS,
   LANTERN_LIGHT_RADIUS,
   NEIGHBOR_8_DIRS,
   OAK_RANGE,
@@ -32,13 +27,20 @@ import { createRng, generateMap } from './mapGen';
 import {
   computeLightSources,
   distPointToSegment,
+  getClosedLoopEdgeIds,
+  isLightSourceNode,
   isPointLit,
   isTileLitByPosition,
   previewPlacementLinks,
   recomputeNetwork,
+  tetherId,
 } from './network';
 import {
+  TRAIL_ARC_CONDUIT_BASE_DPS,
+  TRAIL_ARC_CONDUIT_MAX_LOOPS,
+  TRAIL_ARC_CONDUIT_PER_LOOP_DPS,
   TRAIL_BADGER_LANTERN_HP_MULT,
+  TRAIL_LANTERN_HP_MULT,
   TRAIL_BADGER_SNUFF_DAMAGE,
   TRAIL_BADGER_SNUFF_RADIUS,
   TRAIL_BADGER_SNUFF_STUN,
@@ -55,9 +57,16 @@ import {
   TRAIL_BRIDGE_SPEED_MULT,
   TRAIL_CARD_SPECS,
   TRAIL_DRAFT_DAYS,
+  TRAIL_DRAFT_RARE_CHANCE,
   TRAIL_DRAFT_SKIP_BONUS,
+  TRAIL_EMBER_TITHE_PER_SNUFF,
   TRAIL_ENEMY_HP_MULT,
   TRAIL_ENEMY_SPEED_MULT,
+  TRAIL_FIRST_ENEMY_ARRIVAL,
+  TRAIL_FLARE_BLAST_DAMAGE,
+  TRAIL_FLARE_BLAST_RADIUS,
+  TRAIL_FLARE_BLAST_STUN,
+  TRAIL_FLARE_RELIGHT_DELAY,
   TRAIL_FOG_LIGHT_MULT,
   TRAIL_GOLDEN_TETHER_LOOP_BONUS,
   TRAIL_GOLDEN_TETHER_MAX_LOOPS,
@@ -65,8 +74,11 @@ import {
   TRAIL_HEAVY_RAIN_BRIDGE_MULT,
   TRAIL_HEAVY_RAIN_DRY_MULT,
   TRAIL_HUNTERS_EXTRA_STOATS,
+  TRAIL_INTRO_WEASEL_INTERVAL,
   TRAIL_LOOP_FIRE_RATE_BONUS,
   TRAIL_LOOP_PATCH_BONUS,
+  TRAIL_LOOP_RESONANCE_LOOPS_PER_SHOT,
+  TRAIL_LOOP_RESONANCE_MAX_BONUS,
   TRAIL_LOOKOUT_SHOT_MULT,
   TRAIL_MAX_DAYS,
   TRAIL_MILLWHEEL_MAX_BONUS,
@@ -77,22 +89,39 @@ import {
   TRAIL_OVERGROWTH_FIRE_RATE_BONUS,
   TRAIL_PATCH_BASE_YIELD,
   TRAIL_PATCH_CREEK_BONUS,
-  TRAIL_PATCH_RICH_SOIL_BONUS,
   TRAIL_POCKET_COST,
   TRAIL_PRISM_WIRE_DPS,
   TRAIL_RELIC_IDS,
   TRAIL_RELIC_SPECS,
+  TRAIL_RICOCHET_DAMAGE_MULT,
+  TRAIL_RICOCHET_RANGE,
   TRAIL_RIVER_SPLASH_DPS,
+  TRAIL_ROYAL_JELLY_BERRY_STEP,
+  TRAIL_ROYAL_JELLY_CROW_BERRY,
+  TRAIL_ROYAL_JELLY_MAX_STEPS,
+  TRAIL_ROYAL_JELLY_RATE_PER_STEP,
   TRAIL_SHORT_WICK_DAMAGE,
   TRAIL_SHORT_WICK_RADIUS,
   TRAIL_SHORT_WICK_STUN,
   TRAIL_SPECIAL_IDS,
   TRAIL_SPECIAL_SPECS,
   TRAIL_SQUIRREL_HG_DMG_MULT,
-  TRAIL_SQUIRREL_RANGE_BONUS,
   TRAIL_STARTING_BERRIES,
   TRAIL_STARTING_HEARTH_HP,
+  TRAIL_SWITCHBACK_BASE_DAMAGE,
+  TRAIL_SWITCHBACK_MAX_CORNERS,
+  TRAIL_SWITCHBACK_PER_CORNER_DAMAGE,
+  TRAIL_SWITCHBACK_STUN,
+  TRAIL_TARGET_RANGE_EPS,
   TRAIL_TETHER_RANGE,
+  TRAIL_THORN_ORCHARD_BASE_DAMAGE,
+  TRAIL_THORN_ORCHARD_INTERVAL,
+  TRAIL_THORN_ORCHARD_MAX_PATCHES,
+  TRAIL_THORN_ORCHARD_PER_PATCH_DAMAGE,
+  TRAIL_THORN_ORCHARD_RANGE,
+  TRAIL_TIDEBREAKER_COOLDOWN,
+  TRAIL_TIDEBREAKER_DAMAGE,
+  TRAIL_TOWER_MOVE_COST,
   TRAIL_WATCHFIRE_DAMAGE,
   TRAIL_WATCHFIRE_INTERVAL,
   TRAIL_WATCHFIRE_RANGE,
@@ -100,17 +129,20 @@ import {
   TRAIL_WINDING_MAX_SLOW,
   getTrailBuyCardCost,
   getTrailQueueSize,
-  getTrailRelightCost,
   getTrailSkipCost,
+  getTrailTowerRange,
+  isWithinTrailTowerRange,
   rollTrailNightModifiers,
 } from './trailRules';
 import type {
+  TrailBreach,
   TrailCard,
   TrailCardKind,
   TrailDawnReport,
   TrailDraftOption,
   TrailHoverInfo,
   TrailKeeperId,
+  TrailNetworkPreview,
   TrailNightModifierId,
   TrailRelicId,
   TrailSnapshot,
@@ -145,15 +177,14 @@ interface PendingSpawn {
   trailheadIndex: number; // for ground raiders
   edge: EdgeSide;
   spawnPos: GridPos;
-  targetPatch?: GridPos;
+  path: GridPos[];
 }
 
 const BELFRY_FIRE_INTERVAL = 1.05;
 const OAK_FIRE_INTERVAL = 1.25;
 const SHRINE_INTERVAL = 8.0;
 const STOAT_LANTERN_SEEK_RANGE = 1.4;
-const LANDMARK_LIGHT_RADIUS = 1.85;
-const ENEMY_RADIUS_EPS = 0.04;
+const ENEMY_RADIUS_EPS = TRAIL_TARGET_RANGE_EPS;
 
 function countCorners(tiles: GridPos[]): number {
   let corners = 0;
@@ -250,6 +281,16 @@ export class TrailSim implements DioramaSim {
   loopCount = 0;
   freeLanternMovesLeft = 0;
   movingLanternFrom: GridPos | null = null;
+  selectedTrailIndex: number | null = null;
+  redrawingTrail = false;
+  towerMode: 'move' | 'priority' | null = null;
+  movingTowerFrom: GridPos | null = null;
+  priorityTower: GridPos | null = null;
+  breaches: TrailBreach[] = [];
+  raidedPatches: GridPos[] = [];
+  lostLanterns: GridPos[] = [];
+  defenseSummary = '';
+  bossOutcome = '';
   speedPreference: 1 | 2 = 1;
   isPaused = false;
   muted = false;
@@ -267,15 +308,26 @@ export class TrailSim implements DioramaSim {
 
   // Internal state
   private rng = createRng(1);
+  private draftRng = createRng(1);
+  private tradedToday = false;
+  private movedTowerToday = false;
+  private firstEnemyShown = false;
+  private lastCovered = new Map<string, GridPos>();
+  private lastSplashAt = new Map<string, number>();
+  private lastTidebreakerAt = new Map<string, number>();
+  private hearthDamageTonight = 0;
+  private bossTrailTonight: number | null = null;
   private uidCounter = 1;
   private events: SimEvent[] = [];
   private combatAccumulator = 0;
   private nightElapsed = 0;
-  private nightTotalDuration = 12;
   private pendingSpawns: PendingSpawn[] = [];
   private enemiesTotal = 0;
   private crowsKilledTonight = 0;
+  private crowsKilledByBeesTonight = 0;
   private lanternsSnuffedTonight = 0;
+  private flarePendingRelights = new Map<string, number>();
+  private flareRelightUsed = new Set<string>();
   private trailSpecials = new Map<string, TrailSpecialId>();
   private structureSpecials = new Map<string, TrailSpecialId>();
   private enemySteppedTrails = new Map<string, Set<string>>();
@@ -315,6 +367,7 @@ export class TrailSim implements DioramaSim {
         uid: this.nextUid('card'),
         kind: spec.cardKind,
         specialId,
+        rarity: spec.rarity,
         name: spec.name,
         shortDesc: spec.shortDesc,
         tileId: spec.tileId,
@@ -330,10 +383,10 @@ export class TrailSim implements DioramaSim {
     };
   }
 
-  private shuffle<T>(items: T[]): T[] {
+  private shuffle<T>(items: T[], rng = this.rng): T[] {
     const out = items.slice();
     for (let i = out.length - 1; i > 0; i--) {
-      const j = Math.floor(this.rng() * (i + 1));
+      const j = Math.floor(rng() * (i + 1));
       [out[i], out[j]] = [out[j], out[i]];
     }
     return out;
@@ -363,6 +416,7 @@ export class TrailSim implements DioramaSim {
     this.seed = seed >>> 0;
     this.keeperId = keeperId;
     this.rng = createRng(this.seed);
+    this.draftRng = createRng((this.seed ^ 0x7fb50d2d) >>> 0);
     this.uidCounter = 1;
     this.events = [];
     this.simTime = 0;
@@ -394,13 +448,27 @@ export class TrailSim implements DioramaSim {
     this.hoveredTile = null;
     this.hoverInfo = null;
     this.resultSummary = '';
+    this.defenseSummary = '';
+    this.bossOutcome = '';
+    this.breaches = [];
+    this.raidedPatches = [];
+    this.lostLanterns = [];
+    this.lastCovered.clear();
+    this.lastSplashAt.clear();
+    this.lastTidebreakerAt.clear();
+    this.hearthDamageTonight = 0;
+    this.bossTrailTonight = null;
+    this.firstEnemyShown = false;
     this.trailSpecials.clear();
     this.structureSpecials.clear();
     this.enemySteppedTrails.clear();
     this.enemyTrailheadMap.clear();
     this.lanternAttackTargets.clear();
     this.crowsKilledTonight = 0;
+    this.crowsKilledByBeesTonight = 0;
     this.lanternsSnuffedTonight = 0;
+    this.flarePendingRelights.clear();
+    this.flareRelightUsed.clear();
     this.pendingSpawns = [];
     this.enemiesTotal = 0;
     this.nightElapsed = 0;
@@ -575,34 +643,46 @@ export class TrailSim implements DioramaSim {
       tile.baseLightRadius = 0;
     };
 
-    this.trailheads = [];
-    if (picked1) {
-      const th1Tiles = picked1.tiles.map((p) => ({ ...p }));
-      // Try extending starter Trailhead #1 to 3 tiles for a readable Day 1 combat lane.
-      const head = th1Tiles[0];
+    const extendOutward = (tiles: GridPos[], otherTiles: GridPos[], minEdgeDist: number, requireFurther: boolean): void => {
+      const head = tiles[0];
+      const headDist = Math.hypot(head.x - this.hearthPos.x, head.y - this.hearthPos.y);
       const avoid = new Set([tileKey(this.hearthPos.x, this.hearthPos.y)]);
-      for (const p of th1Tiles) avoid.add(tileKey(p.x, p.y));
-      if (picked2) for (const p of picked2.tiles) avoid.add(tileKey(p.x, p.y));
+      for (const p of tiles) avoid.add(tileKey(p.x, p.y));
+      for (const p of otherTiles) avoid.add(tileKey(p.x, p.y));
       let bestExt: GridPos | null = null;
       let bestExtScore = -Infinity;
       for (const d of CARDINAL_DIRS) {
         const cand = { x: head.x + d.x, y: head.y + d.y };
         if (!isInBounds(cand.x, cand.y) || avoid.has(tileKey(cand.x, cand.y))) continue;
         if (!canBeTrailStart(cand)) continue;
-        const dryBonus = this.grid[cand.y][cand.x].terrain !== 'creek' ? 2 : 0;
+        const edgeDist = Math.min(cand.x, GRID_SIZE - 1 - cand.x, cand.y, GRID_SIZE - 1 - cand.y);
+        if (edgeDist < minEdgeDist) continue;
+        const distFromHearth = Math.hypot(cand.x - this.hearthPos.x, cand.y - this.hearthPos.y);
+        if (requireFurther && distFromHearth <= headDist) continue;
         const openAhead = CARDINAL_DIRS.filter((nd) => {
           const nn = { x: cand.x + nd.x, y: cand.y + nd.y };
           return isInBounds(nn.x, nn.y) && !avoid.has(tileKey(nn.x, nn.y)) && canBeTrailStart(nn);
         }).length;
         if (openAhead === 0) continue;
-        const edgeDist = Math.min(cand.x, GRID_SIZE - 1 - cand.x, cand.y, GRID_SIZE - 1 - cand.y);
-        const sc = dryBonus + openAhead * 0.5 + edgeDist * 0.4;
+        const otherGap = otherTiles.length
+          ? Math.hypot(cand.x - otherTiles[0].x, cand.y - otherTiles[0].y)
+          : 0;
+        const sc = distFromHearth * 1.6 + otherGap * 0.6 + openAhead * 0.5 + edgeDist * 0.4;
         if (sc > bestExtScore) {
           bestExtScore = sc;
           bestExt = cand;
         }
       }
-      if (bestExt) th1Tiles.unshift(bestExt);
+      if (bestExt) tiles.unshift(bestExt);
+    };
+
+    this.trailheads = [];
+    if (picked1) {
+      const th1Tiles = picked1.tiles.map((p) => ({ ...p }));
+      const otherTiles = picked2 ? picked2.tiles : [];
+      // Extend starter Trailhead #1 to 3 tiles, and to 4 when open border room lets it push outward.
+      extendOutward(th1Tiles, otherTiles, 0, false);
+      extendOutward(th1Tiles, otherTiles, 2, true);
       for (const p of th1Tiles) applyStubTile(p);
       this.trailheads.push({
         id: 'th_1',
@@ -614,14 +694,17 @@ export class TrailSim implements DioramaSim {
       });
     }
     if (picked2) {
-      for (const p of picked2.tiles) applyStubTile(p);
+      const th2Tiles = picked2.tiles.map((p) => ({ ...p }));
+      // Push dormant Trailhead #2 outward to 3 tiles when room permits so starter badges do not crowd the Hearth.
+      extendOutward(th2Tiles, this.trailheads[0]?.tiles ?? [], 2, true);
+      for (const p of th2Tiles) applyStubTile(p);
       this.trailheads.push({
         id: 'th_2',
-        tiles: picked2.tiles.map((p) => ({ ...p })),
+        tiles: th2Tiles,
         active: false,
         activatesOnDay: 4,
         sealed: false,
-        corners: countCorners(picked2.tiles),
+        corners: countCorners(th2Tiles),
       });
     }
 
@@ -690,9 +773,9 @@ export class TrailSim implements DioramaSim {
     return false;
   }
 
-  private isAdjacentToTrailCorner8(pos: GridPos): boolean {
+  private isAdjacentToTrailCorner8(pos: GridPos, trailheads = this.trailheads): boolean {
     const cornerKeys = new Set<string>();
-    for (const th of this.trailheads) {
+    for (const th of trailheads) {
       for (let i = 1; i < th.tiles.length - 1; i++) {
         const prev = th.tiles[i - 1];
         const curr = th.tiles[i];
@@ -744,21 +827,22 @@ export class TrailSim implements DioramaSim {
     }
   }
 
-  private getValidHeadExtensions(head: GridPos): GridPos[] {
+  private getValidHeadExtensions(head: GridPos, removed?: GridPos, occupied?: GridPos): GridPos[] {
     const out: GridPos[] = [];
     for (const d of CARDINAL_DIRS) {
       const p = { x: head.x + d.x, y: head.y + d.y };
-      if (!this.isValidTrailPlacementRaw(p)) continue;
+      if (!this.isValidTrailPlacementRaw(p, removed) || (occupied && sameTile(p, occupied))) continue;
       out.push(p);
     }
     return out;
   }
 
-  private isAdjacentToBridge(pos: GridPos): boolean {
+  private isAdjacentToBridge(pos: GridPos, removed?: GridPos): boolean {
     return NEIGHBOR_8_DIRS.some((d) => {
       const nx = pos.x + d.x;
       const ny = pos.y + d.y;
-      return isInBounds(nx, ny) && this.grid[ny][nx].tileId === 'bridge';
+      return isInBounds(nx, ny) && this.grid[ny][nx].tileId === 'bridge' &&
+        !(removed && sameTile(removed, { x: nx, y: ny }));
     });
   }
 
@@ -775,11 +859,12 @@ export class TrailSim implements DioramaSim {
     );
   }
 
-  private isValidTrailPlacementRaw(pos: GridPos): boolean {
+  private isValidTrailPlacementRaw(pos: GridPos, removed?: GridPos): boolean {
     if (!isInBounds(pos.x, pos.y)) return false;
     const t = this.grid[pos.y][pos.x];
     if (t.isCliff || t.landmarkId) return false;
-    if (
+    const vacant = removed && sameTile(pos, removed);
+    if (!vacant && (
       t.tileId === 'hearth' ||
       t.tileId === 'cottage' ||
       t.tileId === 'cobble_path' ||
@@ -788,30 +873,102 @@ export class TrailSim implements DioramaSim {
       t.tileId === 'squirrel_belfry' ||
       t.tileId === 'bee_hive' ||
       t.tileId === 'berry_patch'
-    ) {
+    )) {
       return false;
     }
     if (t.terrain === 'creek') {
-      if (this.isAdjacentToBridge(pos)) return false;
+      if (this.isAdjacentToBridge(pos, removed)) return false;
       if (!this.isStraightCreekCrossing(pos)) return false;
     }
-    return !this.isTrailTile(pos);
+    return !!vacant || !this.isTrailTile(pos);
   }
 
   private allTrailheadsSealed(): boolean {
     return this.trailheads.every((th) => th.sealed);
   }
 
-  private findBranchSource(pos: GridPos): { trailhead: TrailheadState; index: number } | null {
-    for (const th of this.trailheads) {
+  private findBranchSource(pos: GridPos, selected: number | null): { trailIndex: number; branchFrom: number } | null {
+    for (let trailIndex = 0; trailIndex < this.trailheads.length; trailIndex++) {
+      if (selected !== null && selected !== trailIndex) continue;
+      const th = this.trailheads[trailIndex];
       for (let i = 0; i < th.tiles.length; i++) {
         const t = th.tiles[i];
         if (Math.abs(t.x - pos.x) + Math.abs(t.y - pos.y) === 1) {
-          return { trailhead: th, index: i };
+          return { trailIndex, branchFrom: i };
         }
       }
     }
     return null;
+  }
+
+  private getRedrawTrailIndices(): number[] {
+    return this.trailheads.flatMap((th, index) => {
+      if (th.tiles.length < 2) return [];
+      const oldTip = th.tiles[0];
+      const shared = this.trailheads.some((other) => other !== th && other.tiles.some((p) => sameTile(p, oldTip)));
+      const canRedraw = !shared && this.getValidHeadExtensions(th.tiles[1], oldTip).some((p) => !sameTile(p, oldTip));
+      return canRedraw ? [index] : [];
+    });
+  }
+
+  selectTrail(index: number | null, redraw = false): boolean {
+    if (this.activeCard?.kind !== 'trail') return false;
+    if (index !== null && !this.trailheads[index]) return false;
+    if (redraw && !this.getRedrawTrailIndices().some((available) => index === null || index === available)) return false;
+    this.cancelPlanningModes();
+    this.selectedTrailIndex = index;
+    this.redrawingTrail = redraw;
+    this.updateHoverInfo();
+    return true;
+  }
+
+  private getTrailPlacement(
+    pos: GridPos,
+    useSelection = true,
+  ): { trailIndex: number; removed?: GridPos; branchFrom?: number } | null {
+    const redraw = useSelection && this.redrawingTrail;
+    const selected = useSelection ? this.selectedTrailIndex : null;
+    const candidates = redraw ? this.getRedrawTrailIndices() : this.trailheads.map((_, i) => i);
+    for (const trailIndex of candidates) {
+      if (selected !== null && selected !== trailIndex) continue;
+      const th = this.trailheads[trailIndex];
+      const removed = redraw ? th.tiles[0] : undefined;
+      if (removed && sameTile(pos, removed)) continue;
+      const head = th.tiles[redraw ? 1 : 0];
+      if (Math.abs(head.x - pos.x) + Math.abs(head.y - pos.y) !== 1) continue;
+      if (this.isValidTrailPlacementRaw(pos, removed)) return { trailIndex, removed };
+    }
+    if (!redraw && this.allTrailheadsSealed() && this.isValidTrailPlacementRaw(pos)) {
+      return this.findBranchSource(pos, selected);
+    }
+    return null;
+  }
+
+  private getProposedTrailheads(
+    pos: GridPos,
+    placement: { trailIndex: number; removed?: GridPos; branchFrom?: number },
+  ): TrailheadState[] {
+    const { trailIndex, removed, branchFrom } = placement;
+    const proposed = [...this.trailheads];
+    const source = proposed[trailIndex];
+    const tiles = [{ ...pos }, ...source.tiles.slice(branchFrom ?? (removed ? 1 : 0))];
+    const changed = { ...source, tiles, corners: countCorners(tiles) };
+    if (branchFrom !== undefined) proposed.push({ ...changed, id: `branch_${proposed.length}` });
+    else proposed[trailIndex] = changed;
+    return proposed;
+  }
+
+  private clearPlacedTile(tile: TileNode): void {
+    tile.tileId = 'empty';
+    tile.placed = tile.terrain === 'village';
+    tile.hp = 0;
+    tile.maxHp = 0;
+    tile.baseLightRadius = 0;
+    tile.currentLightRadius = 0;
+    tile.fireCooldown = 0;
+    tile.isSnuffed = false;
+    tile.wasDamagedThisNight = false;
+    this.applySpecialVisuals(tile, undefined);
   }
 
   private applySpecialVisuals(tile: TileNode, specialId?: TrailSpecialId): void {
@@ -843,19 +1000,6 @@ export class TrailSim implements DioramaSim {
   }
 
   private recomputeTrailNetwork(snapLight = false): void {
-    // Temporarily expose lantern_bridge tiles as lantern_post so network.ts handles BFS, tethers, loops, and landmarks.
-    const savedBridges: { tile: TileNode; prevId: TileNode['tileId']; prevRadius: number }[] = [];
-    for (const [key, sp] of this.trailSpecials.entries()) {
-      if (sp !== 'lantern_bridge') continue;
-      const [xs, ys] = key.split(',').map(Number);
-      if (!isInBounds(xs, ys)) continue;
-      const tile = this.grid[ys][xs];
-      savedBridges.push({ tile, prevId: tile.tileId, prevRadius: tile.baseLightRadius });
-      tile.tileId = 'lantern_post';
-      tile.baseLightRadius = LANTERN_LIGHT_RADIUS;
-      tile.isSnuffed = false;
-    }
-
     const res = recomputeNetwork(
       this.grid,
       this.landmarks,
@@ -865,12 +1009,6 @@ export class TrailSim implements DioramaSim {
       1.0,
       true,
     );
-
-    // Restore lantern_bridge visual tileId while keeping its light radius & connection.
-    for (const b of savedBridges) {
-      b.tile.tileId = b.prevId;
-      b.tile.baseLightRadius = LANTERN_LIGHT_RADIUS;
-    }
 
     this.tethers = res.tethers;
 
@@ -949,7 +1087,22 @@ export class TrailSim implements DioramaSim {
     this.nightFactor = 0;
     this.skipsToday = 0;
     this.buysToday = 0;
-    this.movingLanternFrom = null;
+    this.tradedToday = false;
+    this.movedTowerToday = false;
+    this.priorityTower = null;
+    this.cancelPlanningModes();
+    this.breaches = [];
+    this.raidedPatches = [];
+    this.lostLanterns = [];
+    this.lastCovered.clear();
+    this.lastSplashAt.clear();
+    this.lastTidebreakerAt.clear();
+    this.hearthDamageTonight = 0;
+    this.bossTrailTonight = null;
+    this.firstEnemyShown = false;
+    for (const row of this.grid) {
+      for (const tile of row) tile.wasDamagedThisNight = false;
+    }
     this.freeLanternMovesLeft = this.keeperId === 'hare' ? 1 : 0;
     this.enemies = [];
     this.projectiles = [];
@@ -965,7 +1118,7 @@ export class TrailSim implements DioramaSim {
         this.events.push({
           type: 'FLOATING_TEXT',
           pos: { x: th.tiles[0].x, y: th.tiles[0].y },
-          text: 'Trail #2 Opens!',
+          text: 'Trail 2 opens!',
           color: '#E8A838',
         });
       }
@@ -1005,23 +1158,9 @@ export class TrailSim implements DioramaSim {
     this.updateHoverInfo();
   }
 
-  private isWithinRelayTetherRange(pos: GridPos): boolean {
-    const range = this.getTetherRange() + 0.01;
-    const rangeSq = range * range;
-    for (let y = 0; y < GRID_SIZE; y++) {
-      for (let x = 0; x < GRID_SIZE; x++) {
-        const t = this.grid[y][x];
-        const isRelay =
-          t.tileId === 'hearth' ||
-          (t.tileId === 'lantern_post' && !t.isSnuffed && t.isConnectedToHearth) ||
-          (this.trailSpecials.get(tileKey(x, y)) === 'lantern_bridge' && t.isConnectedToHearth);
-        if (!isRelay) continue;
-        const dx = pos.x - x;
-        const dy = pos.y - y;
-        if (dx * dx + dy * dy <= rangeSq) return true;
-      }
-    }
-    return false;
+  private isWithinRelayTetherRange(pos: GridPos, removed?: GridPos): boolean {
+    const grid = removed ? this.copyNetworkWithout(removed).grid : this.grid;
+    return previewPlacementLinks(grid, [], pos, 'lantern_post', this.getTetherRange()).neighborPositions.length > 0;
   }
 
   canPlaceTrailCard(pos: GridPos, card: TrailCard): { valid: boolean; reason?: string; willAutoBridge?: boolean } {
@@ -1031,38 +1170,39 @@ export class TrailSim implements DioramaSim {
     const tile = this.grid[pos.y][pos.x];
 
     if (card.kind === 'trail') {
+      const placement = this.getTrailPlacement(pos, card.uid === this.activeCard?.uid);
+      if (placement) {
+        const special = placement.removed
+          ? this.trailSpecials.get(tileKey(placement.removed.x, placement.removed.y)) ?? card.specialId
+          : card.specialId;
+        if (special === 'lantern_bridge' && !this.isWithinRelayTetherRange(pos, placement.removed)) {
+          return { valid: false, reason: 'Place within reach of your light links' };
+        }
+        return { valid: true, willAutoBridge: tile.terrain === 'creek' };
+      }
       if (!this.isValidTrailPlacementRaw(pos)) {
-        if (tile.isCliff) return { valid: false, reason: 'Rocky cliff' };
-        if (tile.landmarkId) return { valid: false, reason: "Can't build on a Landmark" };
+        if (tile.isCliff) return { valid: false, reason: 'Can’t build on cliffs' };
+        if (tile.landmarkId) return { valid: false, reason: 'Can’t build on a landmark' };
         if (this.isTrailTile(pos)) return { valid: false, reason: 'Already a trail' };
         if (tile.terrain === 'creek') {
           if (this.isAdjacentToBridge(pos)) {
-            return { valid: false, reason: "Can't build beside another bridge" };
+            return { valid: false, reason: 'Can’t build next to another Bridge' };
           }
           if (!this.isStraightCreekCrossing(pos)) {
-            return { valid: false, reason: 'Bridge needs a straight creek' };
+            return { valid: false, reason: 'Bridges only fit across a straight creek' };
           }
         }
-        return { valid: false, reason: 'Tile occupied' };
+        return { valid: false, reason: 'Spot already taken' };
       }
-      const adjHead = this.trailheads.some(
-        (th) => Math.abs(th.tiles[0].x - pos.x) + Math.abs(th.tiles[0].y - pos.y) === 1,
-      );
-      if (adjHead) {
-        return { valid: true, willAutoBridge: tile.terrain === 'creek' };
-      }
-      if (this.allTrailheadsSealed() && this.findBranchSource(pos)) {
-        return { valid: true, willAutoBridge: tile.terrain === 'creek' };
-      }
-      return { valid: false, reason: 'Extend from a Trailhead' };
+      return { valid: false, reason: this.redrawingTrail ? 'Pick a spot next to the tile behind the trail tip' : 'Place next to a trail tip' };
     }
 
     // Structures & lanterns cannot go on creeks, cliffs, landmarks, hearth, cottages, trails, or occupied tiles.
-    if (tile.terrain === 'creek') return { valid: false, reason: "Can't build in creek" };
-    if (tile.isCliff) return { valid: false, reason: 'Rocky cliff' };
-    if (tile.landmarkId) return { valid: false, reason: "Can't build on a Landmark" };
+    if (tile.terrain === 'creek') return { valid: false, reason: 'Can’t build in the creek' };
+    if (tile.isCliff) return { valid: false, reason: 'Can’t build on cliffs' };
+    if (tile.landmarkId) return { valid: false, reason: 'Can’t build on a landmark' };
     if (tile.tileId !== 'empty' || this.isTrailTile(pos)) {
-      return { valid: false, reason: 'Tile occupied' };
+      return { valid: false, reason: 'Spot already taken' };
     }
 
     if (card.kind === 'lantern') {
@@ -1095,7 +1235,7 @@ export class TrailSim implements DioramaSim {
             : card.tileId === 'bee_hive'
               ? 'hive'
               : 'patch';
-    return this.canPlaceTrailCard(pos, this.makeCard(fallbackKind));
+    return this.canPlaceTrailCard(pos, { ...card, kind: fallbackKind, tileId: TRAIL_CARD_SPECS[fallbackKind].tileId });
   }
 
   isActiveCardUnplaceable(): boolean {
@@ -1120,42 +1260,35 @@ export class TrailSim implements DioramaSim {
     const tile = this.grid[pos.y][pos.x];
     const key = tileKey(pos.x, pos.y);
 
+    let returnToDeck = false;
     if (card.kind === 'trail') {
+      const placement = this.getTrailPlacement(pos);
+      if (!placement) return false;
+      let special = card.specialId;
+      if (placement.removed) {
+        const old = placement.removed;
+        const oldKey = tileKey(old.x, old.y);
+        const existingSpecial = this.trailSpecials.get(oldKey);
+        if (existingSpecial) {
+          special = existingSpecial;
+          returnToDeck = !!card.specialId;
+        }
+        this.trailSpecials.delete(oldKey);
+        this.clearPlacedTile(this.grid[old.y][old.x]);
+      }
       const isBridge = tile.terrain === 'creek';
       const newTileId = isBridge ? 'bridge' : 'cobble_path';
       tile.tileId = newTileId;
       tile.placed = true;
       tile.maxHp = TILE_SPECS[newTileId].maxHp;
       tile.hp = tile.maxHp;
-      tile.baseLightRadius = card.specialId === 'lantern_bridge' ? LANTERN_LIGHT_RADIUS : 0;
+      tile.baseLightRadius = special === 'lantern_bridge' ? LANTERN_LIGHT_RADIUS : 0;
       tile.placedAtTime = this.simTime;
       tile.wasDamagedThisNight = false;
       if (isBridge) this.stats.bridgesBuilt++;
-      if (card.specialId) this.trailSpecials.set(key, card.specialId);
-      this.applySpecialVisuals(tile, card.specialId);
-
-      // Attach to matching trailhead (prefer active/first head adjacent to pos).
-      const matchingHead = this.trailheads.find(
-        (th) => Math.abs(th.tiles[0].x - pos.x) + Math.abs(th.tiles[0].y - pos.y) === 1,
-      );
-      if (matchingHead) {
-        matchingHead.tiles.unshift({ x: pos.x, y: pos.y });
-      } else {
-        // Anti-softlock branch off an existing trail tile; preserve its active/dormant schedule.
-        const branch = this.findBranchSource(pos);
-        if (branch) {
-          const rest = branch.trailhead.tiles.slice(branch.index).map((p) => ({ ...p }));
-          this.trailheads.push({
-            id: this.nextUid('th'),
-            tiles: [{ x: pos.x, y: pos.y }, ...rest],
-            active: branch.trailhead.active,
-            activatesOnDay: branch.trailhead.activatesOnDay,
-            sealed: false,
-            corners: 0,
-          });
-        }
-      }
-      this.recomputeTrailheadStats();
+      if (special) this.trailSpecials.set(key, special);
+      this.applySpecialVisuals(tile, special);
+      this.trailheads = this.getProposedTrailheads(pos, placement);
       this.events.push({ type: 'TILE_PLACED', gridPos: { ...pos }, tileId: newTileId, isAutoBridge: isBridge });
     } else {
       tile.tileId = card.tileId;
@@ -1167,8 +1300,11 @@ export class TrailSim implements DioramaSim {
 
       const spec = TILE_SPECS[card.tileId];
       let maxHp = spec.maxHp;
-      if (card.tileId === 'lantern_post' && this.keeperId === 'badger') {
-        maxHp = Math.round(maxHp * TRAIL_BADGER_LANTERN_HP_MULT);
+      if (card.tileId === 'lantern_post') {
+        maxHp = Math.round(maxHp * TRAIL_LANTERN_HP_MULT);
+        if (this.keeperId === 'badger') {
+          maxHp = Math.round(maxHp * TRAIL_BADGER_LANTERN_HP_MULT);
+        }
       }
       tile.maxHp = maxHp;
       tile.hp = maxHp;
@@ -1181,10 +1317,11 @@ export class TrailSim implements DioramaSim {
 
     // Pop placed card from queue. Non-base-trail cards go to discard for deck cycling.
     const popped = this.dayQueue.shift()!;
-    if (!(popped.kind === 'trail' && !popped.specialId)) {
-      this.discard.push(popped);
-    }
+    if (returnToDeck) this.deck.push(popped);
+    else if (popped.kind !== 'trail' || popped.specialId) this.discard.push(popped);
 
+    this.cancelPlanningModes();
+    this.recomputeTrailheadStats();
     this.recomputeTrailNetwork(false);
     this.wavePlan = this.buildWavePlan(this.day);
     this.syncHandAndSelection();
@@ -1215,6 +1352,66 @@ export class TrailSim implements DioramaSim {
     }
     this.syncHandAndSelection();
     return true;
+  }
+
+  private getTradeCandidate(): { card: TrailCard; index: number } | null {
+    for (let i = this.deck.length - 1; i >= 0; i--) {
+      const card = this.deck[i];
+      if (this.isCardPlaceable(card)) return { card, index: i };
+    }
+    return null;
+  }
+
+  private getNextBuyCard(): TrailCard | null {
+    return this.deck.find((c) => this.isCardPlaceable(c)) ?? null;
+  }
+
+  canTradeActiveCard(): boolean {
+    if (this.phase !== 'DAY_PHASE' || this.tradedToday) return false;
+    const active = this.activeCard;
+    if (!active || this.isActiveCardUnplaceable()) return false;
+    const cost = getTrailSkipCost(this.skipsToday);
+    return this.berries >= cost && this.getTradeCandidate() !== null;
+  }
+
+  tradeActiveCard(): boolean {
+    if (!this.canTradeActiveCard()) return false;
+    const candidate = this.getTradeCandidate();
+    if (!candidate) return false;
+    const cost = getTrailSkipCost(this.skipsToday);
+    this.berries -= cost;
+    this.tradedToday = true;
+    const [drawn] = this.deck.splice(candidate.index, 1);
+    const popped = this.dayQueue[0];
+    if (popped.kind !== 'trail' || popped.specialId) {
+      this.discard.push(popped);
+    }
+    this.dayQueue[0] = drawn;
+    this.cancelPlanningModes();
+    this.events.push({ type: 'CARD_REROLL' });
+    this.syncHandAndSelection();
+    return true;
+  }
+
+  isPlanningPointLit(pos: GridPos): boolean {
+    return isInBounds(pos.x, pos.y) && isTileLitByPosition(this.grid, pos);
+  }
+
+  private getRemainingThreats(): number {
+    return (
+      this.pendingSpawns.length +
+      this.enemies.filter((e) => e.hp > 0 && !(e.isFlying && e.isRetreating)).length
+    );
+  }
+
+  private getBossTrailIndex(): number | null {
+    for (const g of this.wavePlan.groups) {
+      if (g.trailIndex === undefined) continue;
+      if (g.enemyCounts.stoat_boss || g.enemyCounts.briarback_boss) {
+        return g.trailIndex + 1;
+      }
+    }
+    return null;
   }
 
   skipActiveCard(): boolean {
@@ -1289,92 +1486,112 @@ export class TrailSim implements DioramaSim {
     return true;
   }
 
-  relightLantern(pos: GridPos): boolean {
-    if (this.phase !== 'DAY_PHASE') return false;
+  private clearSnuffedLanterns(): void {
+    let cleared = 0;
+    for (let y = 0; y < GRID_SIZE; y++) {
+      for (let x = 0; x < GRID_SIZE; x++) {
+        const tile = this.grid[y][x];
+        if (tile.tileId !== 'lantern_post' || !tile.isSnuffed) continue;
+        this.structureSpecials.delete(tileKey(x, y));
+        this.clearPlacedTile(tile);
+        cleared++;
+      }
+    }
+    if (cleared > 0) this.recomputeTrailNetwork(false);
+  }
+
+  private isEmptyBuildable(pos: GridPos): boolean {
     if (!isInBounds(pos.x, pos.y)) return false;
     const tile = this.grid[pos.y][pos.x];
-    if (tile.tileId !== 'lantern_post' || !tile.isSnuffed) return false;
+    return tile.terrain !== 'creek' && !tile.isCliff && !tile.landmarkId && tile.tileId === 'empty';
+  }
 
-    const cost = getTrailRelightCost(this.keeperId);
-    if (this.berries < cost) return false;
+  private isTower(tile: TileNode): boolean {
+    return tile.tileId === 'squirrel_belfry' || tile.tileId === 'bee_hive';
+  }
 
-    this.berries -= cost;
-    tile.isSnuffed = false;
-    tile.hp = tile.maxHp;
-    tile.wasDamagedThisNight = false;
-    this.recomputeTrailNetwork(false);
-    this.events.push({ type: 'LANTERN_RELIT', gridPos: { ...pos } });
-    this.updateHoverInfo();
-    return true;
+  private copyNetworkWithout(from?: GridPos): { grid: TileNode[][]; landmarks: LandmarkNode[] } {
+    const grid = this.grid.map((row) => row.map((tile) => ({ ...tile })));
+    const landmarks = this.landmarks.map((landmark) => ({ ...landmark }));
+    if (from) {
+      this.clearPlacedTile(grid[from.y][from.x]);
+      recomputeNetwork(grid, landmarks, [], this.simTime, this.getTetherRange());
+    }
+    return { grid, landmarks };
   }
 
   canMoveLanternTo(from: GridPos, to: GridPos): boolean {
-    if (this.phase !== 'DAY_PHASE') return false;
-    if (this.freeLanternMovesLeft <= 0) return false;
-    if (!isInBounds(from.x, from.y) || !isInBounds(to.x, to.y)) return false;
-    if (sameTile(from, to)) return false;
+    if (this.phase !== 'DAY_PHASE' || this.freeLanternMovesLeft <= 0) return false;
+    if (!isInBounds(from.x, from.y) || !this.isEmptyBuildable(to)) return false;
     const src = this.grid[from.y][from.x];
     if (src.tileId !== 'lantern_post' || src.isSnuffed) return false;
-    const dst = this.grid[to.y][to.x];
-    if (dst.terrain === 'creek' || dst.isCliff || dst.landmarkId || dst.tileId !== 'empty' || this.isTrailTile(to)) {
-      return false;
-    }
-    // Check tether range excluding `from` itself.
-    const range = this.getTetherRange() + 0.01;
-    const rangeSq = range * range;
-    for (let y = 0; y < GRID_SIZE; y++) {
-      for (let x = 0; x < GRID_SIZE; x++) {
-        if (x === from.x && y === from.y) continue;
-        const t = this.grid[y][x];
-        const isRelay =
-          t.tileId === 'hearth' ||
-          (t.tileId === 'lantern_post' && !t.isSnuffed && t.isConnectedToHearth) ||
-          (this.trailSpecials.get(tileKey(x, y)) === 'lantern_bridge' && t.isConnectedToHearth);
-        if (!isRelay) continue;
-        const dx = to.x - x;
-        const dy = to.y - y;
-        if (dx * dx + dy * dy <= rangeSq) return true;
-      }
-    }
-    return false;
+    const { grid, landmarks } = this.copyNetworkWithout(from);
+    return previewPlacementLinks(grid, landmarks, to, 'lantern_post', this.getTetherRange()).neighborPositions.length > 0;
   }
 
-  moveLantern(from: GridPos, to: GridPos): boolean {
-    if (!this.canMoveLanternTo(from, to)) return false;
+  private moveStructure(from: GridPos, to: GridPos): void {
     const src = this.grid[from.y][from.x];
     const dst = this.grid[to.y][to.x];
     const fromKey = tileKey(from.x, from.y);
     const toKey = tileKey(to.x, to.y);
+    const special = this.structureSpecials.get(fromKey);
 
-    dst.tileId = 'lantern_post';
+    dst.tileId = src.tileId;
     dst.placed = true;
-    dst.isSnuffed = false;
+    dst.isSnuffed = src.isSnuffed;
     dst.hp = src.hp;
     dst.maxHp = src.maxHp;
     dst.baseLightRadius = src.baseLightRadius;
     dst.placedAtTime = this.simTime;
     dst.fireCooldown = 0;
-
-    const sp = this.structureSpecials.get(fromKey);
-    if (sp) {
+    if (special) {
       this.structureSpecials.delete(fromKey);
-      this.structureSpecials.set(toKey, sp);
+      this.structureSpecials.set(toKey, special);
     }
-    this.applySpecialVisuals(dst, sp);
-    this.applySpecialVisuals(src, undefined);
+    this.applySpecialVisuals(dst, special);
+    this.clearPlacedTile(src);
+    this.recomputeTrailheadStats();
+    this.recomputeTrailNetwork(false);
+    this.events.push({ type: 'TILE_PLACED', gridPos: { ...to }, tileId: dst.tileId });
+  }
 
-    src.tileId = 'empty';
-    src.placed = src.terrain === 'village';
-    src.hp = 0;
-    src.maxHp = 0;
-    src.baseLightRadius = 0;
-    src.currentLightRadius = 0;
-    src.isSnuffed = false;
-
+  moveLantern(from: GridPos, to: GridPos): boolean {
+    if (!this.canMoveLanternTo(from, to)) return false;
     this.freeLanternMovesLeft--;
     this.movingLanternFrom = null;
-    this.recomputeTrailNetwork(false);
-    this.events.push({ type: 'TILE_PLACED', gridPos: { ...to }, tileId: 'lantern_post' });
+    this.moveStructure(from, to);
+    this.updateHoverInfo();
+    return true;
+  }
+
+  private canMoveTower(): boolean {
+    return this.phase === 'DAY_PHASE' && !this.movedTowerToday &&
+      this.berries >= TRAIL_TOWER_MOVE_COST && this.grid.some((row) => row.some((tile) => this.isTower(tile)));
+  }
+
+  canMoveTowerTo(from: GridPos, to: GridPos): boolean {
+    return this.canMoveTower() && isInBounds(from.x, from.y) &&
+      this.isTower(this.grid[from.y][from.x]) &&
+      this.isEmptyBuildable(to) && isTileLitByPosition(this.grid, to);
+  }
+
+  setTowerMode(mode: 'move' | 'priority' | null): boolean {
+    if (this.phase !== 'DAY_PHASE') return false;
+    if (mode === 'move' && !this.canMoveTower()) return false;
+    if (mode === 'priority' && !this.grid.some((row) => row.some((tile) => tile.tileId === 'squirrel_belfry'))) return false;
+    this.cancelPlanningModes();
+    this.towerMode = mode;
+    this.updateHoverInfo();
+    return true;
+  }
+
+  private moveTower(from: GridPos, to: GridPos): boolean {
+    if (!this.canMoveTowerTo(from, to)) return false;
+    this.berries -= TRAIL_TOWER_MOVE_COST;
+    this.movedTowerToday = true;
+    if (this.priorityTower && sameTile(from, this.priorityTower)) this.priorityTower = { ...to };
+    this.cancelPlanningModes();
+    this.moveStructure(from, to);
     this.updateHoverInfo();
     return true;
   }
@@ -1384,11 +1601,25 @@ export class TrailSim implements DioramaSim {
     if (this.dayQueue.length > 0) return false;
 
     this.phase = 'NIGHT_PHASE';
-    this.movingLanternFrom = null;
+    this.cancelPlanningModes();
     this.hoverInfo = null;
     this.nightElapsed = 0;
     this.crowsKilledTonight = 0;
+    this.crowsKilledByBeesTonight = 0;
     this.lanternsSnuffedTonight = 0;
+    this.flarePendingRelights.clear();
+    this.flareRelightUsed.clear();
+    this.hearthDamageTonight = 0;
+    this.bossTrailTonight = null;
+    this.bossOutcome = '';
+    this.defenseSummary = '';
+    this.firstEnemyShown = false;
+    this.breaches = [];
+    this.raidedPatches = [];
+    this.lostLanterns = [];
+    this.lastCovered.clear();
+    this.lastSplashAt.clear();
+    this.lastTidebreakerAt.clear();
     this.enemies = [];
     this.projectiles = [];
     this.enemySteppedTrails.clear();
@@ -1405,14 +1636,9 @@ export class TrailSim implements DioramaSim {
       if (lm.landmarkId === 'sunken_bell_shrine') lm.shrineReady = true;
     }
 
-    this.wavePlan = this.buildWavePlan(this.day);
     this.pendingSpawns = this.buildSpawnSchedule(this.day);
+    this.wavePlan = this.buildWavePlan(this.day, this.trailheads, this.pendingSpawns);
     this.enemiesTotal = this.pendingSpawns.length;
-    this.nightTotalDuration = Math.max(
-      8,
-      (this.pendingSpawns[this.pendingSpawns.length - 1]?.time ?? 6) + 6,
-    );
-
     this.events.push({ type: 'DUSK_BELL' });
     this.syncHandAndSelection();
     return true;
@@ -1445,19 +1671,19 @@ export class TrailSim implements DioramaSim {
         base = { weasels: 7, stoats: 0, crows: 3, title: 'Crow Dusk', flavor: 'Crows fly straight for berries.' };
         break;
       case 4:
-        base = { weasels: 10, stoats: 1, crows: 3, title: 'Second Trail Opens', flavor: 'Both trails wake. A Stoat hunts lanterns.' };
+        base = { weasels: 10, stoats: 1, crows: 3, title: 'Second Trail Opens', flavor: 'Both trails open. A Stoat hunts Lanterns.' };
         break;
       case 5:
-        base = { weasels: 8, stoats: 2, crows: 3, boss: 'stoat_boss', title: 'The Lantern Thief', flavor: 'Protect your light!' };
+        base = { weasels: 8, stoats: 2, crows: 3, boss: 'stoat_boss', title: 'The Lantern Thief', flavor: 'Protect your Lanterns!' };
         break;
       case 6:
-        base = { weasels: 14, stoats: 3, crows: 4, title: 'Rising Pack', flavor: 'Raiders push hard on both trails.' };
+        base = { weasels: 14, stoats: 3, crows: 4, title: 'Rising Pack', flavor: 'Raiders push down both trails.' };
         break;
       case 7:
-        base = { weasels: 16, stoats: 4, crows: 5, title: 'Dark Tide', flavor: 'Hold the line.' };
+        base = { weasels: 16, stoats: 4, crows: 5, title: 'Dark Tide', flavor: 'Hold the line!' };
         break;
       case 8:
-        base = { weasels: 16, stoats: 4, crows: 6, title: 'Before the Stag', flavor: 'Almost dawn.' };
+        base = { weasels: 16, stoats: 4, crows: 6, title: 'Before the Stag', flavor: 'One night left after this.' };
         break;
       default:
         base = { weasels: 14, stoats: 3, crows: 5, boss: 'briarback_boss', title: 'The Pale Stag', flavor: 'Final night!' };
@@ -1466,194 +1692,121 @@ export class TrailSim implements DioramaSim {
     const mod = this.getNightModifier(day);
     if (mod === 'murmuration') base.crows += TRAIL_MURMURATION_EXTRA_CROWS;
     if (mod === 'lantern_hunters') base.stoats += TRAIL_HUNTERS_EXTRA_STOATS;
-    if (mod) base.flavor = `${TRAIL_NIGHT_MODIFIERS[mod].name}: ${TRAIL_NIGHT_MODIFIERS[mod].shortDesc}`;
+    if (mod) base.flavor = `${base.flavor} ${TRAIL_NIGHT_MODIFIERS[mod].shortDesc}`;
+    if (base.boss) base.flavor += ' Takes the shortest trail.';
     return base;
   }
 
-  private getActiveTrailheadIndices(day: number): number[] {
-    const out: number[] = [];
-    for (let i = 0; i < this.trailheads.length; i++) {
-      if (this.trailheads[i].active || day >= this.trailheads[i].activatesOnDay) {
-        out.push(i);
+  private buildWavePlan(
+    day: number,
+    trailheads = this.trailheads,
+    spawns = this.buildSpawnSchedule(day, trailheads),
+  ): WavePlan {
+    const comp = this.getWaveComposition(day);
+    const terrainGroups = new Map<number, SpawnGroupPlan>();
+    const crowGroups = new Map<string, SpawnGroupPlan>();
+    for (const spawn of spawns) {
+      const { kind, trailheadIndex, edge, spawnPos, path } = spawn;
+      const groupKey = tileKey(spawnPos.x, spawnPos.y);
+      let group = kind === 'crow' ? crowGroups.get(groupKey) : terrainGroups.get(trailheadIndex);
+      if (!group) {
+        group = { edge, spawnTile: spawnPos, enemyCounts: {}, previewPaths: {}, previewTargets: {} };
+        if (kind === 'crow') {
+          crowGroups.set(groupKey, group);
+        } else {
+          group.trailIndex = trailheadIndex;
+          terrainGroups.set(trailheadIndex, group);
+        }
+      }
+      group.enemyCounts[kind] = (group.enemyCounts[kind] ?? 0) + 1;
+      if (kind !== 'crow') {
+        group.previewPaths[kind] = path;
+        group.previewTargets[kind] = this.hearthPos;
       }
     }
-    if (out.length === 0 && this.trailheads.length > 0) out.push(0);
-    return out;
-  }
 
-  private buildWavePlan(day: number): WavePlan {
-    const comp = this.getWaveComposition(day);
-    const activeIndices = this.getActiveTrailheadIndices(day);
-    const groups: SpawnGroupPlan[] = [];
-
-    for (let i = 0; i < activeIndices.length; i++) {
-      const th = this.trailheads[activeIndices[i]];
-      const spawnTile = { ...th.tiles[0] };
-      const counts: Partial<Record<EnemyKind, number>> = {};
-      const wShare = Math.floor(comp.weasels / activeIndices.length) + (i < comp.weasels % activeIndices.length ? 1 : 0);
-      if (wShare > 0) counts.weasel = wShare;
-      const sShare = Math.floor(comp.stoats / activeIndices.length) + (i < comp.stoats % activeIndices.length ? 1 : 0);
-      if (sShare > 0) counts.stoat = sShare;
-      if (comp.boss && i === 0) {
-        counts[comp.boss] = 1;
-      }
-      const path = [...th.tiles.map((p) => ({ ...p })), { ...this.hearthPos }];
-      groups.push({
+    // Dormant lines remain visible as planning information and carry no current attackers.
+    trailheads.forEach((th, trailIndex) => {
+      if (th.activatesOnDay <= day || terrainGroups.has(trailIndex)) return;
+      const spawnTile = th.tiles[0];
+      terrainGroups.set(trailIndex, {
         edge: edgeForPos(spawnTile),
         spawnTile,
-        enemyCounts: counts,
-        previewPaths: {
-          ...(counts.weasel ? { weasel: path } : {}),
-          ...(counts.stoat ? { stoat: path } : {}),
-          ...(comp.boss && i === 0 ? { [comp.boss]: path } : {}),
-        },
-        previewTargets: {
-          weasel: { ...this.hearthPos },
-        },
+        trailIndex,
+        dormantUntilDay: th.activatesOnDay,
+        enemyCounts: { weasel: 0 },
+        previewPaths: { weasel: [...th.tiles, this.hearthPos] },
+        previewTargets: { weasel: this.hearthPos },
       });
-    }
+    });
 
-    if (comp.crows > 0) {
-      const crowSpawn: GridPos = { x: 0, y: Math.min(GRID_SIZE - 1, Math.max(0, this.hearthPos.y - 2)) };
-      const target = this.findNearestUndamagedPatch(crowSpawn) ?? { ...this.hearthPos };
-      groups.push({
-        edge: edgeForPos(crowSpawn),
-        spawnTile: crowSpawn,
-        enemyCounts: { crow: comp.crows },
-        previewPaths: { crow: [crowSpawn, target] },
-        previewTargets: { crow: target },
-      });
-    }
-
-    const total = comp.weasels + comp.stoats + comp.crows + (comp.boss ? 1 : 0);
     return {
       day,
-      groups,
-      totalEnemies: total,
+      groups: [...terrainGroups.values()].sort((a, b) => (a.trailIndex ?? 0) - (b.trailIndex ?? 0))
+        .concat([...crowGroups.values()]),
+      totalEnemies: spawns.length,
       flavorText: comp.flavor,
       weather: comp.boss ? 'boss_night' : comp.crows >= 4 ? 'murmuration' : 'clear',
       nightTitle: comp.title,
       bossKind: comp.boss,
+      crowTargets: comp.crows > 0
+        ? this.grid.flat().filter((tile) => tile.tileId === 'berry_patch').map((tile) => tile.gridPos)
+        : [],
     };
   }
 
   getWavePlanPreview(pos: GridPos, card: TileCard): WavePlan | null {
-    if (this.phase !== 'DAY_PHASE') return null;
     const active = this.activeCard;
     if (!active || active.uid !== card.uid || active.kind !== 'trail') return null;
     if (!this.canPlaceTrailCard(pos, active).valid) return null;
-
-    const matchingIdx = this.trailheads.findIndex(
-      (th) => Math.abs(th.tiles[0].x - pos.x) + Math.abs(th.tiles[0].y - pos.y) === 1,
-    );
-    if (matchingIdx === -1) return null;
-
-    const plan = this.buildWavePlan(this.day);
-    const th = this.trailheads[matchingIdx];
-    const extendedPath = [{ ...pos }, ...th.tiles.map((p) => ({ ...p })), { ...this.hearthPos }];
-    let matchedGroup = false;
-    for (const g of plan.groups) {
-      if (sameTile(g.spawnTile, th.tiles[0])) {
-        matchedGroup = true;
-        g.spawnTile = { ...pos };
-        g.edge = edgeForPos(pos);
-        for (const k of Object.keys(g.previewPaths) as EnemyKind[]) {
-          g.previewPaths[k] = extendedPath;
-        }
-      }
-    }
-    // Also preview dormant Trailhead #2 when hovering a Trail card beside it before Day 4.
-    if (!matchedGroup) {
-      plan.groups.push({
-        edge: edgeForPos(pos),
-        spawnTile: { ...pos },
-        enemyCounts: { weasel: 0 },
-        previewPaths: { weasel: extendedPath },
-        previewTargets: { weasel: { ...this.hearthPos } },
-      });
-    }
-    return plan;
+    const placement = this.getTrailPlacement(pos);
+    return placement ? this.buildWavePlan(this.day, this.getProposedTrailheads(pos, placement)) : null;
   }
 
-  private buildSpawnSchedule(day: number): PendingSpawn[] {
+  private buildSpawnSchedule(day: number, trailheads = this.trailheads): PendingSpawn[] {
     const comp = this.getWaveComposition(day);
-    const activeIndices = this.getActiveTrailheadIndices(day);
+    const activeIndices = trailheads.flatMap((th, i) => th.activatesOnDay <= day ? [i] : []);
     const spawns: PendingSpawn[] = [];
-    let t = 0.25;
-
-    // Interleave weasels across active trailheads
-    for (let i = 0; i < comp.weasels; i++) {
-      const thIdx = activeIndices[i % activeIndices.length];
-      const spawnPos = { ...this.trailheads[thIdx].tiles[0] };
+    const addGround = (kind: Exclude<EnemyKind, 'crow'>, trailheadIndex: number, time: number) => {
+      const tiles = trailheads[trailheadIndex].tiles;
       spawns.push({
-        time: t,
-        kind: 'weasel',
-        trailheadIndex: thIdx,
-        edge: edgeForPos(spawnPos),
-        spawnPos,
+        time, kind, trailheadIndex,
+        edge: edgeForPos(tiles[0]),
+        spawnPos: tiles[0],
+        path: [...tiles, this.hearthPos],
       });
-      t += day >= 5 ? 0.28 : 0.36;
+    };
+
+    if (activeIndices.length > 0) {
+      const intro = day <= 2;
+      const first = intro ? TRAIL_FIRST_ENEMY_ARRIVAL : 0.25;
+      const interval = intro ? TRAIL_INTRO_WEASEL_INTERVAL : day < 5 ? 0.36 : 0.28;
+      for (let i = 0; i < comp.weasels; i++) {
+        addGround('weasel', activeIndices[i % activeIndices.length], first + interval * i);
+      }
+      for (let i = 0; i < comp.stoats; i++) {
+        addGround('stoat', activeIndices[i % activeIndices.length], 0.85 * (i + 1));
+      }
+      if (comp.boss) {
+        const shortest = activeIndices.reduce((best, next) =>
+          trailheads[next].tiles.length < trailheads[best].tiles.length ? next : best,
+        );
+        addGround(comp.boss, shortest, 1.5);
+      }
     }
 
-    // Stoats arrive slightly staggered
-    let st = 0.85;
-    for (let i = 0; i < comp.stoats; i++) {
-      const thIdx = activeIndices[i % activeIndices.length];
-      const spawnPos = { ...this.trailheads[thIdx].tiles[0] };
-      spawns.push({
-        time: st,
-        kind: 'stoat',
-        trailheadIndex: thIdx,
-        edge: edgeForPos(spawnPos),
-        spawnPos,
-      });
-      st += 0.85;
-    }
-
-    // Crows fly from edges toward Berry Patches
-    let ct = 1.0;
+    const flightRng = createRng((this.seed ^ Math.imul(day, 0x9e3779b9) ^ 0x54796b31) >>> 0);
     const edges: EdgeSide[] = ['north', 'east', 'south', 'west'];
     for (let i = 0; i < comp.crows; i++) {
-      const edge = edges[Math.floor(this.rng() * edges.length)];
-      const lane = 2 + Math.floor(this.rng() * (GRID_SIZE - 4));
-      const spawnPos: GridPos =
-        edge === 'north'
-          ? { x: lane, y: 0 }
-          : edge === 'south'
-            ? { x: lane, y: GRID_SIZE - 1 }
-            : edge === 'west'
-              ? { x: 0, y: lane }
-              : { x: GRID_SIZE - 1, y: lane };
-      spawns.push({
-        time: ct,
-        kind: 'crow',
-        trailheadIndex: -1,
-        edge,
-        spawnPos,
-      });
-      ct += 0.65;
+      const edge = edges[Math.floor(flightRng() * edges.length)];
+      const lane = 2 + Math.floor(flightRng() * (GRID_SIZE - 4));
+      const spawnPos: GridPos = edge === 'north' ? { x: lane, y: 0 }
+        : edge === 'south' ? { x: lane, y: GRID_SIZE - 1 }
+        : edge === 'west' ? { x: 0, y: lane }
+        : { x: GRID_SIZE - 1, y: lane };
+      spawns.push({ time: 1 + 0.65 * i, kind: 'crow', trailheadIndex: -1, edge, spawnPos, path: [] });
     }
-
-    // Boss spawns on the shortest active trailhead
-    if (comp.boss) {
-      let shortestIdx = activeIndices[0];
-      for (const idx of activeIndices) {
-        if (this.trailheads[idx].tiles.length < this.trailheads[shortestIdx].tiles.length) {
-          shortestIdx = idx;
-        }
-      }
-      const spawnPos = { ...this.trailheads[shortestIdx].tiles[0] };
-      spawns.push({
-        time: 1.5,
-        kind: comp.boss,
-        trailheadIndex: shortestIdx,
-        edge: edgeForPos(spawnPos),
-        spawnPos,
-      });
-    }
-
-    spawns.sort((a, b) => a.time - b.time);
-    return spawns;
+    return spawns.sort((a, b) => a.time - b.time);
   }
 
   private findNearestUndamagedPatch(from: GridPos): GridPos | null {
@@ -1686,7 +1839,7 @@ export class TrailSim implements DioramaSim {
       path = [{ ...ps.spawnPos }, { ...targetTile }];
     } else {
       const th = this.trailheads[ps.trailheadIndex] ?? this.trailheads[0];
-      path = [...th.tiles.map((p) => ({ ...p })), { ...this.hearthPos }];
+      path = ps.path.map((p) => ({ ...p }));
       this.enemyTrailheadMap.set(id, th.id);
     }
 
@@ -1719,7 +1872,12 @@ export class TrailSim implements DioramaSim {
       isRetreating: false,
     };
     this.enemies.push(enemy);
+    if (!this.firstEnemyShown && this.day <= 2) {
+      this.firstEnemyShown = true;
+      this.events.push({ type: 'ENEMY_REVEALED', kind: enemy.kind, pos: { ...ps.spawnPos } });
+    }
     if (enemy.isBoss) {
+      this.bossTrailTonight = ps.trailheadIndex;
       this.events.push({ type: 'BOSS_SPAWNED', kind: enemy.kind as 'stoat_boss' | 'briarback_boss', pos: { ...ps.spawnPos } });
     }
   }
@@ -1763,7 +1921,10 @@ export class TrailSim implements DioramaSim {
       this.spawnEnemy(this.pendingSpawns.shift()!);
     }
 
-    // 2. Prism wire burn along lit tether edges connected to any prism_post.
+    // 1b. Tick down Flare Post automatic relights.
+    this.updateFlareRelights(dt);
+
+    // 2. Prism & Arc Conduit wire burn along lit tether edges.
     this.updatePrismWires(dt);
 
     // 3. Towers, Watchfires, and Landmarks attack lit enemies.
@@ -1779,34 +1940,74 @@ export class TrailSim implements DioramaSim {
     if (this.hearthHp <= 0) {
       this.hearthHp = 0;
       this.phase = 'GAME_OVER';
-      this.resultSummary = `The Hearth went out on Night ${this.day}.`;
+      const last = this.breaches[this.breaches.length - 1];
+      const cause = last
+        ? `${ENEMY_SPECS[last.kind].name}${last.trail !== null ? ` on Trail ${last.trail}` : ''} broke the Hearth on Night ${this.day}.`
+        : `The Hearth went out on Night ${this.day}.`;
+      this.defenseSummary = cause;
+      this.resultSummary = cause;
       this.events.push({ type: 'GAME_OVER' });
       return;
     }
 
-    if (this.pendingSpawns.length === 0 && this.enemies.length === 0) {
+    if (this.pendingSpawns.length === 0 && this.enemies.every((e) => e.hp <= 0 || (e.isFlying && e.isRetreating))) {
       this.resolveDawn();
+    }
+  }
+
+  private updateFlareRelights(dt: number): void {
+    if (this.flarePendingRelights.size === 0) return;
+    for (const [key, remaining] of Array.from(this.flarePendingRelights.entries())) {
+      const next = remaining - dt;
+      if (next > 0) {
+        this.flarePendingRelights.set(key, next);
+        continue;
+      }
+      this.flarePendingRelights.delete(key);
+      const [x, y] = key.split(',').map(Number);
+      const tile = this.grid[y]?.[x];
+      if (!tile || tile.tileId !== 'lantern_post' || !tile.isSnuffed) continue;
+      tile.isSnuffed = false;
+      tile.hp = tile.maxHp;
+      this.recomputeTrailNetwork(false);
+      for (const e of this.enemies) {
+        if (e.hp <= 0) continue;
+        if (Math.hypot(e.pos.x - x, e.pos.y - y) <= TRAIL_FLARE_BLAST_RADIUS) {
+          this.damageEnemy(e, TRAIL_FLARE_BLAST_DAMAGE);
+          e.stunTimer = Math.max(e.stunTimer ?? 0, TRAIL_FLARE_BLAST_STUN);
+        }
+      }
+      this.events.push({ type: 'LANTERN_RELIT', gridPos: { x, y } });
+      this.events.push({ type: 'HEARTH_PULSE', radius: TRAIL_FLARE_BLAST_RADIUS, pos: { x, y } });
+      this.events.push({ type: 'CAMERA_SHAKE', intensity: 0.22, duration: 0.25 });
     }
   }
 
   private updatePrismWires(dt: number): void {
     const prismKeys = new Set<string>();
+    let arcConduitActive = false;
     for (const [key, sp] of this.structureSpecials.entries()) {
-      if (sp === 'prism_post') {
-        const [x, y] = key.split(',').map(Number);
-        const t = this.grid[y]?.[x];
-        if (t && t.tileId === 'lantern_post' && t.isConnectedToHearth && !t.isSnuffed) {
-          prismKeys.add(key);
-        }
-      }
+      const [x, y] = key.split(',').map(Number);
+      const t = this.grid[y]?.[x];
+      if (!t || t.tileId !== 'lantern_post' || !t.isConnectedToHearth || t.isSnuffed) continue;
+      if (sp === 'prism_post') prismKeys.add(key);
+      if (sp === 'arc_conduit' && t.isInLightLoop) arcConduitActive = true;
     }
-    if (prismKeys.size === 0) return;
+    const useArc = arcConduitActive && this.loopCount > 0;
+    if (prismKeys.size === 0 && !useArc) return;
 
+    const loopEdgeIds = useArc ? getClosedLoopEdgeIds(this.tethers) : null;
+    const arcDps = useArc
+      ? TRAIL_ARC_CONDUIT_BASE_DPS + Math.min(this.loopCount, TRAIL_ARC_CONDUIT_MAX_LOOPS) * TRAIL_ARC_CONDUIT_PER_LOOP_DPS
+      : 0;
+
+    const maxDpsByEnemy = new Map<EnemyState, number>();
     for (const edge of this.tethers) {
       if (!edge.isLit) continue;
-      if (!prismKeys.has(tileKey(edge.from.x, edge.from.y)) && !prismKeys.has(tileKey(edge.to.x, edge.to.y))) {
-        continue;
-      }
+      const isPrismEdge = prismKeys.has(tileKey(edge.from.x, edge.from.y)) || prismKeys.has(tileKey(edge.to.x, edge.to.y));
+      const isArcEdge = !!loopEdgeIds && loopEdgeIds.has(edge.id);
+      if (!isPrismEdge && !isArcEdge) continue;
+      const edgeDps = (isPrismEdge ? TRAIL_PRISM_WIRE_DPS : 0) + (isArcEdge ? arcDps : 0);
       for (const enemy of this.enemies) {
         if (enemy.hp <= 0 || enemy.isFlying) continue;
         const dist = distPointToSegment(
@@ -1818,9 +2019,14 @@ export class TrailSim implements DioramaSim {
           edge.to.y,
         );
         if (dist <= 0.35 + ENEMY_RADIUS_EPS) {
-          this.damageEnemy(enemy, TRAIL_PRISM_WIRE_DPS * dt);
+          const prev = maxDpsByEnemy.get(enemy) ?? 0;
+          if (edgeDps > prev) maxDpsByEnemy.set(enemy, edgeDps);
         }
       }
+    }
+    for (const [enemy, dps] of maxDpsByEnemy.entries()) {
+      this.lastCovered.set(enemy.id, { x: enemy.pos.x, y: enemy.pos.y });
+      this.damageEnemy(enemy, dps * dt);
     }
   }
 
@@ -1840,6 +2046,13 @@ export class TrailSim implements DioramaSim {
         mult += TRAIL_BELL_POST_FIRE_RATE_BONUS;
       }
     }
+    if (tile.tileId === 'bee_hive' && this.hasRelic('royal_jelly')) {
+      const steps = Math.min(
+        TRAIL_ROYAL_JELLY_MAX_STEPS,
+        Math.floor(this.berries / TRAIL_ROYAL_JELLY_BERRY_STEP),
+      );
+      mult += steps * TRAIL_ROYAL_JELLY_RATE_PER_STEP;
+    }
     if (this.landmarks.some((lm) => lm.landmarkId === 'old_apiary' && lm.isLit)) {
       mult += 0.15;
     }
@@ -1852,6 +2065,27 @@ export class TrailSim implements DioramaSim {
       mult += 0.2;
     }
     return mult;
+  }
+
+  private getLoopResonanceExtraShots(tile: TileNode): number {
+    if (!tile.isInLightLoop || !this.hasRelic('loop_resonance')) return 0;
+    return Math.min(
+      TRAIL_LOOP_RESONANCE_MAX_BONUS,
+      Math.floor(this.loopCount / TRAIL_LOOP_RESONANCE_LOOPS_PER_SHOT),
+    );
+  }
+
+  private countSafeLitPatches(): number {
+    let count = 0;
+    for (let y = 0; y < GRID_SIZE; y++) {
+      for (let x = 0; x < GRID_SIZE; x++) {
+        const t = this.grid[y][x];
+        if (t.tileId === 'berry_patch' && t.isConnectedToHearth && !t.wasDamagedThisNight) {
+          count++;
+        }
+      }
+    }
+    return count;
   }
 
   private updateDefenses(dt: number): void {
@@ -1869,20 +2103,19 @@ export class TrailSim implements DioramaSim {
 
         if (tile.tileId === 'squirrel_belfry') {
           const onHighGround = tile.elevation >= HIGH_GROUND_ELEVATION;
-          const range =
-            BELFRY_RANGE +
-            (onHighGround ? HIGH_GROUND_SQUIRREL_RANGE_BONUS : 0) +
-            (this.keeperId === 'squirrel' ? TRAIL_SQUIRREL_RANGE_BONUS : 0);
-          // Ground priority; fall back to flying Crows so the core 5-card deck can always answer Crows.
-          const target = this.pickTarget({ x, y }, range, false) ?? this.pickTarget({ x, y }, range, 'flying');
+          const pos = { x, y };
+          const range = getTrailTowerRange(tile.elevation, this.keeperId);
+          const crowFirst = !!this.priorityTower && sameTile(pos, this.priorityTower);
+          const target = this.pickTarget(pos, range, crowFirst) ?? this.pickTarget(pos, range, !crowFirst);
           if (!target) continue;
+          this.lastCovered.set(target.id, { x: target.pos.x, y: target.pos.y });
 
           let dmg = BELFRY_DAMAGE_VALUE * dmgMult;
           if (onHighGround) {
             dmg *= this.keeperId === 'squirrel' ? TRAIL_SQUIRREL_HG_DMG_MULT : 1.15;
           }
           const isDouble = sp === 'lookout' && (onHighGround || this.isAdjacentToTrailCorner8({ x, y }));
-          const shots = isDouble ? 2 : 1;
+          const shots = (isDouble ? 2 : 1) + this.getLoopResonanceExtraShots(tile);
           const shotDmg = isDouble ? dmg * TRAIL_LOOKOUT_SHOT_MULT : dmg;
           for (let s = 0; s < shots; s++) {
             this.fireAcorn({ x, y }, target, shotDmg);
@@ -1893,18 +2126,19 @@ export class TrailSim implements DioramaSim {
           const isBriar = sp === 'briar_hive';
 
           // Prioritize flying Crows; fall back to chipping ground raiders so Beehives are never dead early.
-          const crowTarget = this.pickTarget({ x, y }, BEE_HIVE_RANGE, 'flying');
+          const crowTarget = this.pickTarget({ x, y }, BEE_HIVE_RANGE, true);
           const target = crowTarget ?? this.pickTarget({ x, y }, BEE_HIVE_RANGE, false);
           if (!target) continue;
+          this.lastCovered.set(target.id, { x: target.pos.x, y: target.pos.y });
 
           const groundMult = isBriar ? 1.5 : TRAIL_BEEHIVE_GROUND_MULT;
           const baseDmg =
             BEE_HIVE_DAMAGE *
             dmgMult *
             (target.isFlying ? BEE_HIVE_CROW_MULT : groundMult);
-          const shots = nearPatch ? 2 : 1;
+          const shots = (nearPatch ? 2 : 1) + this.getLoopResonanceExtraShots(tile);
           for (let s = 0; s < shots; s++) {
-            this.damageEnemy(target, baseDmg);
+            this.damageEnemy(target, baseDmg, 'bee');
             if (isBriar) {
               target.slowFactor = Math.min(target.slowFactor, TRAIL_BRIAR_HIVE_SPEED_MULT);
               target.slowTimer = Math.max(target.slowTimer, 2.0);
@@ -1920,6 +2154,7 @@ export class TrailSim implements DioramaSim {
         } else if (tile.tileId === 'lantern_post' && sp === 'watchfire') {
           const target = this.pickTarget({ x, y }, TRAIL_WATCHFIRE_RANGE, false);
           if (!target) continue;
+          this.lastCovered.set(target.id, { x: target.pos.x, y: target.pos.y });
           this.damageEnemy(target, TRAIL_WATCHFIRE_DAMAGE * dmgMult);
           this.events.push({
             type: 'APIARY_STING',
@@ -1928,6 +2163,23 @@ export class TrailSim implements DioramaSim {
             kind: 'ember',
           });
           tile.fireCooldown = TRAIL_WATCHFIRE_INTERVAL / this.getFireRateMultiplier({ x, y });
+        } else if (tile.tileId === 'berry_patch' && sp === 'thorn_orchard' && !tile.wasDamagedThisNight) {
+          const target =
+            this.pickTarget({ x, y }, TRAIL_THORN_ORCHARD_RANGE, false) ??
+            this.pickTarget({ x, y }, TRAIL_THORN_ORCHARD_RANGE, true);
+          if (!target) continue;
+          this.lastCovered.set(target.id, { x: target.pos.x, y: target.pos.y });
+          const safePatches = Math.min(this.countSafeLitPatches(), TRAIL_THORN_ORCHARD_MAX_PATCHES);
+          const thornDmg =
+            (TRAIL_THORN_ORCHARD_BASE_DAMAGE + safePatches * TRAIL_THORN_ORCHARD_PER_PATCH_DAMAGE) * dmgMult;
+          this.damageEnemy(target, thornDmg);
+          this.events.push({
+            type: 'APIARY_STING',
+            from: { x, y },
+            to: { x: target.pos.x, y: target.pos.y },
+            kind: 'briar',
+          });
+          tile.fireCooldown = TRAIL_THORN_ORCHARD_INTERVAL / this.getFireRateMultiplier({ x, y });
         }
       }
     }
@@ -1958,17 +2210,15 @@ export class TrailSim implements DioramaSim {
     }
   }
 
-  private pickTarget(from: GridPos, range: number, flyingMode: boolean | 'both' | 'flying'): EnemyState | null {
+  private pickTarget(from: GridPos, range: number, flying: boolean): EnemyState | null {
     let best: EnemyState | null = null;
     let bestDist = Infinity;
     for (const e of this.enemies) {
       if (e.hp <= 0 || e.isRetreating) continue;
-      if (flyingMode === true && !e.isFlying) continue;
-      if (flyingMode === 'flying' && !e.isFlying) continue;
-      if (flyingMode === false && e.isFlying) continue;
+      if (e.isFlying !== flying) continue;
       if (!this.isEnemyLit(e)) continue;
-      const d = Math.hypot(e.pos.x - from.x, e.pos.y - from.y);
-      if (d <= range + ENEMY_RADIUS_EPS && d < bestDist) {
+      const d = gridDist(from, e.pos);
+      if (d < bestDist && isWithinTrailTowerRange(from, e.pos, range)) {
         bestDist = d;
         best = e;
       }
@@ -1976,27 +2226,62 @@ export class TrailSim implements DioramaSim {
     return best;
   }
 
-  private fireAcorn(from: GridPos, target: EnemyState, damage: number): void {
+  private isEnemySlowed(enemy: EnemyState): boolean {
+    if (enemy.slowTimer > 0 && enemy.slowFactor < 0.99) return true;
+    if (enemy.isFlying) return false;
+    const gx = Math.max(0, Math.min(GRID_SIZE - 1, Math.round(enemy.pos.x)));
+    const gy = Math.max(0, Math.min(GRID_SIZE - 1, Math.round(enemy.pos.y)));
+    const tile = this.grid[gy][gx];
+    if (tile.tileId === 'bridge') return true;
+    const sp = this.trailSpecials.get(tileKey(gx, gy));
+    if (sp === 'bramble_gate' || sp === 'barricade') return true;
+    if (this.hasRelic('winding_curse')) {
+      const thId = this.enemyTrailheadMap.get(enemy.id);
+      const th = thId ? this.trailheads.find((t) => t.id === thId) : undefined;
+      if (th && th.corners > 0) return true;
+    }
+    return false;
+  }
+
+  private fireAcorn(from: GridPos, target: EnemyState, damage: number, bounced = false): void {
     this.projectiles.push({
       id: this.nextUid('proj'),
       kind: 'acorn',
       from: { x: from.x, y: from.y },
       to: { x: target.pos.x, y: target.pos.y },
       progress: 0,
-      duration: 0.28,
-      arcHeight: 0.55,
+      duration: bounced ? 0.18 : 0.28,
+      arcHeight: bounced ? 0.35 : 0.55,
       damage,
       targetEnemyId: target.id,
       slowFactor: 1,
       slowDuration: 0,
       aoeRadius: 0,
+      bounced,
     });
     this.events.push({
       type: 'PROJECTILE_FIRED',
       kind: 'acorn',
-      from: { ...from },
+      from: { x: Math.round(from.x), y: Math.round(from.y) },
       to: { x: Math.round(target.pos.x), y: Math.round(target.pos.y) },
     });
+  }
+
+  private findRicochetTarget(origin: EnemyState): EnemyState | null {
+    let best: EnemyState | null = null;
+    let bestDist = Infinity;
+    for (const e of this.enemies) {
+      if (e.id === origin.id || e.hp <= 0 || e.isRetreating) continue;
+      if (!this.isEnemyLit(e)) continue;
+      const d = Math.hypot(e.pos.x - origin.pos.x, e.pos.y - origin.pos.y);
+      if (d > TRAIL_RICOCHET_RANGE + TRAIL_TARGET_RANGE_EPS) continue;
+      const score = d + (e.isFlying ? 1.0 : 0);
+      if (score < bestDist) {
+        bestDist = score;
+        best = e;
+      }
+    }
+    return best;
   }
 
   private updateProjectiles(dt: number): void {
@@ -2010,9 +2295,16 @@ export class TrailSim implements DioramaSim {
         }
       }
       if (p.progress >= 1) {
-        const target = p.targetEnemyId ? this.enemies.find((e) => e.id === p.targetEnemyId && e.hp > 0) : null;
-        if (target) {
+        const target = p.targetEnemyId ? this.enemies.find((e) => e.id === p.targetEnemyId) : null;
+        if (target && target.hp > 0) {
+          const wasSlowed = !p.bounced && this.hasRelic('ricochet_acorns') && this.isEnemySlowed(target);
           this.damageEnemy(target, p.damage);
+          if (wasSlowed) {
+            const bounce = this.findRicochetTarget(target);
+            if (bounce) {
+              this.fireAcorn(target.pos, bounce, p.damage * TRAIL_RICOCHET_DAMAGE_MULT, true);
+            }
+          }
         }
         this.events.push({ type: 'PROJECTILE_HIT', pos: { ...p.to }, isVolley: p.kind === 'volley_acorn' });
         this.projectiles.splice(i, 1);
@@ -2020,7 +2312,7 @@ export class TrailSim implements DioramaSim {
     }
   }
 
-  private damageEnemy(enemy: EnemyState, amount: number): void {
+  private damageEnemy(enemy: EnemyState, amount: number, source?: 'bee'): void {
     if (enemy.hp <= 0 || amount <= 0) return;
     enemy.hp -= amount;
     enemy.hitFlashTimer = 0.12;
@@ -2032,8 +2324,13 @@ export class TrailSim implements DioramaSim {
       killed,
     });
     if (killed) {
+      if (enemy.isBoss) {
+        const trailLabel = this.bossTrailTonight !== null ? ` on Trail ${this.bossTrailTonight + 1}` : '';
+        this.bossOutcome = `${ENEMY_SPECS[enemy.kind].name} stopped${trailLabel}.`;
+      }
       if (enemy.isFlying) {
         this.crowsKilledTonight++;
+        if (source === 'bee') this.crowsKilledByBeesTonight++;
         this.stats.crowsStopped++;
       } else {
         this.stats.raidersStopped++;
@@ -2065,9 +2362,16 @@ export class TrailSim implements DioramaSim {
     tile.hp = 0;
     tile.wasDamagedThisNight = true;
     this.lanternsSnuffedTonight++;
+    this.lostLanterns.push({ ...pos });
     this.stats.lanternsSnuffed++;
     this.events.push({ type: 'LANTERN_SNUFFED', gridPos: { ...pos } });
     this.events.push({ type: 'CAMERA_SHAKE', intensity: 0.2, duration: 0.25 });
+
+    const key = tileKey(pos.x, pos.y);
+    if (this.structureSpecials.get(key) === 'flare_post' && !this.flareRelightUsed.has(key)) {
+      this.flareRelightUsed.add(key);
+      this.flarePendingRelights.set(key, TRAIL_FLARE_RELIGHT_DELAY);
+    }
 
     // Badger Iron Wick & Short Wick relic: burst dmg + stun nearby enemies on snuff.
     const shortWick = this.hasRelic('short_wick');
@@ -2087,7 +2391,7 @@ export class TrailSim implements DioramaSim {
           e.stunTimer = Math.max(e.stunTimer ?? 0, stun);
         }
       }
-      this.events.push({ type: 'HEARTH_PULSE', radius });
+      this.events.push({ type: 'HEARTH_PULSE', radius, pos: { ...pos } });
     }
 
     this.recomputeTrailNetwork(false);
@@ -2127,10 +2431,35 @@ export class TrailSim implements DioramaSim {
         if (tile.tileId === 'bridge') {
           speedMult = Math.min(speedMult, heavyRain ? TRAIL_HEAVY_RAIN_BRIDGE_MULT : TRAIL_BRIDGE_SPEED_MULT);
           if (bridgeSplashActive) {
+            this.lastCovered.set(e.id, { x: e.pos.x, y: e.pos.y });
             this.damageEnemy(e, TRAIL_RIVER_SPLASH_DPS * dt);
+            const lastSplash = this.lastSplashAt.get(key) ?? -10;
+            if (this.simTime - lastSplash >= 0.35) {
+              this.lastSplashAt.set(key, this.simTime);
+              this.events.push({ type: 'RIVER_SPLASH', pos: { x: e.pos.x, y: e.pos.y } });
+            }
             if (e.hp <= 0) {
               this.enemies.splice(i, 1);
               continue;
+            }
+          }
+          if (this.hasRelic('tidebreaker')) {
+            const lastTb = this.lastTidebreakerAt.get(key) ?? -10;
+            if (this.nightElapsed - lastTb >= TRAIL_TIDEBREAKER_COOLDOWN) {
+              let triggered = false;
+              for (const other of this.enemies) {
+                if (other.hp <= 0 || other.isFlying) continue;
+                const ox = Math.max(0, Math.min(GRID_SIZE - 1, Math.round(other.pos.x)));
+                const oy = Math.max(0, Math.min(GRID_SIZE - 1, Math.round(other.pos.y)));
+                if (ox === gx && oy === gy) continue;
+                if (this.grid[oy][ox].tileId === 'bridge') {
+                  triggered = true;
+                  this.lastCovered.set(other.id, { x: other.pos.x, y: other.pos.y });
+                  this.damageEnemy(other, TRAIL_TIDEBREAKER_DAMAGE);
+                  this.events.push({ type: 'RIVER_SPLASH', pos: { x: other.pos.x, y: other.pos.y } });
+                }
+              }
+              if (triggered) this.lastTidebreakerAt.set(key, this.nightElapsed);
             }
           }
         }
@@ -2140,6 +2469,14 @@ export class TrailSim implements DioramaSim {
         } else if (sp === 'barricade') {
           speedMult = Math.min(speedMult, TRAIL_BARRICADE_SPEED_MULT);
           this.triggerOncePerTile(e, key, TRAIL_BARRICADE_DAMAGE);
+        } else if (sp === 'switchback_post') {
+          const thId = this.enemyTrailheadMap.get(e.id);
+          const th = thId ? this.trailheads.find((t) => t.id === thId) : undefined;
+          const corners = Math.min(th?.corners ?? 0, TRAIL_SWITCHBACK_MAX_CORNERS);
+          const snapDmg = TRAIL_SWITCHBACK_BASE_DAMAGE + corners * TRAIL_SWITCHBACK_PER_CORNER_DAMAGE;
+          if (this.triggerOncePerTile(e, key, snapDmg)) {
+            e.stunTimer = Math.max(e.stunTimer ?? 0, TRAIL_SWITCHBACK_STUN);
+          }
         } else if (heavyRain && tile.tileId === 'cobble_path') {
           speedMult *= TRAIL_HEAVY_RAIN_DRY_MULT;
         }
@@ -2197,6 +2534,7 @@ export class TrailSim implements DioramaSim {
           const pt = this.grid[e.targetTile.y][e.targetTile.x];
           if (pt.tileId === 'berry_patch' && !pt.wasDamagedThisNight) {
             pt.wasDamagedThisNight = true;
+            this.raidedPatches.push({ ...e.targetTile });
             this.events.push({ type: 'BERRY_TRAMPLED', gridPos: { ...e.targetTile } });
           }
           // Retreat off the map!
@@ -2207,7 +2545,21 @@ export class TrailSim implements DioramaSim {
         }
         // Damage Hearth!
         const hDmg = ENEMY_SPECS[e.kind].hearthDamage;
+        const thId = this.enemyTrailheadMap.get(e.id);
+        const thIdx = thId ? this.trailheads.findIndex((t) => t.id === thId) : -1;
+        const trailNumber = thIdx >= 0 ? thIdx + 1 : null;
         this.hearthHp = Math.max(0, this.hearthHp - hDmg);
+        this.hearthDamageTonight += hDmg;
+        this.breaches.push({
+          kind: e.kind,
+          trail: trailNumber,
+          damage: hDmg,
+          path: e.path.map((p) => ({ ...p })),
+          lastCovered: this.lastCovered.get(e.id) ?? null,
+        });
+        if (e.isBoss) {
+          this.bossOutcome = `${ENEMY_SPECS[e.kind].name} reached the Hearth${trailNumber !== null ? ` on Trail ${trailNumber}` : ''}.`;
+        }
         this.events.push({
           type: 'HEARTH_DAMAGED',
           hp: this.hearthHp,
@@ -2237,27 +2589,28 @@ export class TrailSim implements DioramaSim {
     }
   }
 
-  private triggerOncePerTile(enemy: EnemyState, key: string, damage: number): void {
+  private triggerOncePerTile(enemy: EnemyState, key: string, damage: number): boolean {
     let set = this.enemySteppedTrails.get(enemy.id);
     if (!set) {
       set = new Set();
       this.enemySteppedTrails.set(enemy.id, set);
     }
-    if (set.has(key)) return;
+    if (set.has(key)) return false;
     set.add(key);
     this.damageEnemy(enemy, damage);
+    return true;
   }
 
   computeIncomeBreakdown(): Omit<TrailDawnReport, 'dayCompleted' | 'lanternsSnuffed' | 'bridgesBuilt' | 'loopsClosed' | 'landmarksLit' | 'crowTitheBonus'> {
     let patchCount = 0;
     let patchYield = 0;
     let creekBonus = 0;
-    let richSoilBonus = 0;
     let loopBonus = 0;
     let millwheelBonus = 0;
     let newMoonBonus = 0;
     let patchesRaided = 0;
     let patchesUnlit = 0;
+    let patchesPaid = 0;
 
     const bridges = this.getTrailBridgeCount();
     const newMoon = this.getNightModifier() === 'new_moon';
@@ -2275,17 +2628,18 @@ export class TrailSim implements DioramaSim {
           patchesUnlit++;
           continue;
         }
-        patchYield += TRAIL_PATCH_BASE_YIELD;
+        patchesPaid++;
+        const patchSpecial = this.structureSpecials.get(tileKey(x, y));
+        if (patchSpecial !== 'thorn_orchard') {
+          patchYield += TRAIL_PATCH_BASE_YIELD;
+        }
         if (this.isAdjacentToWater({ x, y })) {
           creekBonus += TRAIL_PATCH_CREEK_BONUS + (this.keeperId === 'otter' ? 1 : 0);
-        }
-        if (t.isRichSoil) {
-          richSoilBonus += TRAIL_PATCH_RICH_SOIL_BONUS;
         }
         if (t.isInLightLoop) {
           loopBonus += TRAIL_LOOP_PATCH_BONUS;
         }
-        if (this.structureSpecials.get(tileKey(x, y)) === 'millwheel') {
+        if (patchSpecial === 'millwheel') {
           millwheelBonus += Math.min(bridges, TRAIL_MILLWHEEL_MAX_BONUS);
         }
         if (newMoon && Math.hypot(x - this.hearthPos.x, y - this.hearthPos.y) > HEARTH_LIGHT_RADIUS) {
@@ -2304,22 +2658,40 @@ export class TrailSim implements DioramaSim {
       ? 2
       : 0;
 
+    const damageByEnemyAndTrail = Array.from(
+      this.breaches.reduce((map, breach) => {
+        const key = `${breach.kind}:${breach.trail ?? 'air'}`;
+        const prev = map.get(key);
+        if (prev) {
+          prev.damage += breach.damage;
+          prev.count += 1;
+        } else {
+          map.set(key, { kind: breach.kind, trail: breach.trail, damage: breach.damage, count: 1 });
+        }
+        return map;
+      }, new Map<string, { kind: EnemyKind; trail: number | null; damage: number; count: number }>()).values(),
+    );
+
     const baseIncome = TRAIL_BASE_DAWN_INCOME;
     const totalEarned =
-      baseIncome + patchYield + creekBonus + richSoilBonus + loopBonus + watermillBonus + millwheelBonus + newMoonBonus;
+      baseIncome + patchYield + creekBonus + loopBonus + watermillBonus + millwheelBonus + newMoonBonus;
 
     return {
       baseIncome,
       patchCount,
       patchYield,
       creekBonus,
-      richSoilBonus,
       loopBonus,
       watermillBonus,
       millwheelBonus,
       newMoonBonus,
       patchesRaided,
       patchesUnlit,
+      patchesPaid,
+      hearthDamage: this.hearthDamageTonight,
+      damageByEnemyAndTrail,
+      lanternsLost: this.lostLanterns.map((p) => ({ ...p })),
+      patchesLost: this.raidedPatches.map((p) => ({ ...p })),
       totalEarned,
     };
   }
@@ -2327,14 +2699,22 @@ export class TrailSim implements DioramaSim {
   private resolveDawn(): void {
     if (this.day >= TRAIL_MAX_DAYS) {
       this.phase = 'VICTORY';
-      this.resultSummary = `Survived all ${TRAIL_MAX_DAYS} nights with ${this.hearthHp}/${this.hearthMaxHp} Hearth HP.`;
+      this.defenseSummary = this.bossOutcome || `Survived all ${TRAIL_MAX_DAYS} nights with ${this.hearthHp}/${this.hearthMaxHp} Hearth health.`;
+      this.resultSummary = `Survived all ${TRAIL_MAX_DAYS} nights with ${this.hearthHp}/${this.hearthMaxHp} Hearth health.`;
       this.events.push({ type: 'GAME_VICTORY', path: 'hearthkeeper' });
       return;
     }
 
+    this.clearSnuffedLanterns();
     const breakdown = this.computeIncomeBreakdown();
     const crowTitheBonus = this.hasRelic('crows_tithe') ? this.crowsKilledTonight : 0;
-    const totalEarned = breakdown.totalEarned + crowTitheBonus;
+    const royalJellyBonus = this.hasRelic('royal_jelly')
+      ? this.crowsKilledByBeesTonight * TRAIL_ROYAL_JELLY_CROW_BERRY
+      : 0;
+    const emberTitheBonus = this.hasRelic('ember_tithe')
+      ? this.lanternsSnuffedTonight * TRAIL_EMBER_TITHE_PER_SNUFF
+      : 0;
+    const totalEarned = breakdown.totalEarned + crowTitheBonus + royalJellyBonus + emberTitheBonus;
     this.berries += totalEarned;
 
     const blackberryLit = this.landmarks.some(
@@ -2351,6 +2731,8 @@ export class TrailSim implements DioramaSim {
       dayCompleted: this.day,
       ...breakdown,
       crowTitheBonus,
+      royalJellyBonus,
+      emberTitheBonus,
       hearthHealed,
       totalEarned,
       lanternsSnuffed: this.lanternsSnuffedTonight,
@@ -2358,6 +2740,15 @@ export class TrailSim implements DioramaSim {
       loopsClosed: this.loopCount,
       landmarksLit,
     };
+
+    if (breakdown.hearthDamage > 0) {
+      const firstHit = breakdown.damageByEnemyAndTrail[0];
+      this.defenseSummary = `Lost ${breakdown.hearthDamage} Hearth health${firstHit ? ` (${ENEMY_SPECS[firstHit.kind].name}${firstHit.trail !== null ? ` on Trail ${firstHit.trail}` : ''})` : ''}.`;
+    } else if (this.lanternsSnuffedTonight > 0) {
+      this.defenseSummary = `Hearth safe · ${this.lanternsSnuffedTonight} Lantern${this.lanternsSnuffedTonight === 1 ? '' : 's'} lost.`;
+    } else {
+      this.defenseSummary = `Hearth safe · Earned ${totalEarned} ${totalEarned === 1 ? 'berry' : 'berries'}.`;
+    }
 
     // Clear per-night damage flags AFTER capturing report
     for (let y = 0; y < GRID_SIZE; y++) {
@@ -2378,30 +2769,51 @@ export class TrailSim implements DioramaSim {
   }
 
   private rollDraftChoices(): TrailDraftOption[] {
-    const pool: TrailDraftOption[] = [];
+    const finalDraft = this.day >= TRAIL_MAX_DAYS - 1;
+    const commons: TrailDraftOption[] = [];
+    const rares: TrailDraftOption[] = [];
     const unownedRelics = TRAIL_RELIC_IDS.filter((id) => !this.relics.includes(id));
     for (const relicId of unownedRelics) {
+      if (finalDraft && (relicId === 'golden_tether' || relicId === 'crows_tithe')) continue;
+      if (relicId === 'river_song' && this.keeperId === 'otter') continue;
       const spec = TRAIL_RELIC_SPECS[relicId];
-      pool.push({
+      const option: TrailDraftOption = {
         kind: 'relic',
         relicId,
+        rarity: spec.rarity,
         name: spec.name,
         shortDesc: spec.shortDesc,
-      });
+      };
+      (spec.rarity === 'rare' ? rares : commons).push(option);
     }
     for (const specialId of TRAIL_SPECIAL_IDS) {
+      if (finalDraft && specialId === 'millwheel') continue;
       const spec = TRAIL_SPECIAL_SPECS[specialId];
-      pool.push({
+      const option: TrailDraftOption = {
         kind: 'card',
         specialId,
+        rarity: spec.rarity,
         copies: 1,
         name: spec.name,
         shortDesc: spec.shortDesc,
         cardKind: spec.cardKind,
-      });
+      };
+      (spec.rarity === 'rare' ? rares : commons).push(option);
     }
-    const shuffled = this.shuffle(pool);
-    return shuffled.slice(0, 3);
+    const shuffledCommons = this.shuffle(commons, this.draftRng);
+    const shuffledRares = this.shuffle(rares, this.draftRng);
+    const includeRare =
+      shuffledRares.length > 0 &&
+      (this.day === 4 || this.draftRng() < TRAIL_DRAFT_RARE_CHANCE);
+    const picks: TrailDraftOption[] = [];
+    if (includeRare) picks.push(shuffledRares.shift()!);
+    while (picks.length < 3 && shuffledCommons.length > 0) {
+      picks.push(shuffledCommons.shift()!);
+    }
+    while (picks.length < 3 && shuffledRares.length > 0) {
+      picks.push(shuffledRares.shift()!);
+    }
+    return this.shuffle(picks, this.draftRng);
   }
 
   pickDraft(index: number): boolean {
@@ -2500,19 +2912,75 @@ export class TrailSim implements DioramaSim {
     return computeLightSources(this.grid, this.squads, this.landmarks, this.getActiveLightMult());
   }
 
-  getPreviewLinks(
-    pos: GridPos,
-    tileId: CardTileKind,
-    _specialCardId?: unknown,
-  ): { neighborPositions: GridPos[]; wouldLightLandmarks: string[] } {
-    return previewPlacementLinks(
-      this.grid,
-      this.landmarks,
-      pos,
-      tileId,
-      this.getTetherRange(),
-      LANTERN_LIGHT_RADIUS,
-    );
+  getLoopBeneficiaries(grid = this.grid): GridPos[] {
+    return grid.flat().filter((tile) => tile.isConnectedToHearth && tile.isInLightLoop &&
+      (this.isTower(tile) || tile.tileId === 'berry_patch')).map((tile) => tile.gridPos);
+  }
+
+  getPreviewLinks(pos: GridPos, tileId: CardTileKind, _specialCardId?: unknown): TrailNetworkPreview {
+    const empty: TrailNetworkPreview = { neighborPositions: [], wouldLightLandmarks: [] };
+    const from = this.movingLanternFrom;
+    const active = this.activeCard;
+    const redraw = active?.kind === 'trail' ? this.getTrailPlacement(pos)?.removed : undefined;
+    const oldSpecial = redraw ? this.trailSpecials.get(tileKey(redraw.x, redraw.y)) : undefined;
+    const bridge = tileId === 'cobble_path' && (oldSpecial ?? active?.specialId) === 'lantern_bridge';
+    if (!from && tileId !== 'lantern_post' && !bridge) return empty;
+    if (!isInBounds(pos.x, pos.y)) return empty;
+    if (from ? !this.canMoveLanternTo(from, pos) : active && !this.canPlaceTrailCard(pos, active).valid) return empty;
+
+    const { grid, landmarks } = this.copyNetworkWithout(from ?? redraw);
+    const tile = grid[pos.y][pos.x];
+    tile.tileId = bridge ? 'cobble_path' : 'lantern_post';
+    tile.trailSpecialId = bridge ? 'lantern_bridge' : undefined;
+    tile.baseLightRadius = LANTERN_LIGHT_RADIUS;
+    tile.isSnuffed = false;
+    const preview = recomputeNetwork(grid, landmarks, [], this.simTime, this.getTetherRange(), 1, true);
+    const neighbors = tile.tetheredNeighbors;
+    const cycle = new Set<string>();
+    // Follow existing links between each pair of neighbors, excluding the lantern being placed.
+    const adjacency = (p: GridPos) => grid[p.y][p.x].tetheredNeighbors;
+    for (let i = 0; i < neighbors.length; i++) {
+      const start = neighbors[i];
+      const queue = [start];
+      const visited = new Map<string, GridPos | null>([[tileKey(start.x, start.y), null]]);
+      for (let j = 0; j < queue.length; j++) {
+        for (const next of adjacency(queue[j])) {
+          const key = tileKey(next.x, next.y);
+          if (sameTile(next, pos) || visited.has(key)) continue;
+          visited.set(key, queue[j]);
+          queue.push(next);
+        }
+      }
+      for (const end of neighbors.slice(i + 1)) {
+        if (!visited.has(tileKey(end.x, end.y))) continue;
+        cycle.add(tetherId(pos, start));
+        cycle.add(tetherId(pos, end));
+        let node = end;
+        let prev = visited.get(tileKey(node.x, node.y));
+        while (prev) {
+          cycle.add(tetherId(node, prev));
+          node = prev;
+          prev = visited.get(tileKey(node.x, node.y));
+        }
+      }
+    }
+    const newlyLooped = (p: GridPos) => {
+      const old = this.grid[p.y][p.x];
+      return !old.isConnectedToHearth || !old.isInLightLoop;
+    };
+    return {
+      neighborPositions: neighbors,
+      wouldLightLandmarks: landmarks.filter((landmark, i) => landmark.isLit && !this.landmarks[i].isLit)
+        .map((landmark) => landmark.name),
+      loopEdges: preview.tethers.filter((edge) => cycle.has(edge.id)),
+      loopBeneficiaries: this.getLoopBeneficiaries(grid).filter(newlyLooped),
+      loopGround: grid.flat().filter((t) => t.isConnectedToHearth && t.isInLightLoop && t.tileId === 'empty' &&
+        !t.landmarkId && !t.isCliff && t.terrain !== 'creek' && newlyLooped(t.gridPos)).map((t) => t.gridPos),
+      darkenedPositions: grid.flat().filter((t) => !t.isConnectedToHearth &&
+        this.grid[t.gridPos.y][t.gridPos.x].isConnectedToHearth).map((t) => t.gridPos),
+      litPositions: grid.flat().filter((t) => t.isConnectedToHearth &&
+        !this.grid[t.gridPos.y][t.gridPos.x].isConnectedToHearth).map((t) => t.gridPos),
+    };
   }
 
   selectCard(_uid: string | null): void {
@@ -2531,63 +2999,60 @@ export class TrailSim implements DioramaSim {
   handleTileLeftClick(pos: GridPos): boolean {
     if (this.phase !== 'DAY_PHASE' || !isInBounds(pos.x, pos.y)) return false;
 
-    // 1. If Hare is currently holding a lantern, attempt to drop it here.
     if (this.movingLanternFrom) {
-      if (sameTile(pos, this.movingLanternFrom)) {
-        this.movingLanternFrom = null;
-        this.updateHoverInfo();
-        return true;
-      }
-      if (this.moveLantern(this.movingLanternFrom, pos)) {
-        return true;
-      }
-    }
-
-    const tile = this.grid[pos.y][pos.x];
-    const active = this.activeCard;
-
-    // 2. Relight snuffed lantern if active card isn't valid here.
-    if (
-      tile.tileId === 'lantern_post' &&
-      tile.isSnuffed &&
-      (!active || !this.canPlaceTrailCard(pos, active).valid)
-    ) {
-      if (this.relightLantern(pos)) return true;
-    }
-
-    // 3. Place active card if valid.
-    if (active && this.placeActiveCardAt(pos)) {
+      if (!sameTile(pos, this.movingLanternFrom)) return this.moveLantern(this.movingLanternFrom, pos);
+      this.handleEscape();
       return true;
     }
 
-    // 4. Hare keeper perk: pick up a placed lit lantern to move it.
-    if (
-      this.freeLanternMovesLeft > 0 &&
-      tile.tileId === 'lantern_post' &&
-      !tile.isSnuffed
-    ) {
+    const tile = this.grid[pos.y][pos.x];
+    if (this.towerMode === 'move') {
+      if (this.movingTowerFrom) {
+        if (!sameTile(pos, this.movingTowerFrom)) return this.moveTower(this.movingTowerFrom, pos);
+        this.movingTowerFrom = null;
+      } else {
+        if (!this.isTower(tile)) return false;
+        this.movingTowerFrom = { ...pos };
+      }
+      this.updateHoverInfo();
+      return true;
+    }
+    if (this.towerMode === 'priority') {
+      if (tile.tileId !== 'squirrel_belfry') return false;
+      this.priorityTower = this.priorityTower && sameTile(this.priorityTower, pos) ? null : { ...pos };
+      this.cancelPlanningModes();
+      this.updateHoverInfo();
+      return true;
+    }
+    if (this.redrawingTrail) return this.placeActiveCardAt(pos);
+    if (this.activeCard && this.placeActiveCardAt(pos)) return true;
+    if (this.freeLanternMovesLeft > 0 && tile.tileId === 'lantern_post') {
+      this.cancelPlanningModes();
       this.movingLanternFrom = { ...pos };
       this.updateHoverInfo();
       return true;
     }
-
+    this.selectTile(pos);
     return false;
   }
 
   handleTileRightClick(_pos: GridPos): boolean {
-    if (this.movingLanternFrom) {
-      this.movingLanternFrom = null;
-      this.updateHoverInfo();
-      return true;
-    }
-    return false;
+    const wasAiming = !!(this.movingLanternFrom || this.towerMode || this.redrawingTrail || this.selectedTrailIndex !== null);
+    this.handleEscape();
+    return wasAiming;
+  }
+
+  private cancelPlanningModes(): void {
+    this.movingLanternFrom = null;
+    this.movingTowerFrom = null;
+    this.towerMode = null;
+    this.redrawingTrail = false;
+    this.selectedTrailIndex = null;
   }
 
   handleEscape(): void {
-    if (this.movingLanternFrom) {
-      this.movingLanternFrom = null;
-      this.updateHoverInfo();
-    }
+    this.cancelPlanningModes();
+    this.updateHoverInfo();
   }
 
   setHoveredTile(pos: GridPos | null): void {
@@ -2598,11 +3063,11 @@ export class TrailSim implements DioramaSim {
   private landmarkHoverBenefit(name: string): string {
     const lm = this.landmarks.find((l) => l.name === name);
     if (!lm) return '';
-    if (lm.landmarkId === 'abandoned_watermill') return '+2 Berries/Dawn';
-    if (lm.landmarkId === 'ancient_hollow_oak') return 'fires acorns';
+    if (lm.landmarkId === 'abandoned_watermill') return '+2 berries at Dawn';
+    if (lm.landmarkId === 'ancient_hollow_oak') return 'shoots acorns';
     if (lm.landmarkId === 'sunken_bell_shrine') return 'stuns raiders';
-    if (lm.landmarkId === 'old_apiary') return '+20% dmg, +15% fire rate';
-    if (lm.landmarkId === 'wild_blackberry_thicket') return '+1 HP even Dawns';
+    if (lm.landmarkId === 'old_apiary') return 'towers +20% damage, 15% faster';
+    if (lm.landmarkId === 'wild_blackberry_thicket') return '+1 Hearth health on even Dawns';
     return '';
   }
 
@@ -2621,30 +3086,28 @@ export class TrailSim implements DioramaSim {
       this.hoverInfo = {
         pos: { ...pos },
         valid,
-        reason: valid ? undefined : 'Pick an empty tile in reach',
+        reason: valid ? undefined : 'Pick an empty spot in reach of light',
         hints: valid ? ['Move Lantern (free)'] : [],
         isLanternMove: valid,
       };
       return;
     }
 
-    if (tile.tileId === 'lantern_post' && tile.isSnuffed) {
-      const cost = getTrailRelightCost(this.keeperId);
-      this.hoverInfo = {
-        pos: { ...pos },
-        valid: this.berries >= cost,
-        reason: this.berries >= cost ? undefined : `Need ${cost} Berries`,
-        hints: [`Relight (${cost})`],
-        isRelight: true,
-        relightCost: cost,
-      };
-      return;
-    }
-
     const active = this.activeCard;
     if (!active) {
-      if (this.freeLanternMovesLeft > 0 && tile.tileId === 'lantern_post' && !tile.isSnuffed) {
-        hints.push('Click to move Lantern');
+      if (tile.landmarkId) {
+        const lm = this.landmarks.find((l) => l.landmarkId === tile.landmarkId);
+        if (lm) {
+          const benefit = this.landmarkHoverBenefit(lm.name);
+          hints.push(`${lm.name} (${lm.isLit ? 'lit' : 'unlit'})${benefit ? ` · ${benefit}` : ''}`);
+        }
+      } else if (this.freeLanternMovesLeft > 0 && tile.tileId === 'lantern_post' && !tile.isSnuffed) {
+        hints.push('Click to move this Lantern (free)');
+      } else if (tile.tileId === 'squirrel_belfry' || tile.tileId === 'bee_hive') {
+        const range = getTrailTowerRange(tile.elevation, this.keeperId);
+        hints.push(`${tile.tileId === 'bee_hive' ? 'Beehive' : 'Acorn Tower'} · Range ${range.toFixed(1)}${tile.isInLightLoop ? ' · Loop bonus' : ''}`);
+      } else if (tile.tileId === 'berry_patch') {
+        hints.push(`Berry Patch${tile.isConnectedToHearth ? '' : ' (unlit)'}${tile.isInLightLoop ? ' · Loop bonus' : ''}`);
       }
       this.hoverInfo = { pos: { ...pos }, valid: false, hints };
       return;
@@ -2659,46 +3122,46 @@ export class TrailSim implements DioramaSim {
         if (thIdx >= 0) {
           const th = this.trailheads[thIdx];
           if (!th.active && this.day < th.activatesOnDay) {
-            hints.push(`Trail #${thIdx + 1} (wakes Day ${th.activatesOnDay})`);
+            hints.push(`Trail ${thIdx + 1} (opens Day ${th.activatesOnDay})`);
           } else {
-            hints.push(`Extends Trail #${thIdx + 1}`);
+            hints.push(`Extends Trail ${thIdx + 1}`);
           }
           if (th.tiles.length >= 2) {
             const a = th.tiles[1];
             const b = th.tiles[0];
             if (b.x - a.x !== pos.x - b.x || b.y - a.y !== pos.y - b.y) {
-              hints.push(this.hasRelic('winding_curse') ? '+1 Corner (+5% slow)' : '+1 Corner');
+              hints.push(this.hasRelic('winding_curse') ? `+1 corner (slows raiders ${Math.round(TRAIL_WINDING_CORNER_SLOW * 100)}%)` : '+1 corner');
             }
           }
         } else if (this.allTrailheadsSealed()) {
-          const branch = this.findBranchSource(pos);
+          const branch = this.findBranchSource(pos, this.selectedTrailIndex);
           if (branch) {
-            hints.push('All tips blocked — starts a new branch');
-            if (!branch.trailhead.active && this.day < branch.trailhead.activatesOnDay) {
-              hints.push(`Wakes Day ${branch.trailhead.activatesOnDay}`);
+            const th = this.trailheads[branch.trailIndex];
+            hints.push('All trail tips blocked. Starts a new branch');
+            if (!th.active && this.day < th.activatesOnDay) {
+              hints.push(`Opens Day ${th.activatesOnDay}`);
             }
           }
         }
       }
-      if (check.willAutoBridge) hints.push('Builds Bridge (35% slow)');
+      if (check.willAutoBridge) hints.push(`Builds Bridge (slows raiders ${Math.round((1 - TRAIL_BRIDGE_SPEED_MULT) * 100)}%)`);
       if (active.kind === 'patch') {
         if (this.isAdjacentToWater(pos)) {
           const bonus = TRAIL_PATCH_CREEK_BONUS + (this.keeperId === 'otter' ? 1 : 0);
-          const source = this.keeperId === 'otter' ? 'Creek + Otter' : 'Creek';
-          hints.push(`+${bonus} extra ${bonus === 1 ? 'Berry' : 'Berries'} · ${source}`);
-        }
-        if (tile.isRichSoil) {
-          hints.push(`+${TRAIL_PATCH_RICH_SOIL_BONUS} extra Berries · Rich Soil`);
+          const source = this.keeperId === 'otter' ? 'creek + Otter' : 'creek';
+          hints.push(`+${bonus} extra ${bonus === 1 ? 'berry' : 'berries'} (${source})`);
         }
         if (tile.isInLightLoop) {
-          hints.push(`+${TRAIL_LOOP_PATCH_BONUS} extra Berry · Light Loop`);
+          hints.push(`+${TRAIL_LOOP_PATCH_BONUS} extra berry (Light Loop)`);
         }
       } else if (active.kind === 'hive') {
-        if (this.isAdjacentToPatch8(pos)) hints.push('By Patch: double stings');
+        if (this.isAdjacentToPatch8(pos)) hints.push('Next to Patch: stings twice');
       } else if (active.kind === 'acorn') {
-        if (tile.elevation >= HIGH_GROUND_ELEVATION) hints.push('High Ground: +1 range');
+        if (tile.elevation >= HIGH_GROUND_ELEVATION) {
+          hints.push(`High ground: range ${getTrailTowerRange(tile.elevation, this.keeperId).toFixed(1)}`);
+        }
         if (active.specialId === 'lookout' && this.isAdjacentToTrailCorner8(pos)) {
-          hints.push('By corner: double shot');
+          hints.push('Next to corner: shoots twice');
         }
       } else if (active.kind === 'lantern') {
         const preview = this.getPreviewLinks(pos, 'lantern_post');
@@ -2711,11 +3174,16 @@ export class TrailSim implements DioramaSim {
         }
         if (preview.neighborPositions.length >= 2) {
           const newLoops = preview.neighborPositions.length - 1;
-          hints.push(
-            newLoops === 1
-              ? 'Closes a Light Loop (+30% fire rate, +1 Berry)'
-              : `Closes ${newLoops} Light Loops (+30% fire rate, +1 Berry)`,
-          );
+          const beneficiaries = preview.loopBeneficiaries?.length ?? 0;
+          if (beneficiaries > 0) {
+            hints.push(
+              newLoops === 1
+                ? `Closes a Light Loop (${beneficiaries} boosted)`
+                : `Closes ${newLoops} Light Loops (${beneficiaries} boosted)`,
+            );
+          } else {
+            hints.push('Closes a Light Loop (no towers or Patches inside yet)');
+          }
         }
         if (active.specialId === 'bell_post') {
           let nearbyTowers = 0;
@@ -2731,9 +3199,34 @@ export class TrailSim implements DioramaSim {
             }
           }
           if (nearbyTowers > 0) {
-            hints.push(`Boosts ${nearbyTowers} tower${nearbyTowers === 1 ? '' : 's'} +35% fire rate`);
+            hints.push(`${nearbyTowers} ${nearbyTowers === 1 ? 'tower shoots' : 'towers shoot'} ${Math.round(TRAIL_BELL_POST_FIRE_RATE_BONUS * 100)}% faster`);
           }
         }
+      }
+    }
+
+    const blockedTips: GridPos[] = [];
+    let exits: GridPos[] | undefined;
+    if (check.valid && active.kind === 'trail') {
+      const placement = this.getTrailPlacement(pos);
+      if (placement) {
+        exits = this.getValidHeadExtensions(pos, placement.removed).filter((p) => !sameTile(p, pos));
+      }
+    } else if (check.valid && active.kind !== 'trail') {
+      for (const th of this.trailheads) {
+        const before = this.getValidHeadExtensions(th.tiles[0]);
+        if (before.length === 1 && sameTile(before[0], pos)) {
+          blockedTips.push({ ...th.tiles[0] });
+        }
+      }
+      if (blockedTips.length > 0) hints.push('Blocks the last spot to extend this trail');
+    }
+
+    if (!check.valid && tile.landmarkId) {
+      const lm = this.landmarks.find((l) => l.landmarkId === tile.landmarkId);
+      if (lm) {
+        const benefit = this.landmarkHoverBenefit(lm.name);
+        hints.push(`${lm.name} (${lm.isLit ? 'lit' : 'unlit'})${benefit ? ` · ${benefit}` : ''}`);
       }
     }
 
@@ -2742,6 +3235,8 @@ export class TrailSim implements DioramaSim {
       valid: check.valid,
       reason: check.reason,
       hints,
+      ...(blockedTips.length > 0 ? { blockedTips } : {}),
+      ...(exits && exits.length > 0 ? { exits } : {}),
     };
   }
 
@@ -2766,7 +3261,9 @@ export class TrailSim implements DioramaSim {
       pocketCost: TRAIL_POCKET_COST,
       buyTileCost: getTrailBuyCardCost(this.buysToday),
       canBuyCard: this.hasPlaceableDeckCard(),
-      relightCost: getTrailRelightCost(this.keeperId),
+      buyCard: this.getNextBuyCard(),
+      canTrade: this.canTradeActiveCard(),
+      tradeCard: this.getTradeCandidate()?.card ?? null,
       draftSkipBonus: TRAIL_DRAFT_SKIP_BONUS,
       activeCard: active,
       nextCard: this.nextCard,
@@ -2779,6 +3276,15 @@ export class TrailSim implements DioramaSim {
       activeCardUnplaceable: unplaceable,
       freeLanternMovesLeft: this.freeLanternMovesLeft,
       movingLanternFrom: this.movingLanternFrom ? { ...this.movingLanternFrom } : null,
+      selectedTrailIndex: this.selectedTrailIndex,
+      redrawingTrail: this.redrawingTrail,
+      redrawTrailIndices: this.getRedrawTrailIndices(),
+      towerMode: this.towerMode,
+      movingTowerFrom: this.movingTowerFrom ? { ...this.movingTowerFrom } : null,
+      priorityTower: this.priorityTower ? { ...this.priorityTower } : null,
+      canMoveTower: this.canMoveTower(),
+      towerMoveCost: TRAIL_TOWER_MOVE_COST,
+      hasTowers: this.grid.some((row) => row.some((tile) => this.isTower(tile))),
       trailheads: this.trailheads.map((th) => ({
         ...th,
         tiles: th.tiles.map((p) => ({ ...p })),
@@ -2786,19 +3292,24 @@ export class TrailSim implements DioramaSim {
       totalTrailLength,
       bridgeCount: this.getTrailBridgeCount(),
       loopCount: this.loopCount,
+      loopBeneficiaries: this.getLoopBeneficiaries().length,
       snuffedLanternCount: this.getSnuffedLanternCount(),
       relics: [...this.relics],
       nightModifier: this.getNightModifier(),
       nextNightModifier: this.getNightModifier(this.day + 1),
       draftChoices: [...this.draftChoices],
       dawnReport: this.dawnReport ? { ...this.dawnReport } : null,
+      defenseSummary: this.defenseSummary,
+      bossTrail: this.getBossTrailIndex(),
+      bossOutcome: this.bossOutcome,
+      nextNightTitle: this.getWaveComposition(Math.min(TRAIL_MAX_DAYS, this.day + 1)).title,
       landmarks: this.landmarks.map((lm) => ({ ...lm })),
       wavePlan: this.wavePlan,
-      enemiesRemaining: this.enemies.length + this.pendingSpawns.length,
+      enemiesRemaining: this.getRemainingThreats(),
       enemiesTotal: this.enemiesTotal,
       nightProgress:
         this.phase === 'NIGHT_PHASE'
-          ? Math.min(1, this.nightElapsed / Math.max(1, this.nightTotalDuration))
+          ? Math.max(0, Math.min(1, (this.enemiesTotal - this.getRemainingThreats()) / Math.max(1, this.enemiesTotal)))
           : 0,
       speedPreference: this.speedPreference,
       isPaused: this.isPaused,
@@ -2860,7 +3371,7 @@ export class TrailSim implements DioramaSim {
       feastOfferingStep: 15,
       allLandmarksLit: this.landmarks.every((lm) => lm.isLit),
       squads: [],
-      enemiesRemaining: this.enemies.length + this.pendingSpawns.length,
+      enemiesRemaining: this.getRemainingThreats(),
       enemiesTotal: this.enemiesTotal,
       wavePlan: this.wavePlan,
       landmarks: this.landmarks,
@@ -2886,7 +3397,6 @@ export class TrailSim implements DioramaSim {
             willAutoBridge:
               active?.kind === 'trail' && hTile.terrain === 'creek' && (hInfo?.valid ?? false),
             isInLightLoop: hTile.isInLightLoop,
-            isRichSoil: hTile.isRichSoil,
           }
         : null,
       dawnReport: null,
@@ -2911,15 +3421,15 @@ export class TrailSim implements DioramaSim {
       endlessMode: false,
       discoveredIds: [],
       rerollCost: getTrailSkipCost(this.skipsToday),
-      repairCost: getTrailRelightCost(this.keeperId),
-      needsRepair: this.getSnuffedLanternCount() > 0,
+      repairCost: 0,
+      needsRepair: false,
       upgradeCost: 0,
       squadUpgradeCosts: {},
       squadTrainingPreviews: {},
       objectiveText: active ? `Place ${active.name}` : 'Ring the bell for night.',
       nightProgress:
         this.phase === 'NIGHT_PHASE'
-          ? Math.min(1, this.nightElapsed / Math.max(1, this.nightTotalDuration))
+          ? Math.max(0, Math.min(1, (this.enemiesTotal - this.getRemainingThreats()) / Math.max(1, this.enemiesTotal)))
           : 0,
       muted: this.muted,
     };

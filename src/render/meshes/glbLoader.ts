@@ -72,6 +72,7 @@ interface PaletteMaterialSpec {
   outline?: number;
   outlineColor?: string;
   isFoliage?: boolean;
+  doubleSided?: boolean;
   isEnemy?: boolean;
   alwaysLit?: boolean;
   emissive?: boolean;
@@ -337,7 +338,7 @@ export async function attachGlbAsset(
       roughness: spec?.roughness ?? 0.9,
       metalness: spec?.metallic ?? 0.0,
       isFoliage: spec?.isFoliage ?? false,
-      doubleSided: spec?.isFoliage ?? false,
+      doubleSided: spec?.doubleSided ?? spec?.isFoliage ?? false,
       isEnemy: spec?.isEnemy ?? false,
       alwaysLit: spec?.alwaysLit ?? false,
       ...(spec?.emissive

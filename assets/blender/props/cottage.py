@@ -221,15 +221,11 @@ def build_cottage(variant: int = 0) -> bpy.types.Object:
         return obj
 
     # ------------------------------------------------------------------
-    # 1. Soft mossy meadow plinth mound (sized so scaled footprint <= 0.84)
-    # ------------------------------------------------------------------
-    add(_create_meadow_pad("MeadowPad", 0.76, 0.72, 0.055, (0.0, -0.04, 0.0), mat_grass))
-
-    # ------------------------------------------------------------------
-    # 2. Bowed lime-plaster cottage walls + watertight gables
+    # 1. Bowed lime-plaster cottage walls + watertight gables
+    #    (no domed green MeadowPad or double stone collar — sits straight on z = 0.0!)
     # ------------------------------------------------------------------
     W, D, H = 0.98, 0.78, 0.66
-    wall_base_z = 0.13
+    wall_base_z = 0.0
     ridge_len = W + 0.34
     roof_drop = 0.62
     roof_span_y = D * 0.5 + 0.23
@@ -284,64 +280,23 @@ def build_cottage(variant: int = 0) -> bpy.types.Object:
         add(link_obj(gobj))
 
     # ------------------------------------------------------------------
-    # 3. Hand-stacked mossy fieldstones ringing base (clear of doorway!)
+    # 3. Ground-hugging moss tufts along the plaster sill (no stone collar ring!)
     # ------------------------------------------------------------------
     stone_mats = [mat_stone_a, mat_stone_b, mat_stone_c]
-    for row in range(2):
-        rz = 0.068 + row * 0.088
-        for sy in (-1, 1):
-            n = 7
-            for i in range(n):
-                u = (i / (n - 1)) * 2.0 - 1.0
-                px = u * (W * 0.5 + 0.020)
-                if sy == -1 and abs(px) < 0.215:
-                    continue
-                py = sy * (D * 0.5 + 0.032) + rng.uniform(-0.010, 0.010)
-                add(
-                    create_pebble(
-                        f"Stone_{row}_{sy}_{i}",
-                        (rng.uniform(0.104, 0.132), rng.uniform(0.056, 0.072), rng.uniform(0.052, 0.066)),
-                        (px, py, rz + rng.uniform(-0.005, 0.005)),
-                        (rng.uniform(-0.06, 0.06), rng.uniform(-0.06, 0.06), rng.uniform(-0.12, 0.12)),
-                        mat=rng.choice(stone_mats),
-                        subdiv=0,
-                        jitter=0.14,
-                        rng=rng,
-                    )
-                )
-        for sx in (-1, 1):
-            n = 5
-            for i in range(n):
-                u = (i / (n - 1)) * 2.0 - 1.0
-                py = u * (D * 0.43)
-                px = sx * (W * 0.5 + 0.032) + rng.uniform(-0.010, 0.010)
-                add(
-                    create_pebble(
-                        f"StoneS_{row}_{sx}_{i}",
-                        (rng.uniform(0.056, 0.072), rng.uniform(0.100, 0.128), rng.uniform(0.050, 0.064)),
-                        (px, py, rz + rng.uniform(-0.005, 0.005)),
-                        (rng.uniform(-0.06, 0.06), rng.uniform(-0.06, 0.06), rng.uniform(-0.12, 0.12)),
-                        mat=rng.choice(stone_mats),
-                        subdiv=0,
-                        jitter=0.14,
-                        rng=rng,
-                    )
-                )
-
     for mx, my, mz in [
-        (-0.44, -0.43, 0.17),
-        (0.37, -0.43, 0.175),
-        (-0.52, 0.14, 0.165),
-        (0.52, -0.18, 0.17),
-        (0.24, 0.43, 0.165),
-        (-0.32, 0.43, 0.17),
+        (-0.44, -0.40, 0.018),
+        (0.37, -0.40, 0.020),
+        (-0.50, 0.14, 0.018),
+        (0.50, -0.18, 0.018),
+        (0.24, 0.40, 0.018),
+        (-0.32, 0.40, 0.020),
     ]:
         for _ in range(2):
             add(
                 create_pebble(
                     "BaseMoss",
-                    (rng.uniform(0.042, 0.064), rng.uniform(0.036, 0.052), rng.uniform(0.020, 0.030)),
-                    (mx + rng.uniform(-0.035, 0.035), my + rng.uniform(-0.022, 0.022), mz + rng.uniform(-0.01, 0.01)),
+                    (rng.uniform(0.042, 0.064), rng.uniform(0.036, 0.052), rng.uniform(0.016, 0.024)),
+                    (mx + rng.uniform(-0.035, 0.035), my + rng.uniform(-0.022, 0.022), mz + rng.uniform(-0.005, 0.006)),
                     mat=mat_moss if rng.random() > 0.4 else mat_moss_lt,
                     subdiv=0,
                     jitter=0.20,
@@ -735,8 +690,7 @@ def build_cottage(variant: int = 0) -> bpy.types.Object:
             )
         )
 
-    add(_create_meadow_pad("DoorStoop1", 0.25, 0.16, 0.050, (0.0, dy - 0.14, 0.010), mat_stone_b))
-    add(_create_meadow_pad("DoorStoop2", 0.16, 0.10, 0.036, (0.02, dy - 0.28, 0.004), mat_stone_a))
+    add(_create_meadow_pad("DoorStoop1", 0.24, 0.15, 0.032, (0.0, dy - 0.12, 0.0), mat_stone_b))
 
     lpx, lpy, lpz = 0.22, dy - 0.125, wall_base_z + 0.35
     add(create_rounded_box("LanternHook", (0.022, 0.13, 0.022), (lpx, dy - 0.055, lpz + 0.05), bevel=0.0, segs=0, mat=mat_iron, smooth=False))
@@ -817,27 +771,27 @@ def build_cottage(variant: int = 0) -> bpy.types.Object:
                     0.031,
                     0.165,
                     verts=7,
-                    loc=(W * 0.5 + 0.115, -0.18 + i * 0.072 + row * 0.036, 0.072 + row * 0.056),
+                    loc=(W * 0.5 + 0.115, -0.18 + i * 0.072 + row * 0.036, 0.031 + row * 0.054),
                     rot=(0.0, math.pi * 0.5, rng.uniform(-0.08, 0.08)),
                     mat=mat_oak if (row + i) % 2 == 0 else mat_oak_light,
                 )
             )
 
     bx, by = -W * 0.5 - 0.12, -0.26
-    add(create_cyl("BarrelBody", 0.082, 0.088, 0.21, verts=10, loc=(bx, by, 0.135), mat=mat_oak_light))
-    for hz in (0.082, 0.19):
+    add(create_cyl("BarrelBody", 0.082, 0.088, 0.21, verts=10, loc=(bx, by, 0.105), mat=mat_oak_light))
+    for hz in (0.052, 0.16):
         add(create_cyl("BarrelHoop", 0.090, 0.090, 0.018, verts=10, loc=(bx, by, hz), mat=mat_iron))
 
     for ix, iy, iz in [
-        (-0.50, -D * 0.545, 0.24),
-        (-0.48, -D * 0.55, 0.31),
-        (-0.46, -D * 0.545, 0.40),
-        (-0.44, -D * 0.55, 0.49),
-        (-0.39, -D * 0.545, 0.57),
-        (-0.33, -D * 0.545, 0.63),
-        (0.49, -D * 0.545, 0.22),
-        (0.49, -D * 0.55, 0.30),
-        (0.47, -D * 0.55, 0.39),
+        (-0.50, -D * 0.545, 0.11),
+        (-0.48, -D * 0.55, 0.18),
+        (-0.46, -D * 0.545, 0.27),
+        (-0.44, -D * 0.55, 0.36),
+        (-0.39, -D * 0.545, 0.44),
+        (-0.33, -D * 0.545, 0.50),
+        (0.49, -D * 0.545, 0.09),
+        (0.49, -D * 0.55, 0.17),
+        (0.47, -D * 0.55, 0.26),
     ]:
         add(
             _create_tuft(
@@ -857,8 +811,8 @@ def build_cottage(variant: int = 0) -> bpy.types.Object:
         (0.34, dy - 0.16, mat_flower_b),
         (0.41, dy - 0.20, mat_flower_a),
     ]:
-        add(_create_tuft("StemLeaf", (0.044, 0.040, 0.026), (fx, fy, 0.042), mat=mat_moss, jitter=0.18, rng=rng))
-        add(_create_tuft("WildBloom", (0.024, 0.024, 0.020), (fx, fy, 0.072), mat=col_m, jitter=0.1, rng=rng))
+        add(_create_tuft("StemLeaf", (0.044, 0.040, 0.022), (fx, fy, 0.014), mat=mat_moss, jitter=0.18, rng=rng))
+        add(_create_tuft("WildBloom", (0.024, 0.024, 0.020), (fx, fy, 0.040), mat=col_m, jitter=0.1, rng=rng))
 
     # Scale directly to real Hearthlight world scale (1.0 unit = 1 tile).
     root.scale = (COTTAGE_SCALE, COTTAGE_SCALE, COTTAGE_SCALE)

@@ -274,11 +274,14 @@ async function main() {
     const dayRes = await collectScenario(cdp, 'Day (card selected)', WARMUP, FRAMES);
     printScenario(dayRes);
 
-    // Scenario 3: Night combat
-    await cdp.eval('window.__HEARTHLIGHT_PERF__.startNight();');
-    await sleep(600);
-    const nightRes = await collectScenario(cdp, 'Night (active wave)', WARMUP, FRAMES);
+    // Scenario 3: Active late-night combat (Night 5 boss wave)
+    const started = await cdp.eval('window.__HEARTHLIGHT_PERF__.startNight(5);');
+    if (!started) throw new Error('playPerfNight(5) failed to enter active NIGHT_PHASE');
+    const nightRes = await collectScenario(cdp, 'Night 5 (active wave)', WARMUP, FRAMES);
     printScenario(nightRes);
+    if (nightRes.phase !== 'NIGHT_PHASE' || nightRes.enemies === 0) {
+      throw new Error(`Expected active NIGHT_PHASE with enemies, got phase=${nightRes.phase} enemies=${nightRes.enemies}`);
+    }
   } finally {
     cdp?.close();
     chrome.kill('SIGTERM');

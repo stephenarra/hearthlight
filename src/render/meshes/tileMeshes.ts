@@ -24,6 +24,7 @@ import {
 } from '../shaders/hearthlightShader';
 import {
   getBarkTexture,
+  getBerryLeafWashTexture,
   getBrickTexture,
   getCobbleTexture,
   getGlowHaloTexture,
@@ -737,7 +738,7 @@ void main() {
 
   // Vertical gouache pigment pooling (brighter sunlit tips, deeper cool-sage bases)
   float tipLift = smoothstep(0.08, 0.92, vUv.y);
-  vec3 leafPigment = mix(tex.rgb * uTint, uSeasonFoliage * (0.34 + luma), 0.76);
+  vec3 leafPigment = mix(tex.rgb * uTint, uSeasonFoliage * (0.42 + luma), 0.30);
   vec3 paintedLeaf = leafPigment * mix(0.86, 1.09, tipLift);
 
   // Unlit sketch leaf: soft monochrome wash tint with gentle top-to-bottom wash variation
@@ -769,9 +770,10 @@ void main() {
 
   vec3 col = mix(dayCol, nightCol, localNight);
   col += mix(vec3(0.95, 0.82, 0.58), vec3(1.0, 0.78, 0.42), localNight) * wetRipple * 0.22;
-  vec3 activeInk = mix(inkGraphite, inkBrown, colorFactor);
+  vec3 activeInk = mix(mix(inkBrown, inkGraphite, 0.55), inkGraphite, colorFactor * 0.7);
   vec3 nightInk = mix(vec3(0.16, 0.15, 0.24), activeInk, colorFactor);
-  float inkStrength = mix(0.78, 0.88, max(colorFactor, localNight * 0.6));
+  // Heavy pen leaf outlines on the bare map, light accent strokes once painted
+  float inkStrength = mix(0.74, 0.42, colorFactor);
   col = mix(col, mix(activeInk, nightInk, localNight), inkMask * inkStrength);
 
   // Gentle folio horizon dissolve (keeps lush outer forest vividly inked to viewport edge)
@@ -786,7 +788,7 @@ void main() {
   linCol *= mix(sunLift * 0.92, sunLift, colorFactor);
   // Light atmospheric depth haze so outer inked trees retain crisp storybook linework!
   float atmo = smoothstep(9.5, 23.0, length(vWorldPos.xz)) * mix(0.12, 0.24, localNight);
-  vec3 atmoCol = pow(mix(vec3(0.94, 0.90, 0.82), vec3(0.15, 0.15, 0.23), localNight), vec3(2.2));
+  vec3 atmoCol = pow(mix(vec3(0.96, 0.91, 0.80), vec3(0.15, 0.15, 0.23), localNight), vec3(2.2));
   linCol = mix(linCol, atmoCol, atmo);
 
   gl_FragColor = vec4(max(vec3(0.0), linCol), 1.0);
@@ -1954,11 +1956,12 @@ function computeMapExits(grid: TileNode[][]): { creeks: ExitRay[]; paths: ExitRa
   }
 
   // Always sketch 4 charming meandering trails exiting N/E/W/S into the wilds
+  const edgeMid = (GRID_SIZE - 1) * 0.5;
   const defaultPaths: ExitRay[] = [
-    { x: 0.4, z: -4.5, dx: 0.08, dz: -1 },
-    { x: 4.5, z: -0.6, dx: 1, dz: -0.1 },
-    { x: -4.5, z: 0.5, dx: -1, dz: 0.08 },
-    { x: 0.5, z: 4.5, dx: 0.06, dz: 1 },
+    { x: 0.4, z: -edgeMid, dx: 0.08, dz: -1 },
+    { x: edgeMid, z: -0.6, dx: 1, dz: -0.1 },
+    { x: -edgeMid, z: 0.5, dx: -1, dz: 0.08 },
+    { x: 0.5, z: edgeMid, dx: 0.06, dz: 1 },
   ];
   for (const dp of defaultPaths) {
     const hasSide = paths.some((p) => Math.sign(p.dx) === Math.sign(dp.dx) && Math.sign(p.dz) === Math.sign(dp.dz));
@@ -2235,11 +2238,11 @@ function paintWorldSplatTexture(
     ctx.fill();
   };
 
-  // 1. Warm cold-press pale paper folio base
-  ctx.fillStyle = PALETTE.parchment; // #F3ECE0
+  // 1. Warm creamy canvas paper folio base
+  ctx.fillStyle = PALETTE.parchment;
   ctx.fillRect(0, 0, S, S);
 
-  // 1b. Broad tea-stain parchment blooms so NO region ever reads flat solid RGB
+  // 1b. Soft warm cream tea-stain blooms so the canvas stays organic without heavy blotching
   const teaBlooms: Array<[number, number, number]> = [
     [-14, -12, 13],
     [13, -11, 12],
@@ -2254,13 +2257,13 @@ function paintWorldSplatTexture(
       bx,
       bz,
       br,
-      'rgba(222, 206, 180, 0.32)',
-      'rgba(222, 206, 180, 0.16)',
-      'rgba(222, 206, 180, 0)'
+      'rgba(232, 214, 180, 0.22)',
+      'rgba(232, 214, 180, 0.11)',
+      'rgba(232, 214, 180, 0)'
     );
   }
 
-  // 1c. Cool lavender-slate shadows tucked into rolling north/west/east hill valleys
+  // 1c. Gentle warm taupe-linen shadows tucked into rolling north/west/east hill valleys
   const valleyShadows: Array<[number, number, number]> = [
     [-11.2, -10.4, 9.5],
     [-2.4, -12.6, 10.2],
@@ -2275,41 +2278,79 @@ function paintWorldSplatTexture(
       hx,
       hz,
       hr,
-      'rgba(206, 198, 212, 0.42)',
-      'rgba(206, 198, 212, 0.21)',
-      'rgba(206, 198, 212, 0)'
+      'rgba(218, 205, 184, 0.22)',
+      'rgba(218, 205, 184, 0.11)',
+      'rgba(218, 205, 184, 0)'
     );
   }
 
-  // 1d. Soft misty sage glade washes under outer tree clusters + soft tree ground shadows
+  // Helper to draw a grounded cool slate-sepia hatched contact shadow oval beneath unlit objects
+  const drawHatchedShadow = (wx: number, wz: number, rx: number, rz: number, density = 1.0) => {
+    const c = toPx(wx, wz);
+    const prx = rx * pxPerUnit;
+    const prz = rz * pxPerUnit;
+    ctx.save();
+    ctx.translate(c.x, c.y);
+    // Soft whisper-thin cool slate grisaille wash
+    const grad = ctx.createRadialGradient(0, 0, prx * 0.1, 0, 0, Math.max(prx, prz));
+    grad.addColorStop(0, 'rgba(92, 92, 106, 0.24)');
+    grad.addColorStop(0.65, 'rgba(116, 114, 126, 0.11)');
+    grad.addColorStop(1, 'rgba(116, 114, 126, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, prx, prz, 0.12, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Fine diagonal dip-pen shadow hatch lines tucked cleanly inside the ellipse
+    ctx.strokeStyle = 'rgba(66, 62, 74, 0.28)';
+    ctx.lineWidth = 0.9;
+    ctx.lineCap = 'round';
+    const spacing = Math.max(6.5, 9.5 / density);
+    for (let u = -prx * 0.9; u <= prx * 0.9; u += spacing) {
+      const nx = u / Math.max(1, prx);
+      if (Math.abs(nx) >= 0.96) continue;
+      const halfY = prz * Math.sqrt(Math.max(0, 1 - nx * nx)) * (0.76 + rng() * 0.22);
+      const slant = halfY * 0.42;
+      ctx.beginPath();
+      ctx.moveTo(u - slant, -halfY);
+      ctx.lineTo(u + slant, halfY);
+      ctx.stroke();
+    }
+    ctx.restore();
+  };
+
+  // 1d. Soft misty sage glade washes under outer tree clusters + grounded hatched shadows
   for (const [tx, tz, sc] of treeSpots) {
     paintBloom(
       tx,
       tz,
       2.3 + sc * 0.9,
-      'rgba(210, 214, 198, 0.36)',
-      'rgba(210, 214, 198, 0.16)',
+      'rgba(210, 214, 198, 0.34)',
+      'rgba(210, 214, 198, 0.14)',
       'rgba(210, 214, 198, 0)'
     );
-    paintBloom(
-      tx + 0.18,
-      tz + 0.16,
-      0.85 + sc * 0.48,
-      'rgba(104, 94, 84, 0.24)',
-      'rgba(122, 112, 100, 0.1)',
-      'rgba(122, 112, 100, 0)'
-    );
+    drawHatchedShadow(tx + 0.24, tz + 0.22, 0.62 + sc * 0.36, 0.42 + sc * 0.24, 1.0);
   }
 
-  // 2. Lush organic meadow base wash inside the 10x10 clearing
+  // Grounded hatched shadows beneath unlit rock ledges (cliffs) & outer storytelling props
+  for (let gy = 0; gy < GRID_SIZE; gy++) {
+    for (let gx = 0; gx < GRID_SIZE; gx++) {
+      const tile = grid[gy]?.[gx];
+      if (!tile?.isCliff) continue;
+      const w = gridToWorld(gx, gy);
+      drawHatchedShadow(w.x + 0.18, w.z + 0.26, 0.72, 0.56, 1.15);
+    }
+  }
+
+  // 2. Fresh storybook meadow wash inside the 10x10 clearing (spring sage + sunlit moss, no murky olive)
   const meadowColors = [
-    ['rgba(141, 168, 98, 0.72)', 'rgba(141, 168, 98, 0.42)'],
-    ['rgba(154, 180, 110, 0.68)', 'rgba(154, 180, 110, 0.36)'],
-    ['rgba(120, 148, 79, 0.62)', 'rgba(120, 148, 79, 0.3)'],
+    ['rgba(130, 166, 94, 0.72)', 'rgba(130, 166, 94, 0.42)'],
+    ['rgba(150, 182, 108, 0.68)', 'rgba(150, 182, 108, 0.36)'],
+    ['rgba(104, 140, 74, 0.64)', 'rgba(104, 140, 74, 0.32)'],
   ];
   for (let i = 0; i < 65; i++) {
     const a = rng() * Math.PI * 2;
-    const rad = Math.sqrt(rng()) * 6.2;
+    const rad = Math.sqrt(rng()) * (6.2 + (GRID_SIZE - 10) * 0.5);
     const c = meadowColors[i % meadowColors.length];
     paintBloom(Math.cos(a) * rad, Math.sin(a) * rad, 1.9 + rng() * 2.0, c[0], c[1], 'rgba(141, 168, 98, 0)');
   }
@@ -2320,8 +2361,8 @@ function paintWorldSplatTexture(
       if (!tile || tile.terrain === 'creek') continue;
       const w = gridToWorld(gx, gy);
       const col = tile.placed
-        ? ['rgba(156, 184, 108, 0.65)', 'rgba(146, 174, 98, 0.32)']
-        : ['rgba(140, 168, 96, 0.58)', 'rgba(130, 158, 88, 0.28)'];
+        ? ['rgba(152, 186, 106, 0.66)', 'rgba(140, 174, 96, 0.32)']
+        : ['rgba(128, 164, 92, 0.58)', 'rgba(116, 152, 82, 0.28)'];
       paintBloom(w.x + (rng() - 0.5) * 0.26, w.z + (rng() - 0.5) * 0.26, 1.32 + rng() * 0.42, col[0], col[1], 'rgba(140,168,96,0)');
     }
   }
@@ -2376,15 +2417,17 @@ function paintWorldSplatTexture(
       if (grid[gy]?.[gx]?.tileId === 'hearth') hearthPos = grid[gy][gx].gridPos;
     }
   }
+  // 5. Rich golden amber-ochre focal clearing wash anchoring the Hearth fire
   const hWorld = gridToWorld(hearthPos.x, hearthPos.y);
-  paintBloom(hWorld.x, hWorld.z, 2.35, 'rgba(206, 154, 110, 0.62)', 'rgba(196, 162, 118, 0.32)', 'rgba(196,162,118,0)');
-  paintBloom(hWorld.x, hWorld.z, 1.35, 'rgba(194, 132, 92, 0.44)', 'rgba(200, 148, 106, 0.18)', 'rgba(200,148,106,0)');
+  paintBloom(hWorld.x, hWorld.z, 2.75, 'rgba(238, 176, 98, 0.68)', 'rgba(218, 164, 106, 0.32)', 'rgba(218,164,106,0)');
+  paintBloom(hWorld.x, hWorld.z, 1.56, 'rgba(226, 142, 76, 0.56)', 'rgba(218, 156, 94, 0.24)', 'rgba(218,156,94,0)');
   for (let gy = 0; gy < GRID_SIZE; gy++) {
     for (let gx = 0; gx < GRID_SIZE; gx++) {
       const tile = grid[gy]?.[gx];
       if (!tile || tile.tileId !== 'cottage') continue;
       const w = gridToWorld(gx, gy);
-      paintBloom(w.x, w.z, 1.38, 'rgba(204, 164, 120, 0.52)', 'rgba(196, 158, 114, 0.22)', 'rgba(196,158,114,0)');
+      paintBloom(w.x, w.z, 1.38, 'rgba(176, 134, 92, 0.44)', 'rgba(162, 126, 86, 0.20)', 'rgba(162,126,86,0)');
+      paintBloom(w.x + 0.06, w.z + 0.08, 0.78, 'rgba(92, 112, 68, 0.48)', 'rgba(92, 112, 68, 0.16)', 'rgba(92,112,68,0)');
     }
   }
 
@@ -2438,6 +2481,57 @@ function paintWorldSplatTexture(
     'rgba(211, 159, 114, 0.70)', 'rgba(188, 132, 96, 0.38)', 'rgba(184, 132, 96, 0)'
   );
 
+  // Helper inspired by gothic-world/src/outline.blood & hatch.blood:
+  // organic dip-pen polyline with variable pressure, subtle wobble, tapered ends & pen lifts.
+  const drawPenPath = (
+    pathPts: Array<{ x: number; y: number }>,
+    baseWidth: number,
+    rgbaPrefix: string,
+    alphaBase: number,
+    seed: number,
+    gapChance = 0.0,
+    doublePass = false
+  ) => {
+    if (pathPts.length < 2) return;
+    const passes = doublePass ? 2 : 1;
+    for (let pass = 0; pass < passes; pass++) {
+      const startIdx = pass === 0 ? 0 : Math.floor(pathPts.length * (0.08 + rng() * 0.22));
+      const endIdx = pass === 0 ? pathPts.length : Math.min(pathPts.length, Math.floor(pathPts.length * (0.68 + rng() * 0.28)));
+      const passScale = pass === 0 ? 1.0 : 0.52;
+      const shiftBase = pass === 0 ? 0 : (rng() - 0.5) * 4.2;
+      let liftLeft = 0;
+      for (let i = startIdx; i < endIdx - 1; i++) {
+        if (liftLeft > 0) {
+          liftLeft--;
+          continue;
+        }
+        if (gapChance > 0 && rng() < gapChance) {
+          liftLeft = 1 + Math.floor(rng() * 2);
+          continue;
+        }
+        const a = pathPts[i];
+        const b = pathPts[i + 1];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const segLen = Math.hypot(dx, dy) || 1;
+        const nx = -dy / segLen;
+        const ny = dx / segLen;
+        const t = i / Math.max(1, pathPts.length - 1);
+        const taper = Math.min(1, Math.min(t, 1 - t) * 7.5 + 0.32);
+        const wobA = Math.sin(i * 0.72 + seed) * 1.15 + shiftBase;
+        const wobB = Math.sin((i + 1) * 0.72 + seed) * 1.15 + shiftBase;
+        const press = 0.76 + 0.48 * (0.5 + 0.5 * Math.sin(i * 0.55 + seed * 1.9));
+        ctx.strokeStyle = `${rgbaPrefix}${(alphaBase * taper * (pass === 0 ? 1.0 : 0.62)).toFixed(3)})`;
+        ctx.lineWidth = Math.max(0.55, baseWidth * press * taper * passScale);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(a.x + nx * wobA, a.y + ny * wobA);
+        ctx.lineTo(b.x + nx * wobB, b.y + ny * wobB);
+        ctx.stroke();
+      }
+    }
+  };
+
   // 7. Meandering continuous uncolored ink path extensions winding into the wilds
   ctx.save();
   for (let idx = 0; idx < exits.paths.length; idx++) {
@@ -2449,7 +2543,7 @@ function paintWorldSplatTexture(
     const pz = ux;
 
     const pts: Array<{ x: number; z: number }> = [];
-    const steps = 28;
+    const steps = 32;
     const totalLen = 17.5;
     for (let k = 0; k <= steps; k++) {
       const dist = (k / steps) * totalLen;
@@ -2459,9 +2553,9 @@ function paintWorldSplatTexture(
       pts.push({ x: ex.x + ux * dist + px * sway, z: ex.z + uz * dist + pz * sway });
     }
 
-    // Soft faint warm tea-ochre trail whisper wash
-    ctx.strokeStyle = 'rgba(202, 186, 158, 0.46)';
-    ctx.lineWidth = 0.72 * pxPerUnit;
+    // Whisper-light warm tea-ochre trail wash
+    ctx.strokeStyle = 'rgba(206, 192, 166, 0.34)';
+    ctx.lineWidth = 0.70 * pxPerUnit;
     ctx.lineCap = 'round';
     ctx.beginPath();
     pts.forEach((pt, i) => {
@@ -2471,61 +2565,82 @@ function paintWorldSplatTexture(
     });
     ctx.stroke();
 
-    // Double-edged sketchy ink trail borders + stepping stones
-    ctx.strokeStyle = 'rgba(92, 76, 62, 0.36)';
-    ctx.lineWidth = 1.6;
-    ctx.setLineDash([9, 5]);
+    // Organic broken variable-weight dip-pen trail borders (no digital dashed lines!)
     for (const side of [-1, 1]) {
-      ctx.beginPath();
-      pts.forEach((pt, i) => {
-        const q = toPx(pt.x + px * side * 0.34, pt.z + pz * side * 0.34);
-        if (i === 0) ctx.moveTo(q.x, q.y);
-        else ctx.lineTo(q.x, q.y);
-      });
-      ctx.stroke();
+      const edgePx = pts.map((pt) => toPx(pt.x + px * side * 0.34, pt.z + pz * side * 0.34));
+      drawPenPath(edgePx, 1.85, 'rgba(66, 50, 38, ', 0.48, idx * 4.7 + side * 2.1, 0.16, true);
     }
-    ctx.setLineDash([]);
 
-    // Hand-inked stepping stones along the winding uncolored trail
+    // Hand-inked stepping stones with tiny crescent shadow arcs along the uncolored trail
     for (let k = 1; k < steps - 1; k += 2) {
       const pt = pts[k];
       const q = toPx(pt.x + (rng() - 0.5) * 0.26, pt.z + (rng() - 0.5) * 0.26);
-      ctx.fillStyle = 'rgba(224, 212, 192, 0.62)';
-      ctx.strokeStyle = 'rgba(84, 68, 56, 0.32)';
-      ctx.lineWidth = 1.2;
+      const rx = 4.0 + rng() * 2.6;
+      const ry = 2.6 + rng() * 1.8;
+      const ang = rng() * Math.PI;
+      ctx.fillStyle = 'rgba(232, 222, 204, 0.58)';
+      ctx.strokeStyle = 'rgba(64, 48, 36, 0.42)';
+      ctx.lineWidth = 1.25;
       ctx.beginPath();
-      ctx.ellipse(q.x, q.y, 4.2 + rng() * 2.5, 2.8 + rng() * 1.8, rng() * Math.PI, 0, Math.PI * 2);
+      ctx.ellipse(q.x, q.y, rx, ry, ang, 0, Math.PI * 2);
       ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(56, 48, 54, 0.36)';
+      ctx.lineWidth = 1.0;
+      ctx.beginPath();
+      ctx.ellipse(q.x + 0.8, q.y + 0.8, rx * 0.9, ry * 0.9, ang, 0.15, Math.PI * 0.85);
       ctx.stroke();
     }
   }
 
-  // 8. Delicate outer-bank cartographic contour ticks along the continuous curved river spline
+  // 8. Grouped tapered dip-pen bank hachures, ink reeds, cattails & lily-pad rings along the outer creek
   if (creekSamples.length > 0) {
-    ctx.strokeStyle = 'rgba(84, 70, 58, 0.30)';
-    ctx.lineWidth = 1.25;
     ctx.lineCap = 'round';
-    for (let i = 1; i < creekSamples.length - 1; i += 2) {
+    for (let i = 1; i < creekSamples.length - 1; i++) {
       const s = creekSamples[i];
-      if (Math.hypot(s.x, s.z) < 5.0) continue; // Keep lit inner clearing clean; river mesh owns inner ink
+      if (Math.hypot(s.x, s.z) < 4.5) continue;
+      const cluster = 0.5 + 0.5 * Math.sin(i * 0.42);
       for (const side of [-1, 1]) {
-        if (rng() > 0.55) continue;
-        const inner = toPx(s.x + s.nx * side * (s.halfW + 0.08), s.z + s.nz * side * (s.halfW + 0.08));
-        const len = 0.09 + rng() * 0.14;
+        if (rng() > 0.34 + cluster * 0.44) continue;
+        const inner = toPx(s.x + s.nx * side * (s.halfW + 0.06), s.z + s.nz * side * (s.halfW + 0.06));
+        const len = (0.09 + rng() * 0.17) * (0.7 + cluster * 0.5);
+        const slant = (rng() - 0.3) * 0.08;
         const outer = toPx(
-          s.x + s.nx * side * (s.halfW + 0.08 + len) + s.tx * (rng() - 0.5) * 0.05,
-          s.z + s.nz * side * (s.halfW + 0.08 + len) + s.tz * (rng() - 0.5) * 0.05
+          s.x + s.nx * side * (s.halfW + 0.06 + len) + s.tx * slant,
+          s.z + s.nz * side * (s.halfW + 0.06 + len) + s.tz * slant
         );
+        ctx.strokeStyle = side > 0 ? 'rgba(60, 56, 68, 0.42)' : 'rgba(68, 54, 42, 0.34)';
+        ctx.lineWidth = 0.95 + rng() * 0.65;
         ctx.beginPath();
         ctx.moveTo(inner.x, inner.y);
-        ctx.lineTo(outer.x, outer.y);
+        ctx.quadraticCurveTo(
+          (inner.x + outer.x) * 0.5 + (rng() - 0.5) * 1.4,
+          (inner.y + outer.y) * 0.5 + (rng() - 0.5) * 1.4,
+          outer.x,
+          outer.y
+        );
         ctx.stroke();
+
+        // Occasional delicate ink reed/cattail tufts along outer creek banks
+        if (i % 7 === 0 && rng() < 0.48) {
+          const base = toPx(s.x + s.nx * side * (s.halfW + 0.12), s.z + s.nz * side * (s.halfW + 0.12));
+          ctx.strokeStyle = 'rgba(64, 52, 44, 0.34)';
+          ctx.lineWidth = 1.0;
+          for (let r = 0; r < 3; r++) {
+            const lean = (r - 1) * 5.0 + (rng() - 0.5) * 2.5;
+            const rh = 10 + rng() * 6;
+            ctx.beginPath();
+            ctx.moveTo(base.x + (r - 1) * 2.2, base.y);
+            ctx.quadraticCurveTo(base.x + lean * 0.4, base.y - rh * 0.55, base.x + lean, base.y - rh);
+            ctx.stroke();
+          }
+        }
       }
     }
   }
   ctx.restore();
 
-  // 9. Rich cartographic topographic hill contours + diagonal pen cross-hatching strokes!
+  // 9. Expressive cartographic topographic hill contours (variable weight, double-pass & tapered hachures)
   ctx.save();
   const hillCenters: Array<[number, number, number, number]> = [
     [-10.8, -10.2, 5.2, 3.6],
@@ -2538,97 +2653,97 @@ function paintWorldSplatTexture(
     const [cx, cz, rx, rz] = hillCenters[hi];
     for (let ring = 1; ring <= 4; ring++) {
       const f = ring * 0.28;
-      ctx.strokeStyle = `rgba(98, 86, 76, ${0.26 - ring * 0.03})`;
-      ctx.lineWidth = ring === 1 ? 1.55 : 1.2;
-      ctx.beginPath();
-      const segs = 36;
+      const segs = 40;
+      const ringPts: Array<{ x: number; y: number }> = [];
       for (let k = 0; k <= segs; k++) {
         const a = (k / segs) * Math.PI * 2;
         const wob = Math.sin(a * 4 + hi + ring) * 0.24 + Math.cos(a * 3 - ring * 1.7) * 0.16;
-        const q = toPx(cx + Math.cos(a) * (rx * f + wob), cz + Math.sin(a) * (rz * f + wob));
-        if (k === 0) ctx.moveTo(q.x, q.y);
-        else ctx.lineTo(q.x, q.y);
+        ringPts.push(toPx(cx + Math.cos(a) * (rx * f + wob), cz + Math.sin(a) * (rz * f + wob)));
       }
-      ctx.stroke();
+      // Double-struck broken contour rings like gothic-world outline.blood
+      drawPenPath(ringPts, ring === 1 ? 1.85 : 1.35, 'rgba(70, 56, 46, ', 0.44 - ring * 0.05, hi * 7.3 + ring * 2.1, 0.08, ring <= 2);
 
-      // Delicate diagonal pen cross-hatching along lower-right shaded slope
-      ctx.strokeStyle = 'rgba(92, 78, 68, 0.2)';
-      ctx.lineWidth = 1.05;
-      for (let h = 0; h < 9; h++) {
-        const ang = 0.25 + (h / 9) * 1.65 + (hi % 2) * 0.2;
+      // Lush tapered directional slope hachures clustered on lower-right shaded slope
+      const hatchCount = 13 + ring * 2;
+      for (let h = 0; h < hatchCount; h++) {
+        const ang = 0.05 + (h / hatchCount) * 2.15 + (hi % 2) * 0.18 + (rng() - 0.5) * 0.08;
         const hx = cx + Math.cos(ang) * rx * f;
         const hz = cz + Math.sin(ang) * rz * f;
         const q = toPx(hx, hz);
-        const len = 7 + (h % 3) * 3;
+        const shadeBias = 0.5 + 0.5 * Math.sin(ang - 0.45);
+        const len = (8 + (h % 3) * 4.2) * (0.7 + shadeBias * 0.6);
+        ctx.strokeStyle = `rgba(60, 52, 58, ${(0.24 + shadeBias * 0.16).toFixed(3)})`;
+        ctx.lineWidth = 0.9 + shadeBias * 0.65;
+        ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.moveTo(q.x - len * 0.4, q.y - len * 0.55);
-        ctx.lineTo(q.x + len * 0.4, q.y + len * 0.55);
+        ctx.moveTo(q.x - len * 0.36, q.y - len * 0.52);
+        ctx.lineTo(q.x + len * 0.42, q.y + len * 0.56);
         ctx.stroke();
       }
     }
   }
 
-  // Sweeping contour arcs gently ringing the outer glade
-  ctx.strokeStyle = 'rgba(112, 96, 84, 0.2)';
-  ctx.lineWidth = 1.25;
+  // Sweeping broken contour arcs gently ringing the outer glade
   for (let ring = 0; ring < 6; ring++) {
-    const rUnits = 5.6 + ring * 1.6;
-    for (let s = 0; s < 3; s++) {
+    const rUnits = 5.4 + ring * 1.65;
+    for (let s = 0; s < 4; s++) {
       const a0 = rng() * Math.PI * 2;
-      const span = 0.55 + rng() * 0.72;
-      ctx.beginPath();
+      const span = 0.52 + rng() * 0.78;
+      const arcPts: Array<{ x: number; y: number }> = [];
       for (let k = 0; k <= 16; k++) {
         const ang = a0 + (k / 16) * span;
         const wob = Math.sin(ang * 5 + ring) * 0.26 + Math.cos(ang * 3 - ring * 2) * 0.16;
-        const pt = toPx(Math.cos(ang) * (rUnits + wob), Math.sin(ang) * (rUnits + wob));
-        if (k === 0) ctx.moveTo(pt.x, pt.y);
-        else ctx.lineTo(pt.x, pt.y);
+        arcPts.push(toPx(Math.cos(ang) * (rUnits + wob), Math.sin(ang) * (rUnits + wob)));
       }
-      ctx.stroke();
+      drawPenPath(arcPts, 1.35, 'rgba(84, 68, 56, ', 0.30, ring * 5.1 + s * 1.7, 0.10, false);
     }
   }
   ctx.restore();
 
-  // 10. Clusters of wet-edge watercolor speckles, hand-inked grass blades, wild fern arcs & mossy stipples
-  for (let i = 0; i < 240; i++) {
+  // 10. Subtle watercolor speckles inside the meadow clearing (keep outer canvas clean)
+  for (let i = 0; i < 80; i++) {
     const a = rng() * Math.PI * 2;
-    const rad = Math.sqrt(rng()) * 11.5;
+    const rad = Math.sqrt(rng()) * 6.0;
     const p = toPx(Math.cos(a) * rad, Math.sin(a) * rad);
     ctx.fillStyle =
-      rad < 5.5
-        ? i % 3 === 0
-          ? 'rgba(92, 114, 60, 0.18)'
-          : i % 3 === 1
-            ? 'rgba(182, 158, 114, 0.16)'
-            : 'rgba(232, 222, 198, 0.18)'
-        : 'rgba(116, 108, 96, 0.14)';
+      i % 3 === 0
+        ? 'rgba(92, 114, 60, 0.14)'
+        : i % 3 === 1
+          ? 'rgba(182, 158, 114, 0.12)'
+          : 'rgba(232, 222, 198, 0.14)';
     ctx.beginPath();
-    ctx.arc(p.x, p.y, 1.8 + rng() * 5.2, 0, Math.PI * 2);
+    ctx.arc(p.x, p.y, 1.4 + rng() * 3.6, 0, Math.PI * 2);
     ctx.fill();
   }
 
   ctx.save();
-  ctx.strokeStyle = 'rgba(84, 72, 62, 0.34)';
-  ctx.lineWidth = 1.45;
   ctx.lineCap = 'round';
-  for (let i = 0; i < 185; i++) {
+  for (let i = 0; i < 240; i++) {
     const a = rng() * Math.PI * 2;
-    const rad = 3.6 + Math.sqrt(rng()) * 13.5;
-    const p = toPx(Math.cos(a) * rad, Math.sin(a) * rad);
+    const rad = 3.9 + Math.sqrt(rng()) * 13.8;
+    const wx = Math.cos(a) * rad;
+    const wz = Math.sin(a) * rad;
+    // Keep calm space open around the lower-left compass rose
+    if (Math.hypot(wx - -7.2, wz - 2.3) < 2.2) continue;
+    const p = toPx(wx, wz);
     const blades = 2 + Math.floor(rng() * 3);
+    ctx.strokeStyle = i % 4 === 0 ? 'rgba(56, 56, 68, 0.52)' : 'rgba(64, 48, 36, 0.54)';
+    ctx.lineWidth = 1.25 + rng() * 0.45;
     for (let b = 0; b < blades; b++) {
-      const ox = (b - (blades - 1) * 0.5) * 4.5;
-      const bh = 7 + rng() * 8;
-      const lean = (rng() - 0.5) * 7;
+      const ox = (b - (blades - 1) * 0.5) * 4.6;
+      const bh = 7.5 + rng() * 9.5;
+      const lean = (rng() - 0.5) * 8;
       ctx.beginPath();
       ctx.moveTo(p.x + ox, p.y);
       ctx.quadraticCurveTo(p.x + ox + lean * 0.5, p.y - bh * 0.6, p.x + ox + lean, p.y - bh);
       ctx.stroke();
     }
-    // Occasional tiny curved fern-arc dot motif beside tufts
+    // Occasional tiny curved fern-arc motif beside tufts
     if (i % 6 === 0) {
+      ctx.strokeStyle = 'rgba(72, 58, 48, 0.34)';
+      ctx.lineWidth = 1.0;
       ctx.beginPath();
-      ctx.arc(p.x + 12, p.y - 3, 5, Math.PI * 1.1, Math.PI * 1.9);
+      ctx.arc(p.x + 12, p.y - 3, 5.0, Math.PI * 1.1, Math.PI * 1.9);
       ctx.stroke();
     }
   }
@@ -2643,9 +2758,9 @@ function paintWorldSplatTexture(
     S * 0.5,
     27.5 * pxPerUnit
   );
-  edgeDissolve.addColorStop(0, 'rgba(243, 236, 224, 0)');
-  edgeDissolve.addColorStop(0.62, 'rgba(243, 236, 224, 0.14)');
-  edgeDissolve.addColorStop(1, 'rgba(243, 236, 224, 0.35)');
+  edgeDissolve.addColorStop(0, 'rgba(245, 235, 214, 0)');
+  edgeDissolve.addColorStop(0.62, 'rgba(245, 235, 214, 0.14)');
+  edgeDissolve.addColorStop(1, 'rgba(245, 235, 214, 0.35)');
   ctx.fillStyle = edgeDissolve;
   ctx.fillRect(0, 0, S, S);
 
@@ -2808,7 +2923,8 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
     const hx1 = h01 + (h11 - h01) * tx;
     let y = hx0 + (hx1 - hx0) * ty;
 
-    const edgeOut = Math.max(Math.abs(x), Math.abs(z)) - 4.7;
+    const boardPad = (GRID_SIZE - 10) * 0.5;
+    const edgeOut = Math.max(Math.abs(x), Math.abs(z)) - (4.7 + boardPad);
     if (edgeOut > 0) {
       const m = Math.min(1, edgeOut / 1.4);
       const subtleWave =
@@ -2816,10 +2932,10 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
       y = y + (0.082 + subtleWave - y) * m;
     }
 
-    const hillStart = 6.2 + organicEdge * 0.45;
+    const hillStart = 6.2 + boardPad + organicEdge * 0.45;
     if (dist > hillStart) {
       const t = Math.min(1, (dist - hillStart) / 14.5);
-      const southSuppress = z > 4.2 ? Math.max(0.06, 1.0 - (z - 4.2) / 6.5) : 1.0;
+      const southSuppress = z > 4.2 + boardPad ? Math.max(0.06, 1.0 - (z - (4.2 + boardPad)) / 6.5) : 1.0;
       const ridge =
         0.58 +
         Math.sin(x * 0.23 + 0.4) * Math.cos(z * 0.21 - 0.2) * 0.95 +
@@ -2897,7 +3013,11 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
     }
     return false;
   };
-  const activeTrees = forestSpecs.filter(([tx, tz]) => !isNearCreekExit(tx, tz));
+  const boardPad = (GRID_SIZE - 10) * 0.5;
+  const pushOut = (v: number) => (Math.abs(v) > 2.5 ? v + Math.sign(v) * boardPad : v);
+  const activeTrees = forestSpecs
+    .map(([tx, tz, sc, kind]): TreeSpec => [pushOut(tx), pushOut(tz), sc, kind])
+    .filter(([tx, tz]) => !isNearCreekExit(tx, tz));
   const treeSpots: Array<[number, number, number]> = activeTrees.map(([x, z, sc]) => [x, z, sc]);
 
   // 1. ONE continuous seamless 1024x1024 painted Field Folio ground plane
@@ -2917,7 +3037,7 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
     color: '#FFFFFF',
     map: splatTex,
     isTerrain: true,
-    unlitTint: '#F3ECE0',
+    unlitTint: PALETTE.parchment,
     inkBias: 0.08,
   });
   const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
@@ -2926,6 +3046,180 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
   terrainMesh.raycast = () => {};
   root.add(terrainMesh);
 
+  // 1b. Crisp high-res (512x512) hand-inked cartographic compass rose decal on the lower-left wing
+  const roseCanvas = document.createElement('canvas');
+  roseCanvas.width = 512;
+  roseCanvas.height = 512;
+  const rctx = roseCanvas.getContext('2d');
+  if (rctx) {
+    rctx.clearRect(0, 0, 512, 512);
+    rctx.translate(256, 256);
+    rctx.rotate(-0.14);
+    const rr = 166;
+    // Double broken archival hairline rings
+    rctx.strokeStyle = 'rgba(58, 45, 36, 0.62)';
+    rctx.lineWidth = 3.2;
+    rctx.lineCap = 'round';
+    rctx.beginPath();
+    rctx.arc(0, 0, rr, 0.1, Math.PI * 1.9);
+    rctx.stroke();
+    rctx.lineWidth = 1.9;
+    rctx.beginPath();
+    rctx.arc(0, 0, rr * 0.85, 0.28, Math.PI * 2.12);
+    rctx.stroke();
+    rctx.strokeStyle = 'rgba(72, 66, 78, 0.42)';
+    rctx.lineWidth = 1.5;
+    rctx.beginPath();
+    rctx.arc(0, 0, rr * 0.56, -0.2, Math.PI * 1.72);
+    rctx.stroke();
+    // Fine radial ticks around outer ring
+    for (let d = 0; d < 32; d++) {
+      const ang = (d / 32) * Math.PI * 2;
+      const inner = d % 8 === 0 ? rr * 0.78 : d % 4 === 0 ? rr * 0.85 : rr * 0.92;
+      rctx.strokeStyle = d % 8 === 0 ? 'rgba(48, 36, 28, 0.74)' : 'rgba(62, 50, 42, 0.44)';
+      rctx.lineWidth = d % 8 === 0 ? 2.6 : d % 4 === 0 ? 1.8 : 1.2;
+      rctx.beginPath();
+      rctx.moveTo(Math.cos(ang) * inner, Math.sin(ang) * inner);
+      rctx.lineTo(Math.cos(ang) * rr, Math.sin(ang) * rr);
+      rctx.stroke();
+    }
+    // Delicate diagonal secondary points
+    for (let s = 0; s < 4; s++) {
+      const ang = s * Math.PI * 0.5 - Math.PI * 0.25;
+      const cos = Math.cos(ang);
+      const sin = Math.sin(ang);
+      const px = -sin;
+      const py = cos;
+      const tip = rr * 0.56;
+      const side = rr * 0.085;
+      rctx.fillStyle = 'rgba(64, 62, 76, 0.46)';
+      rctx.beginPath();
+      rctx.moveTo(0, 0);
+      rctx.lineTo(cos * tip, sin * tip);
+      rctx.lineTo(px * side, py * side);
+      rctx.closePath();
+      rctx.fill();
+      rctx.strokeStyle = 'rgba(54, 42, 34, 0.58)';
+      rctx.lineWidth = 1.9;
+      rctx.beginPath();
+      rctx.moveTo(-px * side, -py * side);
+      rctx.lineTo(cos * tip, sin * tip);
+      rctx.lineTo(px * side, py * side);
+      rctx.closePath();
+      rctx.stroke();
+    }
+    // 4-point cardinal star with crisp light/dark engraved facets
+    for (let s = 0; s < 4; s++) {
+      const ang = s * Math.PI * 0.5 - Math.PI * 0.5;
+      const cos = Math.cos(ang);
+      const sin = Math.sin(ang);
+      const px = -sin;
+      const py = cos;
+      const tip = s === 0 ? rr * 0.98 : rr * 0.78;
+      const side = rr * 0.145;
+      rctx.fillStyle = s === 0 ? 'rgba(48, 48, 62, 0.72)' : 'rgba(62, 54, 48, 0.56)';
+      rctx.beginPath();
+      rctx.moveTo(0, 0);
+      rctx.lineTo(cos * tip, sin * tip);
+      rctx.lineTo(px * side, py * side);
+      rctx.closePath();
+      rctx.fill();
+      rctx.strokeStyle = 'rgba(46, 34, 26, 0.74)';
+      rctx.lineWidth = 2.4;
+      rctx.beginPath();
+      rctx.moveTo(-px * side, -py * side);
+      rctx.lineTo(cos * tip, sin * tip);
+      rctx.lineTo(px * side, py * side);
+      rctx.closePath();
+      rctx.stroke();
+    }
+    // Tiny central pin ring
+    rctx.fillStyle = PALETTE.parchment;
+    rctx.strokeStyle = 'rgba(46, 34, 26, 0.78)';
+    rctx.lineWidth = 2.2;
+    rctx.beginPath();
+    rctx.arc(0, 0, 10, 0, Math.PI * 2);
+    rctx.fill();
+    rctx.stroke();
+    // Crisp serif 'N' above the north arrow
+    rctx.fillStyle = 'rgba(46, 34, 26, 0.78)';
+    rctx.font = 'italic 54px Georgia, serif';
+    rctx.textAlign = 'center';
+    rctx.textBaseline = 'bottom';
+    rctx.fillText('N', 0, -rr * 1.07);
+
+    const roseTex = new THREE.CanvasTexture(roseCanvas);
+    roseTex.colorSpace = THREE.NoColorSpace;
+    roseTex.minFilter = THREE.LinearMipmapLinearFilter;
+    roseTex.magFilter = THREE.LinearFilter;
+    roseTex.generateMipmaps = true;
+    roseTex.anisotropy = 4;
+    roseTex.userData.ownedByObject = true;
+
+    const roseGeo = new THREE.PlaneGeometry(2.15, 2.15);
+    roseGeo.rotateX(-Math.PI * 0.5);
+    const roseMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uMap: { value: roseTex },
+        uNightFactor: shared.uNightFactor,
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform sampler2D uMap;
+        uniform float uNightFactor;
+        varying vec2 vUv;
+        void main() {
+          vec4 t = texture2D(uMap, vUv);
+          if (t.a < 0.02) discard;
+          // Crisp warm-walnut ink on day paper; whisper-soft silver-indigo on night sumi
+          vec3 dayCol = vec3(0.08, 0.055, 0.04);
+          vec3 nightCol = vec3(0.32, 0.36, 0.50);
+          vec3 col = mix(dayCol, nightCol, uNightFactor);
+          float alpha = t.a * mix(0.76, 0.24, uNightFactor);
+          gl_FragColor = vec4(col, alpha);
+        }
+      `,
+      transparent: true,
+      depthWrite: false,
+    });
+
+    // Pick a serene, unobstructed dry spot in the lower-left (or right) wing clear of creek & trees
+    const roseCandidates: Array<[number, number]> = [
+      [-6.8, 5.6],
+      [-5.6, 5.9],
+      [-8.2, 4.9],
+      [7.4, -0.6],
+      [7.0, 2.0],
+      [-8.6, 1.8],
+      [-7.2, -1.6],
+    ];
+    let rx = -6.8;
+    let rz = 5.6;
+    for (const [cx, cz] of roseCandidates) {
+      const closestCreek = queryClosestCreekSample(creekSamples, cx, cz);
+      const creekClear = !closestCreek || closestCreek.dist > 1.85;
+      const treeClear = activeTrees.every(([tx, tz]) => Math.hypot(cx - tx, cz - tz) > 1.55);
+      if (creekClear && treeClear) {
+        rx = cx;
+        rz = cz;
+        break;
+      }
+    }
+    const roseMesh = new THREE.Mesh(roseGeo, roseMat);
+    roseMesh.name = 'cartographic_compass_rose';
+    roseMesh.position.set(rx, sampleTerrainHeight(rx, rz) + 0.028, rz);
+    roseMesh.renderOrder = 1;
+    roseMesh.userData.noShadowCaster = true;
+    roseMesh.raycast = () => {};
+    root.add(roseMesh);
+  }
+
   const waterY = 0.036;
   const addWater = (geo: THREE.BufferGeometry) => {
     const mat = createHearthlightMaterial(shared, {
@@ -2933,7 +3227,7 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
       map: getWaterTexture(),
       isWater: true,
       alpha: 0.94,
-      unlitTint: '#F3ECE0',
+      unlitTint: PALETTE.parchment,
       inkBias: 0.14,
       doubleSided: true,
     });
@@ -2957,27 +3251,8 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
     addWater(geo);
   }
 
-  // 2. Soft distant watercolor hill silhouettes framing north/west/east horizon
-  const hillConfigs: Array<{ x: number; z: number; rx: number; ry: number; rz: number; c: string }> = [
-    { x: -10.8, z: -10.2, rx: 5.8, ry: 1.9, rz: 3.8, c: '#E6DBC6' },
-    { x: -2.0, z: -12.4, rx: 6.8, ry: 2.3, rz: 4.0, c: '#ECE2D0' },
-    { x: 7.2, z: -11.4, rx: 6.0, ry: 2.0, rz: 3.8, c: '#E4D8C2' },
-    { x: 12.6, z: -4.2, rx: 4.4, ry: 1.6, rz: 5.4, c: '#E7DCC8' },
-    { x: -12.8, z: -2.6, rx: 4.6, ry: 1.5, rz: 5.6, c: '#E9DFCC' },
-  ];
-  for (const h of hillConfigs) {
-    const hMat = createHearthlightMaterial(shared, {
-      color: h.c,
-      unlitTint: '#EDE4D5',
-      inkBias: 0.04,
-    });
-    const mound = new THREE.Mesh(wobbleGeo(new THREE.SphereGeometry(1, 14, 10), 0.06, 2.2, h.x), hMat);
-    mound.scale.set(h.rx, h.ry, h.rz);
-    mound.position.set(h.x, sampleTerrainHeight(h.x, h.z) - h.ry * 0.35, h.z);
-    mound.userData.noShadowCaster = true;
-    mound.raycast = () => {};
-    root.add(mound);
-  }
+  // 2. Outer rolling hills come directly from sampleTerrainHeight() so the creek bed carves cleanly
+  // through them without separate low-poly dome meshes clipping trees or water.
 
   // 3. Place the 3 distinct storybook tree archetypes across the glades (GLB variants + procedural fallback)
   const useOldFoliage = useProceduralFallback('foliage');
@@ -3011,7 +3286,6 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
           fallbackGroup: fallback,
           scale: sc,
           shareMaterials: true,
-          skipOutline: true,
           onAttached: ({ root: glbRoot }) => {
             glbRoot.traverse((o) => {
               o.raycast = () => {};
@@ -3033,7 +3307,9 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
     [7.4, -7.8, 1.18],
   ];
   const boulderVariants = ['boulder_cluster', 'boulder_cluster_v1'];
-  boulderSpots.forEach(([bx, bz, bs], idx) => {
+  boulderSpots.forEach(([bx0, bz0, bs], idx) => {
+    const bx = pushOut(bx0);
+    const bz = pushOut(bz0);
     if (isNearCreekExit(bx, bz)) return;
     const holder = new THREE.Group();
     holder.position.set(bx, sampleTerrainHeight(bx, bz) - 0.03, bz);
@@ -3052,7 +3328,6 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
           scale: bs,
           shareMaterials: true,
           castShadow: false,
-          skipOutline: true,
           onAttached: ({ root: glbRoot }) => {
             glbRoot.traverse((o) => {
               o.raycast = () => {};
@@ -3071,7 +3346,9 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
     [7.6, 4.6, 0.86, 0.72],
   ];
   const logVariants = ['mossy_log', 'mossy_log_v1'];
-  logSpots.forEach(([lx, lz, ls, rot], idx) => {
+  logSpots.forEach(([lx0, lz0, ls, rot], idx) => {
+    const lx = pushOut(lx0);
+    const lz = pushOut(lz0);
     if (isNearCreekExit(lx, lz)) return;
     const holder = new THREE.Group();
     holder.position.set(lx, sampleTerrainHeight(lx, lz) - 0.02, lz);
@@ -3090,7 +3367,6 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
           scale: ls,
           shareMaterials: true,
           castShadow: false,
-          skipOutline: true,
           onAttached: ({ root: glbRoot }) => {
             glbRoot.traverse((o) => {
               o.raycast = () => {};
@@ -3130,7 +3406,6 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
           scale: 1.0,
           shareMaterials: true,
           castShadow: false,
-          skipOutline: true,
           onAttached: ({ root: glbRoot }) => {
             glbRoot.traverse((o) => {
               o.raycast = () => {};
@@ -3157,7 +3432,9 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
     [5.6, 5.8, 0.72],
   ];
   const fernVariants = ['fern_bramble', 'fern_bramble_v1'];
-  brambleCoords.forEach(([bx, bz, s], idx) => {
+  brambleCoords.forEach(([bx0, bz0, s], idx) => {
+    const bx = pushOut(bx0);
+    const bz = pushOut(bz0);
     if (isNearCreekExit(bx, bz)) return;
     const holder = new THREE.Group();
     holder.position.set(bx, sampleTerrainHeight(bx, bz) - 0.02, bz);
@@ -3176,7 +3453,6 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
           scale: s,
           shareMaterials: true,
           castShadow: false,
-          skipOutline: true,
           onAttached: ({ root: glbRoot }) => {
             glbRoot.traverse((o) => {
               o.raycast = () => {};
@@ -3200,8 +3476,8 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
   const twigMat = getSharedTileMat(shared, { color: '#7D664D', unlitTint: '#C4B094', inkBias: 0.08 });
   const mossyRimMat = getSharedTileMat(shared, { color: '#8F9676', unlitTint: '#D2C5AC', inkBias: 0.06 });
   for (let i = 0; i < 18; i++) {
-    const sx = -6.2 + rng() * 12.4;
-    const sz = 5.4 + rng() * 2.3;
+    const sx = -(6.2 + boardPad) + rng() * (12.4 + boardPad * 2);
+    const sz = 5.4 + boardPad + rng() * 2.3;
     const sy = sampleTerrainHeight(sx, sz);
     const roll = rng();
     if (roll < 0.36) {
@@ -3247,25 +3523,31 @@ export function buildDioramaBase(shared: HearthlightUniforms, grid: TileNode[][]
 
 function addHearthTetherPost(hearth: THREE.Group, shared: HearthlightUniforms): void {
   const anchor = HEARTH_TETHER_ANCHOR;
+  // Warm weathered honey-oak tether post that tucks beside the Hearth without cutting its silhouette
   const woodMat = getSharedTileMat(shared, {
-    color: '#967C62',
-    map: getWoodTexture(),
-    roughness: 0.92,
+    color: '#C2A382',
+    inkBias: 0.02,
+    roughness: 0.90,
   });
-  const postHeight = anchor.y + 0.025;
+  const postHeight = anchor.y + 0.02;
   const post = setMatColorMesh(
-    wobbleGeo(new THREE.CylinderGeometry(0.027, 0.04, postHeight, 7), 0.004, 13, 4),
+    wobbleGeo(new THREE.CylinderGeometry(0.022, 0.032, postHeight, 7), 0.003, 13, 4),
     woodMat,
-    0.009
+    0.0045
   );
   post.position.set(anchor.x, postHeight / 2, anchor.z);
   hearth.add(post);
 
-  const ironMat = getSharedTileMat(shared, { color: '#635952', roughness: 0.62, metalness: 0.35 });
-  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.008, 6, 10), ironMat);
+  const brassMat = getSharedTileMat(shared, { color: '#C99A4E', roughness: 0.42, metalness: 0.45 });
+  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.008, 6, 10), brassMat);
   collar.rotation.x = Math.PI * 0.5;
   collar.position.set(anchor.x, anchor.y, anchor.z);
   hearth.add(collar);
+
+  const cap = setMatColorMesh(new THREE.SphereGeometry(0.032, 8, 6), brassMat, 0.003);
+  cap.scale.set(1.0, 0.72, 1.0);
+  cap.position.set(anchor.x, postHeight + 0.006, anchor.z);
+  hearth.add(cap);
 }
 
 function buildHearthProp(shared: HearthlightUniforms, animRefs: BuiltTileAnimRefs): THREE.Group {
@@ -3531,23 +3813,23 @@ function buildHearthProp(shared: HearthlightUniforms, animRefs: BuiltTileAnimRef
 /** Organic cobble path: soft feathered ochre wash decal + 10-12 irregular wobbled stepping stones! */
 function buildCobblePathProp(shared: HearthlightUniforms, rng: () => number): THREE.Group {
   const g = new THREE.Group();
-  const stoneLightMat = getSharedTileMat(shared, { color: '#E1D5C1', inkBias: 0.05, normalScale: 0.18, roughness: 0.94 });
-  const stoneWarmMat = getSharedTileMat(shared, { color: '#D6C5AA', inkBias: 0.06, normalScale: 0.18, roughness: 0.94 });
-  const stoneCoolMat = getSharedTileMat(shared, { color: '#CBC1AE', inkBias: 0.06, normalScale: 0.18, roughness: 0.94 });
+  const stoneLightMat = getSharedTileMat(shared, { color: '#B49473', unlitTint: '#CFC2AE', inkBias: 0.04, normalScale: 0.14, roughness: 0.94 });
+  const stoneWarmMat = getSharedTileMat(shared, { color: '#9C7F61', unlitTint: '#C2B49F', inkBias: 0.05, normalScale: 0.14, roughness: 0.94 });
+  const stoneCoolMat = getSharedTileMat(shared, { color: '#877B69', unlitTint: '#B6AB99', inkBias: 0.05, normalScale: 0.14, roughness: 0.94 });
   const stoneMats = [stoneLightMat, stoneWarmMat, stoneCoolMat];
 
-  // Soft feathered ochre earth-wash decal (zero square border!)
-  const washGeo = new THREE.PlaneGeometry(1.16, 1.16, 1, 1);
+  // Soft feathered warm ochre-earth wash decal grounding the stepping stones
+  const washGeo = new THREE.PlaneGeometry(1.14, 1.14, 1, 1);
   washGeo.rotateX(-Math.PI * 0.5);
-  const washMesh = new THREE.Mesh(washGeo, getSharedWashMat(shared, '#FFFFFF', 0.86));
+  const washMesh = new THREE.Mesh(washGeo, getSharedWashMat(shared, '#B89670', 0.52));
   washMesh.position.y = 0.006;
   washMesh.renderOrder = 2;
   washMesh.raycast = () => {};
   washMesh.userData.sharedTexture = true;
   g.add(washMesh);
 
-  // Cluster of 10–12 irregular wobbled rounded stepping stones laid organically across the tile
-  const stoneCount = 10 + Math.floor(rng() * 3);
+  // Cluster of 9–11 smaller, nestled irregular stepping stones reading as a lane (not spilled discs)
+  const stoneCount = 9 + Math.floor(rng() * 3);
   const placed: Array<{ x: number; z: number; r: number }> = [];
   for (let i = 0; i < stoneCount; i++) {
     // Organic scatter biasing slightly toward a cozy central ribbon
@@ -3556,7 +3838,7 @@ function buildCobblePathProp(shared: HearthlightUniforms, rng: () => number): TH
     const dist = isCore ? rng() * 0.19 : 0.21 + rng() * 0.22;
     let sx = Math.cos(ringAngle) * dist + (rng() - 0.5) * 0.1;
     let sz = Math.sin(ringAngle) * dist + (rng() - 0.5) * 0.1;
-    const r = isCore ? 0.115 + rng() * 0.032 : 0.072 + rng() * 0.04;
+    const r = isCore ? 0.085 + rng() * 0.023 : 0.056 + rng() * 0.032;
 
     // Gentle nudge to reduce harsh overlaps while letting edges nest cozily
     for (const p of placed) {
@@ -3572,14 +3854,14 @@ function buildCobblePathProp(shared: HearthlightUniforms, rng: () => number): TH
     placed.push({ x: sx, z: sz, r });
 
     const sGeo = wobbleGeo(
-      new THREE.CylinderGeometry(r * 0.92, r * 1.04, 0.046, 9),
-      r * 0.14,
+      new THREE.CylinderGeometry(r * 0.94, r * 1.05, 0.024, 9),
+      r * 0.12,
       14,
       i * 1.7 + rng() * 5
     );
-    const stone = setMatColorMesh(sGeo, stoneMats[i % stoneMats.length], 0.006);
+    const stone = setMatColorMesh(sGeo, stoneMats[i % stoneMats.length], 0.0045);
     stone.scale.set(1.0 + (rng() - 0.5) * 0.28, 1.0, 0.84 + rng() * 0.34);
-    stone.position.set(sx, 0.016 + rng() * 0.008, sz);
+    stone.position.set(sx, 0.01 + rng() * 0.003, sz);
     stone.rotation.set((rng() - 0.5) * 0.06, rng() * Math.PI * 2, (rng() - 0.5) * 0.06);
     stone.raycast = () => {};
     g.add(stone);
@@ -4081,123 +4363,156 @@ function buildSquirrelBelfryProp(
 
 function buildBerryPatchProp(shared: HearthlightUniforms, rng: () => number): THREE.Group {
   const g = new THREE.Group();
-  const soilMat = getSharedTileMat(shared, { color: '#7D6652', inkBias: 0.06, roughness: 0.95 });
-  const woodMat = getSharedTileMat(shared, {
-    color: '#B79A78',
-    map: getWoodTexture(),
-    inkBias: 0.04,
-    normalScale: 0.18,
-    roughness: 0.92,
+  const leafTex = getBerryLeafWashTexture();
+  // Soft wet-on-wet watercolor leaf wash + smooth normals (zero faceted low-poly triangles)
+  const leafDark = getSharedTileMat(shared, {
+    color: '#4E6B3C', map: leafTex, uvScale: [1.35, 1.35], normalScale: 0.08, inkBias: 0.01, roughness: 0.96,
   });
-  const bushMatA = getSharedTileMat(shared, { color: '#7E9F5A', isFoliage: true, inkBias: 0.04 });
-  const bushMatB = getSharedTileMat(shared, { color: '#92B26B', isFoliage: true, inkBias: 0.04 });
-  const berryMat = getSharedTileMat(shared, {
-    color: '#8B3D37',
-    roughness: 0.82,
-    inkBias: 0.09,
+  const leafMid = getSharedTileMat(shared, {
+    color: '#67864E', map: leafTex, uvScale: [1.45, 1.45], normalScale: 0.08, inkBias: 0.01, roughness: 0.95,
   });
-  const brightBerryMat = getSharedTileMat(shared, {
-    color: '#BD5445',
-    roughness: 0.75,
+  const leafLight = getSharedTileMat(shared, {
+    color: '#82A062', map: leafTex, uvScale: [1.25, 1.25], normalScale: 0.06, inkBias: 0.0, roughness: 0.94,
   });
+  const berryDeep = getSharedTileMat(shared, { color: '#942830', roughness: 0.56, inkBias: 0.01 });
+  const berryBright = getSharedTileMat(shared, { color: '#C64044', roughness: 0.36 });
+  const petalMat = getSharedTileMat(shared, { color: '#F6EFE0', roughness: 0.85 });
+  const pollenMat = getSharedTileMat(shared, { color: '#DFB65C', roughness: 0.8 });
+  const oakMat = getSharedTileMat(shared, { color: '#8F6B4A', inkBias: 0.02, roughness: 0.92 });
+  const basketMat = getSharedTileMat(shared, { color: '#C9A86C', map: getThatchTexture(), inkBias: 0.02, roughness: 0.92 });
 
-  // Rustic wobbled split-rail timber garden fence
-  const posts: Array<[number, number]> = [
-    [-0.41, -0.41],
-    [0.41, -0.41],
-    [-0.41, 0.41],
-    [0.41, 0.41],
+  // Compact wild-berry bush cluster with front-facing basket (never rotated out of sight)
+  const patch = new THREE.Group();
+  patch.rotation.y = (rng() - 0.5) * 0.28;
+  g.add(patch);
+
+  // Soft feathered warm-earth wash + tighter dark-olive grounding shadow right beneath the bush
+  const washGeo = new THREE.PlaneGeometry(0.86, 0.86, 1, 1);
+  washGeo.rotateX(-Math.PI * 0.5);
+  const washMesh = new THREE.Mesh(washGeo, getSharedWashMat(shared, '#9C8A62', 0.38));
+  washMesh.position.y = 0.005;
+  washMesh.renderOrder = 2;
+  washMesh.raycast = () => {};
+  washMesh.userData.sharedTexture = true;
+  patch.add(washMesh);
+
+  const shadowGeo = new THREE.PlaneGeometry(0.66, 0.58, 1, 1);
+  shadowGeo.rotateX(-Math.PI * 0.5);
+  const shadowMesh = new THREE.Mesh(shadowGeo, getSharedWashMat(shared, '#3B4B2A', 0.48));
+  shadowMesh.position.set(0.01, 0.007, 0.02);
+  shadowMesh.renderOrder = 2;
+  shadowMesh.raycast = () => {};
+  shadowMesh.userData.sharedTexture = true;
+  patch.add(shadowMesh);
+
+  // Layered smooth-shaded watercolor mounds (lower shaded skirt, mid scalloped lobes, sunlit crown)
+  // Indexed SphereGeometry keeps vertex normals silky-smooth after gentle wobble.
+  const bushSpecs: Array<{
+    x: number; y: number; z: number; r: number; sy: number;
+    mat: THREE.ShaderMaterial; outline: number; berries: number; blossom?: boolean;
+  }> = [
+    // Deep-moss lower skirt puffs grounding the bramble into the meadow shadow
+    { x: -0.15, y: 0.056, z: -0.05, r: 0.125, sy: 0.56, mat: leafDark, outline: 0.0038, berries: 1 },
+    { x: 0.13,  y: 0.062, z: -0.08, r: 0.122, sy: 0.58, mat: leafDark, outline: 0.0038, berries: 1 },
+    { x: -0.02, y: 0.052, z: 0.13,  r: 0.118, sy: 0.52, mat: leafDark, outline: 0.0035, berries: 1 },
+    { x: -0.19, y: 0.044, z: 0.09,  r: 0.092, sy: 0.50, mat: leafDark, outline: 0.0035, berries: 1 },
+    // Plush mid-canopy rounded lobes
+    { x: -0.08, y: 0.088, z: -0.05, r: 0.132, sy: 0.68, mat: leafMid,  outline: 0.003,  berries: 2, blossom: true },
+    { x: 0.09,  y: 0.094, z: -0.01, r: 0.136, sy: 0.72, mat: leafMid,  outline: 0.003,  berries: 2, blossom: true },
+    { x: 0.01,  y: 0.076, z: 0.08,  r: 0.112, sy: 0.62, mat: leafMid,  outline: 0.0,    berries: 1 },
+    { x: -0.12, y: 0.072, z: 0.06,  r: 0.098, sy: 0.60, mat: leafMid,  outline: 0.0,    berries: 1, blossom: true },
+    // Soft sunlit watercolor crown puffs (no outline so tops feel velvety & painted)
+    { x: -0.04, y: 0.124, z: -0.02, r: 0.098, sy: 0.66, mat: leafLight, outline: 0.0,   berries: 0, blossom: true },
+    { x: 0.06,  y: 0.128, z: 0.02,  r: 0.082, sy: 0.64, mat: leafLight, outline: 0.0,   berries: 0 },
   ];
-  for (let i = 0; i < posts.length; i++) {
-    const [px, pz] = posts[i];
-    const p = setMatColorMesh(
-      wobbleGeo(makeRoundedSlab(0.056, 0.2, 0.056, 0.015), 0.006, 14, i + 1),
-      woodMat,
-      0.011
-    );
-    p.position.set(px, 0.075, pz);
-    p.rotation.set((rng() - 0.5) * 0.1, 0, (rng() - 0.5) * 0.12);
-    g.add(p);
-  }
-  for (const sz of [-0.41, 0.41]) {
-    const rail = new THREE.Mesh(
-      wobbleGeo(makeRoundedSlab(0.84, 0.032, 0.026, 0.009), 0.008, 9, sz * 10),
-      woodMat
-    );
-    rail.position.set(0, 0.11, sz);
-    rail.rotation.z = (rng() - 0.5) * 0.05;
-    g.add(rail);
-  }
-  for (const sx of [-0.41, 0.41]) {
-    const rail = new THREE.Mesh(
-      wobbleGeo(makeRoundedSlab(0.026, 0.032, 0.84, 0.009), 0.008, 9, sx * 12),
-      woodMat
-    );
-    rail.position.set(sx, 0.11, 0);
-    rail.rotation.x = (rng() - 0.5) * 0.05;
-    g.add(rail);
-  }
 
-  for (let row = -1; row <= 1; row++) {
-    const ridge = setMatColorMesh(
-      wobbleGeo(makeRoundedSlab(0.68, 0.07, 0.19, 0.034), 0.01, 10, row + 3),
-      soilMat,
-      0.011
+  bushSpecs.forEach((spec, i) => {
+    const geo = wobbleGeo(
+      new THREE.SphereGeometry(spec.r, 16, 12),
+      spec.r * 0.09,
+      7.5,
+      i * 3.1 + rng() * 2
     );
-    ridge.position.set(0, 0.026, row * 0.23);
-    g.add(ridge);
+    const bush = setMatColorMesh(geo, spec.mat, spec.outline);
+    bush.scale.set(1.06 + (rng() - 0.5) * 0.12, spec.sy, 1.02 + (rng() - 0.5) * 0.12);
+    bush.position.set(spec.x, spec.y, spec.z);
+    bush.rotation.y = rng() * Math.PI * 2;
+    patch.add(bush);
 
-    for (let col = -1; col <= 1; col++) {
-      if (row === 1 && col === 1) continue;
-      const bx = col * 0.21 + (rng() - 0.5) * 0.04;
-      const bz = row * 0.23 + (rng() - 0.5) * 0.03;
-      const r = 0.092 + rng() * 0.024;
-      const bush = setMatColorMesh(
-        wobbleGeo(new THREE.IcosahedronGeometry(r, 1), 0.014, 15, row * 3 + col + rng() * 4),
-        (row + col) % 2 === 0 ? bushMatA : bushMatB,
-        0.014
-      );
-      bush.scale.set(1.08, 0.84, 1.05);
-      bush.position.set(bx, 0.122, bz);
-      g.add(bush);
-
-      // Feathery botanical leaf sprig card sprouting out of alternating bushes
-      if ((row + col + 4) % 2 === 0) {
-        const sprig = buildSprigTuft(shared, '#FFFFFF', 0.26 + rng() * 0.08, rng, false, 1);
-        sprig.position.set(bx, 0.13, bz);
-        g.add(sprig);
-      }
-
-      // Overlapping fruit on the shoulders stays readable in the overhead view.
-      for (let cluster = 0; cluster < 2; cluster++) {
-        const angle = rng() * 1.6 + cluster * Math.PI;
-        const cx = bx + Math.cos(angle) * r * 0.62;
-        const cz = bz + Math.sin(angle) * r * 0.62;
-        for (let b = 0; b < 3; b++) {
-          const spread = angle + b * Math.PI * 2 / 3;
-          const dot = new THREE.Mesh(
-            new THREE.SphereGeometry(0.028 + rng() * 0.006, 7, 5),
-            b === 1 ? brightBerryMat : berryMat
-          );
-          dot.position.set(cx + Math.cos(spread) * 0.03, 0.197 + rng() * 0.014, cz + Math.sin(spread) * 0.031);
-          g.add(dot);
-        }
+    // Plump ruby berry triplets tucked along the rounded shoulders
+    for (let c = 0; c < spec.berries; c++) {
+      const ca = i * 1.2 + c * 2.15 + (rng() - 0.5) * 0.4;
+      const cx = spec.x + Math.cos(ca) * spec.r * 0.72;
+      const cz = spec.z + Math.sin(ca) * spec.r * 0.68;
+      const cy = spec.y + spec.r * spec.sy * 0.36;
+      for (let b = 0; b < 3; b++) {
+        const ba = ca + (b - 1) * 1.05;
+        const br = b === 1 ? 0.022 : 0.017;
+        const berry = new THREE.Mesh(
+          new THREE.SphereGeometry(br, 8, 7),
+          b === 1 ? berryBright : berryDeep
+        );
+        berry.position.set(
+          cx + Math.cos(ba) * 0.018,
+          cy + (b === 1 ? 0.011 : -0.005),
+          cz + Math.sin(ba) * 0.018
+        );
+        patch.add(berry);
       }
     }
+
+    // Dainty cream bramble blossoms echoing the creek lily-pad flowers
+    if (spec.blossom) {
+      const fa = 1.6 + i * 1.9;
+      const fx = spec.x + Math.cos(fa) * spec.r * 0.48;
+      const fz = spec.z + Math.sin(fa) * spec.r * 0.46;
+      const fy = spec.y + spec.r * spec.sy * 0.78;
+      const fl = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.014, 0.008, 6), petalMat);
+      fl.position.set(fx, fy, fz);
+      fl.rotation.x = 0.24;
+      patch.add(fl);
+      const center = new THREE.Mesh(new THREE.SphereGeometry(0.009, 6, 5), pollenMat);
+      center.position.set(fx, fy + 0.005, fz + 0.002);
+      patch.add(center);
+    }
+  });
+
+  // Two soft curved bramble leaf sprigs tucked beside the basket
+  for (const [lx, lz, rotY] of [[0.10, 0.22, 0.6], [0.24, 0.10, -0.7]] as Array<[number, number, number]>) {
+    const sprig = new THREE.Mesh(new THREE.SphereGeometry(0.042, 10, 7), leafMid);
+    sprig.scale.set(1.45, 0.22, 0.75);
+    sprig.position.set(lx, 0.014, lz);
+    sprig.rotation.set(0.14, rotY, -0.08);
+    patch.add(sprig);
   }
 
+  // Smooth woven harvest basket pinned toward the camera-facing front-right
+  const bx = 0.175;
+  const bz = 0.165;
   const basket = setMatColorMesh(
-    wobbleGeo(new THREE.CylinderGeometry(0.086, 0.068, 0.082, 9), 0.005, 16, 7.2),
-    getSharedTileMat(shared, { color: '#D1AC66', map: getThatchTexture() }),
-    0.011
+    wobbleGeo(new THREE.CylinderGeometry(0.072, 0.052, 0.064, 14), 0.002, 10, 7.2),
+    basketMat,
+    0.0035
   );
-  basket.position.set(0.24, 0.052, 0.24);
-  g.add(basket);
-  for (let i = 0; i < 5; i++) {
-    const a = (i / 5) * Math.PI * 2;
-    const berry = new THREE.Mesh(new THREE.SphereGeometry(0.026, 6, 5), brightBerryMat);
-    berry.position.set(0.24 + Math.cos(a) * 0.032, 0.1, 0.24 + Math.sin(a) * 0.032);
-    g.add(berry);
+  basket.position.set(bx, 0.035, bz);
+  patch.add(basket);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.070, 0.009, 7, 16), oakMat);
+  rim.rotation.x = Math.PI * 0.5;
+  rim.position.set(bx, 0.065, bz);
+  patch.add(rim);
+  const handle = new THREE.Mesh(new THREE.TorusGeometry(0.058, 0.008, 6, 14, Math.PI), oakMat);
+  handle.position.set(bx, 0.066, bz);
+  handle.rotation.y = 0.45;
+  patch.add(handle);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    const rad = i === 0 ? 0.0 : 0.028;
+    const b = new THREE.Mesh(
+      new THREE.SphereGeometry(0.019, 8, 7),
+      i % 2 === 0 ? berryBright : berryDeep
+    );
+    b.position.set(bx + Math.cos(a) * rad, 0.068 + (i === 0 ? 0.011 : 0.0), bz + Math.sin(a) * rad);
+    patch.add(b);
   }
 
   return mergeGroupMeshesByMaterial(g);
@@ -5577,9 +5892,7 @@ export function buildTileMesh(
         const lateral = side * (s.halfW + 0.14 + rng() * 0.12);
         const wx = s.x + s.tx * along + s.nx * lateral;
         const wz = s.z + s.tz * along + s.nz * lateral;
-        const bankPlant = rng() < 0.2
-          ? buildGrassClump(shared, rng)
-          : buildSprigTuft(shared, '#D4DFBC', 0.34 + rng() * 0.14, rng, false, 2, 'fern', 0.8 + rng() * 0.3);
+        const bankPlant = buildGrassClump(shared, rng);
         bankPlant.rotation.y = rng() * Math.PI * 2;
         bankPlant.position.set(wx - tileWorld.x, topY + 0.008, wz - tileWorld.z);
         group.add(bankPlant);
@@ -5647,7 +5960,7 @@ export function buildTileMesh(
         hitGroup.add(attachHeroGlb('squirrel_belfry', buildSquirrelBelfryProp(shared, animRefs), shared, animRefs));
         break;
       case 'berry_patch':
-        hitGroup.add(buildBerryPatchProp(shared, rng));
+        hitGroup.add(attachHeroGlb('berry_patch', buildBerryPatchProp(shared, rng), shared, animRefs));
         break;
       case 'bee_hive': {
         const hive = new THREE.Group();
@@ -5765,6 +6078,7 @@ function attachHeroGlb(
     | 'hearth'
     | 'lantern_post'
     | 'squirrel_belfry'
+    | 'berry_patch'
     | 'watermill'
     | 'bee_hive'
     | 'bell_shrine'

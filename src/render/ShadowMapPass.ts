@@ -38,9 +38,9 @@ export class ShadowMapPass {
     this.depthTexture = this.createDepthTexture(this.resolution);
     this.renderTarget = this.createRenderTarget(this.resolution, this.depthTexture);
 
-    // Tight frustum framing the 10x10 island & outer diorama trees cleanly
-    const half = 11.2;
-    this.lightCamera = new THREE.OrthographicCamera(-half, half, half, -half, 1.0, 48.0);
+    // Tight frustum framing the playable island & outer diorama trees cleanly
+    const half = 13.2;
+    this.lightCamera = new THREE.OrthographicCamera(-half, half, half, -half, 1.0, 52.0);
 
     // Simple opaque material for depth-only rendering (GPU skips color work nicely)
     this.depthOverrideMat = new THREE.MeshBasicMaterial({

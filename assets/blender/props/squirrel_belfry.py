@@ -339,7 +339,7 @@ def build_squirrel_belfry(variant: int = 0) -> bpy.types.Object:
     # ------------------------------------------------------------------
     post_r_bot = 0.195  # half-span of battered oak posts at stone cap
     post_r_top = 0.148  # half-span at upper belfry ring beam
-    z_stone_top = 0.175
+    z_stone_top = 0.0
     z_deck = 0.455
     z_ring_beam = 0.905
     z_yoke = 0.840
@@ -352,68 +352,17 @@ def build_squirrel_belfry(variant: int = 0) -> bpy.types.Object:
         return post_r_bot + (post_r_top - post_r_bot) * t
 
     # ------------------------------------------------------------------
-    # 1. Stacked mossy fieldstone base plinth seated cleanly on z = 0.0
+    # 1. Soft moss tufts & wildflowers anchoring the timber legs
+    #    (no heavy stone plinth drum — legs settle straight into the meadow wash)
     # ------------------------------------------------------------------
-    add(_create_meadow_pad("MeadowPad", 0.315, 0.305, 0.042, (0.0, 0.0, 0.0), mat_grass, segs=16))
-
-    stone_mats = [mat_stone_a, mat_stone_b, mat_stone_c]
-    for row_idx, (radius, rz, count, sx_range, sz_range) in enumerate(
-        [
-            (0.242, 0.056, 12, (0.068, 0.088), (0.042, 0.054)),
-            (0.214, 0.122, 10, (0.064, 0.082), (0.038, 0.048)),
-        ]
-    ):
-        for i in range(count):
-            ang = (i / count) * math.tau + row_idx * 0.28 + rng.uniform(-0.08, 0.08)
-            r = radius + rng.uniform(-0.008, 0.008)
-            px = math.cos(ang) * r
-            py = math.sin(ang) * r
-            add(
-                create_pebble(
-                    f"PlinthStone_{row_idx}_{i}",
-                    (
-                        rng.uniform(sx_range[0], sx_range[1]),
-                        rng.uniform(0.052, 0.068),
-                        rng.uniform(sz_range[0], sz_range[1]),
-                    ),
-                    (px, py, rz + rng.uniform(-0.004, 0.004)),
-                    (
-                        rng.uniform(-0.05, 0.05),
-                        rng.uniform(-0.05, 0.05),
-                        ang + math.pi * 0.5 + rng.uniform(-0.08, 0.08),
-                    ),
-                    mat=rng.choice(stone_mats),
-                    subdiv=0,
-                    jitter=0.14,
-                    flatten_bottom=0.6,
-                    rng=rng,
-                )
-            )
-
-    # Solid inner plinth core and chamfered stone cap slab so posts never float.
-    add(create_cyl("PlinthCore", 0.228, 0.205, 0.145, verts=8, loc=(0.0, 0.0, 0.0725), mat=mat_stone_c))
-    add(
-        create_rounded_box(
-            "PlinthCap",
-            (0.455, 0.455, 0.044),
-            (0.0, 0.0, z_stone_top - 0.018),
-            bevel=0.012,
-            segs=1,
-            mat=mat_stone_b,
-            rng=rng,
-        )
-    )
-
-    # Cozy moss tufts & tiny wildflowers around the plinth foot
-    for i in range(8):
-        ang = (i / 8) * math.tau + 0.18 + rng.uniform(-0.12, 0.12)
-        mr = rng.uniform(0.245, 0.292)
-        mz = 0.032 if i % 2 == 0 else 0.095
+    for i in range(6):
+        ang = (i / 6) * math.tau + 0.25 + rng.uniform(-0.14, 0.14)
+        mr = rng.uniform(0.19, 0.24)
         add(
             _create_tuft(
                 f"BaseMoss_{i}",
-                (rng.uniform(0.028, 0.040), rng.uniform(0.024, 0.036), rng.uniform(0.015, 0.024)),
-                (math.cos(ang) * mr, math.sin(ang) * mr, mz),
+                (rng.uniform(0.030, 0.044), rng.uniform(0.026, 0.038), rng.uniform(0.014, 0.022)),
+                (math.cos(ang) * mr, math.sin(ang) * mr, 0.012),
                 (0.0, 0.0, rng.uniform(0.0, math.tau)),
                 mat=mat_moss if i % 2 == 0 else mat_moss_lt,
                 jitter=0.18,
@@ -422,17 +371,16 @@ def build_squirrel_belfry(variant: int = 0) -> bpy.types.Object:
         )
 
     for fx, fy, fm in [
-        (-0.225, -0.205, mat_flower_a),
-        (-0.185, -0.238, mat_flower_b),
-        (0.215, -0.195, mat_flower_b),
-        (0.242, -0.155, mat_flower_a),
-        (-0.240, 0.165, mat_flower_a),
+        (-0.205, -0.195, mat_flower_a),
+        (-0.165, -0.228, mat_flower_b),
+        (0.195, -0.188, mat_flower_b),
+        (-0.222, 0.155, mat_flower_a),
     ]:
         add(
             _create_tuft(
                 "BaseLeaf",
-                (0.024, 0.022, 0.016),
-                (fx, fy, 0.028),
+                (0.024, 0.022, 0.014),
+                (fx, fy, 0.012),
                 mat=mat_leaf,
                 jitter=0.16,
                 rng=rng,
@@ -442,7 +390,7 @@ def build_squirrel_belfry(variant: int = 0) -> bpy.types.Object:
             _create_tuft(
                 "BaseBloom",
                 (0.014, 0.014, 0.012),
-                (fx, fy, 0.045),
+                (fx, fy, 0.028),
                 mat=fm,
                 jitter=0.10,
                 rng=rng,
@@ -795,29 +743,7 @@ def build_squirrel_belfry(variant: int = 0) -> bpy.types.Object:
     add(create_cyl("LanternGlass", 0.022, 0.020, 0.048, verts=6, loc=(lpx, lpy, lpz - 0.004), mat=mat_lantern))
     add(create_cyl("LanternBase", 0.028, 0.016, 0.016, verts=6, loc=(lpx, lpy, lpz - 0.034), mat=mat_iron))
 
-    # Tiny warm WindowGlow sconce peeking from front side of plinth stone cap
-    add(
-        create_rounded_box(
-            "PlinthGlowAccent",
-            (0.056, 0.016, 0.044),
-            (0.0, -0.228, 0.118),
-            bevel=0.0,
-            segs=0,
-            mat=mat_window,
-            smooth=False,
-        )
-    )
-    add(
-        create_rounded_box(
-            "PlinthGlowFrame",
-            (0.074, 0.022, 0.014),
-            (0.0, -0.232, 0.142),
-            bevel=0.0,
-            segs=0,
-            mat=mat_oak,
-            smooth=False,
-        )
-    )
+    # (Removed orphaned plinth sconce that previously sat on the stone cap)
 
     # ------------------------------------------------------------------
     # 7. Separate animated child hierarchy: ANIM_bell pivoted at crossbar yoke

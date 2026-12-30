@@ -286,53 +286,24 @@ def build_bee_hive(variant: int = 0) -> bpy.types.Object:
     pot_side = 1.0 if (variant % 2 == 0) else -1.0
 
     # ------------------------------------------------------------------
-    # 1. Mossy stone garden pad (footprint <= 0.78 on 1.0x1.0 tile)
+    # 1. Soft moss tufts & nectar wildflowers anchoring the stool base
+    #    (no domed green MeadowPad or stone border ring)
     # ------------------------------------------------------------------
-    pad_h = 0.046
-    add(_create_meadow_pad("MeadowPad", 0.35, 0.33, pad_h, (0.0, 0.0, 0.0), mat_grass, segs=14))
-
-    stone_mats = (mat_stone_a, mat_stone_b)
-    num_stones = 10
-    for i in range(num_stones):
-        ang = (i / num_stones) * math.tau + rng.uniform(-0.14, 0.14)
-        rx = 0.305 + rng.uniform(-0.022, 0.022)
-        ry = 0.285 + rng.uniform(-0.020, 0.020)
-        sx = math.cos(ang) * rx
-        sy = math.sin(ang) * ry
-        add(
-            create_pebble(
-                f"PadStone_{i}",
-                (
-                    rng.uniform(0.046, 0.068),
-                    rng.uniform(0.036, 0.052),
-                    rng.uniform(0.022, 0.032),
-                ),
-                (sx, sy, 0.026 + rng.uniform(-0.004, 0.004)),
-                (rng.uniform(-0.05, 0.05), rng.uniform(-0.05, 0.05), ang + math.pi * 0.5),
-                mat=rng.choice(stone_mats),
-                subdiv=0,
-                jitter=0.14,
-                flatten_bottom=0.55,
-                rng=rng,
-            )
-        )
-
-    # Soft moss tufts tucked between border stones and around stool base.
     moss_spots = [
-        (-0.22, -0.18, 0.040),
-        (0.18, -0.22, 0.038),
-        (-0.26, 0.11, 0.040),
-        (0.24, 0.15, 0.040),
-        (-0.09, 0.26, 0.039),
-        (0.11, 0.25, 0.039),
-        (-0.12, -0.02, 0.044),
-        (0.10, 0.06, 0.044),
+        (-0.20, -0.16, 0.012),
+        (0.16, -0.20, 0.012),
+        (-0.23, 0.10, 0.012),
+        (0.22, 0.13, 0.012),
+        (-0.09, 0.23, 0.012),
+        (0.11, 0.22, 0.012),
+        (-0.12, -0.02, 0.014),
+        (0.10, 0.06, 0.014),
     ]
     for i, (mx, my, mz) in enumerate(moss_spots):
         add(
             _create_tuft(
                 f"MossTuft_{i}",
-                (rng.uniform(0.036, 0.052), rng.uniform(0.032, 0.046), rng.uniform(0.018, 0.026)),
+                (rng.uniform(0.036, 0.052), rng.uniform(0.032, 0.046), rng.uniform(0.016, 0.024)),
                 (mx + rng.uniform(-0.015, 0.015), my + rng.uniform(-0.015, 0.015), mz),
                 (0.0, 0.0, rng.uniform(0.0, math.tau)),
                 mat=mat_moss if i % 2 == 0 else mat_moss_lt,
@@ -341,18 +312,18 @@ def build_bee_hive(variant: int = 0) -> bpy.types.Object:
             )
         )
 
-    # Colorful nectar wildflowers ringing the pad (kept clear of honey pot & front center).
+    # Colorful nectar wildflowers hugging the meadow around the stool
     flower_spots = [
-        (-0.25, -0.12, 0.046),
-        (-0.19, -0.21, 0.042),
-        (-0.28, 0.02, 0.043),
-        (-0.21, 0.18, 0.043),
-        (-0.06, 0.24, 0.044),
-        (0.12, 0.22, 0.043),
-        (0.26, 0.08, 0.043),
-        (0.27 * pot_side * -1.0, -0.06, 0.044),
-        (0.13 * pot_side * -1.0, -0.24, 0.041),
-        (0.05 * pot_side, -0.25, 0.040),
+        (-0.23, -0.12, 0.014),
+        (-0.18, -0.20, 0.013),
+        (-0.25, 0.02, 0.013),
+        (-0.20, 0.17, 0.013),
+        (-0.06, 0.22, 0.014),
+        (0.12, 0.20, 0.013),
+        (0.24, 0.08, 0.013),
+        (0.24 * pot_side * -1.0, -0.06, 0.014),
+        (0.13 * pot_side * -1.0, -0.22, 0.013),
+        (0.05 * pot_side, -0.23, 0.012),
     ]
     for i, (fx, fy, fz) in enumerate(flower_spots):
         ox = fx + rng.uniform(-0.012, 0.012)

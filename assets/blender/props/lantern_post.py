@@ -255,7 +255,7 @@ def _create_cap_roof(
 
 def _post_spine(t: float, lean_y: float) -> tuple[Vector, float]:
     """Return centerline point and radius along the hand-adzed curved timber post (t in [0, 1])."""
-    z = 0.04 + t * 0.69
+    z = -0.02 + t * 0.75
     # Gentle storybook S-curve leaning slightly -X near middle, curving gracefully toward +X at top
     x = -0.024 * math.sin(t * math.pi) + 0.018 * (t ** 2.2)
     y = lean_y * math.sin(t * math.pi * 0.85)
@@ -451,82 +451,37 @@ def build_lantern_post(variant: int = 0) -> bpy.types.Object:
     shingle_mats = [mat_shingle_a, mat_shingle_b]
 
     # ------------------------------------------------------------------
-    # 1. Mossy stacked cobblestone plinth seated cleanly on z = 0.0
+    # 1. Soft moss cushions & wildflowers hugging the timber post base
+    #    (no stacked cobblestone plinth — melts directly into the meadow wash)
     # ------------------------------------------------------------------
-    # Grounded inner base disc so no stray light leaks under stones
-    add(create_cyl("PlinthCore", 0.165, 0.145, 0.055, verts=10, loc=(0.0, 0.0, 0.0275), mat=mat_stone_c))
-
-    # Lower ring of chunky rounded fieldstones flush on z = 0.0
-    lower_count = 7
-    for i in range(lower_count):
-        ang = (i / lower_count) * math.tau + rng.uniform(-0.10, 0.10)
-        dist = rng.uniform(0.128, 0.148)
-        sz = rng.uniform(0.038, 0.048)
-        add(
-            create_pebble(
-                f"PlinthStoneLow_{i}",
-                (rng.uniform(0.064, 0.078), rng.uniform(0.052, 0.064), sz),
-                (math.cos(ang) * dist, math.sin(ang) * dist, sz * 0.52),
-                (rng.uniform(-0.04, 0.04), rng.uniform(-0.04, 0.04), ang + math.pi * 0.5),
-                mat=rng.choice(stone_mats),
-                subdiv=0,
-                jitter=0.14,
-                flatten_bottom=0.52,
-                rng=rng,
-            )
-        )
-
-    # Upper ring of slightly smaller stacked cobbles hugging the timber post base
-    upper_count = 5
-    for i in range(upper_count):
-        ang = (i / upper_count) * math.tau + 0.35 + rng.uniform(-0.12, 0.12)
-        dist = rng.uniform(0.088, 0.106)
-        sz = rng.uniform(0.034, 0.042)
-        add(
-            create_pebble(
-                f"PlinthStoneUp_{i}",
-                (rng.uniform(0.054, 0.066), rng.uniform(0.044, 0.054), sz),
-                (math.cos(ang) * dist, math.sin(ang) * dist, 0.066 + sz * 0.42),
-                (rng.uniform(-0.08, 0.08), rng.uniform(-0.08, 0.08), ang + math.pi * 0.5),
-                mat=rng.choice(stone_mats),
-                subdiv=0,
-                jitter=0.15,
-                flatten_bottom=0.55,
-                rng=rng,
-            )
-        )
-
-    # Tufted moss cushions nestled on the plinth ledges
     moss_spots = [
-        (-0.13, -0.10, 0.056, (0.046, 0.038, 0.022)),
-        (0.11, -0.12, 0.052, (0.042, 0.034, 0.020)),
-        (-0.06, 0.13, 0.058, (0.048, 0.040, 0.022)),
-        (0.09, 0.06, 0.104, (0.036, 0.032, 0.018)),
-        (-0.08, -0.04, 0.108, (0.038, 0.030, 0.018)),
+        (-0.075, -0.062, 0.012, (0.048, 0.040, 0.020)),
+        (0.068, -0.055, 0.011, (0.042, 0.036, 0.018)),
+        (-0.018, 0.078, 0.012, (0.046, 0.038, 0.019)),
     ]
     for i, (mx, my, mz, mscale) in enumerate(moss_spots):
         add(
             create_pebble(
-                f"PlinthMoss_{i}",
+                f"BaseMoss_{i}",
                 mscale,
-                (mx + rng.uniform(-0.012, 0.012), my + rng.uniform(-0.012, 0.012), mz),
+                (mx + rng.uniform(-0.01, 0.01), my + rng.uniform(-0.01, 0.01), mz),
                 (0.0, 0.0, rng.uniform(0.0, math.pi)),
                 mat=moss_mats[i % len(moss_mats)],
                 subdiv=0,
                 jitter=0.18,
-                flatten_bottom=0.6,
+                flatten_bottom=0.65,
                 rng=rng,
             )
         )
 
-    # 2 tiny wildflowers peeking from the front/side edge of the plinth (-Y is front)
+    # 2 tiny wildflowers peeking from the front edge of the post base (-Y is front)
     flowers = [
-        (-0.125, -0.135, 0.038, mat_flower_a),
-        (0.105, -0.142, 0.036, mat_flower_b),
+        (-0.095, -0.095, 0.016, mat_flower_a),
+        (0.082, -0.092, 0.015, mat_flower_b),
     ]
     for i, (fx, fy, fz, fmat) in enumerate(flowers):
-        add(_create_tuft(f"FlowerLeaf_{i}", (0.028, 0.026, 0.018), (fx, fy, fz), mat=mat_leaf, jitter=0.16, rng=rng))
-        add(_create_tuft(f"FlowerBloom_{i}", (0.016, 0.016, 0.014), (fx, fy, fz + 0.022), mat=fmat, jitter=0.10, rng=rng))
+        add(_create_tuft(f"FlowerLeaf_{i}", (0.026, 0.024, 0.015), (fx, fy, fz), mat=mat_leaf, jitter=0.16, rng=rng))
+        add(_create_tuft(f"FlowerBloom_{i}", (0.015, 0.015, 0.013), (fx, fy, fz + 0.019), mat=fmat, jitter=0.10, rng=rng))
 
     # ------------------------------------------------------------------
     # 2. Tall slightly curved hand-adzed timber post + iron collar bands
