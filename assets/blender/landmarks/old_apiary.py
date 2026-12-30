@@ -487,80 +487,26 @@ def build_old_apiary(variant: int = 0) -> bpy.types.Object:
     jar_side = -1.0 if (variant % 2 == 0) else 1.0
 
     # ------------------------------------------------------------------
-    # 1. Circular mossy stone-ringed meadow sanctuary terrace (z = 0.0)
+    # 1. Ground-integrated moss tufts & wildflowers around the open pergola
+    #    (no raised terrace pad, stone ring, or plinth blocks)
     # ------------------------------------------------------------------
-    pad_rx, pad_ry = 0.435, 0.425
-    pad_h = 0.062
-    add(_create_meadow_pad("TerracePad", pad_rx, pad_ry, pad_h, (0.0, 0.0, 0.0), mat_grass, segs=20))
-
-    # Ring of mossy fieldstones around the perimeter, leaving a welcoming gap at -Y front.
-    num_stones = 16
-    for i in range(num_stones):
-        ang = (i / num_stones) * math.tau + rng.uniform(-0.07, 0.07)
-        # Skip the front entrance opening centered at -pi/2 (-Y).
-        dy = math.sin(ang)
-        dx = math.cos(ang)
-        if dy < -0.84 and abs(dx) < 0.48:
-            continue
-        rx = 0.402 + rng.uniform(-0.014, 0.014)
-        ry = 0.392 + rng.uniform(-0.014, 0.014)
-        add(
-            create_pebble(
-                f"RimStone_{i}",
-                (
-                    rng.uniform(0.056, 0.074),
-                    rng.uniform(0.044, 0.058),
-                    rng.uniform(0.028, 0.038),
-                ),
-                (dx * rx, dy * ry, 0.030 + rng.uniform(-0.004, 0.005)),
-                (rng.uniform(-0.06, 0.06), rng.uniform(-0.06, 0.06), ang + math.pi * 0.5),
-                mat=rng.choice(stone_mats),
-                subdiv=0,
-                jitter=0.14,
-                flatten_bottom=0.58,
-                rng=rng,
-            )
-        )
-
-    # Stepping stones leading into the front -Y sanctuary entrance.
-    stepping_specs = [
-        (0.0, -0.395, 0.031, 0.068, 0.046, 0.020, 0.08),
-        (-0.042, -0.285, 0.054, 0.054, 0.042, 0.018, -0.22),
-        (0.048, -0.215, 0.058, 0.050, 0.038, 0.016, 0.16),
-    ]
-    for i, (sx, sy, sz, rx, ry, rz, yaw) in enumerate(stepping_specs):
-        add(
-            create_pebble(
-                f"StepStone_{i}",
-                (rx, ry, rz),
-                (sx, sy, sz),
-                (0.0, 0.0, yaw),
-                mat=stone_mats[i % 2],
-                subdiv=1 if i == 0 else 0,
-                jitter=0.10,
-                flatten_bottom=0.65,
-                rng=rng,
-            )
-        )
-
-    # Moss tufts tucked around the stone ring and post footings.
     moss_spots = [
-        (-0.34, -0.22, 0.049),
-        (0.34, -0.21, 0.049),
-        (-0.39, 0.05, 0.048),
-        (0.38, 0.09, 0.048),
-        (-0.31, 0.28, 0.048),
-        (0.31, 0.29, 0.048),
-        (-0.09, 0.37, 0.047),
-        (0.11, 0.36, 0.047),
-        (-0.18, -0.34, 0.044),
-        (0.18, -0.34, 0.044),
+        (-0.32, -0.20, 0.012),
+        (0.32, -0.19, 0.012),
+        (-0.36, 0.05, 0.012),
+        (0.35, 0.09, 0.012),
+        (-0.29, 0.25, 0.012),
+        (0.29, 0.26, 0.012),
+        (-0.09, 0.34, 0.012),
+        (0.11, 0.33, 0.012),
+        (-0.18, -0.30, 0.012),
+        (0.18, -0.30, 0.012),
     ]
     for i, (mx, my, mz) in enumerate(moss_spots):
         add(
             _create_tuft(
                 f"TerraceMoss_{i}",
-                (rng.uniform(0.038, 0.056), rng.uniform(0.032, 0.048), rng.uniform(0.020, 0.028)),
+                (rng.uniform(0.038, 0.056), rng.uniform(0.032, 0.048), rng.uniform(0.016, 0.024)),
                 (mx + rng.uniform(-0.012, 0.012), my + rng.uniform(-0.012, 0.012), mz),
                 (0.0, 0.0, rng.uniform(0.0, math.tau)),
                 mat=mat_moss if i % 2 == 0 else mat_moss_lt,
@@ -569,20 +515,20 @@ def build_old_apiary(variant: int = 0) -> bpy.types.Object:
             )
         )
 
-    # Vibrant nectar wildflowers ringing the sanctuary terrace.
+    # Vibrant nectar wildflowers hugging the meadow around the pergola
     flower_spots = [
-        (-0.34, -0.14, 0.056),
-        (-0.24, -0.30, 0.052),
-        (0.24, -0.30, 0.052),
-        (0.35, -0.11, 0.056),
-        (-0.37, 0.13, 0.052),
-        (0.37, 0.16, 0.052),
-        (-0.25, 0.31, 0.052),
-        (0.25, 0.31, 0.052),
-        (-0.06, 0.35, 0.051),
-        (0.09, 0.34, 0.051),
-        (-0.31, 0.01, 0.058),
-        (0.32, 0.02, 0.058),
+        (-0.33, -0.14, 0.014),
+        (-0.24, -0.28, 0.013),
+        (0.24, -0.28, 0.013),
+        (0.34, -0.11, 0.014),
+        (-0.35, 0.13, 0.013),
+        (0.35, 0.16, 0.013),
+        (-0.24, 0.29, 0.013),
+        (0.24, 0.29, 0.013),
+        (-0.06, 0.33, 0.012),
+        (0.09, 0.32, 0.012),
+        (-0.30, 0.01, 0.014),
+        (0.31, 0.02, 0.014),
     ]
     for i, (fx, fy, fz) in enumerate(flower_spots):
         ox = fx + rng.uniform(-0.012, 0.012)
@@ -625,30 +571,18 @@ def build_old_apiary(variant: int = 0) -> bpy.types.Object:
             )
 
     # ------------------------------------------------------------------
-    # 2. Rustic 4-post open timber pavilion / pergola
+    # 2. Rustic 4-post open timber pavilion / pergola (seated straight on z = 0.0)
     # ------------------------------------------------------------------
     post_x = 0.255
     post_y = 0.195
-    plinth_top_z = 0.112
+    plinth_top_z = 0.0
     eave_beam_z = 0.625
     post_h = eave_beam_z - plinth_top_z + 0.020
 
     for sx in (-1, 1):
         for sy in (-1, 1):
             px, py = sx * post_x, sy * post_y
-            # Chamfered stone plinth footing.
-            add(
-                create_rounded_box(
-                    f"PostPlinth_{sx}_{sy}",
-                    (0.088, 0.088, 0.072),
-                    (px, py, 0.076),
-                    (0.0, 0.0, 0.0),
-                    bevel=0.008,
-                    segs=1,
-                    mat=mat_stone_c if (sx + sy) % 2 == 0 else mat_stone_a,
-                )
-            )
-            # Sturdy oak corner post.
+            # Sturdy oak corner post anchored directly into the meadow.
             add(
                 create_rounded_box(
                     f"Post_{sx}_{sy}",

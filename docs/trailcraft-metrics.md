@@ -4,39 +4,54 @@ Run anytime with `npm run balance:trail` (`scripts/trail-metrics.ts`, bundled vi
 
 ## Current Baseline (`240` runs: `12` seeds × `4` keepers × `5` policies)
 
-Includes straight-creek / no-adjacent-bridge rules, `corner_refuge` straightened south creek, Badger `Iron Wick` snuff burst (`25` dmg / `1.2s` stun), Hare starter `Watchfire`, `Lookout Tower` volley tuning (`2 × 70%` dmg), `buyExtraCard()` dead-card guard, `Blackberry Bush` even-Dawn heal (`+1 Hearth HP` on Days 2, 4, 6, 8 while lit), and **built-in forecasted Night modifiers on Days 3, 6, 8** (`fog_bank`, `heavy_rain`, `murmuration`, `lantern_hunters`, `new_moon`).
+Includes straight-creek / no-adjacent-bridge rules, `corner_refuge` straightened south creek, Badger `Iron Wick` snuff burst (`25` dmg / `1.2s` stun), Hare starter `Watchfire`, `Lookout Tower` volley tuning (`2 × 70%` dmg), `buyExtraCard()` dead-card guard, `Blackberry Bush` even-Dawn heal (`+1 Hearth HP` on Days 2, 4, 6, 8 while lit), **built-in forecasted Night modifiers on Days 3, 6, 8**, and **rarity-weighted Dawn drafts** across `24` items (`15` Common + **`9` Rare** build-arounds: `Flare Post`, `Arc Conduit`, `Thorn Orchard`, `Switchback Post`, `Royal Jelly`, `Ricochet Acorns`, `Ember Tithe`, `Loop Resonance`, `Tidebreaker`).
 
 ### Win Rate by Policy
 
 | Policy | Win Rate | Avg Day | Reach D4 | Clutch (`≤ 3 HP`) | Avg Trail | Avg Loops | Avg Landmarks |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `random` | 0.0% (`0/48`) | 3.85 | 47.9% | 0.0% | 8.88 | 1.10 | 0.46 |
-| `turtle` | 6.3% (`3/48`) | 5.40 | 81.3% | 66.7% | 10.83 | 4.75 | 0.60 |
-| `greedy_short` | 31.3% (`15/48`) | 6.35 | 87.5% | 20.0% | 12.04 | 4.08 | 1.52 |
-| `synergy` | 58.3% (`28/48`) | 8.17 | 100.0% | 14.3% | 14.46 | 12.44 | 1.94 |
-| `loop_snake` | 56.3% (`27/48`) | 8.17 | 100.0% | 18.5% | 14.69 | 17.54 | 1.73 |
+| `random` | 0.0% (`0/48`) | 3.88 | 52.1% | 0.0% | 9.04 | 1.42 | 0.48 |
+| `turtle` | 4.2% (`2/48`) | 5.25 | 79.2% | 50.0% | 10.98 | 5.06 | 0.73 |
+| `greedy_short` | 25.0% (`12/48`) | 6.31 | 85.4% | 25.0% | 11.73 | 4.40 | 1.52 |
+| `synergy` | 58.3% (`28/48`) | 8.19 | 100.0% | 14.3% | 13.58 | 12.21 | 2.13 |
+| `loop_snake` | 50.0% (`24/48`) | 7.96 | 97.9% | 25.0% | 14.48 | 16.94 | 1.81 |
 
 - **Agency spread (`best − random`):** **`58.3pp`** (target `≥ 25pp`)
-- **Keeper spread (`max − min`, excl. random):** **`4.2pp`** (`otter` 39.6%, `squirrel` 39.6%, `badger` 37.5%, `hare` 35.4%; target `≤ 12pp`)
+- **Keeper spread (`max − min`, excl. random):** **`18.8pp`** (`otter` 45.8%, `badger` 33.3%, `hare` 31.3%, `squirrel` 27.1%; target `≤ 12pp` — watch item below)
 
 ### Core Health Indicators (`synergy + loop_snake`)
 
 | Metric | Value | Target |
 | --- | ---: | --- |
-| Towers inside Hearth light | 34.8% | `≤ 60%` |
-| Reach Day 4 | 100.0% | `≥ 85%` |
-| Clutch wins (`≤ 3 HP`) | 16.4% | `≥ 15%` |
-| Near-miss losses (`Day 7+`) | 51.2% | `≥ 35%` |
-| Recovery rate (`hit D1–6 → D8+`) | 73.9% | `≥ 35%` |
-| Avg wave duration | 11.77s (`1.8s–41.1s`) | Keep brisk |
-| End berries (`p50` / `p90` / `max`) | `5 / 15 / 40` | Watch `p90` (needs late-game sink) |
-| Zero-damage victories | `9/55` (16.4%) | Moderate |
+| Towers inside Hearth light | 36.6% | `≤ 60%` |
+| Reach Day 4 | 99.0% | `≥ 85%` |
+| Clutch wins (`≤ 3 HP`) | 19.2% | `≥ 15%` |
+| Near-miss losses (`Day 7+`) | 56.8% | `≥ 35%` |
+| Recovery rate (`hit D1–6 → D8+`) | 71.3% | `≥ 35%` |
+| Avg wave duration | 10.13s (`2.6s–29.7s`) | Keep brisk |
+| End berries (`p50` / `p90` / `max`) | `6 / 12 / 24` | Healthy |
+| Zero-damage victories | `12/52` (23.1%) | Moderate |
 | Zero-snuffed runs | 13.5% | Threat stays real |
-| Loss days (all non-random) | `D3:15 · D4:9 · D5:37 · D6:24 · D7:11 · D8:3 · D9:20` | D3/D5/D6/D9 peaks |
+| Loss days (all non-random) | `D3:18 · D4:13 · D5:29 · D6:26 · D7:11 · D8:9 · D9:20` | D3/D5/D6/D9 peaks |
+
+### Rare Draft Telemetry (`synergy + loop_snake`)
+
+| Rare Item | Offers | Picks | Win Rate | Delta vs. Baseline |
+| --- | ---: | ---: | ---: | ---: |
+| `switchback_post` | 19 | 16 (84.2%) | 93.8% | `+39.6pp` |
+| `ricochet_acorns` | 18 | 18 (100.0%) | 77.8% | `+23.6pp` |
+| `thorn_orchard` | 34 | 22 (64.7%) | 77.3% | `+23.1pp` |
+| `arc_conduit` | 30 | 26 (86.7%) | 73.1% | `+18.9pp` |
+| `ember_tithe` | 20 | 19 (95.0%) | 68.4% | `+14.3pp` |
+| `tidebreaker` | 40 | 39 (97.5%) | 61.5% | `+7.4pp` |
+| `flare_post` | 18 | 18 (100.0%) | 44.4% | `-9.7pp` |
+| `royal_jelly` | 30 | 25 (83.3%) | 36.0% | `-18.2pp` |
+| `loop_resonance` | 9 | 9 (100.0%) | 22.2% | `-31.9pp` |
 
 ## Watch List & Caveats
 
-- These are headless bot results, not human playtest feel.
-- Built-in Night modifiers sharpened the curve (`D3:15`, `D6:24`) and pulled Keeper spread down to **`4.2pp`**, while keeping `synergy` / `loop_snake` around `56%–58%`.
-- `p90` end berries rose to **`15`** (`max 40`), driven partly by `New Moon` bonuses on already-full late boards—a direct Berry-upgrade click on placed lit tiles (kept *out* of the deck) is the cleanest sink to add next.
-- Keep `scripts/trail-metrics.ts` as the single source of truth; future additions (boss arcs, direct tile upgrades, card sets) should keep these core bands intact.
+- These are headless bot results on `12` seeds (`n = 9–40` per Rare item), not human playtest feel.
+- **Keeper spread (`18.8pp`):** rose from `4.2pp` after adding `9` Rares (`otter` `45.8%`, `squirrel` `27.1%`). Lowering `Tidebreaker` (`14 → 10`) and `Switchback Post` (`14+6 → 10+4`) did not change the 12-seed win counts, pointing to variance + Otter's river kit / `river_song` pool exclusion rather than a single card. Re-check on a larger seed sweep before tuning Keepers.
+- **Bot blind spot on `Royal Jelly` / `Loop Resonance`:** smart bots pick Rares unconditionally without drafting extra Beehives for `Royal Jelly` or accounting for `Switchback Post` sample bias (`n = 16`).
+- **Art backlog:** `flare_post`, `arc_conduit`, `thorn_orchard`, and `switchback_post` currently reuse existing sprite-atlas vignettes behind the gold Rare frame until dedicated painted art is added.
+- Keep `scripts/trail-metrics.ts` as the single source of truth for bot checks; keep future card/relic sets aligned with these core bands.

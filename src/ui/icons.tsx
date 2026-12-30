@@ -1,10 +1,31 @@
 import React, { useId } from 'react';
-import type { BoonId, CardTileKind, LandmarkKind, SeasonTheme, SpecialCardId, SpellCardId, SquadSpecies } from '../game/types';
+import type { TrailRelicId, TrailSpecialId } from '../game/trailTypes';
+import type { BoonId, CardTileKind, EnemyKind, LandmarkKind, SeasonTheme, SpecialCardId, SpellCardId, SquadSpecies } from '../game/types';
 
 function useSafeId(prefix: string): string {
   const raw = useId();
   return `${prefix}-${raw.replace(/[^a-zA-Z0-9_-]/g, '')}`;
 }
+
+export interface EnemyGlyphProps extends SmallIconProps {
+  kind: EnemyKind;
+  label?: string;
+}
+
+export const EnemyGlyph: React.FC<EnemyGlyphProps> = ({ kind, size = 28, className, style, label }) => {
+  return (
+    <img
+      src={`/art/enemies/emblems/${kind}.png`}
+      width={size}
+      height={size}
+      alt={label ?? ''}
+      aria-hidden={label ? undefined : true}
+      draggable={false}
+      className={className ? `tc-enemy-glyph ${className}` : 'tc-enemy-glyph'}
+      style={{ objectFit: 'contain', display: 'inline-block', verticalAlign: 'middle', ...style }}
+    />
+  );
+};
 
 export interface SquadPortraitProps {
   species: SquadSpecies;
@@ -442,7 +463,25 @@ export const SquadPortraitSvgFallback: React.FC<SquadPortraitProps> = ({
   );
 };
 
+// Each vignette keeps its original aspect ratio even in the narrow queue.
+const TRAIL_ART_CELLS: Partial<Record<TrailSpecialId, { src: string; atlasW: number; atlasH: number; x: number; y: number; w: number; h: number }>> = {
+  barricade: { src: './art/tiles/specials.jpg', atlasW: 1536, atlasH: 1024, x: 0, y: 0, w: 512, h: 322 },
+  bramble_gate: { src: './art/tiles/specials.jpg', atlasW: 1536, atlasH: 1024, x: 512, y: 0, w: 512, h: 322 },
+  lantern_bridge: { src: './art/tiles/specials.jpg', atlasW: 1536, atlasH: 1024, x: 1024, y: 0, w: 512, h: 322 },
+  bell_post: { src: './art/tiles/specials.jpg', atlasW: 1536, atlasH: 1024, x: 0, y: 325, w: 512, h: 355 },
+  watchfire: { src: './art/tiles/specials.jpg', atlasW: 1536, atlasH: 1024, x: 512, y: 325, w: 512, h: 355 },
+  prism_post: { src: './art/tiles/specials.jpg', atlasW: 1536, atlasH: 1024, x: 1024, y: 325, w: 512, h: 355 },
+  lookout: { src: './art/tiles/specials.jpg', atlasW: 1536, atlasH: 1024, x: 0, y: 681, w: 512, h: 343 },
+  briar_hive: { src: './art/tiles/specials.jpg', atlasW: 1536, atlasH: 1024, x: 512, y: 681, w: 512, h: 343 },
+  millwheel: { src: './art/tiles/specials.jpg', atlasW: 1536, atlasH: 1024, x: 1024, y: 681, w: 512, h: 343 },
+  flare_post: { src: './art/tiles/rare_specials.jpg', atlasW: 1248, atlasH: 832, x: 0, y: 0, w: 624, h: 416 },
+  arc_conduit: { src: './art/tiles/rare_specials.jpg', atlasW: 1248, atlasH: 832, x: 624, y: 0, w: 624, h: 416 },
+  thorn_orchard: { src: './art/tiles/rare_specials.jpg', atlasW: 1248, atlasH: 832, x: 0, y: 416, w: 624, h: 416 },
+  switchback_post: { src: './art/tiles/rare_specials.jpg', atlasW: 1248, atlasH: 832, x: 624, y: 416, w: 624, h: 416 },
+};
+
 export interface TileCardArtProps {
+  specialId?: TrailSpecialId;
   tileId: CardTileKind;
   specialCardId?: SpecialCardId;
   size?: number;
@@ -531,6 +570,7 @@ const TILE_WATERCOLOR_ART: Record<CardTileKind, string> = {
 
 export const TileCardArt: React.FC<TileCardArtProps> = ({
   tileId,
+  specialId,
   specialCardId,
   size = 54,
   className,
@@ -538,6 +578,20 @@ export const TileCardArt: React.FC<TileCardArtProps> = ({
   const artUrl = TILE_WATERCOLOR_ART[tileId];
   const id = useSafeId(`tile-${tileId}`);
   const ink = '#34241B';
+
+  if (specialId) {
+    const cell = TRAIL_ART_CELLS[specialId];
+    if (cell) {
+      return (
+        <svg className={`hl-watercolor-art ${className ?? ''}`} aria-hidden="true"
+          width={size} height={size} viewBox={`0 0 ${cell.w} ${cell.h}`} style={{ transform: 'none' }}>
+          <svg width={cell.w} height={cell.h} overflow="hidden">
+            <image href={cell.src} x={-cell.x} y={-cell.y} width={cell.atlasW} height={cell.atlasH} />
+          </svg>
+        </svg>
+      );
+    }
+  }
 
   const wrapIfSpecial = (node: React.ReactNode) => {
     if (!specialCardId) return node;
@@ -624,6 +678,7 @@ export const TileCardArt: React.FC<TileCardArtProps> = ({
     return wrapIfSpecial(
       <img
         src={artUrl}
+        style={tileId === 'squirrel_belfry' ? { objectFit: 'contain', transform: 'none' } : undefined}
         alt=""
         width={size}
         height={size}
@@ -847,6 +902,7 @@ interface SmallIconProps {
 export const HearthIcon: React.FC<SmallIconProps> = ({ size = 20, className, style }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
     <path d="M3.8 19.8 4.1 11C4.4 6.8 7.5 3.3 11.9 3.2c4.6-.1 7.6 3.4 8 7.8l.4 8.8Z" fill="#BA876C" stroke="#503528" strokeWidth="1.15" strokeLinejoin="round" />
+    <path d="M15 8V1m0 .4 7 1.9L15 5.6Z" fill="#B84436" stroke="#653327" strokeLinejoin="round" strokeWidth="1"/>
     <path d="m7.3 19.5.1-7.4c.1-2.8 2.1-4.8 4.6-4.8 2.7 0 4.6 2.1 4.7 4.8l.2 7.4Z" fill="#5B3A2C" stroke="#503528" strokeWidth=".9" />
     <path d="m4.3 12.8 2.9-.3m-.9-5 2.2 1.7m3.6-5.7-.2 3.6m5.6.3-2.3 1.8m1.8 3.6 2.8-.3" stroke="#684637" strokeWidth=".7" strokeLinecap="round" />
     <path d="M12.5 8.7c.3 3.3 3.5 4.2 3.3 7.1-.1 2.2-1.8 3.4-3.8 3.4-2.5 0-4.1-1.7-3.6-4 .2-1.3 1-2.1 1.4-2.8.1 1 .5 1.6 1 1.8.7-1.7 1.5-3.1 1.7-5.5Z" fill="#E8964B" />
@@ -1128,6 +1184,42 @@ const BOON_WATERCOLOR_ART: Record<BoonId, string> = {
   wayfarers_bell: '/art/boons/wayfarers_bell.jpg',
   starlit_spire: '/art/boons/starlit_spire.jpg',
 };
+
+const TRAIL_RELIC_ART: Record<TrailRelicId, string> = {
+  short_wick: '/art/boons/hearth_embers.jpg',
+  winding_curse: '/art/boons/wayfarers_bell.jpg',
+  crows_tithe: '/art/boons/crows_tithe.jpg',
+  golden_tether: '/art/boons/braided_wick.jpg',
+  overgrowth: '/art/boons/briar_apiaries.jpg',
+  river_song: '/art/boons/river_current.jpg',
+  royal_jelly: '/art/boons/royal_jelly.jpg',
+  ricochet_acorns: '/art/boons/ricochet_acorns.jpg',
+  ember_tithe: '/art/boons/ember_tithe.jpg',
+  loop_resonance: '/art/boons/loop_resonance.jpg',
+  tidebreaker: '/art/boons/tidebreaker.jpg',
+};
+
+export interface TrailRelicArtProps {
+  relicId: TrailRelicId;
+  size?: number;
+  className?: string;
+}
+
+export const TrailRelicArt: React.FC<TrailRelicArtProps> = ({
+  relicId,
+  size = 96,
+  className,
+}) => (
+  <img
+    src={TRAIL_RELIC_ART[relicId]}
+    alt=""
+    width={size}
+    height={size}
+    aria-hidden="true"
+    draggable={false}
+    className={className ? `hl-watercolor-art ${className}` : 'hl-watercolor-art'}
+  />
+);
 
 export interface BoonCardArtProps {
   boonId: BoonId;

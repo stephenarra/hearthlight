@@ -56,8 +56,8 @@ void main() {
   }
   float centerZ = linearizeDepth(centerRaw);
 
-  // Rotate 8-tap Poisson disk per pixel for smooth micro contact occlusion
-  float ang = hash12(gl_FragCoord.xy) * 6.2831853;
+  // Clean fixed rotation angle (zero salt-and-pepper pixel noise in contact shadows)
+  const float ang = 0.48;
   float ca = cos(ang);
   float sa = sin(ang);
   mat2 rot = mat2(ca, -sa, sa, ca);
@@ -312,68 +312,45 @@ float vNoise(vec2 p) {
   );
 }
 
-// Cold-press watercolor cotton paper grain sampled from pre-baked tileable texture
-// (replaces 15 procedural vNoise calls per pixel with 3 fast bilinear fetches!)
+// Subtle cold-press paper tooth (no cloudy blotch layer over the world-space canvas grain)
 float coldPressTooth(vec2 px) {
-  vec4 p = texture2D(uParchmentGrain, px * (1.0 / 280.0));
-  // R holds dimple tooth centered around ~0.84; B holds soft cloud variation
-  return (p.r - 0.84) * 1.45 + (p.b - 0.5) * 0.24;
+  vec4 p = texture2D(uParchmentGrain, px * (1.0 / 512.0));
+  return (p.r - 0.84) * 0.72;
 }
 
 void main() {
-  // Subtle capillary fiber-wicking: shift scene lookup by a tiny fraction of a pixel
-  // along the cold-press cotton tooth so painted edges gently soak into the paper grain.
-  float tCenter = coldPressTooth(gl_FragCoord.xy);
-  float tRight  = coldPressTooth(gl_FragCoord.xy + vec2(2.2, 0.0));
-  float tUp     = coldPressTooth(gl_FragCoord.xy + vec2(0.0, 2.2));
-  vec2 wickGrad = vec2(tRight - tCenter, tUp - tCenter);
-  float wickPx = mix(0.78, 0.64, uNightFactor);
-  vec2 wickUv = clamp(vUv + wickGrad * uTexelSize * wickPx, 0.0, 1.0);
-
-  // Whisper-subtle edge chromatic aberration so dip-pen ink contours stay crisp
+  // Sample crisply with zero edge chromatic aberration so outer dip-pen contours stay sharp
   vec2 centered = vUv - 0.5;
-  float edgeAmt = dot(centered, centered) * 2.0;
-  vec2 caOffset = centered * edgeAmt * 0.00055;
-  vec3 rawCol;
-  rawCol.r = texture2D(uScene, clamp(vUv + caOffset, 0.0, 1.0)).r;
-  rawCol.g = texture2D(uScene, vUv).g;
-  rawCol.b = texture2D(uScene, clamp(vUv - caOffset, 0.0, 1.0)).b;
-  vec3 wickedCol = texture2D(uScene, wickUv).rgb;
-  vec3 baseCol = mix(rawCol, wickedCol, mix(0.46, 0.32, uNightFactor));
+  vec3 baseCol = texture2D(uScene, vUv).rgb;
 
-  // Cross-neighborhood samples for both gentle crispness & watercolor capillary edge pooling
+  // Cross-neighborhood samples for gentle chromatic pigment edge-pooling (no unsharp noise boost)
   vec3 n = texture2D(uScene, vUv + vec2(0.0,  uTexelSize.y)).rgb;
   vec3 s = texture2D(uScene, vUv + vec2(0.0, -uTexelSize.y)).rgb;
   vec3 e = texture2D(uScene, vUv + vec2( uTexelSize.x, 0.0)).rgb;
   vec3 w = texture2D(uScene, vUv + vec2(-uTexelSize.x, 0.0)).rgb;
-  vec3 blurCross = (n + s + e + w) * 0.25;
-  baseCol = max(vec3(0.0), baseCol + (baseCol - blurCross) * 0.14);
 
-  // Subtle pigment edge-pooling (capillary drying rim along translucent brush & shape boundaries)
+  // Subtle pigment edge-pooling restricted to colored washes (keeps neutral ink lines razor-sharp)
   float cLum = dot(baseCol, vec3(0.2126, 0.7152, 0.0722));
   float nLum = dot(n, vec3(0.2126, 0.7152, 0.0722));
   float sLum = dot(s, vec3(0.2126, 0.7152, 0.0722));
   float eLum = dot(e, vec3(0.2126, 0.7152, 0.0722));
   float wLum = dot(w, vec3(0.2126, 0.7152, 0.0722));
   float avgLum = (nLum + sLum + eLum + wLum) * 0.25;
-  // Detect soft transition lips where darker pigment sits right beside brighter paper
-  float edgeDrop = clamp((avgLum - cLum) * 5.2, 0.0, 1.0);
+  float edgeDrop = clamp((avgLum - cLum) * 4.2, 0.0, 1.0);
   float edgeSpread = clamp(
-    (abs(nLum - sLum) + abs(eLum - wLum)) * 2.2,
+    (abs(nLum - sLum) + abs(eLum - wLum)) * 1.8,
     0.0,
     1.0
   );
-  // Protect bright emissive flames & dark solid ink lines from over-darkening
-  float midtoneMask = smoothstep(0.04, 0.22, cLum) * (1.0 - smoothstep(0.75, 1.35, cLum));
+  float midtoneMask = smoothstep(0.06, 0.24, cLum) * (1.0 - smoothstep(0.75, 1.35, cLum));
   float maxC = max(baseCol.r, max(baseCol.g, baseCol.b));
   float minC = min(baseCol.r, min(baseCol.g, baseCol.b));
-  float chromaMask = smoothstep(0.04, 0.30, maxC - minC);
-  float poolAmt = (edgeDrop * 0.65 + edgeSpread * 0.35) * midtoneMask * mix(0.35, 1.0, chromaMask);
-  poolAmt *= mix(0.24, 0.14, uNightFactor);
-  // Beer-Lambert density multiplier: richer & slightly darker pigment at drying edges
+  float chromaMask = smoothstep(0.08, 0.30, maxC - minC);
+  float poolAmt = (edgeDrop * 0.65 + edgeSpread * 0.35) * midtoneMask * chromaMask;
+  poolAmt *= mix(0.14, 0.09, uNightFactor);
   vec3 pooled = baseCol * baseCol;
-  float poolMix = clamp(poolAmt, 0.0, 0.28);
-  baseCol = mix(baseCol, max(pooled * 1.15, baseCol * 0.68), poolMix);
+  float poolMix = clamp(poolAmt, 0.0, 0.16);
+  baseCol = mix(baseCol, max(pooled * 1.15, baseCol * 0.72), poolMix);
 
   // Warm grounded SSAO contact shadows (protected off bright lantern flames)
   float ao = texture2D(uAo, vUv).r;
@@ -423,30 +400,88 @@ void main() {
     highW * mix(0.26, 0.34, uNightFactor)
   );
 
-  // Soft storybook contrast & rich natural pigment saturation (never neon/plastic!)
-  mapped = mix(mapped, mapped * mapped * (3.0 - 2.0 * mapped), mix(0.10, 0.14, uNightFactor));
+  // Crisp storybook contrast & balanced fresh watercolor saturation (richness from value, not neon chroma)
+  mapped = mix(mapped, mapped * mapped * (3.0 - 2.0 * mapped), mix(0.15, 0.16, uNightFactor));
   float sat = dot(mapped, vec3(0.2126, 0.7152, 0.0722));
-  mapped = mix(vec3(sat), mapped, 1.04);
+  mapped = mix(vec3(sat), mapped, mix(1.05, 1.04, uNightFactor));
 
   // Gentle parchment/storybook edge vignette framing the diorama clearing
   float vig = smoothstep(1.16, 0.36, length(centered * vec2(1.14, 1.04)));
-  float vigStrength = mix(0.14, 0.26, uNightFactor);
+  float vigStrength = mix(0.10, 0.26, uNightFactor);
   mapped *= mix(1.0 - vigStrength, 1.0, vig);
 
   // Encode Linear HDR -> sRGB
   vec3 srgb = linearToSRGB(clamp(mapped, 0.0, 1.0));
 
-  // Restore unmistakable cold-press watercolor paper tooth & pigment granulation in midtones
-  // AFTER TAA, AO blur, and tone mapping so nothing can ever smooth it away!
-  float tooth = tCenter;
-  float midGran = smoothstep(0.08, 0.42, mLuma) * (1.0 - smoothstep(0.76, 0.97, mLuma));
-  float toothAmp = mix(0.022 + midGran * 0.052, 0.040 + midGran * 0.025, uNightFactor);
-  vec3 paperDimple = mix(vec3(1.0), vec3(0.97, 0.95, 0.90), clamp(-tooth, 0.0, 1.0) * (1.0 - uNightFactor));
-  srgb = srgb * paperDimple * (1.0 + tooth * toothAmp);
+  // Preserve warm creamy canvas paper tone past ACES highlight shoulder compression
+  float sLuma = dot(srgb, vec3(0.2126, 0.7152, 0.0722));
+  float sMax = max(srgb.r, max(srgb.g, srgb.b));
+  float sMin = min(srgb.r, min(srgb.g, srgb.b));
+  float creamPaperMask =
+    smoothstep(0.68, 0.86, sLuma) *
+    (1.0 - smoothstep(0.10, 0.24, sMax - sMin)) *
+    (1.0 - uNightFactor);
+  srgb = clamp(srgb * mix(vec3(1.0), vec3(1.055, 1.022, 0.956), creamPaperMask), 0.0, 1.0);
 
-  // Tiny triangular dither prevents 8-bit OLED banding on soft washes
-  float dither = (hash12(gl_FragCoord.xy + fract(uTime) * 17.0) - 0.5) / 255.0;
+  // Clean creamy canvas output without a second screen-space grain overlay
+  // Static tiny triangular dither prevents 8-bit banding without shimmer
+  float dither = (hash12(gl_FragCoord.xy) - 0.5) / 255.0;
   gl_FragColor = vec4(clamp(srgb + dither, 0.0, 1.0), 1.0);
+}
+`;
+
+// ---------------------------------------------------------------------------
+// 6. Lightweight Single-Pass FXAA (smooths curved ink outlines without TAA blur)
+// ---------------------------------------------------------------------------
+const FXAA_FRAG = /* glsl */ `
+uniform sampler2D uInput;
+uniform vec2 uTexelSize;
+
+varying vec2 vUv;
+
+float luma(vec3 c) {
+  return dot(c, vec3(0.299, 0.587, 0.114));
+}
+
+void main() {
+  vec3 rgbM  = texture2D(uInput, vUv).rgb;
+  vec3 rgbNW = texture2D(uInput, vUv + vec2(-1.0, -1.0) * uTexelSize).rgb;
+  vec3 rgbNE = texture2D(uInput, vUv + vec2( 1.0, -1.0) * uTexelSize).rgb;
+  vec3 rgbSW = texture2D(uInput, vUv + vec2(-1.0,  1.0) * uTexelSize).rgb;
+  vec3 rgbSE = texture2D(uInput, vUv + vec2( 1.0,  1.0) * uTexelSize).rgb;
+
+  float lM  = luma(rgbM);
+  float lNW = luma(rgbNW);
+  float lNE = luma(rgbNE);
+  float lSW = luma(rgbSW);
+  float lSE = luma(rgbSE);
+
+  float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE)));
+  float lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
+  float contrast = lMax - lMin;
+  if (contrast < max(0.0312, lMax * 0.125)) {
+    gl_FragColor = vec4(rgbM, 1.0);
+    return;
+  }
+
+  vec2 dir;
+  dir.x = -((lNW + lNE) - (lSW + lSE));
+  dir.y =  ((lNW + lSW) - (lNE + lSE));
+  float dirReduce = max((lNW + lNE + lSW + lSE) * 0.03125, 0.0078125);
+  float rcpDirMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);
+  dir = clamp(dir * rcpDirMin, vec2(-4.0), vec2(4.0)) * uTexelSize;
+
+  vec3 rgbA = 0.5 * (
+    texture2D(uInput, vUv + dir * (1.0 / 3.0 - 0.5)).rgb +
+    texture2D(uInput, vUv + dir * (2.0 / 3.0 - 0.5)).rgb
+  );
+  vec3 rgbB = rgbA * 0.5 + 0.25 * (
+    texture2D(uInput, vUv + dir * -0.5).rgb +
+    texture2D(uInput, vUv + dir *  0.5).rgb
+  );
+  float lB = luma(rgbB);
+  vec3 outCol = (lB < lMin || lB > lMax) ? rgbA : rgbB;
+  gl_FragColor = vec4(outCol, 1.0);
 }
 `;
 
@@ -470,9 +505,8 @@ export class PostProcessPipeline {
   private quadMesh: THREE.Mesh;
 
   private sceneRT: THREE.WebGLRenderTarget;
-  private motionRT: THREE.WebGLRenderTarget;
-  private taaRTs: [THREE.WebGLRenderTarget, THREE.WebGLRenderTarget];
-  private taaIndex = 0;
+  // Lightweight RGBA8 target for post-sRGB composite -> FXAA handoff (half the bandwidth of HalfFloat)
+  private fxaaInputRT: THREE.WebGLRenderTarget;
   private hasHistory = false;
   private frameIndex = 0;
 
@@ -488,6 +522,7 @@ export class PostProcessPipeline {
   private motionBlurMat: THREE.ShaderMaterial;
   private taaMat: THREE.ShaderMaterial;
   private compositeMat: THREE.ShaderMaterial;
+  private fxaaMat: THREE.ShaderMaterial;
 
   private prevVP = new THREE.Matrix4();
   private currVP = new THREE.Matrix4();
@@ -524,11 +559,14 @@ export class PostProcessPipeline {
       depthBuffer: true,
       depthTexture: depthTex,
     });
-    this.motionRT = new THREE.WebGLRenderTarget(this.width, this.height, rtOpts);
-    this.taaRTs = [
-      new THREE.WebGLRenderTarget(this.width, this.height, rtOpts),
-      new THREE.WebGLRenderTarget(this.width, this.height, rtOpts),
-    ];
+    this.fxaaInputRT = new THREE.WebGLRenderTarget(this.width, this.height, {
+      type: THREE.UnsignedByteType,
+      format: THREE.RGBAFormat,
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      depthBuffer: false,
+      stencilBuffer: false,
+    });
 
     const halfW = Math.max(1, Math.floor(this.width * 0.5));
     const halfH = Math.max(1, Math.floor(this.height * 0.5));
@@ -592,7 +630,7 @@ export class PostProcessPipeline {
         uDepth: { value: depthTex },
         uInvCurrVP: { value: this.invCurrVP },
         uPrevVP: { value: this.prevVP },
-        uIntensity: { value: 0.68 },
+        uIntensity: { value: 0.22 },
       },
       vertexShader: FULLSCREEN_VERT,
       fragmentShader: MOTION_BLUR_FRAG,
@@ -602,14 +640,14 @@ export class PostProcessPipeline {
 
     this.taaMat = new THREE.ShaderMaterial({
       uniforms: {
-        uCurrent: { value: this.motionRT.texture },
-        uHistory: { value: this.taaRTs[0].texture },
+        uCurrent: { value: this.sceneRT.texture },
+        uHistory: { value: this.sceneRT.texture },
         uDepth: { value: depthTex },
         uInvCurrVP: { value: this.invCurrVP },
         uPrevVP: { value: this.prevVP },
         uTexelSize: { value: new THREE.Vector2(1 / this.width, 1 / this.height) },
         uHasHistory: { value: 0.0 },
-        uBlend: { value: 0.82 },
+        uBlend: { value: 0.56 },
       },
       vertexShader: FULLSCREEN_VERT,
       fragmentShader: TAA_FRAG,
@@ -619,7 +657,7 @@ export class PostProcessPipeline {
 
     this.compositeMat = new THREE.ShaderMaterial({
       uniforms: {
-        uScene: { value: this.taaRTs[1].texture },
+        uScene: { value: this.sceneRT.texture },
         uBloom1: { value: this.bloomBlurB[0].texture },
         uBloom2: { value: this.bloomBlurB[1].texture },
         uBloom3: { value: this.bloomBlurB[2].texture },
@@ -638,6 +676,17 @@ export class PostProcessPipeline {
       depthWrite: false,
     });
 
+    this.fxaaMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uInput: { value: this.fxaaInputRT.texture },
+        uTexelSize: { value: new THREE.Vector2(1 / this.width, 1 / this.height) },
+      },
+      vertexShader: FULLSCREEN_VERT,
+      fragmentShader: FXAA_FRAG,
+      depthTest: false,
+      depthWrite: false,
+    });
+
     this.quadMesh = new THREE.Mesh(this.quadGeo, this.compositeMat);
     this.quadScene.add(this.quadMesh);
   }
@@ -650,9 +699,7 @@ export class PostProcessPipeline {
     this.height = h;
 
     this.sceneRT.setSize(w, h);
-    this.motionRT.setSize(w, h);
-    this.taaRTs[0].setSize(w, h);
-    this.taaRTs[1].setSize(w, h);
+    this.fxaaInputRT.setSize(w, h);
 
     const halfW = Math.max(1, Math.floor(w * 0.5));
     const halfH = Math.max(1, Math.floor(h * 0.5));
@@ -669,6 +716,7 @@ export class PostProcessPipeline {
     this.bloomBrightMat.uniforms.uTexelSize.value.set(1 / w, 1 / h);
     this.taaMat.uniforms.uTexelSize.value.set(1 / w, 1 / h);
     this.compositeMat.uniforms.uTexelSize.value.set(1 / w, 1 / h);
+    this.fxaaMat.uniforms.uTexelSize.value.set(1 / w, 1 / h);
     this.hasHistory = false;
     this.hasPrevVP = false;
   }
@@ -717,10 +765,11 @@ export class PostProcessPipeline {
     time: number
   ): void {
     const q = this.quality;
-    const useTaa = q !== 'low';
+    // Keep hand-inked linework and creamy canvas crisp without TAA jitter blur or motion smear
+    const useTaa = false;
     const useSsao = q !== 'low';
-    const useMotion = q === 'high' && !this.isMobile;
-    const bloomLevels = q === 'high' ? 3 : q === 'balanced' ? 2 : 1;
+    const useMotion = false;
+    const bloomLevels = q === 'low' ? 1 : 2;
 
     // Capture unjittered view-projection matrix for exact velocity & TAA reprojection
     if (useTaa || useMotion) {
@@ -779,12 +828,6 @@ export class PostProcessPipeline {
       this.blurMat.uniforms.uInput.value = this.aoBlurRT.texture;
       this.blurMat.uniforms.uDirection.value.set(0, 1);
       this.renderPass(this.blurMat, this.aoRT);
-      if (q === 'high' && !this.isMobile) {
-        // Extra diagonal soften pass on high tier desktop; balanced/mobile skips it to save fillrate
-        this.blurMat.uniforms.uInput.value = this.aoRT.texture;
-        this.blurMat.uniforms.uDirection.value.set(0.6, 0.6);
-        this.renderPass(this.blurMat, this.aoBlurRT);
-      }
     }
     const t2 = stats.enabled ? performance.now() : 0;
 
@@ -808,58 +851,24 @@ export class PostProcessPipeline {
     }
     const t3 = stats.enabled ? performance.now() : 0;
 
-    // 4. Velocity-based Motion Blur (high desktop tier only; skip when camera is stationary)
-    this.totalFramesCount++;
-    let taaInputTex: THREE.Texture = this.sceneRT.texture;
-    let cameraMoved = false;
-    if (useMotion) {
-      const ce = this.currVP.elements;
-      const pe = this.prevVP.elements;
-      for (let i = 0; i < 16; i++) {
-        if (Math.abs(ce[i] - pe[i]) > 1e-4) {
-          cameraMoved = true;
-          break;
-        }
-      }
-      if (cameraMoved) {
-        this.motionBlurMat.uniforms.uInvCurrVP.value = this.invCurrVP;
-        this.motionBlurMat.uniforms.uPrevVP.value = this.prevVP;
-        this.renderPass(this.motionBlurMat, this.motionRT);
-        taaInputTex = this.motionRT.texture;
-      } else {
-        this.motionSkippedCount++;
-      }
-    }
+    // 4. Composite -> FXAA (TAA & motion blur stay disabled to preserve crisp inkwork)
+    const compositeSceneTex: THREE.Texture = this.sceneRT.texture;
     const t4 = stats.enabled ? performance.now() : 0;
+    const t5 = t4;
 
-    // 5. Temporal Anti-Aliasing (ping-pong history)
-    let compositeSceneTex: THREE.Texture = taaInputTex;
-    if (useTaa) {
-      const readIdx = this.taaIndex;
-      const writeIdx = 1 - this.taaIndex;
-      this.taaMat.uniforms.uCurrent.value = taaInputTex;
-      this.taaMat.uniforms.uHistory.value = this.taaRTs[readIdx].texture;
-      this.taaMat.uniforms.uHasHistory.value = this.hasHistory ? 1.0 : 0.0;
-      this.taaMat.uniforms.uInvCurrVP.value = this.invCurrVP;
-      this.taaMat.uniforms.uPrevVP.value = this.prevVP;
-      this.renderPass(this.taaMat, this.taaRTs[writeIdx]);
-      this.taaIndex = writeIdx;
-      this.hasHistory = true;
-      compositeSceneTex = this.taaRTs[writeIdx].texture;
-    }
-    const t5 = stats.enabled ? performance.now() : 0;
-
-    // 6. Final Watercolor-Cinematic Composite -> Screen
+    // 5. Final Watercolor-Cinematic Composite -> RGBA8 -> Single-pass FXAA -> Screen
     this.compositeMat.uniforms.uScene.value = compositeSceneTex;
     this.compositeMat.uniforms.uBloom2.value = bloomLevels >= 2 ? this.bloomBlurB[1].texture : this.bloomBlurB[0].texture;
     this.compositeMat.uniforms.uBloom3.value = bloomLevels >= 3 ? this.bloomBlurB[2].texture : this.bloomBlurB[Math.max(0, bloomLevels - 1)].texture;
-    this.compositeMat.uniforms.uAo.value = q === 'high' && !this.isMobile ? this.aoBlurRT.texture : this.aoRT.texture;
+    this.compositeMat.uniforms.uAo.value = this.aoRT.texture;
     this.compositeMat.uniforms.uNightFactor.value = nightFactor;
     this.compositeMat.uniforms.uExposure.value = THREE.MathUtils.lerp(0.95, 1.00, nightFactor);
     this.compositeMat.uniforms.uBloomStrength.value = THREE.MathUtils.lerp(0.16, 0.28, nightFactor);
-    this.compositeMat.uniforms.uAoStrength.value = useSsao ? THREE.MathUtils.lerp(0.62, 0.48, nightFactor) : 0.0;
+    this.compositeMat.uniforms.uAoStrength.value = useSsao ? THREE.MathUtils.lerp(0.56, 0.40, nightFactor) : 0.0;
     this.compositeMat.uniforms.uTime.value = time;
-    this.renderPass(this.compositeMat, null);
+    this.renderPass(this.compositeMat, this.fxaaInputRT);
+    this.fxaaMat.uniforms.uInput.value = this.fxaaInputRT.texture;
+    this.renderPass(this.fxaaMat, null);
     const t6 = stats.enabled ? performance.now() : 0;
 
     if (stats.enabled) {
@@ -869,7 +878,7 @@ export class PostProcessPipeline {
       stats.motionMs = t4 - t3;
       stats.taaMs = t5 - t4;
       stats.compositeMs = t6 - t5;
-      stats.motionSkipped = !cameraMoved && useMotion;
+      stats.motionSkipped = !useMotion;
     }
 
     // Advance previous matrix for next frame
@@ -881,9 +890,7 @@ export class PostProcessPipeline {
   public dispose(): void {
     this.sceneRT.depthTexture?.dispose();
     this.sceneRT.dispose();
-    this.motionRT.dispose();
-    this.taaRTs[0].dispose();
-    this.taaRTs[1].dispose();
+    this.fxaaInputRT.dispose();
     this.aoRT.dispose();
     this.aoBlurRT.dispose();
     this.bloomBrightRT.dispose();
@@ -897,6 +904,7 @@ export class PostProcessPipeline {
     this.motionBlurMat.dispose();
     this.taaMat.dispose();
     this.compositeMat.dispose();
+    this.fxaaMat.dispose();
     this.quadGeo.dispose();
   }
 }

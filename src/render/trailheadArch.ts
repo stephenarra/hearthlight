@@ -1,0 +1,140 @@
+import * as THREE from 'three';
+import {
+  addInkOutline,
+  createHearthlightMaterial,
+  type HearthlightUniforms,
+} from './shaders/hearthlightShader';
+
+export interface TrailheadArchOptions {
+  active: boolean;
+  accentHex?: string;
+}
+
+/**
+ * Storybook timber trailhead gate marking where enemies enter the clearing.
+ * - Active: open archway with a glowing signal lantern and warning pennant.
+ * - Dormant: barred/closed archway with an unlit lantern until its opening day.
+ */
+export function buildTrailheadArch(
+  shared: HearthlightUniforms,
+  { active, accentHex = '#B24232' }: TrailheadArchOptions,
+): THREE.Group {
+  const group = new THREE.Group();
+  group.name = active ? 'trailhead_arch_active' : 'trailhead_arch_dormant';
+
+  const woodMat = createHearthlightMaterial(shared, {
+    color: active ? 0x6b472d : 0x76685d,
+    unlitTint: active ? 0xa38b74 : 0xb5aa9e,
+    roughness: 0.9,
+    inkBias: active ? 0.11 : 0.07,
+  });
+  const stoneMat = createHearthlightMaterial(shared, {
+    color: 0x878177,
+    unlitTint: 0xbcb4a8,
+    roughness: 0.92,
+    inkBias: 0.07,
+  });
+
+  const add = (
+    geo: THREE.BufferGeometry,
+    mat: THREE.Material,
+    x: number,
+    y: number,
+    z: number,
+    outline = active ? 0.011 : 0.0085,
+    shadow = true,
+  ) => {
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = shadow;
+    mesh.receiveShadow = shadow;
+    mesh.raycast = () => {};
+    if (outline > 0) addInkOutline(mesh, outline);
+    group.add(mesh);
+    return mesh;
+  };
+
+  // Slightly bowed timber posts anchored straight into the painted dirt (no stone footing blocks).
+  for (const side of [-1, 1]) {
+    const post = add(
+      new THREE.CylinderGeometry(0.044, 0.058, 0.78, 7),
+      woodMat,
+      side * 0.35,
+      0.36,
+      0,
+      active ? 0.011 : 0.0085,
+    );
+    post.rotation.z = side * 0.06;
+
+    // Small diagonal corner brace tying each post into the arch.
+    const brace = add(
+      new THREE.BoxGeometry(0.16, 0.042, 0.044),
+      woodMat,
+      side * 0.27,
+      0.69,
+      0,
+      active ? 0.009 : 0.0075,
+    );
+    brace.rotation.z = side * -0.78;
+  }
+
+  // Curved arched timber lintel spanning overhead.
+  add(new THREE.TorusGeometry(0.35, 0.048, 6, 16, Math.PI), woodMat, 0, 0.62, 0, active ? 0.012 : 0.009);
+
+  // Small cap beam seated across the crown for a crisp storybook silhouette from above.
+  const crown = add(new THREE.BoxGeometry(0.34, 0.065, 0.12), woodMat, 0, 0.99, 0, active ? 0.010 : 0.008);
+  crown.rotation.z = 0.02;
+
+  // Hanging lantern suspended from the right post.
+  const hook = add(new THREE.BoxGeometry(0.13, 0.022, 0.022), woodMat, 0.26, 0.64, 0, 0.006, false);
+  hook.rotation.z = 0.05;
+  const bulbMat = active
+    ? createHearthlightMaterial(shared, {
+        color: '#FFD796',
+        emissive: accentHex,
+        emissiveStrength: 0.92,
+        alwaysLit: true,
+        roughness: 0.25,
+      })
+    : createHearthlightMaterial(shared, {
+        color: 0x5c534c,
+        unlitTint: 0x8d857d,
+        roughness: 0.85,
+        inkBias: 0.12,
+      });
+  add(new THREE.CylinderGeometry(0.036, 0.030, 0.075, 6), bulbMat, 0.21, 0.56, 0, 0.010, false);
+
+  if (active) {
+    // Open entry: cloth warning pennant fluttering slightly on the left post.
+    const clothMat = createHearthlightMaterial(shared, {
+      color: accentHex,
+      unlitTint: `#${new THREE.Color(accentHex).lerp(new THREE.Color('#D8CFC2'), 0.35).getHexString()}`,
+      roughness: 0.82,
+      inkBias: 0.12,
+    });
+    clothMat.side = THREE.DoubleSide;
+    const pennant = new THREE.Shape();
+    pennant.moveTo(0, 0);
+    pennant.lineTo(0.24, -0.02);
+    pennant.lineTo(0.18, -0.09);
+    pennant.lineTo(0.24, -0.16);
+    pennant.lineTo(0, -0.14);
+    pennant.closePath();
+    const flag = add(new THREE.ShapeGeometry(pennant), clothMat, -0.34, 0.84, 0.055, 0.011, false);
+    flag.rotation.y = 0.22;
+  } else {
+    // Dormant entry: crossed wooden bars closing the gap until its opening day.
+    const barMat = createHearthlightMaterial(shared, {
+      color: 0x827164,
+      unlitTint: 0xbab0a4,
+      roughness: 0.92,
+      inkBias: 0.07,
+    });
+    const b1 = add(new THREE.BoxGeometry(0.74, 0.055, 0.04), barMat, 0, 0.38, 0.024, 0.008);
+    b1.rotation.z = 0.38;
+    const b2 = add(new THREE.BoxGeometry(0.74, 0.055, 0.04), barMat, 0, 0.38, -0.024, 0.008);
+    b2.rotation.z = -0.38;
+  }
+
+  return group;
+}

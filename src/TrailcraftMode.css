@@ -1,0 +1,26 @@
+.tc-loading {
+  position: absolute;
+  inset: 0;
+  background: #f7edda url('/art/storybook/paper-tooth.png') center / 450px;
+  color: #34251d;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  padding: 2rem;
+  z-index: 20;
+}
+.tc-loading h1 { font: 700 2.8rem var(--font-display, Georgia); margin: 0; }
+.tc-loading p { font-size: 1.12rem; max-width: 30em; }
+.tc-save-notice {
+  position: absolute;
+  top: 15%;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 50;
+  max-width: min(30rem, 95%);
+  padding: .6rem 1rem;
+  color: #7e342c;
+  background: #fff4de;
+  box-shadow: 0 2px 12px #34251d25;
+  pointer-events: none;
+}

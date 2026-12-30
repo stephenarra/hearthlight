@@ -71,9 +71,8 @@ function scorePos(sim: TrailSim, card: TrailCard, pos: GridPos, policy: Policy, 
     // Towers near this tile
     const nearTowers = countAdjacent(sim, pos, (x, y) => sim.grid[y][x].tileId === 'squirrel_belfry' || sim.grid[y][x].tileId === 'bee_hive', true);
     score += nearTowers * (policy === 'loop_snake' ? 5 : 3);
-    // Avoid eating high ground or rich soil!
+    // Avoid eating high ground!
     if (t.elevation >= HIGH_GROUND_ELEVATION) score -= 2.5;
-    if (t.isRichSoil) score -= 3;
     // Encourage corners!
     if (matchingTh && matchingTh.tiles.length >= 2) {
       const a = matchingTh.tiles[1];
@@ -102,6 +101,8 @@ function scorePos(sim: TrailSim, card: TrailCard, pos: GridPos, policy: Policy, 
     if (policy === 'loop_snake' && tethers >= 2) score += 9;
     if (tethers >= 2) score += 3;
     if (card.specialId === 'prism_post') score += (distTrail <= 1.8 ? 8 : 0);
+    if (card.specialId === 'arc_conduit') score += (tethers >= 2 ? 12 : -4) + (distTrail <= 2.2 ? 5 : 0);
+    if (card.specialId === 'flare_post') score += (distTrail <= 1.8 ? 9 : 0) + (distHearth >= 2.2 ? 3 : 0);
     if (card.specialId === 'watchfire') score += (distTrail <= 2.0 ? 8 : 0);
     if (card.specialId === 'bell_post') {
       const nearTowers = countAdjacent(sim, pos, (x, y) => sim.grid[y][x].tileId === 'squirrel_belfry' || sim.grid[y][x].tileId === 'bee_hive', true);
@@ -113,7 +114,7 @@ function scorePos(sim: TrailSim, card: TrailCard, pos: GridPos, policy: Policy, 
       for (let x = Math.max(0, Math.floor(pos.x - 2)); x <= Math.min(GRID_SIZE - 1, Math.ceil(pos.x + 2)); x++) {
         const nt = sim.grid[y][x];
         if (!nt.isConnectedToHearth && !nt.isCliff && nt.terrain !== 'creek' && Math.hypot(x - pos.x, y - pos.y) <= 2.5) {
-          unlitGain += nt.isRichSoil ? 2.5 : (nt.elevation >= HIGH_GROUND_ELEVATION ? 2 : 0.6);
+          unlitGain += nt.elevation >= HIGH_GROUND_ELEVATION ? 2 : 0.6;
         }
       }
     }
@@ -144,11 +145,11 @@ function scorePos(sim: TrailSim, card: TrailCard, pos: GridPos, policy: Policy, 
 
   if (card.kind === 'patch') {
     let score = 0;
-    if (t.isRichSoil) score += 9;
     const adjCreek = countAdjacent(sim, pos, (x, y) => sim.grid[y][x].terrain === 'creek' || sim.grid[y][x].tileId === 'bridge', false);
     if (adjCreek > 0) score += 5;
     const adjHive = countAdjacent(sim, pos, (x, y) => sim.grid[y][x].tileId === 'bee_hive', true);
     score += adjHive * 4;
+    if (card.specialId === 'thorn_orchard') score -= distTrail * 2.2;
     if (t.isInLightLoop) score += 3;
     if (policy === 'turtle') score -= distHearth * 2;
     return score + rng() * 0.05;
@@ -162,6 +163,11 @@ function pickDraftChoice(choices: TrailDraftOption[], policy: Policy, rng: () =>
   if (policy === 'random') return Math.floor(rng() * choices.length);
   const rank = (c: TrailDraftOption): number => {
     if (c.kind === 'relic') {
+      if (c.relicId === 'royal_jelly') return 11;
+      if (c.relicId === 'ricochet_acorns') return 12;
+      if (c.relicId === 'loop_resonance') return policy === 'loop_snake' ? 13 : 11;
+      if (c.relicId === 'ember_tithe') return 10;
+      if (c.relicId === 'tidebreaker') return 11;
       if (c.relicId === 'golden_tether') return policy === 'loop_snake' ? 12 : 9;
       if (c.relicId === 'overgrowth') return 10;
       if (c.relicId === 'winding_curse') return 10;
@@ -169,6 +175,10 @@ function pickDraftChoice(choices: TrailDraftOption[], policy: Policy, rng: () =>
       if (c.relicId === 'short_wick') return 7;
       if (c.relicId === 'river_song') return 8;
     } else {
+      if (c.specialId === 'arc_conduit') return policy === 'loop_snake' ? 13 : 11;
+      if (c.specialId === 'flare_post') return 11;
+      if (c.specialId === 'thorn_orchard') return 11;
+      if (c.specialId === 'switchback_post') return 12;
       if (c.specialId === 'lookout') return 9;
       if (c.specialId === 'prism_post') return policy === 'loop_snake' ? 11 : 8;
       if (c.specialId === 'watchfire') return 9;
@@ -208,8 +218,8 @@ interface RunResult {
   unplaceableSkips: number;
   paidSkips: number;
   pockets: number;
-  relights: number;
   waveDurations: number[];
+  draftOffers: string[];
   draftPicks: string[];
   tookDmgNights4to7: number;
   tookDmgNights1to6: boolean;
@@ -223,8 +233,9 @@ function runOne(seed: number, keeper: TrailKeeperId, policy: Policy): RunResult 
   const sim = new TrailSim(seed, keeper);
   const rng = makeRng(seed * 997 + TRAIL_KEEPER_IDS.indexOf(keeper) * 31 + POLICIES.indexOf(policy) * 7);
   let maxBerries = sim.berries;
-  let unplaceableSkips = 0, paidSkips = 0, pockets = 0, relights = 0;
+  let unplaceableSkips = 0, paidSkips = 0, pockets = 0;
   const waveDurations: number[] = [];
+  const draftOffers: string[] = [];
   const draftPicks: string[] = [];
   let draftSkipCount = 0;
   let tookDmgNights4to7 = 0;
@@ -234,17 +245,6 @@ function runOne(seed: number, keeper: TrailKeeperId, policy: Policy): RunResult 
   let guard = 0;
   while (sim.phase !== 'VICTORY' && sim.phase !== 'GAME_OVER' && guard++ < 50) {
     if (sim.phase === 'DAY_PHASE') {
-      // Relight any snuffed lanterns if policy isn't random and can afford
-      if (policy !== 'random') {
-        for (let y = 0; y < GRID_SIZE; y++) {
-          for (let x = 0; x < GRID_SIZE; x++) {
-            const t = sim.grid[y][x];
-            if (t.tileId === 'lantern_post' && t.isSnuffed && sim.relightLantern({ x, y })) {
-              relights++;
-            }
-          }
-        }
-      }
       let inner = 0;
       while (sim.phase === 'DAY_PHASE' && sim.activeCard && inner++ < 15) {
         const card = sim.activeCard;
@@ -314,7 +314,16 @@ function runOne(seed: number, keeper: TrailKeeperId, policy: Policy): RunResult 
         let buyGuard = 0;
         while (sim.phase === 'DAY_PHASE' && buyGuard++ < 4) {
           const s = sim.getTrailSnapshot();
-          const reserve = s.snuffedLanternCount > 0 ? s.relightCost + 2 : 3;
+          let hiveCount = 0;
+          if (s.relics.includes('royal_jelly')) {
+            for (let y = 0; y < GRID_SIZE; y++) {
+              for (let x = 0; x < GRID_SIZE; x++) {
+                if (sim.grid[y][x].tileId === 'bee_hive') hiveCount++;
+              }
+            }
+          }
+          const jellyReserve = hiveCount >= 2 ? 10 : 0;
+          const reserve = Math.max(jellyReserve, 3);
           if (sim.berries >= s.buyTileCost + reserve) {
             if (!sim.buyExtraCard()) break;
             // Immediately place the newly bought card(s)
@@ -347,6 +356,9 @@ function runOne(seed: number, keeper: TrailKeeperId, policy: Policy): RunResult 
     } else if (sim.phase === 'DAWN_PHASE') {
       const snap = sim.getTrailSnapshot();
       if (snap.draftChoices.length > 0) {
+        for (const ch of snap.draftChoices) {
+          draftOffers.push(ch.kind === 'relic' ? ch.relicId : ch.specialId);
+        }
         const pick = pickDraftChoice(snap.draftChoices, policy, rng);
         if (pick === 'skip') { sim.skipDraft(); draftSkipCount++; }
         else {
@@ -390,8 +402,8 @@ function runOne(seed: number, keeper: TrailKeeperId, policy: Policy): RunResult 
     unplaceableSkips,
     paidSkips,
     pockets,
-    relights,
     waveDurations,
+    draftOffers,
     draftPicks,
     tookDmgNights4to7,
     tookDmgNights1to6,
@@ -436,7 +448,7 @@ for (const k of TRAIL_KEEPER_IDS) {
   const rs = nonRand.filter(r => r.keeper === k);
   const w = rs.filter(r => r.won).length;
   keeperRates.push(w / rs.length);
-  console.log(`  ${k.padEnd(10)}: ${pct(w, rs.length).padStart(6)} (${w}/${rs.length}) | avgHP_on_win=${avg(rs.filter(r => r.won).map(r => r.hearthHp))} | avgSnuffed=${avg(rs.map(r => r.snuffed))} | avgRelight=${avg(rs.map(r => r.relights))}`);
+  console.log(`  ${k.padEnd(10)}: ${pct(w, rs.length).padStart(6)} (${w}/${rs.length}) | avgHP_on_win=${avg(rs.filter(r => r.won).map(r => r.hearthHp))} | avgSnuffed=${avg(rs.map(r => r.snuffed))}`);
 }
 console.log(`Keeper spread (max - min): ${((Math.max(...keeperRates) - Math.min(...keeperRates)) * 100).toFixed(1)}pp`);
 
@@ -458,7 +470,7 @@ console.log(`  Nights 4-7 with Hearth dmg (per run): ${avg(smart.map(r => r.took
 console.log(`  Avg max berries held: ${avg(smart.map(r => r.maxBerries))} | End berries (wins): ${avg(smartWins.map(r => r.berriesEnd))}`);
 console.log(`  Avg bridges built: ${avg(smart.map(r => r.bridges))} | Avg corners/trail: ${avg(smart.map(r => r.avgCorners))}`);
 console.log(`  Avg loops built: ${avg(smart.map(r => r.loops))} | Avg landmarks lit: ${avg(smart.map(r => r.landmarksLit))}`);
-console.log(`  Unplaceable skips total: ${smart.reduce((s, r) => s + r.unplaceableSkips, 0)} | Pockets: ${smart.reduce((s, r) => s + r.pockets, 0)} | Relights: ${smart.reduce((s, r) => s + r.relights, 0)}`);
+console.log(`  Unplaceable skips total: ${smart.reduce((s, r) => s + r.unplaceableSkips, 0)} | Pockets: ${smart.reduce((s, r) => s + r.pockets, 0)}`);
 console.log(`  Zero-damage victories: ${smartWins.filter(r => r.hearthHp === 10).length}/${smartWins.length} (${pct(smartWins.filter(r => r.hearthHp === 10).length, smartWins.length)})`);
 
 console.log('\n--- WIN RATE BY SEED (smart policies) ---');
@@ -478,6 +490,31 @@ for (const r of nonRand.filter(x => !x.won)) {
   lossesByDay[r.day] = (lossesByDay[r.day] ?? 0) + 1;
 }
 console.log(' ', Object.entries(lossesByDay).sort((a, b) => Number(a[0]) - Number(b[0])).map(([d, c]) => `D${d}:${c}`).join('  '));
+
+console.log('\n--- DRAFT OFFERS / PICKS / WIN RATE (smart policies) ---');
+const smartBaseRate = smartWins.length / Math.max(1, smart.length);
+const offerCounts = new Map<string, number>();
+const pickCounts = new Map<string, number>();
+const winWhenPicked = new Map<string, number>();
+for (const r of smart) {
+  for (const id of r.draftOffers) offerCounts.set(id, (offerCounts.get(id) ?? 0) + 1);
+  for (const id of new Set(r.draftPicks)) {
+    pickCounts.set(id, (pickCounts.get(id) ?? 0) + 1);
+    if (r.won) winWhenPicked.set(id, (winWhenPicked.get(id) ?? 0) + 1);
+  }
+}
+const rareIds = new Set([
+  'flare_post', 'arc_conduit', 'royal_jelly', 'ricochet_acorns',
+  'ember_tithe', 'loop_resonance', 'thorn_orchard', 'switchback_post', 'tidebreaker',
+]);
+for (const id of Array.from(offerCounts.keys()).sort((a, b) => (pickCounts.get(b) ?? 0) - (pickCounts.get(a) ?? 0))) {
+  const offers = offerCounts.get(id) ?? 0;
+  const picks = pickCounts.get(id) ?? 0;
+  const wins = winWhenPicked.get(id) ?? 0;
+  const delta = picks ? (((wins / picks) - smartBaseRate) * 100).toFixed(1) : '0.0';
+  const tag = rareIds.has(id) ? ' [RARE]' : '';
+  console.log(`  ${(id + tag).padEnd(24)} offers=${String(offers).padStart(3)} | picks=${String(picks).padStart(2)} (${pct(picks, offers).padStart(5)}) | win=${pct(wins, picks).padStart(6)} (${delta.startsWith('-') ? '' : '+'}${delta}pp)`);
+}
 
 console.log('\n--- ECONOMY CHECK (end berries across all runs) ---');
 const endBerriesSorted = smart.map(r => r.berriesEnd).sort((a, b) => a - b);

@@ -1,340 +1,298 @@
+import './TrailcraftMode.css';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AudioEngine } from './game/audio';
-import { TRAIL_DEFAULT_SEEDS } from './game/trailRules';
+import { getDailySeed } from './game/constants';
+import { leaveDawn, newCheckpoint, playAction, replayCheckpoint, undoIndex, type PlanAction } from './game/trailJournal';
+import { TRAIL_DEFAULT_SEEDS, TRAIL_KEEPERS } from './game/trailRules';
 import { TrailSim } from './game/trailSim';
-import type { TrailKeeperId, TrailSnapshot } from './game/trailTypes';
+import type { TrailKeeperId } from './game/trailTypes';
 import { DioramaEngine } from './render/DioramaEngine';
-import { TrailcraftHud } from './ui/TrailcraftHud';
+import { readRun, readSound, readWins, writeLocal, type SoundSettings } from './trailStorage';
+import { downloadPostcard, mapName } from './ui/postcard';
+import { ENEMY_NAMES, TrailcraftHud } from './ui/TrailcraftHud';
 
 export interface TrailcraftModeProps {
   onExit?: () => void;
 }
 
-const DEFAULT_SEED = TRAIL_DEFAULT_SEEDS[0]?.seed ?? 101;
+const DEFAULT_SEED = TRAIL_DEFAULT_SEEDS[0].seed;
 
 function randomSeed(): number {
   return Math.floor(1000 + Math.random() * 899999);
 }
 
 export const TrailcraftMode: React.FC<TrailcraftModeProps> = ({ onExit }) => {
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const simRef = useRef<TrailSim | null>(null);
-  const audioRef = useRef<AudioEngine | null>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<DioramaEngine | null>(null);
-
+  const [audio] = useState(() => new AudioEngine());
+  const [sound, setSound] = useState(readSound);
+  const [saved, setSaved] = useState(readRun);
+  const journal = useRef(saved);
+  const [wins, setWins] = useState(readWins);
+  const winBook = useRef(wins);
   const [selectedSeed, setSelectedSeed] = useState<number | null>(DEFAULT_SEED);
   const [selectedKeeper, setSelectedKeeper] = useState<TrailKeeperId>('badger');
-  const [trailSnap, setTrailSnap] = useState<TrailSnapshot>(() => {
+  const [sim] = useState(() => {
     const initial = new TrailSim(DEFAULT_SEED, 'badger');
     initial.returnToTitle();
-    return initial.getTrailSnapshot();
+    initial.setMuted(sound.muted);
+    audio.setVolumes(sound.effects, sound.ambience);
+    audio.setMuted(sound.muted);
+    return initial;
   });
+  const [trailSnap, setTrailSnap] = useState(() => sim.getTrailSnapshot());
+  const [status, setStatus] = useState<'loading' | 'ready' | 'lost' | 'error'>('loading');
+  const [announcement, setAnnouncement] = useState('');
+  const [notice, setNotice] = useState('');
+  const [enemyInfo, setEnemyInfo] = useState('');
+  const [network, setNetwork] = useState(false);
+  const [held, setHeld] = useState(false);
+  const networkVisible = trailSnap.phase === 'DAY_PHASE' && (network || held);
+  const menuPaused = useRef(false);
+  const inspecting = useRef(false);
+  const activeRun = useRef(false);
+  const pendingNight = useRef(false);
 
-  const syncSnap = useCallback(() => {
-    const sim = simRef.current;
-    if (!sim) return;
-    engineRef.current?.forceSnapshot();
-    setTrailSnap(sim.getTrailSnapshot());
+  useEffect(() => {
+    if (!enemyInfo && !notice) return;
+    const timer = window.setTimeout(() => { setEnemyInfo(''); setNotice(''); }, 4200);
+    return () => window.clearTimeout(timer);
+  }, [enemyInfo, notice]);
+
+  const save = useCallback(() => {
+    setSaved(journal.current);
+    if (!writeLocal('run', journal.current)) setNotice('Your browser can’t save right now. Keep this tab open to keep playing.');
   }, []);
+
+  const sync = useCallback(() => {
+    if (activeRun.current && pendingNight.current && sim.phase === 'DAWN_PHASE') {
+      pendingNight.current = false;
+      journal.current!.entries.push({ type: 'night' });
+      save();
+    }
+    if (activeRun.current && (sim.phase === 'GAME_OVER' || sim.phase === 'VICTORY')) {
+      activeRun.current = pendingNight.current = false;
+      if (sim.phase === 'VICTORY') {
+        const key = `${sim.seed}:${sim.keeperId}`;
+        const book = { ...winBook.current, [key]: (winBook.current[key] ?? 0) + 1 };
+        winBook.current = book;
+        setWins(book);
+        writeLocal('wins', book);
+      }
+      journal.current = null;
+      save();
+    }
+    setTrailSnap(sim.getTrailSnapshot());
+    audio.setState({ phase: sim.phase, isPaused: sim.isPaused, isSlowMo: false });
+  }, [audio, sim, save]);
+
+  const plan = useCallback((action: PlanAction) => {
+    if (!activeRun.current || !journal.current || sim.phase !== 'DAY_PHASE') return false;
+    if (action.type === 'cancel' && !(sim.movingLanternFrom || sim.towerMode || sim.selectedTrailIndex !== null)) return false;
+    const before = action.type === 'tile' ? sim.getLoopBeneficiaries().length : 0;
+    const ok = playAction(sim, action);
+    if (ok) {
+      journal.current.entries.push(action);
+      save();
+      setEnemyInfo('');
+      if (action.type !== 'tile') audio.playUi(action.type === 'draw' ? 'extra_tile' : 'select');
+      else if (sim.getLoopBeneficiaries().length > before) audio.playProductiveLoop();
+    } else audio.playUi('invalid');
+    sync();
+    return ok;
+  }, [audio, save, sim, sync]);
 
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
-
-    const sim = new TrailSim(DEFAULT_SEED, 'badger');
-    sim.returnToTitle();
-    const audio = new AudioEngine();
-    simRef.current = sim;
-    audioRef.current = audio;
-
-    const engine = new DioramaEngine(container, sim, {
-      onSnapshot: () => {
-        const snap = sim.getTrailSnapshot();
-        setTrailSnap(snap);
-        audio.setState({
-          phase: snap.phase,
-          isSlowMo: false,
-          isPaused: snap.isPaused,
-        });
-      },
-      onAudioEvent: (ev) => {
-        audio.playEvent(ev);
-      },
-      onPreviewEnemy: () => {
-        // Trailcraft shows enemies directly on the 3D board during Night.
-      },
-    });
+    let engine: DioramaEngine;
+    try {
+      engine = new DioramaEngine(container, sim, {
+        onSnapshot: sync,
+        onAudioEvent: ev => audio.playEvent(ev),
+        onPreviewEnemy: kind => setEnemyInfo(ENEMY_NAMES[kind]),
+        onAnnounce: setAnnouncement,
+        onBoardAction: pos => plan({ type: 'tile', pos }),
+        onBoardCancel: () => plan({ type: 'cancel' }),
+        onContextLost: lost => {
+          if (lost && sim.phase === 'NIGHT_PHASE' && !sim.isPaused) sim.togglePause();
+          setStatus(lost ? 'lost' : 'ready');
+        },
+      });
+    } catch (error) {
+      console.error('Could not start the woodland renderer', error);
+      setStatus('error');
+      return;
+    }
     engineRef.current = engine;
-    setTrailSnap(sim.getTrailSnapshot());
-
+    const frame = requestAnimationFrame(() => setStatus('ready'));
     return () => {
+      cancelAnimationFrame(frame);
       engine.dispose();
       engineRef.current = null;
       audio.dispose();
-      audioRef.current = null;
-      simRef.current = null;
     };
-  }, []);
+  }, [audio, sim, plan, sync]);
 
-  const handleSelectSeed = useCallback(
-    (seed: number | null) => {
-      setSelectedSeed(seed);
-      audioRef.current?.unlock();
-      audioRef.current?.playUi('select');
-      const sim = simRef.current;
-      if (sim && seed !== null && sim.phase === 'TITLE') {
-        sim.startNewRun(seed, selectedKeeper);
-        sim.returnToTitle();
-        syncSnap();
-      }
-    },
-    [selectedKeeper, syncSnap],
-  );
-
-  const handleSelectKeeper = useCallback(
-    (keeperId: TrailKeeperId) => {
-      setSelectedKeeper(keeperId);
-      audioRef.current?.unlock();
-      audioRef.current?.playUi('select');
-      simRef.current?.setKeeper(keeperId);
-      syncSnap();
-    },
-    [syncSnap],
-  );
-
-  const handlePlay = useCallback(() => {
-    const sim = simRef.current;
-    if (!sim) return;
-    audioRef.current?.unlock();
-    audioRef.current?.playUi('click');
-    const seedToUse = selectedSeed ?? randomSeed();
-    sim.startGame(seedToUse, selectedKeeper);
-    syncSnap();
-  }, [selectedKeeper, selectedSeed, syncSnap]);
-
-  const handlePocket = useCallback(() => {
-    const sim = simRef.current;
-    if (!sim) return;
-    audioRef.current?.unlock();
-    const ok = sim.pocketOrSwapActiveCard();
-    audioRef.current?.playUi(ok ? 'select' : 'invalid');
-    syncSnap();
-  }, [syncSnap]);
-
-  const handleSkip = useCallback(() => {
-    const sim = simRef.current;
-    if (!sim) return;
-    audioRef.current?.unlock();
-    const ok = sim.skipActiveCard();
-    audioRef.current?.playUi(ok ? 'click' : 'invalid');
-    syncSnap();
-  }, [syncSnap]);
-
-  const handleBuyTile = useCallback(() => {
-    const sim = simRef.current;
-    if (!sim) return;
-    audioRef.current?.unlock();
-    const ok = sim.buyExtraCard();
-    audioRef.current?.playUi(ok ? 'extra_tile' : 'invalid');
-    syncSnap();
-  }, [syncSnap]);
-
-  const handleRingBell = useCallback(() => {
-    const sim = simRef.current;
-    if (!sim) return;
-    audioRef.current?.unlock();
-    const ok = sim.ringBell();
-    audioRef.current?.playUi(ok ? 'click' : 'invalid');
-    syncSnap();
-  }, [syncSnap]);
-
-  const handleContinueDawn = useCallback(() => {
-    const sim = simRef.current;
-    if (!sim) return;
-    audioRef.current?.unlock();
-    audioRef.current?.playUi('click');
-    sim.continueFromDawn();
-    syncSnap();
-  }, [syncSnap]);
-
-  const handlePickDraft = useCallback(
-    (index: number) => {
-      const sim = simRef.current;
-      if (!sim) return;
-      audioRef.current?.unlock();
-      const ok = sim.pickDraft(index);
-      audioRef.current?.playUi(ok ? 'extra_tile' : 'invalid');
-      syncSnap();
-    },
-    [syncSnap],
-  );
-
-  const handleSkipDraft = useCallback(() => {
-    const sim = simRef.current;
-    if (!sim) return;
-    audioRef.current?.unlock();
-    const ok = sim.skipDraft();
-    audioRef.current?.playUi(ok ? 'click' : 'invalid');
-    syncSnap();
-  }, [syncSnap]);
-
-  const handleCancelLanternMove = useCallback(() => {
-    const sim = simRef.current;
-    if (!sim) return;
-    audioRef.current?.playUi('click');
-    sim.cancelMoveLantern();
-    syncSnap();
-  }, [syncSnap]);
-
-  const handleToggleSpeed = useCallback(() => {
-    const sim = simRef.current;
-    if (!sim) return;
-    audioRef.current?.unlock();
-    audioRef.current?.playUi('select');
-    const next: 1 | 2 = sim.getTrailSnapshot().speedPreference === 2 ? 1 : 2;
-    sim.setSpeedPreference(next);
-    syncSnap();
-  }, [syncSnap]);
-
-  const handleTogglePause = useCallback(() => {
-    const sim = simRef.current;
-    if (!sim) return;
-    audioRef.current?.unlock();
-    audioRef.current?.playUi('click');
-    sim.togglePause();
-    syncSnap();
-  }, [syncSnap]);
-
-  const handleToggleMute = useCallback(() => {
-    const sim = simRef.current;
-    const audio = audioRef.current;
-    if (!sim || !audio) return;
-    const nextMuted = !sim.getAudioMuted();
-    sim.setMuted(nextMuted);
-    audio.setMuted(nextMuted);
-    if (!nextMuted) {
-      audio.unlock();
-      audio.playUi('select');
-    }
-    syncSnap();
-  }, [syncSnap]);
-
-  const handleResetCamera = useCallback(() => {
-    audioRef.current?.unlock();
-    audioRef.current?.playUi('click');
-    engineRef.current?.resetCamera();
-  }, []);
-
-  const handleRestart = useCallback(() => {
-    const sim = simRef.current;
-    if (!sim) return;
-    audioRef.current?.unlock();
-    audioRef.current?.playUi('click');
-    sim.restart();
-    syncSnap();
-  }, [syncSnap]);
-
-  const handleReplayMap = useCallback(() => {
-    const sim = simRef.current;
-    if (!sim) return;
-    audioRef.current?.unlock();
-    audioRef.current?.playUi('click');
-    const current = sim.getTrailSnapshot();
-    sim.startGame(current.seed, current.keeperId);
-    syncSnap();
-  }, [syncSnap]);
-
-  const handleNewRun = useCallback(() => {
-    const sim = simRef.current;
-    if (!sim) return;
-    audioRef.current?.unlock();
-    audioRef.current?.playUi('click');
-    const current = sim.getTrailSnapshot();
-    sim.startGame(randomSeed(), current.keeperId);
-    syncSnap();
-  }, [syncSnap]);
-
-  const handleBackToTitle = useCallback(() => {
-    const sim = simRef.current;
-    if (!sim) return;
-    audioRef.current?.unlock();
-    audioRef.current?.playUi('click');
-    sim.returnToTitle();
-    syncSnap();
-  }, [syncSnap]);
-
-  // Keyboard shortcuts
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) {
-        return;
-      }
+    engineRef.current?.setNetworkVisible(networkVisible);
+  }, [networkVisible]);
 
-      const sim = simRef.current;
-      if (!sim) return;
-      const snap = sim.getTrailSnapshot();
+  const changeSound = (settings: SoundSettings) => {
+    setSound(settings);
+    writeLocal('sound', settings);
+    sim.setMuted(settings.muted);
+    audio.setVolumes(settings.effects, settings.ambience);
+    audio.setMuted(settings.muted);
+    if (!settings.muted) audio.unlock();
+    sync();
+  };
 
-      if (e.key === 'p' || e.key === 'P') {
-        if (snap.phase === 'DAY_PHASE') {
-          e.preventDefault();
-          handlePocket();
-        }
-        return;
-      }
+  const resetControls = () => {
+    setNetwork(false);
+    setHeld(false);
+    setEnemyInfo('');
+    setAnnouncement('');
+    inspecting.current = menuPaused.current = pendingNight.current = false;
+    engineRef.current?.setInteractionBlocked(false);
+    engineRef.current?.resetCamera();
+  };
 
-      if (e.key === 's' || e.key === 'S') {
-        if (snap.phase === 'DAY_PHASE') {
-          e.preventDefault();
-          handleSkip();
-        }
-        return;
-      }
+  const start = (seed: number, keeper = selectedKeeper) => {
+    resetControls();
+    audio.playUi('click');
+    sim.startGame(seed, keeper);
+    setSelectedKeeper(keeper);
+    setSelectedSeed(seed);
+    journal.current = newCheckpoint(sim);
+    activeRun.current = true;
+    save();
+    sync();
+  };
 
-      if (e.key === 'b' || e.key === 'B') {
-        if (snap.phase === 'DAY_PHASE') {
-          e.preventDefault();
-          handleBuyTile();
-        }
-        return;
-      }
+  const title = () => {
+    activeRun.current = false;
+    resetControls();
+    audio.playUi('click');
+    sim.startNewRun(selectedSeed ?? DEFAULT_SEED, selectedKeeper);
+    sim.returnToTitle();
+    sync();
+  };
 
-      if (e.key === ' ' || e.key === 'Enter') {
-        if (snap.phase === 'DAY_PHASE' && snap.queueRemaining === 0) {
-          e.preventDefault();
-          handleRingBell();
-        } else if (snap.phase === 'DAWN_PHASE' && snap.draftChoices.length === 0) {
-          e.preventDefault();
-          handleContinueDawn();
-        } else if (snap.phase === 'NIGHT_PHASE') {
-          e.preventDefault();
-          handleTogglePause();
-        }
-        return;
-      }
+  const resume = () => {
+    if (!saved) return;
+    resetControls();
+    try {
+      if (!replayCheckpoint(sim, saved)) throw new Error('Incompatible saved decisions');
+      activeRun.current = true;
+      journal.current = saved;
+      setSelectedKeeper(saved.keeper);
+      setSelectedSeed(saved.seed);
+      audio.playUi('click');
+      sync();
+    } catch {
+      title();
+      setNotice('Couldn’t load your saved game. Start a new run to play.');
+    }
+  };
 
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        sim.cancelMoveLantern();
-        sim.handleEscape();
-        syncSnap();
-        return;
-      }
+  const undo = useCallback(() => {
+    const log = journal.current;
+    if (!activeRun.current || !log || sim.phase !== 'DAY_PHASE') return;
+    const index = undoIndex(log.entries);
+    if (index < 0) return;
+    const previous = { ...log, entries: log.entries.slice(0, index) };
+    const speed = sim.speedPreference;
+    if (!replayCheckpoint(sim, previous)) {
+      replayCheckpoint(sim, log);
+      setNotice('Couldn’t undo that move.');
+    } else {
+      journal.current = previous;
+      save();
+      audio.playUi('select');
+      setAnnouncement('Undid your last move.');
+    }
+    sim.setSpeedPreference(speed);
+    sync();
+  }, [audio, save, sim, sync]);
 
-      if (e.key === '1' || e.key === '2') {
-        const speed: 1 | 2 = e.key === '2' ? 2 : 1;
-        if (snap.speedPreference !== speed) {
-          audioRef.current?.unlock();
-          audioRef.current?.playUi('select');
-          sim.setSpeedPreference(speed);
-          syncSnap();
-        }
-      }
+  const bell = useCallback(() => {
+    if (!activeRun.current || !sim.ringBell()) return;
+    pendingNight.current = true;
+    setNetwork(false);
+    setEnemyInfo('');
+    audio.playUi('click');
+    sync();
+  }, [sim, audio, sync]);
+
+  const dawn = (reward: 'skip' | number | null) => {
+    if (!journal.current || !leaveDawn(sim, reward)) return;
+    inspecting.current = false;
+    journal.current.entries.push({ type: 'dawn', reward });
+    journal.current.day = sim.day;
+    save();
+    audio.playUi(typeof reward === 'number' ? 'extra_tile' : 'click');
+    sync();
+  };
+
+  const menuChange = (open: boolean) => {
+    engineRef.current?.setInteractionBlocked(open);
+    if (open) menuPaused.current = sim.phase === 'NIGHT_PHASE' && !sim.isPaused;
+    if (menuPaused.current && sim.phase === 'NIGHT_PHASE' && sim.isPaused !== open) sim.togglePause();
+    if (!open) menuPaused.current = false;
+    sync();
+  };
+
+  const pause = useCallback(() => { sim.togglePause(); audio.playUi('click'); sync(); }, [audio, sim, sync]);
+  const speed = useCallback((value: 1 | 2) => {
+    sim.setSpeedPreference(value);
+    audio.playUi('select');
+    sync();
+  }, [sim, audio, sync]);
+
+  useEffect(() => {
+    const keyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey || event.shiftKey ||
+        status !== 'ready' || inspecting.current || document.querySelector('dialog[open]')) return;
+      const el = event.target;
+      if (el instanceof HTMLElement && el.closest('input, textarea, select, [contenteditable]')) return;
+      const key = event.key.toLowerCase();
+      if ((event.metaKey || event.ctrlKey) && key !== 'z') return;
+      if (key === ' ' && el instanceof HTMLElement && el.closest('button, a')) return;
+      if (sim.phase === 'DAY_PHASE') {
+        if (key === 'z') undo();
+        else if (key === 'n') setHeld(true);
+        else if (key === 'escape') plan({ type: 'cancel' });
+        else if (key === ' ' && !sim.activeCard) bell();
+        else if (key === 'p') plan({ type: 'pocket' });
+        else if (key === 's' && sim.isActiveCardUnplaceable()) plan({ type: 'skip' });
+        else if (key === 't') plan({ type: 'trade' });
+        else if (key === 'b') plan({ type: 'draw' });
+        else return;
+      } else if (sim.phase === 'NIGHT_PHASE') {
+        if (key === ' ') pause();
+        else if (key === '1' || key === '2') speed(key === '1' ? 1 : 2);
+        else return;
+      } else return;
+      event.preventDefault();
     };
+    const release = () => setHeld(false);
+    const keyUp = (e: KeyboardEvent) => { if (e.key.toLowerCase() === 'n') release(); };
+    window.addEventListener('keydown', keyDown);
+    window.addEventListener('keyup', keyUp);
+    window.addEventListener('blur', release);
+    return () => {
+      window.removeEventListener('keydown', keyDown);
+      window.removeEventListener('keyup', keyUp);
+      window.removeEventListener('blur', release);
+    };
+  }, [sim, plan, pause, bell, speed, status, undo]);
 
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleBuyTile, handleContinueDawn, handlePocket, handleRingBell, handleSkip, handleTogglePause, syncSnap]);
+  const postcard = async () => {
+    try {
+      if (engineRef.current) await downloadPostcard(engineRef.current.captureBoard(), trailSnap);
+    } catch { setNotice('Couldn’t save the postcard. Please try again.'); }
+  };
 
   const isNight = trailSnap.phase === 'NIGHT_PHASE';
 
@@ -452,31 +410,74 @@ export const TrailcraftMode: React.FC<TrailcraftModeProps> = ({ onExit }) => {
       />
       <div className={`paper-grain-overlay${isNight ? ' is-night' : ''}`} aria-hidden="true" />
       <div className={`vignette-overlay${isNight ? ' is-night' : ''}`} aria-hidden="true" />
-      <TrailcraftHud
+      <div className="sr-only" role="status" aria-live="polite">{announcement}</div>
+      {notice && <div role="alert" className="tc-save-notice">{notice}</div>}
+      {status !== 'ready' ? (
+        <div role="status" className="tc-loading">
+          <h1>Trailcraft</h1>
+          <p>{status === 'loading' ? 'Opening the woodland…' : status === 'lost'
+            ? 'Lost the display connection. Trying to reconnect…'
+            : 'This browser can’t show the 3D map. Turn on graphics acceleration or try another browser.'}</p>
+          {status !== 'loading' && <button className="storybook-btn" onClick={() => location.reload()}>Try again</button>}
+        </div>
+      ) : <TrailcraftHud
         snap={trailSnap}
         selectedSeed={selectedSeed}
         selectedKeeper={selectedKeeper}
-        onSelectSeed={handleSelectSeed}
-        onSelectKeeper={handleSelectKeeper}
-        onPlay={handlePlay}
+        onSelectSeed={seed => {
+          setSelectedSeed(seed);
+          if (seed !== null) {
+            sim.startNewRun(seed, selectedKeeper);
+            sim.returnToTitle();
+          }
+          audio.playUi('select');
+          sync();
+        }}
+        onSelectKeeper={keeper => {
+          setSelectedKeeper(keeper);
+          sim.setKeeper(keeper);
+          audio.playUi('select');
+          sync();
+        }}
+        canResume={!!saved}
+        resumeLabel={saved ? `${TRAIL_KEEPERS[saved.keeper].name} · ${mapName(saved.seed)} · Day ${saved.day}` : ''}
+        onResume={resume}
+        canUndo={!!journal.current && undoIndex(journal.current.entries) >= 0}
+        onUndo={undo}
+        onPlay={() => start(selectedSeed ?? randomSeed())}
+        onPlaySeed={start}
+        dailySeed={getDailySeed()}
+        wins={wins}
         onExit={onExit}
-        onPocket={handlePocket}
-        onSkip={handleSkip}
-        onBuyTile={handleBuyTile}
-        onRingBell={handleRingBell}
-        onContinueDawn={handleContinueDawn}
-        onPickDraft={handlePickDraft}
-        onSkipDraft={handleSkipDraft}
-        onCancelLanternMove={handleCancelLanternMove}
-        onToggleSpeed={handleToggleSpeed}
-        onTogglePause={handleTogglePause}
-        onToggleMute={handleToggleMute}
-        onResetCamera={handleResetCamera}
-        onRestart={handleRestart}
-        onReplayMap={handleReplayMap}
-        onNewRun={handleNewRun}
-        onBackToTitle={handleBackToTitle}
-      />
+        onPocket={() => plan({ type: 'pocket' })}
+        onSkip={() => plan({ type: 'skip' })}
+        onTrade={() => plan({ type: 'trade' })}
+        onSelectTrail={(index, redraw = false) => plan({ type: 'trail', index, redraw })}
+        onTowerMode={mode => plan({ type: 'tower', mode })}
+        onBuyTile={() => plan({ type: 'draw' })}
+        onRingBell={bell}
+        onContinueDawn={() => dawn(null)}
+        onPickDraft={dawn}
+        onSkipDraft={() => dawn('skip')}
+        onCancelLanternMove={() => plan({ type: 'cancel' })}
+        onToggleSpeed={() => speed(trailSnap.speedPreference === 1 ? 2 : 1)}
+        onTogglePause={pause}
+        onToggleMute={() => changeSound({ ...sound, muted: !sound.muted })}
+        onVolumes={(effects, ambience) => changeSound({ muted: sound.muted, effects, ambience })}
+        effectsVolume={sound.effects}
+        ambienceVolume={sound.ambience}
+        onMenuChange={menuChange}
+        onViewBoard={viewing => { inspecting.current = viewing; }}
+        onToggleNetwork={() => setNetwork(v => !v)}
+        networkVisible={networkVisible}
+        enemyInfo={enemyInfo}
+        onPostcard={postcard}
+        onResetCamera={() => { engineRef.current?.resetCamera(); audio.playUi('click'); }}
+        onRestart={() => start(sim.seed, sim.keeperId)}
+        onReplayMap={() => start(sim.seed, sim.keeperId)}
+        onNewRun={() => start(randomSeed(), sim.keeperId)}
+        onBackToTitle={title}
+      />}
     </div>
   );
 };

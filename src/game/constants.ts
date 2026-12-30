@@ -17,9 +17,9 @@ import type {
   TileKind,
 } from './types';
 
-export const GRID_SIZE = 10;
+export const GRID_SIZE = 12;
 export const TILE_SIZE = 1.0;
-export const HEARTH_POS: GridPos = { x: 5, y: 5 };
+export const HEARTH_POS: GridPos = { x: 6, y: 6 };
 export const MAX_DAYS = 10;
 export const MAX_LIGHTS = 32;
 export const COMBAT_STEP_SECONDS = 0.05;
@@ -81,7 +81,6 @@ export const REROLL_COST = 2;
 export const REPAIR_COST = 3;
 export const RELOCATION_COST = 1;
 export const REPAIR_COST_PER_TILE = 3;
-export const RICH_SOIL_BERRY_BONUS = 2;
 export const UPGRADE_COST = 7;
 export const BERRY_TRAINING_COST = 3;
 export const BERRY_CARD_COSTS: Record<CardTileKind, number> = {
@@ -278,9 +277,9 @@ export const ALL_PACT_IDS: PactId[] = [
 ];
 
 export const PALETTE = {
-  parchment: '#F3ECE0',
-  parchmentLight: '#F8F2E7',
-  parchmentEdge: '#DFD1BA',
+  parchment: '#F5EBD6',
+  parchmentLight: '#FBF3E2',
+  parchmentEdge: '#E2D3B7',
   sketchTint: '#E6E0E3',
   inkBrown: '#34241B',
   inkSoft: '#6B5D58',

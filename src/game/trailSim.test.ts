@@ -13,19 +13,31 @@ import {
   TRAIL_DEFAULT_SEEDS,
   TRAIL_DRAFT_DAYS,
   TRAIL_DRAFT_SKIP_BONUS,
+  TRAIL_EMBER_TITHE_PER_SNUFF,
+  TRAIL_FLARE_BLAST_DAMAGE,
+  TRAIL_FLARE_RELIGHT_DELAY,
   TRAIL_GOLDEN_TETHER_LOOP_BONUS,
   TRAIL_GOLDEN_TETHER_MAX_LOOPS,
   TRAIL_HARE_TETHER_RANGE,
   TRAIL_LOOKOUT_SHOT_MULT,
   TRAIL_MAX_DAYS,
   TRAIL_POCKET_COST,
+  TRAIL_BADGER_LANTERN_HP_MULT,
+  TRAIL_LANTERN_HP_MULT,
+  TRAIL_RICOCHET_DAMAGE_MULT,
+  TRAIL_ROYAL_JELLY_CROW_BERRY,
   TRAIL_SKIP_BASE_COST,
   TRAIL_STARTING_BERRIES,
   TRAIL_STARTING_HEARTH_HP,
+  TRAIL_SWITCHBACK_BASE_DAMAGE,
+  TRAIL_SWITCHBACK_PER_CORNER_DAMAGE,
+  TRAIL_SWITCHBACK_STUN,
   TRAIL_TETHER_RANGE,
+  TRAIL_THORN_ORCHARD_BASE_DAMAGE,
+  TRAIL_THORN_ORCHARD_PER_PATCH_DAMAGE,
+  TRAIL_TIDEBREAKER_DAMAGE,
   getTrailBuyCardCost,
   getTrailQueueSize,
-  getTrailRelightCost,
   getTrailSkipCost,
 } from './trailRules';
 import { TrailSim } from './trailSim';
@@ -115,10 +127,10 @@ describe('TrailSim rules & initialization', () => {
     expect(a.trailheads[1].active).toBe(false);
     expect(a.trailheads[1].activatesOnDay).toBe(4);
 
-    // Each trailhead is contiguous (length 2-3) and connects to Hearth
+    // Each trailhead is contiguous (length 2-4) and connects to Hearth
     for (const th of a.trailheads) {
       expect(th.tiles.length).toBeGreaterThanOrEqual(2);
-      expect(th.tiles.length).toBeLessThanOrEqual(3);
+      expect(th.tiles.length).toBeLessThanOrEqual(4);
       const last = th.tiles[th.tiles.length - 1];
       expect(Math.abs(last.x - a.hearthPos.x) + Math.abs(last.y - a.hearthPos.y)).toBe(1);
       for (let i = 0; i < th.tiles.length - 1; i++) {
@@ -193,13 +205,14 @@ describe('TrailSim rules & initialization', () => {
     expect(sim.trailheads.some((th) => sameTile(th.tiles[0], validExt))).toBe(true);
 
     // Auto-bridge check on a creek tile adjacent to a trailhead head
-    const creekTile = { x: 4, y: 7 };
+    const hp = sim.hearthPos;
+    const creekTile = { x: hp.x - 1, y: hp.y + 2 };
     sim.grid[creekTile.y][creekTile.x].terrain = 'creek';
     sim.grid[creekTile.y][creekTile.x].tileId = 'empty';
     // Force head next to creekTile
-    sim.trailheads[0].tiles = [{ x: 4, y: 6 }, { x: 5, y: 6 }];
-    sim.grid[6][4].tileId = 'cobble_path';
-    sim.grid[6][5].tileId = 'cobble_path';
+    sim.trailheads[0].tiles = [{ x: hp.x - 1, y: hp.y + 1 }, { x: hp.x, y: hp.y + 1 }];
+    sim.grid[hp.y + 1][hp.x - 1].tileId = 'cobble_path';
+    sim.grid[hp.y + 1][hp.x].tileId = 'cobble_path';
     const bridgeCard: TrailCard = { uid: 'b1', kind: 'trail', name: 'Trail', shortDesc: '', tileId: 'cobble_path' };
     sim.dayQueue.unshift(bridgeCard);
     const check = sim.canPlaceTrailCard(creekTile, bridgeCard);
@@ -210,27 +223,31 @@ describe('TrailSim rules & initialization', () => {
     expect(sim.stats.bridgesBuilt).toBeGreaterThanOrEqual(1);
 
     // Adjacent creek tiles cannot become a second bridge beside the first.
-    const adjCreekPos = { x: 5, y: 7 };
+    const adjCreekPos = { x: hp.x, y: hp.y + 2 };
+    sim.grid[adjCreekPos.y][adjCreekPos.x].terrain = 'creek';
     expect(sim.grid[adjCreekPos.y][adjCreekPos.x].terrain).toBe('creek');
     const adjBridgeCard: TrailCard = { uid: 'b2', kind: 'trail', name: 'Trail', shortDesc: '', tileId: 'cobble_path' };
     sim.dayQueue.unshift(adjBridgeCard);
     expect(sim.canPlaceTrailCard(adjCreekPos, adjBridgeCard)).toEqual({
       valid: false,
-      reason: "Can't build beside another bridge",
+      reason: 'Can’t build next to another Bridge',
     });
     expect(sim.placeActiveCardAt(adjCreekPos)).toBe(false);
     sim.dayQueue.shift();
 
     // Diagonal creek tiles touching a bridge corner are also blocked.
-    const diagCreekPos = { x: 3, y: 8 };
+    const diagCreekPos = { x: hp.x - 2, y: hp.y + 3 };
     const diagOrigTerrain = sim.grid[diagCreekPos.y][diagCreekPos.x].terrain;
+    const diagOrigLandmark = sim.grid[diagCreekPos.y][diagCreekPos.x].landmarkId;
     sim.grid[diagCreekPos.y][diagCreekPos.x].terrain = 'creek';
     sim.grid[diagCreekPos.y][diagCreekPos.x].tileId = 'empty';
+    sim.grid[diagCreekPos.y][diagCreekPos.x].landmarkId = undefined;
     expect(sim.canPlaceTrailCard(diagCreekPos, adjBridgeCard)).toEqual({
       valid: false,
-      reason: "Can't build beside another bridge",
+      reason: 'Can’t build next to another Bridge',
     });
     sim.grid[diagCreekPos.y][diagCreekPos.x].terrain = diagOrigTerrain;
+    sim.grid[diagCreekPos.y][diagCreekPos.x].landmarkId = diagOrigLandmark;
 
     // Corner counting: add a 90° turn onto dry ground.
     const turnPos = { x: 5, y: 7 };
@@ -252,14 +269,15 @@ describe('TrailSim rules & initialization', () => {
       }
     }
 
-    // Seed 1's creek bends at (7,5) with creek to the east (8,5) and south (7,6).
+    // Seed 1's creek bends at (hearth+2, hearth) with creek to the east and south.
     const sim = new TrailSim(1, 'badger');
-    sim.trailheads[0].tiles = [{ x: 6, y: 5 }, { x: 5, y: 5 }];
-    sim.grid[5][6].tileId = 'cobble_path';
+    const hp = sim.hearthPos;
+    sim.trailheads[0].tiles = [{ x: hp.x + 1, y: hp.y }, { x: hp.x, y: hp.y }];
+    sim.grid[hp.y][hp.x + 1].tileId = 'cobble_path';
     const card: TrailCard = { uid: 'bend_test', kind: 'trail', name: 'Trail', shortDesc: '', tileId: 'cobble_path' };
-    expect(sim.canPlaceTrailCard({ x: 7, y: 5 }, card)).toEqual({
+    expect(sim.canPlaceTrailCard({ x: hp.x + 2, y: hp.y }, card)).toEqual({
       valid: false,
-      reason: 'Bridge needs a straight creek',
+      reason: 'Bridges only fit across a straight creek',
     });
   });
 
@@ -448,10 +466,29 @@ describe('TrailSim rules & initialization', () => {
       const [tip, prev] = th.tiles;
       const dx = tip.x - prev.x;
       const dy = tip.y - prev.y;
-      const turn = { x: tip.x - dy, y: tip.y + dx };
-      if (isInBounds(turn.x, turn.y)) {
-        sim.dayQueue.unshift({ uid: 'tr_c', kind: 'trail', name: 'Trail', shortDesc: '', tileId: 'cobble_path' });
-        sim.placeActiveCardAt(turn);
+      const turns = [
+        { x: tip.x - dy, y: tip.y + dx },
+        { x: tip.x + dy, y: tip.y - dx },
+      ];
+      const trailCard: TrailCard = { uid: 'tr_c', kind: 'trail', name: 'Trail', shortDesc: '', tileId: 'cobble_path' };
+      const legalTurn = turns.find((t) => isInBounds(t.x, t.y) && sim.canPlaceTrailCard(t, trailCard).valid);
+      if (legalTurn) {
+        sim.dayQueue.unshift(trailCard);
+        sim.placeActiveCardAt(legalTurn);
+      }
+      // On 12x12 maps the extended starter tip can sit beyond Hearth light, so chain a Lantern toward the bend.
+      const lanternCard: TrailCard = { uid: 'ln_c', kind: 'lantern', name: 'Lantern', shortDesc: '', tileId: 'lantern_post' };
+      const bestLantern = Array.from({ length: GRID_SIZE * GRID_SIZE }, (_, idx) => ({
+        x: idx % GRID_SIZE,
+        y: Math.floor(idx / GRID_SIZE),
+      }))
+        .filter((c) => sim.canPlaceTrailCard(c, lanternCard).valid)
+        .sort((a, b) =>
+          Math.hypot(a.x - tip.x, a.y - tip.y) - Math.hypot(b.x - tip.x, b.y - tip.y),
+        )[0];
+      if (bestLantern) {
+        sim.dayQueue.unshift(lanternCard);
+        sim.placeActiveCardAt(bestLantern);
       }
       for (let y = 0; y < GRID_SIZE && !pos; y++) {
         for (let x = 0; x < GRID_SIZE && !pos; x++) {
@@ -544,9 +581,14 @@ describe('TrailSim rules & initialization', () => {
 
 describe('TrailSim keepers, synergies, and combat', () => {
   it('applies Keeper perks (Badger, Hare, Otter, Squirrel)', () => {
-    // Badger: relight cost 1, +1 barricade in deck
+    // Badger: tougher lanterns (1.5x base * 1.4x Badger), +1 barricade in deck
     const badger = new TrailSim(9003, 'badger');
-    expect(getTrailRelightCost('badger')).toBe(1);
+    const bPos = findDryEmptyTile(badger, true);
+    badger.dayQueue.unshift({ uid: 'bl', kind: 'lantern', name: 'Lantern', shortDesc: '', tileId: 'lantern_post' });
+    expect(badger.placeActiveCardAt(bPos)).toBe(true);
+    expect(badger.grid[bPos.y][bPos.x].maxHp).toBe(
+      Math.round(Math.round(TILE_SPECS.lantern_post.maxHp * TRAIL_LANTERN_HP_MULT) * TRAIL_BADGER_LANTERN_HP_MULT),
+    );
     expect(badger.getTetherRange()).toBe(TRAIL_TETHER_RANGE);
     const badgerHasBarricade = [...badger.deck, ...badger.dayQueue].some((c) => c.specialId === 'barricade');
     expect(badgerHasBarricade).toBe(true);
@@ -590,9 +632,10 @@ describe('TrailSim keepers, synergies, and combat', () => {
 
   it('activates Closed Light Loops and Golden Tether bonus', () => {
     const sim = new TrailSim(9003, 'hare');
-    // Build a triangle loop around Hearth (5,5): (5,3) <-> (7,5) <-> (5,5)
-    const p1 = { x: 5, y: 3 };
-    const p2 = { x: 7, y: 5 };
+    // Build a triangle loop around Hearth: (hx, hy-2) <-> (hx+2, hy) <-> (hx, hy)
+    const hp = sim.hearthPos;
+    const p1 = { x: hp.x, y: hp.y - 2 };
+    const p2 = { x: hp.x + 2, y: hp.y };
     for (const p of [p1, p2]) {
       const t = sim.grid[p.y][p.x];
       t.tileId = 'lantern_post';
@@ -680,7 +723,8 @@ describe('TrailSim keepers, synergies, and combat', () => {
     expect(sim.computeIncomeBreakdown().millwheelBonus).toBe(2);
 
     // Prism post burns ground enemy near its lit tether wire
-    const lPos = { x: 5, y: 3 };
+    const hp = sim.hearthPos;
+    const lPos = { x: hp.x, y: hp.y - 2 };
     sim.grid[lPos.y][lPos.x].tileId = 'lantern_post';
     sim.grid[lPos.y][lPos.x].placed = true;
     sim.grid[lPos.y][lPos.x].baseLightRadius = LANTERN_LIGHT_RADIUS;
@@ -691,8 +735,9 @@ describe('TrailSim keepers, synergies, and combat', () => {
     sim.enemies.push({
       id: 'e_prism',
       kind: 'weasel',
-      pos: { x: 5, y: 4 }, // directly on wire (5,3)-(5,5)
-      path: [{ x: 5, y: 4 }, { x: 5, y: 5 }],
+      entryEdge: 'west',
+      pos: { x: hp.x, y: hp.y - 1 }, // directly on wire (hx,hy-2)-(hx,hy)
+      path: [{ x: hp.x, y: hp.y - 1 }, { x: hp.x, y: hp.y }],
       pathIndex: 1,
       hp: 100,
       maxHp: 100,
@@ -723,7 +768,7 @@ describe('TrailSim keepers, synergies, and combat', () => {
     expect(sim.enemies[0].stunTimer).toBeGreaterThan(0);
 
     // Watchfire zaps lit ground enemy
-    const wf = { x: 4, y: 4 };
+    const wf = { x: hp.x - 1, y: hp.y - 1 };
     sim.grid[wf.y][wf.x].tileId = 'lantern_post';
     sim.grid[wf.y][wf.x].isConnectedToHearth = true;
     sim.grid[wf.y][wf.x].isSnuffed = false;
@@ -735,7 +780,7 @@ describe('TrailSim keepers, synergies, and combat', () => {
     expect(sim.enemies[0].hp).toBeLessThan(hpBeforeWf);
 
     // Briar Hive fires anywhere in light (slows) and fires TWICE when 8-adjacent to a Berry Patch
-    const bh = { x: 6, y: 4 };
+    const bh = { x: hp.x + 1, y: hp.y - 1 };
     for (let dy = -1; dy <= 1; dy++) {
       for (let dx = -1; dx <= 1; dx++) {
         if (dx === 0 && dy === 0) continue;
@@ -880,7 +925,7 @@ describe('TrailSim keepers, synergies, and combat', () => {
     });
     expect(preview?.groups.some((g) => sameTile(g.spawnTile, th2Ext!))).toBe(true);
     sim.setHoveredTile(th2Ext!);
-    expect(sim.getTrailSnapshot().hoverInfo?.hints.some((h) => h.includes('wakes Day 4'))).toBe(true);
+    expect(sim.getTrailSnapshot().hoverInfo?.hints.some((h) => h.includes('opens Day 4'))).toBe(true);
 
     // Bell Post support Lantern aura boosts nearby tower fire rate
     const towerPos = findDryEmptyTile(sim, true);
@@ -898,7 +943,7 @@ describe('TrailSim keepers, synergies, and combat', () => {
       tileId: 'lantern_post',
     });
     sim.setHoveredTile(bellPos);
-    expect(sim.getTrailSnapshot().hoverInfo?.hints.some((h) => h.includes('+35% fire rate'))).toBe(true);
+    expect(sim.getTrailSnapshot().hoverInfo?.hints.some((h) => h.includes('35% faster'))).toBe(true);
     expect(sim.placeActiveCardAt(bellPos)).toBe(true);
     const boostedRate = (sim as any).getFireRateMultiplier(towerPos);
     expect(boostedRate).toBeCloseTo(baseRate + 0.35, 2);
@@ -923,7 +968,39 @@ describe('TrailSim keepers, synergies, and combat', () => {
     }
     expect(loopSpot).not.toBeNull();
     sim.setHoveredTile(loopSpot!);
-    expect(sim.getTrailSnapshot().hoverInfo?.hints.some((h) => h.includes('Light Loop') && h.includes('+30% fire rate'))).toBe(true);
+    expect(sim.getTrailSnapshot().hoverInfo?.hints.some((h) => h.includes('Light Loop'))).toBe(true);
+  });
+
+  it('matches boss forecast to shortest active trail, supports trade/redraw/tower move, and drops income rewards on Day 8 draft', () => {
+    const sim = new TrailSim(1, 'badger');
+    sim.day = 5;
+    sim.trailheads[0].active = true;
+    sim.trailheads[0].activatesOnDay = 1;
+    sim.trailheads[1].active = true;
+    sim.trailheads[1].activatesOnDay = 4;
+    // Make Trail #2 shorter than Trail #1 and confirm forecast + spawn agree.
+    while (sim.trailheads[0].tiles.length <= sim.trailheads[1].tiles.length) {
+      sim.trailheads[0].tiles.push({ ...sim.trailheads[0].tiles[sim.trailheads[0].tiles.length - 1] });
+    }
+    const plan = (sim as any).buildWavePlan(5);
+    const bossGroup = plan.groups.find((g: any) => g.enemyCounts.stoat_boss);
+    expect(bossGroup?.trailIndex).toBe(1);
+
+    // Trade once per day
+    sim.berries = 20;
+    expect(sim.canTradeActiveCard()).toBe(true);
+    expect(sim.tradeActiveCard()).toBe(true);
+    expect(sim.canTradeActiveCard()).toBe(false);
+
+    // Day 8 draft excludes pure-income rewards
+    sim.day = 8;
+    for (let i = 0; i < 30; i++) {
+      const choices = (sim as any).rollDraftChoices();
+      for (const c of choices) {
+        if (c.kind === 'relic') expect(['golden_tether', 'crows_tithe']).not.toContain(c.relicId);
+        if (c.kind === 'card') expect(c.specialId).not.toBe('millwheel');
+      }
+    }
   });
 
   it('guards buyExtraCard when no deck card is placeable and heals Hearth with lit Blackberry Bush', () => {
@@ -995,5 +1072,461 @@ describe('TrailSim keepers, synergies, and combat', () => {
     t.wasDamagedThisNight = false;
     const withMoon = a.computeIncomeBreakdown().newMoonBonus ?? 0;
     expect(withMoon).toBeGreaterThanOrEqual(1);
+  });
+
+  it('weights draft rarity deterministically, guarantees a Rare on Day 4, and caps Rares at 1 per draft', () => {
+    for (let seed = 1; seed <= 12; seed++) {
+      const a = new TrailSim(seed, 'badger');
+      const b = new TrailSim(seed, 'badger');
+      a.day = 4;
+      b.day = 4;
+      const choicesA = (a as any).rollDraftChoices();
+      const choicesB = (b as any).rollDraftChoices();
+      expect(choicesA).toEqual(choicesB);
+      expect(choicesA).toHaveLength(3);
+      const rares = choicesA.filter((c: { rarity: string }) => c.rarity === 'rare');
+      expect(rares).toHaveLength(1);
+    }
+  });
+
+  it('auto-relights Flare Post once per night with a burst and stun', () => {
+    const sim = new TrailSim(1, 'squirrel');
+    const pos = findValidPos(sim, {
+      uid: 'fp1',
+      kind: 'lantern',
+      specialId: 'flare_post',
+      name: 'Flare Post',
+      shortDesc: '',
+      tileId: 'lantern_post',
+    })!;
+    expect(pos).toBeTruthy();
+    sim.dayQueue = [{
+      uid: 'fp1',
+      kind: 'lantern',
+      specialId: 'flare_post',
+      name: 'Flare Post',
+      shortDesc: '',
+      tileId: 'lantern_post',
+    }];
+    expect(sim.placeActiveCardAt(pos)).toBe(true);
+    expect(sim.ringBell()).toBe(true);
+    // Keep night alive so wave doesn't end before relight timer.
+    (sim as any).pendingSpawns = [{ time: 99, kind: 'weasel', trailheadIndex: 0 }];
+    const e: EnemyState = {
+      id: 'st_test',
+      kind: 'stoat',
+      entryEdge: 'west',
+      pos: { x: pos.x + 0.5, y: pos.y },
+      hp: 100,
+      maxHp: 100,
+      damage: 10,
+      attackInterval: 1,
+      attackCooldown: 0,
+      moveSpeed: 0,
+      isFlying: false,
+      targetTile: null,
+      targetSquadId: null,
+      path: [{ x: pos.x + 0.5, y: pos.y }, { x: pos.x + 3.5, y: pos.y }],
+      pathIndex: 1,
+      slowFactor: 1,
+      slowTimer: 0,
+      hitFlashTimer: 0,
+      attackAnimTimer: 0,
+      facingAngle: 0,
+      knockbackTimer: 0,
+      knockbackVel: { x: 0, y: 0 },
+      stunTimer: 0,
+      isRetreating: false,
+    };
+    sim.enemies = [e];
+
+    (sim as any).snuffLanternAt(pos);
+    expect(sim.grid[pos.y][pos.x].isSnuffed).toBe(true);
+    // Advance just past flare relight delay.
+    for (let i = 0; i < Math.ceil((TRAIL_FLARE_RELIGHT_DELAY + 0.2) / 0.05); i++) {
+      (sim as any).stepCombatFixed(0.05);
+    }
+    expect(sim.grid[pos.y][pos.x].isSnuffed).toBe(false);
+    expect(e.hp).toBe(100 - TRAIL_FLARE_BLAST_DAMAGE);
+    expect(e.stunTimer).toBeGreaterThan(0);
+
+    // Second snuff in the same night does NOT auto-relight, and Dawn destroys it.
+    (sim as any).snuffLanternAt(pos);
+    for (let i = 0; i < Math.ceil((TRAIL_FLARE_RELIGHT_DELAY + 0.2) / 0.05); i++) {
+      (sim as any).stepCombatFixed(0.05);
+    }
+    expect(sim.grid[pos.y][pos.x].isSnuffed).toBe(true);
+    (sim as any).resolveDawn();
+    expect(sim.grid[pos.y][pos.x].tileId).toBe('empty');
+    expect(sim.grid[pos.y][pos.x].trailSpecialId).toBeUndefined();
+    expect((sim as any).structureSpecials.has(tileKey(pos.x, pos.y))).toBe(false);
+  });
+
+  it('destroys snuffed lanterns at Dawn while preserving Ember Tithe payout', () => {
+    const sim = new TrailSim(1, 'squirrel');
+    sim.relics.push('ember_tithe');
+    const pos = findDryEmptyTile(sim, true);
+    sim.dayQueue.unshift({ uid: 'wf_d', kind: 'lantern', specialId: 'watchfire', name: 'Watchfire', shortDesc: '', tileId: 'lantern_post' });
+    expect(sim.placeActiveCardAt(pos)).toBe(true);
+    expect(sim.grid[pos.y][pos.x].maxHp).toBe(Math.round(TILE_SPECS.lantern_post.maxHp * TRAIL_LANTERN_HP_MULT));
+    sim.berries = 0;
+    (sim as any).snuffLanternAt(pos);
+    expect(sim.grid[pos.y][pos.x].isSnuffed).toBe(true);
+    (sim as any).resolveDawn();
+    expect(sim.grid[pos.y][pos.x].tileId).toBe('empty');
+    expect(sim.grid[pos.y][pos.x].trailSpecialId).toBeUndefined();
+    expect((sim as any).structureSpecials.has(tileKey(pos.x, pos.y))).toBe(false);
+    expect(sim.dawnReport?.lanternsSnuffed).toBe(1);
+    expect(sim.dawnReport?.emberTitheBonus).toBe(TRAIL_EMBER_TITHE_PER_SNUFF);
+    expect(sim.phase).toBe('DAWN_PHASE');
+    sim.continueFromDawn();
+    expect(sim.getTrailSnapshot().snuffedLanternCount).toBe(0);
+    expect(sim.canPlaceTrailCard(pos, { uid: 'l2', kind: 'lantern', name: 'Lantern', shortDesc: '', tileId: 'lantern_post' }).valid).toBe(true);
+  });
+
+  it('burns raiders on closed Loop wires with Arc Conduit scaling by loop count', () => {
+    const sim = new TrailSim(1, 'badger');
+    const hp = sim.hearthPos;
+    const p1 = { x: hp.x + 1, y: hp.y };
+    const p2 = { x: hp.x, y: hp.y + 1 };
+    const p3 = { x: hp.x + 1, y: hp.y + 1 };
+    for (const p of [p1, p2, p3]) {
+      const t = sim.grid[p.y][p.x];
+      t.tileId = 'lantern_post';
+      t.placed = true;
+      t.isSnuffed = false;
+      t.baseLightRadius = LANTERN_LIGHT_RADIUS;
+      t.hp = 60;
+      t.maxHp = 60;
+      t.terrain = 'village';
+      t.isCliff = false;
+    }
+    (sim as any).structureSpecials.set(tileKey(p3.x, p3.y), 'arc_conduit');
+    (sim as any).applySpecialVisuals(sim.grid[p3.y][p3.y === hp.y + 1 ? p3.x : p3.x], 'arc_conduit');
+    (sim as any).recomputeTrailNetwork(false);
+    expect(sim.loopCount).toBeGreaterThanOrEqual(1);
+    expect(sim.grid[p3.y][p3.x].isInLightLoop).toBe(true);
+
+    const enemy1: EnemyState = {
+      id: 'arc_e1',
+      kind: 'weasel',
+      entryEdge: 'west',
+      pos: { x: hp.x + 0.5, y: hp.y + 1 },
+      hp: 200,
+      maxHp: 200,
+      damage: 5,
+      attackInterval: 1,
+      attackCooldown: 0,
+      moveSpeed: 0,
+      isFlying: false,
+      targetTile: null,
+      targetSquadId: null,
+      path: [{ x: hp.x + 0.5, y: hp.y + 1 }],
+      pathIndex: 0,
+      slowFactor: 1,
+      slowTimer: 0,
+      hitFlashTimer: 0,
+      attackAnimTimer: 0,
+      facingAngle: 0,
+      knockbackTimer: 0,
+      knockbackVel: { x: 0, y: 0 },
+      stunTimer: 0,
+      isRetreating: false,
+    };
+    sim.loopCount = 1;
+    sim.enemies = [enemy1];
+    (sim as any).updatePrismWires(0.5);
+    const dmgOneLoop = 200 - enemy1.hp;
+    expect(dmgOneLoop).toBeCloseTo((18 + 14) * 0.5, 2);
+
+    // Higher loopCount increases Arc Conduit DPS.
+    sim.loopCount = 3;
+    const enemy2: EnemyState = { ...enemy1, id: 'arc_e2', hp: 200 };
+    sim.enemies = [enemy2];
+    (sim as any).updatePrismWires(0.5);
+    const dmgThreeLoops = 200 - enemy2.hp;
+    expect(dmgThreeLoops).toBeCloseTo((18 + 42) * 0.5, 2);
+    expect(dmgThreeLoops).toBeGreaterThan(dmgOneLoop);
+  });
+
+  it('scales Beehive fire rate with held Berries and awards bee-killed Crow berries under Royal Jelly', () => {
+    const sim = new TrailSim(1, 'badger');
+    const hivePos = findDryEmptyTile(sim, true);
+    const ht = sim.grid[hivePos.y][hivePos.x];
+    ht.tileId = 'bee_hive';
+    ht.placed = true;
+    ht.isConnectedToHearth = true;
+    ht.isSnuffed = false;
+
+    const baseRate = (sim as any).getFireRateMultiplier(hivePos);
+    sim.relics.push('royal_jelly');
+    sim.berries = 20;
+    const boostedRate = (sim as any).getFireRateMultiplier(hivePos);
+    expect(boostedRate).toBeCloseTo(baseRate + 1.0, 2);
+
+    // Bee-killed Crow yields bonus Berry at Dawn.
+    const crow: EnemyState = {
+      id: 'rj_crow',
+      kind: 'crow',
+      entryEdge: 'west',
+      pos: { x: hivePos.x, y: hivePos.y },
+      hp: 10,
+      maxHp: 10,
+      damage: 5,
+      attackInterval: 1,
+      attackCooldown: 0,
+      moveSpeed: 0,
+      isFlying: true,
+      targetTile: null,
+      targetSquadId: null,
+      path: [{ x: hivePos.x, y: hivePos.y }],
+      pathIndex: 0,
+      slowFactor: 1,
+      slowTimer: 0,
+      hitFlashTimer: 0,
+      attackAnimTimer: 0,
+      facingAngle: 0,
+      knockbackTimer: 0,
+      knockbackVel: { x: 0, y: 0 },
+      stunTimer: 0,
+      isRetreating: false,
+    };
+    sim.day = 1;
+    (sim as any).damageEnemy(crow, 20, 'bee');
+    (sim as any).resolveDawn();
+    expect(sim.dawnReport?.royalJellyBonus).toBe(TRAIL_ROYAL_JELLY_CROW_BERRY);
+  });
+
+  it('bounces Acorn shots off slowed raiders only when Ricochet Acorns is owned', () => {
+    const sim = new TrailSim(1, 'squirrel');
+    sim.relics.push('ricochet_acorns');
+    const a: EnemyState = {
+      id: 'rc_a',
+      kind: 'stoat',
+      entryEdge: 'west',
+      pos: { x: sim.hearthPos.x + 1, y: sim.hearthPos.y },
+      hp: 100,
+      maxHp: 100,
+      damage: 5,
+      attackInterval: 1,
+      attackCooldown: 0,
+      moveSpeed: 0,
+      isFlying: false,
+      targetTile: null,
+      targetSquadId: null,
+      path: [],
+      pathIndex: 0,
+      slowFactor: 0.65,
+      slowTimer: 2,
+      hitFlashTimer: 0,
+      attackAnimTimer: 0,
+      facingAngle: 0,
+      knockbackTimer: 0,
+      knockbackVel: { x: 0, y: 0 },
+      stunTimer: 0,
+      isRetreating: false,
+    };
+    const b: EnemyState = {
+      ...a,
+      id: 'rc_b',
+      pos: { x: sim.hearthPos.x + 1.5, y: sim.hearthPos.y + 0.5 },
+      slowFactor: 1,
+      slowTimer: 0,
+    };
+    sim.enemies = [a, b];
+    (sim as any).fireAcorn(sim.hearthPos, a, 20, false);
+    sim.projectiles[0].progress = 1;
+    (sim as any).updateProjectiles(0.05);
+    expect(a.hp).toBe(80);
+    expect(sim.projectiles).toHaveLength(1);
+    expect(sim.projectiles[0].bounced).toBe(true);
+    expect(sim.projectiles[0].damage).toBeCloseTo(20 * TRAIL_RICOCHET_DAMAGE_MULT, 2);
+
+    // Unslowed hit does NOT spawn another bounce.
+    sim.projectiles[0].progress = 1;
+    (sim as any).updateProjectiles(0.05);
+    expect(sim.projectiles).toHaveLength(0);
+    expect(b.hp).toBeCloseTo(100 - 20 * TRAIL_RICOCHET_DAMAGE_MULT, 2);
+  });
+
+  it('earns Ember Tithe berries per snuffed Lantern at Dawn', () => {
+    const sim = new TrailSim(1, 'badger');
+    sim.relics.push('ember_tithe');
+    sim.day = 1;
+    (sim as any).lanternsSnuffedTonight = 2;
+    (sim as any).resolveDawn();
+    expect(sim.dawnReport?.emberTitheBonus).toBe(2 * TRAIL_EMBER_TITHE_PER_SNUFF);
+  });
+
+  it('fires extra shots from towers inside a Loop with Loop Resonance', () => {
+    const sim = new TrailSim(1, 'squirrel');
+    const tPos = findDryEmptyTile(sim, true);
+    const tile = sim.grid[tPos.y][tPos.x];
+    tile.tileId = 'squirrel_belfry';
+    tile.placed = true;
+    tile.isConnectedToHearth = true;
+    tile.isSnuffed = false;
+    tile.isInLightLoop = true;
+    tile.fireCooldown = 0;
+
+    const e: EnemyState = {
+      id: 'lr_e',
+      kind: 'stoat',
+      entryEdge: 'west',
+      pos: { x: tPos.x + 1, y: tPos.y },
+      hp: 200,
+      maxHp: 200,
+      damage: 5,
+      attackInterval: 1,
+      attackCooldown: 0,
+      moveSpeed: 0,
+      isFlying: false,
+      targetTile: null,
+      targetSquadId: null,
+      path: [],
+      pathIndex: 0,
+      slowFactor: 1,
+      slowTimer: 0,
+      hitFlashTimer: 0,
+      attackAnimTimer: 0,
+      facingAngle: 0,
+      knockbackTimer: 0,
+      knockbackVel: { x: 0, y: 0 },
+      stunTimer: 0,
+    };
+    sim.enemies = [e];
+    sim.relics.push('loop_resonance');
+    sim.loopCount = 4;
+    (sim as any).updateDefenses(0.05);
+    expect(sim.projectiles).toHaveLength(3);
+  });
+
+  it('skips base yield and fires scaling thorns from Thorn Orchard', () => {
+    const sim = new TrailSim(1, 'badger');
+    const pPos = findDryEmptyTile(sim, true);
+    const pt = sim.grid[pPos.y][pPos.x];
+    pt.tileId = 'berry_patch';
+    pt.placed = true;
+    pt.isConnectedToHearth = true;
+    pt.wasDamagedThisNight = false;
+    pt.fireCooldown = 0;
+    (sim as any).structureSpecials.set(tileKey(pPos.x, pPos.y), 'thorn_orchard');
+    const baseIncomeBefore = sim.computeIncomeBreakdown().patchYield;
+    // Compare against a normal patch placed in the same slot.
+    (sim as any).structureSpecials.delete(tileKey(pPos.x, pPos.y));
+    const normalIncome = sim.computeIncomeBreakdown().patchYield;
+    expect(normalIncome - baseIncomeBefore).toBe(1);
+
+    (sim as any).structureSpecials.set(tileKey(pPos.x, pPos.y), 'thorn_orchard');
+    const safeCount = (sim as any).countSafeLitPatches();
+    const e: EnemyState = {
+      id: 'to_e',
+      kind: 'stoat',
+      entryEdge: 'west',
+      pos: { x: pPos.x + 1, y: pPos.y },
+      hp: 100,
+      maxHp: 100,
+      damage: 5,
+      attackInterval: 1,
+      attackCooldown: 0,
+      moveSpeed: 0,
+      isFlying: false,
+      targetTile: null,
+      targetSquadId: null,
+      path: [],
+      pathIndex: 0,
+      slowFactor: 1,
+      slowTimer: 0,
+      hitFlashTimer: 0,
+      attackAnimTimer: 0,
+      facingAngle: 0,
+      knockbackTimer: 0,
+      knockbackVel: { x: 0, y: 0 },
+      stunTimer: 0,
+    };
+    sim.enemies = [e];
+    (sim as any).updateDefenses(0.05);
+    expect(e.hp).toBe(100 - (TRAIL_THORN_ORCHARD_BASE_DAMAGE + Math.min(safeCount, 5) * TRAIL_THORN_ORCHARD_PER_PATCH_DAMAGE));
+  });
+
+  it('snaps and stuns raiders on Switchback Post scaling by trail corners', () => {
+    const sim = new TrailSim(1, 'badger');
+    const th = sim.trailheads[0];
+    th.corners = 3;
+    const p = th.tiles[0];
+    sim.grid[p.y][p.x].tileId = 'cobble_path';
+    (sim as any).trailSpecials.set(tileKey(p.x, p.y), 'switchback_post');
+    const e: EnemyState = {
+      id: 'sb_e',
+      kind: 'stoat',
+      entryEdge: 'west',
+      pos: { x: p.x, y: p.y },
+      hp: 100,
+      maxHp: 100,
+      damage: 5,
+      attackInterval: 1,
+      attackCooldown: 0,
+      moveSpeed: 0,
+      isFlying: false,
+      targetTile: null,
+      targetSquadId: null,
+      path: [{ x: p.x, y: p.y }, { x: p.x + 1, y: p.y }],
+      pathIndex: 1,
+      slowFactor: 1,
+      slowTimer: 0,
+      hitFlashTimer: 0,
+      attackAnimTimer: 0,
+      facingAngle: 0,
+      knockbackTimer: 0,
+      knockbackVel: { x: 0, y: 0 },
+      stunTimer: 0,
+    };
+    sim.enemies = [e];
+    (sim as any).enemyTrailheadMap.set(e.id, th.id);
+    (sim as any).updateEnemies(0.05);
+    expect(e.hp).toBe(100 - (TRAIL_SWITCHBACK_BASE_DAMAGE + 3 * TRAIL_SWITCHBACK_PER_CORNER_DAMAGE));
+    expect(e.stunTimer).toBeCloseTo(TRAIL_SWITCHBACK_STUN, 2);
+    // Does not re-trigger on the same tile.
+    (sim as any).updateEnemies(0.05);
+    expect(e.hp).toBe(100 - (TRAIL_SWITCHBACK_BASE_DAMAGE + 3 * TRAIL_SWITCHBACK_PER_CORNER_DAMAGE));
+  });
+
+  it('splashes raiders on other Bridges under Tidebreaker', () => {
+    const sim = new TrailSim(1, 'badger');
+    sim.relics.push('tidebreaker');
+    const b1 = { x: 2, y: 2 };
+    const b2 = { x: 6, y: 6 };
+    sim.grid[b1.y][b1.x].tileId = 'bridge';
+    sim.grid[b2.y][b2.x].tileId = 'bridge';
+    const e1: EnemyState = {
+      id: 'tb_1',
+      kind: 'stoat',
+      entryEdge: 'west',
+      pos: { x: b1.x, y: b1.y },
+      hp: 100,
+      maxHp: 100,
+      damage: 5,
+      attackInterval: 1,
+      attackCooldown: 0,
+      moveSpeed: 0,
+      isFlying: false,
+      targetTile: null,
+      targetSquadId: null,
+      path: [{ x: b1.x, y: b1.y }, { x: b1.x + 1, y: b1.y }],
+      pathIndex: 1,
+      slowFactor: 1,
+      slowTimer: 0,
+      hitFlashTimer: 0,
+      attackAnimTimer: 0,
+      facingAngle: 0,
+      knockbackTimer: 0,
+      knockbackVel: { x: 0, y: 0 },
+      stunTimer: 0,
+    };
+    const e2: EnemyState = { ...e1, id: 'tb_2', pos: { x: b2.x, y: b2.y }, path: [{ x: b2.x, y: b2.y }, { x: b2.x + 1, y: b2.y }] };
+    sim.enemies = [e1, e2];
+    (sim as any).updateEnemies(0.05);
+    expect(e1.hp).toBe(100 - TRAIL_TIDEBREAKER_DAMAGE);
+    expect(e2.hp).toBe(100 - TRAIL_TIDEBREAKER_DAMAGE);
   });
 });

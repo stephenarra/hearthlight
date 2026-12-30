@@ -38,7 +38,7 @@ function parseArgs(argv: string[]): Args {
 interface ActionOption {
   id: number;
   label: string;
-  kind: 'place' | 'pocket' | 'skip' | 'buy' | 'relight' | 'bell' | 'draft' | 'draft_skip';
+  kind: 'place' | 'pocket' | 'skip' | 'buy' | 'bell' | 'draft' | 'draft_skip';
   pos?: GridPos;
   draftIndex?: number;
 }
@@ -87,7 +87,6 @@ function renderAsciiMap(sim: TrailSim): string {
       } else if (t.isCliff) cells.push('#');
       else if (t.terrain === 'creek') cells.push('~');
       else if (t.elevation >= HIGH_GROUND_ELEVATION) cells.push(isTileLitByPosition(sim.grid, { x, y }) ? 'G' : '^');
-      else if (t.isRichSoil) cells.push('r');
       else if (isTileLitByPosition(sim.grid, { x, y })) cells.push(':');
       else cells.push('.');
     }
@@ -150,22 +149,7 @@ function buildDayOptions(sim: TrailSim): ActionOption[] {
     }
   }
 
-  // 2. Relight any snuffed lantern if affordable.
-  for (let y = 0; y < GRID_SIZE; y++) {
-    for (let x = 0; x < GRID_SIZE; x++) {
-      const t = sim.grid[y][x];
-      if (t.tileId === 'lantern_post' && t.isSnuffed && sim.berries >= snap.relightCost) {
-        options.push({
-          id: nextId++,
-          kind: 'relight',
-          pos: { x, y },
-          label: `Relight snuffed Lantern at (${x},${y}) (cost ${snap.relightCost} berries)`,
-        });
-      }
-    }
-  }
-
-  // 3. Pocket / Swap (label unplaceable pocket state clearly to avoid ping-pong swaps).
+  // 2. Pocket / Swap (label unplaceable pocket state clearly to avoid ping-pong swaps).
   if (snap.pocketCard === null && card && sim.berries >= snap.pocketCost && !snap.activeCardUnplaceable) {
     options.push({
       id: nextId++,
@@ -266,7 +250,7 @@ function buildDawnPrompt(sim: TrailSim, options: ActionOption[]): string {
   const snap = sim.getTrailSnapshot();
   const r = snap.dawnReport;
   const reportLine = r
-    ? `Earned +${r.totalEarned} berries (base ${r.baseIncome}, patches ${r.patchYield}, creek +${r.creekBonus}, rich +${r.richSoilBonus}, loop +${r.loopBonus}, watermill +${r.watermillBonus}, millwheel +${r.millwheelBonus}, crowTithe +${r.crowTitheBonus}); snuffed=${r.lanternsSnuffed}, raided=${r.patchesRaided}.`
+    ? `Earned +${r.totalEarned} berries (base ${r.baseIncome}, patches ${r.patchYield}, creek +${r.creekBonus}, loop +${r.loopBonus}, watermill +${r.watermillBonus}, millwheel +${r.millwheelBonus}, crowTithe +${r.crowTitheBonus}); snuffed=${r.lanternsSnuffed}, raided=${r.patchesRaided}.`
     : '';
   return [
     'You are playing Trailcraft — DAWN DRAFT. Do NOT use any tools.',
@@ -378,7 +362,6 @@ function main() {
   let pockets = 0;
   let skips = 0;
   let buys = 0;
-  let relights = 0;
   let stoppedReason = '';
 
   console.log(`Trailcraft LLM playtest: seed=${args.seed} (${sim.mapArchetype}), keeper=${args.keeper}, model=${args.model}, maxCalls=${args.maxCalls}`);
@@ -421,7 +404,6 @@ function main() {
 
       const picked = options.find((o) => o.id === reply.choice) ?? options[0];
       if (picked.kind === 'place' && picked.pos) sim.placeActiveCardAt(picked.pos);
-      else if (picked.kind === 'relight' && picked.pos) { if (sim.relightLantern(picked.pos)) relights++; }
       else if (picked.kind === 'pocket') { if (sim.pocketOrSwapActiveCard()) pockets++; }
       else if (picked.kind === 'skip') { if (sim.skipActiveCard()) skips++; }
       else if (picked.kind === 'buy') { if (sim.buyExtraCard()) buys++; }
@@ -485,7 +467,7 @@ function main() {
     `- **Model:** \`${args.model}\``,
     `- **Outcome:** **${sim.phase}** on Day ${snap.day}/${snap.maxDays} (HP ${snap.hearthHp}/${snap.hearthMaxHp})${stoppedReason ? ` — ${stoppedReason}` : ''}`,
     `- **Stats:** Trail ${snap.totalTrailLength} · Bridges ${snap.stats.bridgesBuilt} · Loops ${snap.stats.loopsBuilt} · Landmarks ${snap.landmarks.filter((l) => l.isLit).length}/3 · Snuffed ${snap.stats.lanternsSnuffed} · End berries ${snap.berries}`,
-    `- **Actions:** Pockets ${pockets} · Skips ${skips} · Buys ${buys} · Relights ${relights}`,
+    `- **Actions:** Pockets ${pockets} · Skips ${skips} · Buys ${buys}`,
     `- **Relics:** ${snap.relics.map((id) => TRAIL_RELIC_SPECS[id].name).join(', ') || 'none'}`,
     `- **Calls / Tokens:** ${calls} calls (${parseErrors} parse fallbacks) · ${(totalMs / 1000).toFixed(1)}s total · in=${totalIn} (cache=${totalCache}) · out=${totalOut}`,
     '',

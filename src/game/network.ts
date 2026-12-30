@@ -59,11 +59,11 @@ export function tetherId(a: GridPos, b: GridPos): string {
 
 /**
  * Returns true if the tile actively relays String-Light Tethers in the BFS network.
- * Only the Central Hearth and un-snuffed Lantern Posts act as tether relays.
+ * Hearths, unextinguished Lantern Posts and Lantern Bridges relay light.
  */
 export function isLightSourceNode(tile: TileNode): boolean {
   if (tile.tileId === 'hearth') return true;
-  if (tile.tileId === 'lantern_post' && !tile.isSnuffed) return true;
+  if (tile.tileId === 'lantern_post' || tile.trailSpecialId === 'lantern_bridge') return !tile.isSnuffed;
   return false;
 }
 
@@ -128,6 +128,47 @@ function segmentsIntersectOrTouch(
     (Math.abs(o3) <= eps && pointToSegDistSq(ax, ay, cx, cy, dx, dy) <= 1e-6) ||
     (Math.abs(o4) <= eps && pointToSegDistSq(bx, by, cx, cy, dx, dy) <= 1e-6)
   );
+}
+
+export function getClosedLoopEdgeIds(tethers: TetherEdge[]): Set<string> {
+  const litEdges = tethers.filter((e) => e.isLit && e.snappedAt === null);
+  const adj = new Map<string, Set<string>>();
+  for (const e of litEdges) {
+    const a = tileKey(e.from.x, e.from.y);
+    const b = tileKey(e.to.x, e.to.y);
+    let setA = adj.get(a);
+    if (!setA) { setA = new Set(); adj.set(a, setA); }
+    setA.add(b);
+    let setB = adj.get(b);
+    if (!setB) { setB = new Set(); adj.set(b, setB); }
+    setB.add(a);
+  }
+  const queue: string[] = [];
+  for (const [node, nbs] of adj.entries()) {
+    if (nbs.size <= 1) queue.push(node);
+  }
+  let head = 0;
+  while (head < queue.length) {
+    const cur = queue[head++];
+    const nbs = adj.get(cur);
+    if (!nbs) continue;
+    for (const nb of nbs) {
+      const nbSet = adj.get(nb);
+      if (!nbSet) continue;
+      nbSet.delete(cur);
+      if (nbSet.size === 1) queue.push(nb);
+    }
+    nbs.clear();
+  }
+  const out = new Set<string>();
+  for (const e of litEdges) {
+    const a = tileKey(e.from.x, e.from.y);
+    const b = tileKey(e.to.x, e.to.y);
+    if ((adj.get(a)?.size ?? 0) >= 2 && (adj.get(b)?.size ?? 0) >= 2) {
+      out.add(e.id);
+    }
+  }
+  return out;
 }
 
 /**
@@ -360,7 +401,7 @@ export function recomputeNetwork(
     const row = grid[y];
     for (let x = 0; x < GRID_SIZE; x++) {
       const tile = row[x];
-      if (tile.isConnectedToHearth || tile.isSnuffed || tile.tileId === 'lantern_post') {
+      if (tile.isConnectedToHearth || tile.isSnuffed || isLightSourceNode(tile)) {
         continue;
       }
       for (let i = 0; i < connectedCount; i++) {

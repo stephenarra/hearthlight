@@ -1,6 +1,8 @@
-import type { GamePhase, GridPos, LandmarkNode, MapArchetype, TileKind, WavePlan } from './types';
+import type { EnemyKind, GamePhase, GridPos, LandmarkNode, MapArchetype, TetherEdge, TileKind, WavePlan } from './types';
 
 export type TrailKeeperId = 'badger' | 'hare' | 'otter' | 'squirrel';
+
+export type TrailRarity = 'common' | 'rare';
 
 export type TrailCardKind =
   | 'trail'
@@ -18,7 +20,11 @@ export type TrailSpecialId =
   | 'lookout'
   | 'lantern_bridge'
   | 'barricade'
-  | 'bell_post';
+  | 'bell_post'
+  | 'flare_post'
+  | 'arc_conduit'
+  | 'thorn_orchard'
+  | 'switchback_post';
 
 export type TrailRelicId =
   | 'short_wick'
@@ -26,7 +32,12 @@ export type TrailRelicId =
   | 'crows_tithe'
   | 'golden_tether'
   | 'overgrowth'
-  | 'river_song';
+  | 'river_song'
+  | 'royal_jelly'
+  | 'ricochet_acorns'
+  | 'ember_tithe'
+  | 'loop_resonance'
+  | 'tidebreaker';
 
 export type TrailNightModifierId =
   | 'fog_bank'
@@ -39,6 +50,7 @@ export interface TrailCard {
   uid: string;
   kind: TrailCardKind;
   specialId?: TrailSpecialId;
+  rarity?: TrailRarity;
   name: string;
   shortDesc: string;
   /** Underlying 3D diorama tile mesh used when placing this card. */
@@ -46,8 +58,8 @@ export interface TrailCard {
 }
 
 export type TrailDraftOption =
-  | { kind: 'card'; specialId: TrailSpecialId; copies: number; name: string; shortDesc: string; cardKind: TrailCardKind }
-  | { kind: 'relic'; relicId: TrailRelicId; name: string; shortDesc: string };
+  | { kind: 'card'; specialId: TrailSpecialId; rarity: TrailRarity; copies: number; name: string; shortDesc: string; cardKind: TrailCardKind }
+  | { kind: 'relic'; relicId: TrailRelicId; rarity: TrailRarity; name: string; shortDesc: string };
 
 export interface TrailheadState {
   id: string;
@@ -69,14 +81,20 @@ export interface TrailDawnReport {
   patchCount: number;
   patchYield: number;
   creekBonus: number;
-  richSoilBonus: number;
   loopBonus: number;
   watermillBonus: number;
   millwheelBonus: number;
   crowTitheBonus: number;
+  royalJellyBonus?: number;
+  emberTitheBonus?: number;
   newMoonBonus?: number;
   patchesRaided: number;
   patchesUnlit: number;
+  patchesPaid: number;
+  hearthDamage: number;
+  damageByEnemyAndTrail: Array<{ kind: EnemyKind; trail: number | null; damage: number; count: number }>;
+  lanternsLost: GridPos[];
+  patchesLost: GridPos[];
   hearthHealed?: number;
   totalEarned: number;
   lanternsSnuffed: number;
@@ -85,17 +103,35 @@ export interface TrailDawnReport {
   landmarksLit: number;
 }
 
+export interface TrailBreach {
+  kind: EnemyKind;
+  trail: number | null;
+  damage: number;
+  path: GridPos[];
+  lastCovered: GridPos | null;
+}
+
+export interface TrailNetworkPreview {
+  neighborPositions: GridPos[];
+  wouldLightLandmarks: string[];
+  loopEdges?: TetherEdge[];
+  loopBeneficiaries?: GridPos[];
+  loopGround?: GridPos[];
+  darkenedPositions?: GridPos[];
+  litPositions?: GridPos[];
+}
+
 export interface TrailHoverInfo {
   pos: GridPos;
   valid: boolean;
   reason?: string;
   /** Short plain-English tags shown in the compact hover hint chip. */
   hints: string[];
-  /** True when clicking this tile relights a snuffed lantern. */
-  isRelight?: boolean;
   /** True when moving a lantern here with the Hare Keeper perk. */
   isLanternMove?: boolean;
-  relightCost?: number;
+  isTowerMove?: boolean;
+  blockedTips?: GridPos[];
+  exits?: GridPos[];
 }
 
 export interface TrailSnapshot {
@@ -113,7 +149,9 @@ export interface TrailSnapshot {
   pocketCost: number;
   buyTileCost: number;
   canBuyCard: boolean;
-  relightCost: number;
+  buyCard: TrailCard | null;
+  canTrade: boolean;
+  tradeCard: TrailCard | null;
   draftSkipBonus: number;
   /** Active card currently being placed (top of today's queue). */
   activeCard: TrailCard | null;
@@ -134,16 +172,30 @@ export interface TrailSnapshot {
   freeLanternMovesLeft: number;
   /** Currently picked-up lantern pos while using the Hare move perk. */
   movingLanternFrom: GridPos | null;
+  selectedTrailIndex: number | null;
+  redrawingTrail: boolean;
+  redrawTrailIndices: number[];
+  towerMode: 'move' | 'priority' | null;
+  movingTowerFrom: GridPos | null;
+  priorityTower: GridPos | null;
+  canMoveTower: boolean;
+  towerMoveCost: number;
+  hasTowers: boolean;
   trailheads: TrailheadState[];
   totalTrailLength: number;
   bridgeCount: number;
   loopCount: number;
+  loopBeneficiaries: number;
   snuffedLanternCount: number;
   relics: TrailRelicId[];
   nightModifier: TrailNightModifierId | null;
   nextNightModifier: TrailNightModifierId | null;
   draftChoices: TrailDraftOption[];
   dawnReport: TrailDawnReport | null;
+  defenseSummary: string;
+  bossTrail: number | null;
+  bossOutcome: string;
+  nextNightTitle: string;
   landmarks: LandmarkNode[];
   wavePlan: WavePlan;
   enemiesRemaining: number;
