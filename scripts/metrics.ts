@@ -1,4 +1,4 @@
-import { GRID_SIZE, HIGH_GROUND_ELEVATION, CARDINAL_DIRS, NEIGHBOR_8_DIRS, isInBounds, sameTile } from '../src/game/constants';
+import { GRID_SIZE, HIGH_GROUND_ELEVATION, CARDINAL_DIRS, NEIGHBOR_8_DIRS, isInBounds, sameTile, tileKey } from '../src/game/constants';
 import {
   RUN_ACTION_IDS,
   RUN_BOSS_ARC_IDS,
@@ -9,11 +9,11 @@ import {
 } from '../src/game/rules';
 import { Sim } from '../src/game/sim';
 import type { GridPos } from '../src/game/types';
-import type { ActionId, BossArcId, Card, CardPlayMode, KeeperId, DraftOption, RunRuleId } from '../src/game/runTypes';
+import type { ActionId, BossArcId, Card, KeeperId, DraftOption, RunRuleId } from '../src/game/runTypes';
 
 type Policy = 'random' | 'greedy_short' | 'turtle' | 'synergy' | 'loop_snake';
 
-const SEEDS = [1, 2, 3, 7, 13, 21, 9001, 9003, 9007, 9016, 9021, 9034];
+const SEEDS = [...RUN_DEFAULT_SEEDS.map((entry) => entry.seed), 8];
 const POLICIES: Policy[] = ['random', 'greedy_short', 'turtle', 'synergy', 'loop_snake'];
 
 function makeRng(seed: number) {
@@ -213,7 +213,6 @@ function scorePos(
   pos: GridPos,
   policy: Policy,
   rule: RunRuleId,
-  _mode: CardPlayMode,
   rng: () => number,
 ): number {
   const t = sim.grid[pos.y][pos.x];
@@ -250,29 +249,6 @@ function scorePos(
         }
         return -8;
       }
-      case 'patch_to_hive': {
-        if (counts.patches < 2) return -15;
-        const adjCreek = countAdjacent(sim, pos, (x, y) => sim.grid[y][x].terrain === 'creek' || sim.grid[y][x].tileId === 'bridge', false) > 0;
-        const crows = waveHasCrows(sim);
-        if (!crows && sim.day < 4) return -8;
-        let s = (crows ? 11.5 : 3.5) + (adjCreek ? -3 : 2);
-        if (rule === 'great_swarm') s += 4.5;
-        if (rule === 'thorn_garden' && distToNearestActivePath(sim, pos) <= 2.4) s -= 6;
-        return s + rng() * 0.05;
-      }
-      case 'reclaim_building': {
-        const totalTowers = counts.acorns + counts.hives;
-        const lowBerries = sim.berries <= 1;
-        const excess = (t.tileId === 'berry_patch' && counts.patches >= 3) ||
-          (t.tileId === 'acorn_tower' && counts.acorns >= 3) ||
-          (t.tileId === 'beehive' && counts.hives >= 3) ||
-          (t.tileId === 'lantern' && counts.litLanterns >= 5);
-        if (!lowBerries && !excess) return -18;
-        if ((t.tileId === 'acorn_tower' || t.tileId === 'beehive') && totalTowers <= 1) return -25;
-        if (t.tileId === 'lantern' && counts.litLanterns <= 2) return -25;
-        const isOut = t.tileId === 'lantern' && t.isPutOut;
-        return (lowBerries ? 9 : 4.5) + (isOut ? 5 : 0) + (excess ? 3 : 0) + (t.tileId === 'berry_patch' ? 1.5 : 0) + rng() * 0.05;
-      }
       case 'shift_fire':
         // Handled cleanly as a 2-click move in findBestShiftFire().
         return -99;
@@ -291,6 +267,9 @@ function scorePos(
     }
 
     let score = lenScore;
+    if (t.isCauseway && !(sim as any).usedCausewayTiles?.has(tileKey(pos.x, pos.y))) {
+      score += 18.0; // Bonus free Path card!
+    }
     if (isBridge) score += sim.keeperId === 'otter' ? 14 : 6;
     if (t.isConnectedToFire) score += 3.0;
     if (t.elevation >= HIGH_GROUND_ELEVATION) score -= 2.5;
@@ -500,8 +479,6 @@ function pickDraftChoice(choices: DraftOption[], policy: Policy, rule: RunRuleId
       if (c.actionId === 'echo_tactic') return 10;
       if (c.actionId === 'snuff_draw') return rule === 'last_light' ? 12 : 9;
       if (c.actionId === 'harvest_patch') return 9;
-      if (c.actionId === 'patch_to_hive') return rule === 'great_swarm' ? 11 : 8;
-      if (c.actionId === 'reclaim_building') return 8;
       return 8;
     }
     if (c.kind === 'relic') {
@@ -514,8 +491,6 @@ function pickDraftChoice(choices: DraftOption[], policy: Policy, rule: RunRuleId
       if (c.relicId === 'overgrowth') return 10;
       if (c.relicId === 'winding_curse') return 10;
       if (c.relicId === 'crow_berries') return 8;
-      if (c.relicId === 'short_wick') return rule === 'last_light' ? 12 : 8;
-      if (c.relicId === 'river_song') return 8;
     } else {
       if (c.specialId === 'spark_lantern') return policy === 'loop_snake' ? 13 : 11;
       if (c.specialId === 'flare_post') return 11;
@@ -576,10 +551,10 @@ function playBestFromHand(
   policy: Policy,
   rule: RunRuleId,
   rng: () => number,
-): { mode: CardPlayMode; pos: GridPos; actionId?: ActionId } | null {
+): { isTactic: boolean; pos: GridPos; actionId?: ActionId } | null {
   let best: {
     uid: string;
-    mode: CardPlayMode;
+    isTactic: boolean;
     pos: GridPos;
     score: number;
     actionId?: ActionId;
@@ -592,7 +567,7 @@ function playBestFromHand(
       if (move && (!best || move.score > best.score)) {
         best = {
           uid: card.uid,
-          mode: 'build',
+          isTactic: false,
           pos: move.from,
           shiftTo: move.to,
           score: move.score,
@@ -601,13 +576,13 @@ function playBestFromHand(
       }
       continue;
     }
-    const mode: CardPlayMode = card.kind === 'tactic' ? 'tonight' : 'build';
+    const isTactic = card.kind === 'tactic';
     const valid = getAllValid(sim, card);
     if (valid.length === 0) continue;
     for (const p of valid) {
-      const sc = scorePos(sim, card, p, policy, rule, mode, rng);
+      const sc = scorePos(sim, card, p, policy, rule, rng);
       if (!best || sc > best.score) {
-        best = { uid: card.uid, mode, pos: p, score: sc, actionId: card.actionId };
+        best = { uid: card.uid, isTactic, pos: p, score: sc, actionId: card.actionId };
       }
     }
   }
@@ -617,13 +592,13 @@ function playBestFromHand(
   sim.selectCard(best.uid);
   if (best.shiftTo) {
     if (sim.placeActiveCardAt(best.pos) && sim.placeActiveCardAt(best.shiftTo)) {
-      return { mode: 'build', pos: best.shiftTo, actionId: 'shift_fire' };
+      return { isTactic: false, pos: best.shiftTo, actionId: 'shift_fire' };
     }
     sim.handleEscape();
     return null;
   }
   if (sim.placeActiveCardAt(best.pos)) {
-    return { mode: best.mode, pos: best.pos, actionId: best.actionId };
+    return { isTactic: best.isTactic, pos: best.pos, actionId: best.actionId };
   }
   return null;
 }
@@ -653,20 +628,23 @@ function runOne(seed: number, keeper: KeeperId, policy: Policy, rule: RunRuleId)
         if (res.relit) hareRelights++;
       }
 
-      // 1. Place guaranteed free path card first.
-      if (sim.pathCard) {
+      // 1. Place guaranteed free path card first (loop in case Causeway grants bonus Path cards).
+      let pathGuard = 0;
+      while (sim.pathCard && pathGuard++ < 10) {
         const valid = getAllValid(sim, sim.pathCard);
-        if (valid.length > 0) {
-          let bp = valid[0], bs = -1e9;
-          for (const p of valid) {
-            const sc = scorePos(sim, sim.pathCard, p, policy, rule, 'build', rng);
-            if (sc > bs) { bs = sc; bp = p; }
-          }
-          sim.selectCard(sim.pathCard.uid);
-          sim.setPlayMode('build');
-          if (sim.placeActiveCardAt(bp) && sim.day === 1 && firstPath === 'none') {
+        if (valid.length === 0) break;
+        let bp = valid[0], bs = -1e9;
+        for (const p of valid) {
+          const sc = scorePos(sim, sim.pathCard, p, policy, rule, rng);
+          if (sc > bs) { bs = sc; bp = p; }
+        }
+        sim.selectCard(sim.pathCard.uid);
+        if (sim.placeActiveCardAt(bp)) {
+          if (sim.day === 1 && firstPath === 'none') {
             firstPath = `${bp.x},${bp.y}`;
           }
+        } else {
+          break;
         }
       }
 
@@ -686,10 +664,10 @@ function runOne(seed: number, keeper: KeeperId, policy: Policy, rule: RunRuleId)
         if (played.actionId) {
           actionsPlayed++;
           actionCounts[played.actionId] = (actionCounts[played.actionId] ?? 0) + 1;
-        } else if (played.mode === 'tonight') {
+        } else if (played.isTactic) {
           tonightPlays++;
         }
-        if (sim.day === 1 && firstTower === 'none' && !played.actionId && played.mode === 'build') {
+        if (sim.day === 1 && firstTower === 'none' && !played.actionId && !played.isTactic) {
           firstTower = `${played.pos.x},${played.pos.y}`;
         }
       }

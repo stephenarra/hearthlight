@@ -1,7 +1,7 @@
 import { COMBAT_STEP_SECONDS, isInBounds } from './constants';
 import { RUN_KEEPER_IDS, RUN_RULE_IDS } from './rules';
 import type { Sim } from './sim';
-import type { CardPlayMode, KeeperId, RunRuleId } from './runTypes';
+import type { KeeperId, RunRuleId } from './runTypes';
 import type { GridPos } from './types';
 
 // Only player decisions are saved. Replaying them uses the same shuffle, combat,
@@ -9,7 +9,6 @@ import type { GridPos } from './types';
 export type PlanAction =
   | { type: 'rule'; ruleId: RunRuleId }
   | { type: 'card'; uid: string }
-  | { type: 'mode'; mode: CardPlayMode }
   | { type: 'tile'; pos: GridPos }
   | { type: 'path' | 'trail'; index: number | null; redraw: boolean }
   | { type: 'tower'; mode: 'move' | 'priority' | null }
@@ -45,7 +44,6 @@ export function playAction(sim: Sim, action: PlanAction): boolean {
   switch (action.type) {
     case 'rule': return RUN_RULE_IDS.includes(action.ruleId) && sim.pickRunRule(action.ruleId);
     case 'card': sim.selectCard(action.uid); return true;
-    case 'mode': return sim.setPlayMode(action.mode);
     case 'tile': {
       const { x, y } = action.pos;
       return Number.isInteger(x) && Number.isInteger(y) && isInBounds(x, y) && sim.handleTileLeftClick({ x, y });
@@ -108,7 +106,6 @@ export function undoIndex(entries: JournalEntry[]): number {
       entry.type !== 'path' &&
       entry.type !== 'tower' &&
       entry.type !== 'card' &&
-      entry.type !== 'mode' &&
       entry.type !== 'arm_lantern' &&
       entry.type !== 'rule'
     ) return i;

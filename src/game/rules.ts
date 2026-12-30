@@ -35,18 +35,18 @@ export const RUN_EXTRA_PLAY_BASE_COST = 3;
 export const RUN_EXTRA_PLAY_STEP = 1;
 
 // Run-defining rule constants (single source of truth).
-export const RUN_EMPTY_PATH_BRAMBLE_DPS = 6;
+export const RUN_EMPTY_PATH_BRAMBLE_DPS = 5;
 export const RUN_CROSSFIRE_RANGE = 5.0;
-export const RUN_CROSSFIRE_DAMAGE_MULT = 0.78;
-export const RUN_LAST_LIGHT_BLAST_DAMAGE = 70;
+export const RUN_CROSSFIRE_DAMAGE_MULT = 0.9;
+export const RUN_LAST_LIGHT_BLAST_DAMAGE = 80;
 export const RUN_LAST_LIGHT_BLAST_RADIUS = 2.8;
 export const RUN_LAST_LIGHT_BLAST_STUN = 2.5;
 export const RUN_LAST_LIGHT_TRIGGER_RADIUS = 1.75;
 export const RUN_LAST_LIGHT_ARM_PER_DAY = 1;
 export const RUN_LAST_LIGHT_ARM_LATE_PER_DAY = 2;
-export const RUN_LAST_LIGHT_BLAST_BERRIES = 3;
-export const RUN_BURNING_ROAD_BASE_DPS = 6;
-export const RUN_BURNING_ROAD_PER_TILE_DPS = 2;
+export const RUN_LAST_LIGHT_BLAST_BERRIES = 4;
+export const RUN_BURNING_ROAD_BASE_DPS = 5;
+export const RUN_BURNING_ROAD_PER_TILE_DPS = 1;
 export const RUN_BURNING_ROAD_MAX_RUN = 5;
 export const RUN_THORN_GARDEN_DAMAGE = 26;
 export const RUN_THORN_GARDEN_RANGE = 2.9;
@@ -54,7 +54,6 @@ export const RUN_THORN_GARDEN_INTERVAL = 1.05;
 export const RUN_THORN_GARDEN_YIELD_PENALTY = 1;
 export const RUN_GREAT_SWARM_DAMAGE_MULT = 1.45;
 export const RUN_SHIFT_FIRE_RATE_BONUS = 0.6;
-export const RUN_RECLAIM_BONUS_BERRIES = 1;
 export const RUN_OTTER_BRIDGE_DPS = 16;
 export const RUN_OTTER_BRIDGE_EXTRA_SLOW = 0.1;
 
@@ -176,8 +175,6 @@ export const RUN_SQUIRREL_HG_DMG_MULT = 1.25;
 
 export const RUN_DEFAULT_SEEDS: readonly { seed: number; label: string; note: string }[] = [
   { seed: 1, label: 'Winding Creek', note: 'One bending creek.' },
-  { seed: 8, label: 'S-Bend Creek', note: 'Wide loop valley.' },
-  { seed: 6, label: 'North Valley', note: 'Open northern ridge.' },
   { seed: 12, label: 'Forked Delta', note: 'Bridges & rich mud.' },
   { seed: 14, label: 'Highland Ridge', note: 'High ground sniper cliffs.' },
   { seed: 2, label: 'Corner Refuge', note: 'Tight corner bastion.' },
@@ -185,7 +182,7 @@ export const RUN_DEFAULT_SEEDS: readonly { seed: number; label: string; note: st
   { seed: 9003, label: 'Open Clearing', note: 'Space for big loops.' },
   { seed: 701, label: 'Twin Isles', note: 'Three bands, scarce bridges.' },
   { seed: 702, label: 'Stone Gorge', note: 'Narrow cliff firing lanes.' },
-  { seed: 703, label: 'Ancient Causeway', note: 'Pre-built stone road.' },
+  { seed: 703, label: 'Ancient Causeway', note: 'Stone road grants +1 path step.' },
   { seed: 704, label: 'Mire Pools', note: 'Interior ponds & islands.' },
   { seed: 705, label: 'Third Path', note: 'Path 3 wakes on Day 7.' },
 ];
@@ -234,12 +231,6 @@ export const RUN_RELIC_SPECS: Record<
   RelicId,
   { id: RelicId; name: string; shortDesc: string; rarity: Rarity }
 > = {
-  short_wick: {
-    id: 'short_wick',
-    name: 'Short Wick',
-    shortDesc: `When a Lantern goes out, it bursts for ${RUN_SHORT_WICK_DAMAGE} damage and stuns nearby raiders for ${RUN_SHORT_WICK_STUN}s.`,
-    rarity: 'common',
-  },
   winding_curse: {
     id: 'winding_curse',
     name: 'Winding Curse',
@@ -264,16 +255,10 @@ export const RUN_RELIC_SPECS: Record<
     shortDesc: `Towers next to a Berry Patch shoot ${Math.round(RUN_OVERGROWTH_FIRE_RATE_BONUS * 100)}% faster.`,
     rarity: 'common',
   },
-  river_song: {
-    id: 'river_song',
-    name: 'River Song',
-    shortDesc: `Bridges hurt ground raiders crossing them (${RUN_RIVER_SPLASH_DPS} damage/sec).`,
-    rarity: 'common',
-  },
   royal_jelly: {
     id: 'royal_jelly',
     name: 'Royal Jelly',
-    shortDesc: `Crows stopped by bees earn +${RUN_ROYAL_JELLY_CROW_BERRY} berry at Dawn. Every ${RUN_ROYAL_JELLY_BERRY_STEP} berries you hold makes Beehives ${Math.round(RUN_ROYAL_JELLY_RATE_PER_STEP * 100)}% faster (up to ${Math.round(RUN_ROYAL_JELLY_MAX_STEPS * RUN_ROYAL_JELLY_RATE_PER_STEP * 100)}%).`,
+    shortDesc: `Every ${RUN_ROYAL_JELLY_BERRY_STEP} berries you hold makes Beehives ${Math.round(RUN_ROYAL_JELLY_RATE_PER_STEP * 100)}% faster (up to ${Math.round(RUN_ROYAL_JELLY_MAX_STEPS * RUN_ROYAL_JELLY_RATE_PER_STEP * 100)}%).`,
     rarity: 'rare',
   },
   bouncing_acorns: {
@@ -770,26 +755,6 @@ export const RUN_ACTION_SPECS: Record<ActionId, ActionSpec> = {
     tileId: 'path',
     rarity: 'rare',
   },
-  patch_to_hive: {
-    id: 'patch_to_hive',
-    name: 'Bud to Hive',
-    shortDesc: 'Turn a Berry Patch into a permanent Beehive.',
-    badge: 'Forever',
-    targetTag: 'Patch',
-    color: '#7A9248',
-    tileId: 'beehive',
-    rarity: 'rare',
-  },
-  reclaim_building: {
-    id: 'reclaim_building',
-    name: 'Reclaim',
-    shortDesc: `Remove a Building to refund its cost +${RUN_RECLAIM_BONUS_BERRIES} berry and gain +1 play.`,
-    badge: 'Instant',
-    targetTag: 'Building',
-    color: '#6C737E',
-    tileId: 'path',
-    rarity: 'common',
-  },
 };
 
 export const RUN_ACTION_IDS: ActionId[] = [
@@ -797,8 +762,6 @@ export const RUN_ACTION_IDS: ActionId[] = [
   'shift_fire',
   'snuff_draw',
   'echo_tactic',
-  'patch_to_hive',
-  'reclaim_building',
 ];
 
 export function getCardBerryCost(card: Card): number {

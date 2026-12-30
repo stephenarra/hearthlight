@@ -17,9 +17,7 @@ export type ActionId =
   | 'harvest_patch'
   | 'shift_fire'
   | 'snuff_draw'
-  | 'echo_tactic'
-  | 'patch_to_hive'
-  | 'reclaim_building';
+  | 'echo_tactic';
 
 export type BossArcId = 'classic' | 'sky' | 'siege';
 
@@ -39,12 +37,10 @@ export type SpecialId =
   | 'corner_trap';
 
 export type RelicId =
-  | 'short_wick'
   | 'winding_curse'
   | 'crow_berries'
   | 'golden_link'
   | 'overgrowth'
-  | 'river_song'
   | 'royal_jelly'
   | 'bouncing_acorns'
   | 'ember_berries'
@@ -65,8 +61,6 @@ export type RunRuleId =
   | 'burning_road'
   | 'thorn_garden'
   | 'great_swarm';
-
-export type CardPlayMode = 'build' | 'tonight';
 
 export type TonightEffectKind =
   | 'fireline'
@@ -207,8 +201,6 @@ export interface Snapshot {
   handCards: Card[];
   /** UID of the currently selected card (may be pathCard or in handCards). */
   selectedCardUid: string | null;
-  /** Whether the selected card builds permanently or triggers a one-night effect. */
-  playMode: CardPlayMode;
   /** Plays remaining today for hand cards. */
   playsLeft: number;
   /** Max plays granted today (base + extra plays bought). */

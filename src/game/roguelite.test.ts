@@ -9,7 +9,6 @@ import {
   RUN_EMPTY_PATH_BRAMBLE_DPS,
   RUN_GREAT_SWARM_DAMAGE_MULT,
   RUN_HAND_SIZE,
-  RUN_LANTERN_BUILD_COST,
   RUN_LAST_LIGHT_BLAST_BERRIES,
   RUN_LAST_LIGHT_BLAST_DAMAGE,
   RUN_MAX_DAYS,
@@ -17,7 +16,6 @@ import {
   RUN_OTTER_BRIDGE_EXTRA_SLOW,
   RUN_PATCH_BASE_YIELD,
   RUN_PLAYS_PER_DAY,
-  RUN_RECLAIM_BONUS_BERRIES,
   RUN_RULE_IDS,
   RUN_SHIFT_FIRE_RATE_BONUS,
   RUN_THORN_GARDEN_DAMAGE,
@@ -150,7 +148,6 @@ describe('Roguelite redesign: opening rules, hand, dual-use cards & early drafts
     sim.berries = 0;
     sim.handCards[0] = patchCard;
     sim.selectCard(patchCard.uid);
-    expect(sim.playMode).toBe('build');
     expect(findValidPos(sim)).toBeNull();
 
     // Free Tactic card costs 0 berries and plays directly onto an active path tile!
@@ -158,7 +155,6 @@ describe('Roguelite redesign: opening rules, hand, dual-use cards & early drafts
     expect(getCardBerryCost(baitCard)).toBe(0);
     sim.handCards[0] = baitCard;
     sim.selectCard(baitCard.uid);
-    expect(sim.playMode).toBe('tonight');
     expect(sim.canPlaceCard(pathTile, baitCard).valid).toBe(true);
     expect(sim.placeActiveCardAt(pathTile)).toBe(true);
     expect(sim.berries).toBe(0);
@@ -425,7 +421,7 @@ describe('Roguelite redesign: opening rules, hand, dual-use cards & early drafts
     expect(200 - e.hp).toBeCloseTo(24 * RUN_GREAT_SWARM_DAMAGE_MULT, 1);
   });
 
-  it('supports all 6 Action cards deterministically', () => {
+  it('supports all 4 Action cards deterministically', () => {
     const sim = new Sim(9003, 'badger');
     sim.pickRunRule('empty_path');
     sim.playsLeft = 10;
@@ -510,41 +506,6 @@ describe('Roguelite redesign: opening rules, hand, dual-use cards & early drafts
     sim.selectCard(echoCard.uid);
     expect(sim.placeActiveCardAt(pathTile)).toBe(true);
     expect(sim.tonightEffects.filter((ef) => ef.kind === 'berry_bait')).toHaveLength(2);
-
-    // 5. patch_to_hive: turns a Berry Patch into a permanent Beehive
-    const p2hCard = makeActionCard('a_p2h', 'patch_to_hive');
-    sim.handCards[0] = p2hCard;
-    sim.selectCard(p2hCard.uid);
-    expect(sim.placeActiveCardAt(patchPos)).toBe(true);
-    expect(sim.grid[patchPos.y][patchPos.x].tileId).toBe('beehive');
-    expect(sim.grid[patchPos.y][patchPos.x].exhaustedThisNight).toBe(false);
-
-    // 6. reclaim_building: refunds cost + bonus, grants +1 play, recomputes light network
-    const reclaimPos = { x: sim.firePos.x + 1, y: sim.firePos.y };
-    const rTile = sim.grid[reclaimPos.y][reclaimPos.x];
-    rTile.tileId = 'lantern';
-    rTile.placed = true;
-    rTile.isPutOut = false;
-    rTile.baseLightRadius = 2.5;
-    (sim as any).recomputePathNetwork(true);
-    const berriesBeforeReclaim = sim.berries;
-    const playsBeforeReclaim = sim.playsLeft;
-    const reclaimCard = makeActionCard('a_reclaim', 'reclaim_building');
-    sim.handCards[0] = reclaimCard;
-    sim.selectCard(reclaimCard.uid);
-    expect(sim.placeActiveCardAt(reclaimPos)).toBe(true);
-    expect(sim.grid[reclaimPos.y][reclaimPos.x].tileId).toBe('meadow');
-    expect(sim.berries).toBe(berriesBeforeReclaim + RUN_LANTERN_BUILD_COST + RUN_RECLAIM_BONUS_BERRIES);
-    expect(sim.playsLeft).toBe(playsBeforeReclaim);
-    expect(
-      sim.links.some(
-        (l) =>
-          l.isLit &&
-          l.snappedAt === null &&
-          ((l.from.x === reclaimPos.x && l.from.y === reclaimPos.y) ||
-            (l.to.x === reclaimPos.x && l.to.y === reclaimPos.y)),
-      ),
-    ).toBe(false);
   });
 
   it('applies Keeper parity for Hare put-out Lantern relight and Otter bridge DPS/slow', () => {
@@ -700,5 +661,70 @@ describe('Roguelite redesign: opening rules, hand, dual-use cards & early drafts
     (sim as any).resolveDawn();
     expect(sim.phase).toBe('DAWN_PHASE');
     expect(sim.day).toBe(RUN_MAX_DAYS + 1);
+  });
+
+  it('blocks Buildings on Ancient Causeway tiles and grants a bonus free Path card on unused causeway steps', () => {
+    const sim = new Sim(703, 'badger');
+    sim.pickRunRule('empty_path');
+    expect(sim.mapArchetype).toBe('ancient_causeway');
+
+    // Find an empty isCauseway tile.
+    let causewayPos: GridPos | null = null;
+    for (let y = 0; y < GRID_SIZE && !causewayPos; y++) {
+      for (let x = 0; x < GRID_SIZE && !causewayPos; x++) {
+        const t = sim.grid[y][x];
+        if (t.isCauseway && t.tileId === 'meadow' && !t.isCliff && t.terrain !== 'creek') {
+          causewayPos = { x, y };
+        }
+      }
+    }
+    expect(causewayPos).not.toBeNull();
+
+    // Buildings cannot be placed on isCauseway tiles, even when lit and affordable.
+    sim.berries = 20;
+    sim.grid[causewayPos!.y][causewayPos!.x].isConnectedToFire = true;
+    const buildingCards = [
+      { uid: 'cw_l', kind: 'lantern' as const, name: 'Lantern', shortDesc: '', tileId: 'lantern' as const },
+      { uid: 'cw_a', kind: 'acorn' as const, name: 'Acorn Tower', shortDesc: '', tileId: 'acorn_tower' as const },
+      { uid: 'cw_h', kind: 'hive' as const, name: 'Beehive', shortDesc: '', tileId: 'beehive' as const },
+      { uid: 'cw_p', kind: 'patch' as const, name: 'Berry Patch', shortDesc: '', tileId: 'berry_patch' as const },
+    ];
+    for (const card of buildingCards) {
+      expect(sim.canPlaceCard(causewayPos!, card).valid).toBe(false);
+    }
+
+    // Attach pathhead #1 tip adjacent to an unused isCauseway tile and extend onto it.
+    const neighbor = CARDINAL_DIRS
+      .map((d) => ({ x: causewayPos!.x + d.x, y: causewayPos!.y + d.y }))
+      .find((p) => isInBounds(p.x, p.y) && !sim.grid[p.y][p.x].isCliff && sim.grid[p.y][p.x].terrain !== 'creek' && !sim.grid[p.y][p.x].isCauseway)!;
+    expect(neighbor).toBeDefined();
+    sim.grid[neighbor.y][neighbor.x].tileId = 'path';
+    sim.pathheads[0].tiles = [neighbor, { ...sim.firePos }];
+
+    const pathCard = sim.pathCard!;
+    expect(pathCard.kind).toBe('path');
+    sim.selectCard(pathCard.uid);
+    expect(sim.canPlaceCard(causewayPos!, pathCard).valid).toBe(true);
+    expect(sim.placeActiveCardAt(causewayPos!)).toBe(true);
+    expect((sim as any).usedCausewayTiles.has(tileKey(causewayPos!.x, causewayPos!.y))).toBe(true);
+    expect(sim.pathCard).not.toBeNull();
+    expect(sim.pathCard?.kind).toBe('path');
+    expect(sim.playsLeft).toBe(RUN_PLAYS_PER_DAY);
+  });
+
+  it('excludes thorn_orchard from draft choices under The Thorn Garden rule', () => {
+    const sim = new Sim(9003, 'badger');
+    sim.pickRunRule('thorn_garden');
+    for (const day of [1, 3, 4, 5, 7]) {
+      sim.day = day;
+      for (let i = 0; i < 40; i++) {
+        const choices = (sim as any).rollDraftChoices();
+        for (const c of choices) {
+          if (c.kind === 'card') {
+            expect(c.specialId).not.toBe('thorn_orchard');
+          }
+        }
+      }
+    }
   });
 });

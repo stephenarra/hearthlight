@@ -136,7 +136,7 @@ describe('journal & regression checks', () => {
   });
 
   it('replays a drafted Action card and an Endless Day 10 checkpoint transition', () => {
-    // 1. Find a deterministic seed where Day 1 draft offers a playable Action card (e.g. harvest/patch_to_hive/reclaim) and verify replay.
+    // 1. Find a deterministic seed where Day 1 draft offers a playable Action card (e.g. harvest_patch / snuff_draw) and verify replay.
     let actionSeed = -1;
     let actionChoiceIdx = -1;
     for (let seed = 1; seed <= 80; seed++) {

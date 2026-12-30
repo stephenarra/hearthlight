@@ -19,7 +19,7 @@ import {
 } from '../src/game/rules';
 import { Sim } from '../src/game/sim';
 import type { GridPos } from '../src/game/types';
-import type { Card, CardPlayMode, DraftOption, KeeperId, RunRuleId } from '../src/game/runTypes';
+import type { Card, DraftOption, KeeperId, RunRuleId } from '../src/game/runTypes';
 
 interface Args {
   seed: number;
@@ -58,10 +58,10 @@ function parseArgs(argv: string[]): Args {
 interface ActionOption {
   id: number;
   label: string;
-  kind: 'rule' | 'place' | 'action_cancel' | 'arm_lantern' | 'pocket' | 'extra_play' | 'bell' | 'draft' | 'draft_skip';
+  kind: 'rule' | 'place' | 'action_cancel' | 'arm_lantern' | 'pocket' | 'extra_play' | 'skip' | 'bell' | 'draft' | 'draft_skip';
   ruleId?: RunRuleId;
   cardUid?: string;
-  mode?: CardPlayMode;
+  isTactic?: boolean;
   pos?: GridPos;
   draftIndex?: number;
   isActionCard?: boolean;
@@ -168,16 +168,14 @@ function describeWave(sim: Sim): string {
 function bestPlacementsFor(
   sim: Sim,
   card: Card,
-  mode: CardPlayMode,
   maxCount: number,
   preservePending = false,
 ): { pos: GridPos; hints: string[]; score: number }[] {
   const prevUid = sim.selectedCardUid;
-  const prevMode = sim.playMode;
   if (!preservePending) {
     sim.selectCard(card.uid);
-    sim.setPlayMode(mode);
   }
+  const usedCauseway = (sim as any).usedCausewayTiles as Set<string> | undefined;
   const out: { pos: GridPos; hints: string[]; score: number }[] = [];
   for (let y = 0; y < GRID_SIZE; y++) {
     for (let x = 0; x < GRID_SIZE; x++) {
@@ -185,10 +183,16 @@ function bestPlacementsFor(
       if (preservePending && sim.pendingActionFrom && pos.x === sim.pendingActionFrom.x && pos.y === sim.pendingActionFrom.y) {
         continue;
       }
-      if (!sim.canPlaceCard(pos, card, mode).valid) continue;
+      if (!sim.canPlaceCard(pos, card).valid) continue;
       sim.setHoveredTile(pos);
-      const hints = sim.hoverInfo?.hints ?? [];
+      const hints = [...(sim.hoverInfo?.hints ?? [])];
+      if (card.kind === 'path' && sim.grid[y][x].isCauseway && !usedCauseway?.has(`${x},${y}`)) {
+        if (!hints.some((h) => h.includes('+1 bonus Path') || h.toLowerCase().includes('causeway'))) {
+          hints.push('+1 bonus Path step (Causeway)');
+        }
+      }
       const score =
+        (hints.some((h) => h.includes('+1 bonus Path') || h.toLowerCase().includes('causeway')) ? 6 : 0) +
         (hints.some((h) => h.includes('Lights ')) ? 6 : 0) +
         (hints.some((h) => h.includes('Loop')) ? 4 : 0) +
         (hints.some((h) => h.includes('Bridge')) ? 3 : 0) +
@@ -203,9 +207,8 @@ function bestPlacementsFor(
     }
   }
   sim.setHoveredTile(null);
-  if (!preservePending) {
-    if (prevUid) sim.selectCard(prevUid);
-    sim.setPlayMode(prevMode);
+  if (!preservePending && prevUid) {
+    sim.selectCard(prevUid);
   }
   out.sort((a, b) => b.score - a.score || a.pos.y - b.pos.y || a.pos.x - b.pos.x);
   return out.slice(0, maxCount);
@@ -220,7 +223,7 @@ function buildDayOptions(sim: Sim): ActionOption[] {
   if (sim.pendingActionFrom && sim.activeCard?.kind === 'action' && sim.activeCard.actionId === 'shift_fire') {
     const from = sim.pendingActionFrom;
     const card = sim.activeCard;
-    const spots = bestPlacementsFor(sim, card, 'build', 6, true);
+    const spots = bestPlacementsFor(sim, card, 6, true);
     const badge = formatCardBadge(card);
     for (const s of spots) {
       const hintStr = s.hints.length > 0 ? ` — ${s.hints.join('; ')}` : '';
@@ -228,7 +231,6 @@ function buildDayOptions(sim: Sim): ActionOption[] {
         id: nextId++,
         kind: 'place',
         cardUid: card.uid,
-        mode: 'build',
         pos: s.pos,
         isActionCard: true,
         label: `${badge} Step 2: Move tower from (${from.x},${from.y}) to (${s.pos.x},${s.pos.y})${hintStr}`,
@@ -245,14 +247,13 @@ function buildDayOptions(sim: Sim): ActionOption[] {
   // 1. Separate free Path card (if unplayed)
   if (sim.pathCard) {
     const badge = formatCardBadge(sim.pathCard);
-    const spots = bestPlacementsFor(sim, sim.pathCard, 'build', 6);
+    const spots = bestPlacementsFor(sim, sim.pathCard, 6);
     for (const s of spots) {
       const hintStr = s.hints.length > 0 ? ` — ${s.hints.join('; ')}` : '';
       options.push({
         id: nextId++,
         kind: 'place',
         cardUid: sim.pathCard.uid,
-        mode: 'build',
         pos: s.pos,
         label: `${badge} Place ${sim.pathCard.name} at (${s.pos.x},${s.pos.y})${hintStr}`,
       });
@@ -271,20 +272,33 @@ function buildDayOptions(sim: Sim): ActionOption[] {
         const tacticId = getTonightEffectForCard(card);
         if (!tacticId) continue;
         const spec = RUN_TONIGHT_EFFECT_SPECS[tacticId];
-        const spots = bestPlacementsFor(sim, card, 'tonight', 3);
+        const spots = bestPlacementsFor(sim, card, 3);
         for (const s of spots) {
           options.push({
             id: nextId++,
             kind: 'place',
             cardUid: card.uid,
-            mode: 'tonight',
+            isTactic: true,
             pos: s.pos,
             label: `${badge} ${spec.name} on (${s.pos.x},${s.pos.y}) — ${spec.shortDesc}`,
           });
         }
+        if (spots.length === 0) {
+          const prevUid = sim.selectedCardUid;
+          sim.selectCard(card.uid);
+          if (sim.isActiveCardUnplaceable()) {
+            options.push({
+              id: nextId++,
+              kind: 'skip',
+              cardUid: card.uid,
+              label: `${badge} Skip unplaceable ${spec.name} (free)`,
+            });
+          }
+          if (prevUid) sim.selectCard(prevUid);
+        }
       } else if (card.kind === 'action' && card.actionId) {
         const spec = RUN_ACTION_SPECS[card.actionId];
-        const spots = bestPlacementsFor(sim, card, 'build', card.actionId === 'reclaim_building' ? 5 : 4);
+        const spots = bestPlacementsFor(sim, card, 4);
         for (const s of spots) {
           const hintStr = s.hints.length > 0 ? ` — ${s.hints.join('; ')}` : ` — ${spec.shortDesc}`;
           const stepNote = card.actionId === 'shift_fire' ? ' (step 1 of 2: pick tower)' : '';
@@ -292,24 +306,48 @@ function buildDayOptions(sim: Sim): ActionOption[] {
             id: nextId++,
             kind: 'place',
             cardUid: card.uid,
-            mode: 'build',
             pos: s.pos,
             isActionCard: true,
             label: `${badge} ${spec.name}${stepNote} at (${s.pos.x},${s.pos.y})${hintStr}`,
           });
         }
+        if (spots.length === 0) {
+          const prevUid = sim.selectedCardUid;
+          sim.selectCard(card.uid);
+          if (sim.isActiveCardUnplaceable()) {
+            options.push({
+              id: nextId++,
+              kind: 'skip',
+              cardUid: card.uid,
+              label: `${badge} Skip unplaceable ${spec.name} (free)`,
+            });
+          }
+          if (prevUid) sim.selectCard(prevUid);
+        }
       } else {
-        const spots = bestPlacementsFor(sim, card, 'build', 4);
+        const spots = bestPlacementsFor(sim, card, 4);
         for (const s of spots) {
           const hintStr = s.hints.length > 0 ? ` — ${s.hints.join('; ')}` : '';
           options.push({
             id: nextId++,
             kind: 'place',
             cardUid: card.uid,
-            mode: 'build',
             pos: s.pos,
             label: `${badge} ${card.name} at (${s.pos.x},${s.pos.y})${hintStr}`,
           });
+        }
+        if (spots.length === 0) {
+          const prevUid = sim.selectedCardUid;
+          sim.selectCard(card.uid);
+          if (sim.isActiveCardUnplaceable()) {
+            options.push({
+              id: nextId++,
+              kind: 'skip',
+              cardUid: card.uid,
+              label: `${badge} Skip unplaceable ${card.name} (free)`,
+            });
+          }
+          if (prevUid) sim.selectCard(prevUid);
         }
       }
     }
@@ -627,18 +665,17 @@ function main() {
       if (reply.rawError) parseErrors++;
 
       const picked = options.find((o) => o.id === reply.choice) ?? options[0];
-      if (picked.kind === 'place' && picked.pos && picked.cardUid && picked.mode) {
+      if (picked.kind === 'place' && picked.pos && picked.cardUid) {
         const hadPending = !!sim.pendingActionFrom;
         if (!hadPending) {
           sim.selectCard(picked.cardUid);
-          sim.setPlayMode(picked.mode);
         }
         const ok = sim.placeActiveCardAt(picked.pos);
         if (ok) {
           if (picked.isActionCard) {
             // Only count completed Action card when pendingActionFrom clears.
             if (!sim.pendingActionFrom) actionPlays++;
-          } else if (picked.mode === 'tonight') {
+          } else if (picked.isTactic) {
             tonightPlays++;
           }
         }
@@ -651,6 +688,9 @@ function main() {
       } else if (picked.kind === 'pocket') {
         if (picked.cardUid) sim.selectCard(picked.cardUid);
         if (sim.pocketOrSwapActiveCard()) pockets++;
+      } else if (picked.kind === 'skip') {
+        if (picked.cardUid) sim.selectCard(picked.cardUid);
+        sim.skipActiveCard();
       } else if (picked.kind === 'bell') {
         sim.ringBell();
       }

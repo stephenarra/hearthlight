@@ -4,7 +4,7 @@ import {
   GAME_TAGLINE, GAME_TITLE, RUN_BOSS_ARCS, RUN_DEFAULT_SEEDS, RUN_KEEPERS, RUN_KEEPER_IDS, RUN_MAX_DAYS,
   RUN_NIGHT_MODIFIERS, RUN_RULE_SPECS,
 } from '../game/rules';
-import type { CardPlayMode, KeeperId, RunRuleId, Snapshot } from '../game/runTypes';
+import type { KeeperId, RunRuleId, Snapshot } from '../game/runTypes';
 import type { EnemyKind } from '../game/types';
 import type { BestRuns } from '../storage';
 import { BerryIcon, EnemyGlyph, FireIcon, JournalIcon, PauseIcon, PlayIcon, ResetCameraIcon,
@@ -23,15 +23,11 @@ export interface GameHudProps {
   onExit?: () => void;
   onPocket: () => void;
   onSkip: () => void;
-  onTrade: () => void;
   onPickRunRule: (ruleId: RunRuleId) => void;
   onSelectCard: (uid: string) => void;
-  onSetPlayMode: (mode: CardPlayMode) => void;
   onBuyExtraPlay: () => void;
   onToggleArmLantern: () => void;
   onSelectPath: (index: number | null, redraw?: boolean) => void;
-  onTowerMode: (mode: 'move' | 'priority' | null) => void;
-  onBuyTile: () => void;
   onRingBell: () => void;
   onContinueDawn: () => void;
   onPickDraft: (index: number) => void;

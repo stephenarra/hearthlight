@@ -316,8 +316,6 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
         else if (key === ' ' && sim.runRuleChoices.length === 0) bell();
         else if (key === 'p') plan({ type: 'pocket' });
         else if (key === 's' && sim.isActiveCardUnplaceable()) plan({ type: 'skip' });
-        else if (key === 't') plan({ type: 'trade' });
-        else if (key === 'b') plan({ type: 'draw' });
         else if (key === 'e') plan({ type: 'extra_play' });
         else return;
       } else if (sim.phase === 'NIGHT_PHASE') {
@@ -504,15 +502,11 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
         onExit={onExit}
         onPocket={() => plan({ type: 'pocket' })}
         onSkip={() => plan({ type: 'skip' })}
-        onTrade={() => plan({ type: 'trade' })}
         onPickRunRule={ruleId => plan({ type: 'rule', ruleId })}
         onSelectCard={uid => plan({ type: 'card', uid })}
-        onSetPlayMode={mode => plan({ type: 'mode', mode })}
         onBuyExtraPlay={() => plan({ type: 'extra_play' })}
         onToggleArmLantern={() => plan({ type: 'arm_lantern', active: !sim.armingLantern })}
         onSelectPath={(index, redraw = false) => plan({ type: 'path', index, redraw })}
-        onTowerMode={mode => plan({ type: 'tower', mode })}
-        onBuyTile={() => plan({ type: 'draw' })}
         onRingBell={bell}
         onContinueDawn={() => dawn(null)}
         onPickDraft={dawn}

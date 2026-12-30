@@ -98,10 +98,10 @@ export function Menu(props: GameHudProps & { close: () => void }) {
       </section>
       <details className="hud-details">
         <summary>How to play</summary>
-        <p><strong>Paths (Bonus):</strong> Free daily extension — doesn’t use a play. Cross a straight creek for a Bridge. Use Redraw to shift a tip.</p>
+        <p><strong>Paths (Bonus):</strong> Free daily extension that doesn’t use a play. Cross a straight creek for a Bridge, or use Redraw to move a path tip.</p>
         <p><strong>Buildings (paid, forever):</strong> Lanterns cost {RUN_LANTERN_BUILD_COST} berry; Towers, Hives, and Patches cost {RUN_BUILD_COST} berries. Close a Light Loop around a building to boost it.</p>
         <p><strong>Tactics &amp; Actions (free):</strong> Tactics affect tonight’s fight on a path tile. Actions reshape or cash in what you already built.</p>
-        <p><strong>Rule &amp; Boss Arc:</strong> Your chosen rule lasts all run. Check the forecast badge to plan for the Day 5 and Day 9 bosses.</p>
+        <p><strong>Hand controls:</strong> Save a card for tomorrow (P), buy +1 play (E), or skip for free if a card can’t be placed.</p>
         <p>Tap to preview and tap again to place. Z to undo, Space for bell/pause, hold N for light links.</p>
       </details>
       <section className="hud-audio" aria-label="Volume">

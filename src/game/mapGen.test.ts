@@ -105,9 +105,9 @@ describe('generated landmark placement', () => {
 });
 
 describe('map archetypes and default seeds', () => {
-  it('maps all 13 RUN_DEFAULT_SEEDS deterministically to clean 12x12 boards covering all 11 archetypes', () => {
+  it('maps all 11 RUN_DEFAULT_SEEDS deterministically to clean 12x12 boards covering all 11 archetypes', () => {
     const seenArchetypes = new Set<MapArchetype>();
-    expect(RUN_DEFAULT_SEEDS).toHaveLength(13);
+    expect(RUN_DEFAULT_SEEDS).toHaveLength(11);
 
     for (const entry of RUN_DEFAULT_SEEDS) {
       const m = generateMap(entry.seed);

@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import {
   BUILDING_UPGRADE_SPECS,
   ENEMY_SPECS,
-  FOG_LIGHT_MULTIPLIER,
   GRID_SIZE,
   GUARD_CREW_RADIUS,
   FIRE_POS,
@@ -20,7 +19,7 @@ import {
   sameTile,
   worldToGrid,
 } from '../game/constants';
-import { isTileLitByPosition, previewPlacementLinks, recomputeNetwork } from '../game/network';
+import { isTileLitByPosition } from '../game/network';
 import { canPlaceTile, getTileSynergies } from '../game/pathfinding';
 import { recomputeWavePreviews } from '../game/waves';
 import type {
@@ -52,12 +51,10 @@ import {
   RUN_TEMP_BELL_RADIUS,
   RUN_TEMP_VOLLEY_RANGE,
   RUN_THORN_GARDEN_RANGE,
-  getTowerRange,
-  isWithinTowerRange,
 } from '../game/rules';
 import type { Sim } from '../game/sim';
 import { playPerfNight } from './perfScenario';
-import { createBoardMark, type BoardMark } from './boardMarks';
+import { createBoardMark } from './boardMarks';
 import { buildPathheadArch } from './pathheadArch';
 import { fitBoard, getBoardBounds, getBoardViewport } from './boardView';
 import { getLedgeRim, makeWoodlandLedge } from './woodlandLedge';
@@ -109,7 +106,6 @@ export interface DioramaSim {
   hoverInfo?: { blockedTips?: GridPos[]; exits?: GridPos[] } | null;
   isPlanningPointLit?(pos: GridPos): boolean;
   runRule?: string | null;
-  playMode?: 'build' | 'tonight';
   armingLantern?: boolean;
   activeCard?: Card | null;
   pendingActionFrom?: GridPos | null;
@@ -1868,20 +1864,7 @@ export class DioramaEngine {
     const pendingFrom = this.sim.pendingActionFrom ?? null;
 
     const tacticId: TonightEffectKind | undefined =
-      activeRunCard?.kind === 'tactic' && activeRunCard.tacticId
-        ? activeRunCard.tacticId
-        : this.sim.playMode === 'tonight'
-          ? activeRunCard?.tacticId ??
-            (selectedCard?.tileId === 'acorn_tower'
-              ? 'acorn_volley'
-              : selectedCard?.tileId === 'lantern'
-                ? 'fireline'
-                : selectedCard?.tileId === 'berry_patch'
-                  ? 'berry_bait'
-                  : selectedCard?.tileId === 'beehive'
-                    ? 'loose_swarm'
-                    : undefined)
-          : undefined;
+      activeRunCard?.kind === 'tactic' ? activeRunCard.tacticId : undefined;
 
     const isCrossfireRule = this.sim.phase === 'DAY_PHASE' && this.sim.runRule === 'crossfire';
     const showCrossfireNew =
@@ -2879,7 +2862,7 @@ export class DioramaEngine {
       this.effects.updateSpellPreview(null, 0, '#F0B64B', this.sim.grid, this.elapsedTime);
     }
 
-    if (selectedCard && !selectedCard.spellCardId && this.sim.playMode !== 'tonight' && hover && placementCheck) {
+    if (selectedCard && !selectedCard.spellCardId && this.sim.activeCard?.kind !== 'tactic' && hover && placementCheck) {
       const linkRange = this.sim.getLinkRange ? this.sim.getLinkRange() : LINK_RANGE;
       const previewLinks = placementCheck.valid
         ? this.sim.getPreviewLinks?.(hover, selectedCard.tileId, selectedCard.specialCardId)

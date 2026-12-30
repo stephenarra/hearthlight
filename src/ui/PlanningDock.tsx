@@ -168,8 +168,6 @@ function modeNote(s: Snapshot) {
   if (s.pendingActionFrom) return 'Pick a lit empty tile to place your shifted Tower.';
   if (s.armingLantern) return 'Click a lit Lantern to arm it as a trap for tonight.';
   if (s.movingLanternFrom) return 'Pick a new spot within reach of the Fire or another lit Lantern.';
-  if (s.towerMode === 'move') return s.movingTowerFrom ? 'Pick a lit spot for this tower.' : 'Click the tower you want to move.';
-  if (s.towerMode === 'priority') return 'Click an Acorn Tower to make it shoot Crows first tonight.';
   if (s.redrawingPath) return 'Pick a new spot for the path tip.';
   if (s.selectedPathIndex !== null) return 'Adding to Path ' + (s.selectedPathIndex + 1);
   return '';
@@ -198,8 +196,8 @@ function PathControls({ snap: s, onSelectPath }: GameHudProps) {
 
 export function PlanningDock(props: GameHudProps) {
   const {
-    snap: s, onSelectCard, onTrade, onSkip, onPocket, onBuyTile,
-    onBuyExtraPlay, onToggleArmLantern, onTowerMode, onRingBell, onUndo,
+    snap: s, onSelectCard, onSkip, onPocket,
+    onBuyExtraPlay, onToggleArmLantern, onRingBell, onUndo,
   } = props;
   const [dismissed, setDismissed] = useState('');
   const [tip, setTip] = useState('');
@@ -209,7 +207,7 @@ export function PlanningDock(props: GameHudProps) {
   const isPathSelected = Boolean(pathCard && card && pathCard.uid === card.uid);
   const free = s.activeCardUnplaceable;
   const mode = modeNote(s);
-  const manipulating = Boolean(s.towerMode || s.movingLanternFrom || s.armingLantern || s.pendingActionFrom);
+  const manipulating = Boolean(s.movingLanternFrom || s.armingLantern || s.pendingActionFrom);
   const tutorial = teaching(s);
   const info = s.hoverInfo;
   const hover = info?.hints.join(' · ') || info?.reason;
@@ -219,11 +217,6 @@ export function PlanningDock(props: GameHudProps) {
   const detail = tip || props.enemyInfo || hover || network || mode;
   const note = detail || (dismissed !== tutorial ? tutorial : '');
   const danger = Boolean(!tip && !props.enemyInfo && info?.reason && !info.valid && !info.hints.length);
-  const draw = s.buyCard ? 'Draw ' + s.buyCard.name + ' into your hand.' : 'No playable cards left in your deck.';
-  const alreadyTraded = !free && !s.canTrade && s.berries >= s.skipCost && Boolean(s.tradeCard);
-  const trade = free ? 'Skip this unplayable card for free.' :
-    alreadyTraded ? 'Already traded today.' :
-    s.tradeCard ? 'Trade for ' + s.tradeCard.name + ' from your deck (once per day).' : 'No trade available.';
   const pocket = saved
     ? (card && !isPathSelected ? 'Swap with ' : 'Take ') + saved.name + ' (free).'
     : `Save the selected hand card for tomorrow (${s.pocketCost} ${s.pocketCost === 1 ? 'berry' : 'berries'}).`;
@@ -400,22 +393,16 @@ export function PlanningDock(props: GameHudProps) {
               >
                 {saved ? (card && !isPathSelected ? 'Swap' : 'Take') : <>Save <Cost amount={s.pocketCost} /></>}
               </button>
-              <button
-                className="storybook-btn hud-btn-skip"
-                disabled={manipulating || !card || (!free && (!s.canTrade || s.berries < s.skipCost))}
-                onClick={free ? onSkip : onTrade}
-                {...explain(trade + (free ? ' (S)' : ' (T)'))}
-              >
-                {free ? 'Skip' : <>Trade <Cost amount={s.skipCost} /></>}
-              </button>
-              <button
-                className="storybook-btn hud-btn-buy"
-                disabled={manipulating || !s.canBuyCard || s.berries < s.buyTileCost}
-                onClick={onBuyTile}
-                {...explain(draw + ' (B)')}
-              >
-                <span>Draw <Cost amount={s.buyTileCost} /></span>
-              </button>
+              {free && card && (
+                <button
+                  className="storybook-btn hud-btn-skip is-free"
+                  disabled={manipulating}
+                  onClick={onSkip}
+                  {...explain('Skip this unplayable card for free. (S)')}
+                >
+                  Skip
+                </button>
+              )}
             </div>
             <div className="hud-tools">
               <button className="hud-undo" onClick={onUndo} disabled={!props.canUndo} {...explain('Undo your last move (Z)')}>↶ Undo</button>
@@ -429,17 +416,7 @@ export function PlanningDock(props: GameHudProps) {
                   Arm trap ({s.armLanternsLeft})
                 </button>
               )}
-              {s.hasTowers && <>
-                <button aria-pressed={s.towerMode === 'move'} disabled={s.towerMode !== 'move' && !s.canMoveTower}
-                  onClick={() => onTowerMode(s.towerMode === 'move' ? null : 'move')} {...explain('Move a tower once per day.')}>
-                  Move <Cost amount={s.towerMoveCost} />
-                </button>
-                {s.wavePlan.groups.some(g => g.enemyCounts.crow) &&
-                  <button aria-pressed={s.towerMode === 'priority' || Boolean(s.priorityTower)}
-                    onClick={() => onTowerMode(s.towerMode === 'priority' ? null : 'priority')}
-                    {...explain('Pick one Acorn Tower to shoot Crows first tonight.')}>Crows first</button>}
-              </>}
-              <span className="hud-key-tip">E +1 Play · P Save · T Trade · Z Undo · Space Bell</span>
+              <span className="hud-key-tip">E +1 Play · P Save · Z Undo · Space Bell</span>
             </div>
           </div>
           <button

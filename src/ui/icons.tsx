@@ -1222,12 +1222,10 @@ const BOON_WATERCOLOR_ART: Record<BoonId, string> = {
 };
 
 const RELIC_ART: Record<RelicId, string> = {
-  short_wick: '/art/relics/fire_wave.jpg',
   winding_curse: '/art/relics/quick_bell.jpg',
   crow_berries: '/art/relics/crow_berries.jpg',
   golden_link: '/art/relics/sturdy_flame.jpg',
   overgrowth: '/art/relics/berry_bees.jpg',
-  river_song: '/art/relics/healing_creek.jpg',
   royal_jelly: '/art/relics/royal_jelly.jpg',
   bouncing_acorns: '/art/relics/bouncing_acorns.jpg',
   ember_berries: '/art/relics/ember_berries.jpg',
@@ -1820,27 +1818,6 @@ export const ActionCardArt: React.FC<ActionCardArtProps> = ({
             <circle cx="34" cy="32" r="9" fill="#7EA3BC" stroke={ink} strokeWidth="2" opacity="0.72" />
             <circle cx="43" cy="32" r="9" fill="#F2C86B" stroke={ink} strokeWidth="2.1" />
             <path d="M43 26 L44.5 30.5 L49 32 L44.5 33.5 L43 38 L41.5 33.5 L37 32 L41.5 30.5 Z" fill="#FFFDF0" />
-          </>
-        )}
-        {actionId === 'patch_to_hive' && (
-          <>
-            <circle cx="19" cy="40" r="6" fill="#C24B4A" stroke={ink} strokeWidth="1.9" />
-            <path d="M19 34 Q22 22 33 18" stroke="#4F7A38" strokeWidth="2.5" fill="none" />
-            <path d="M29 18 L36 18 L33 24" stroke="#4F7A38" strokeWidth="2.2" fill="none" />
-            <ellipse cx="42" cy="45" rx="11" ry="5" fill="#C98A32" stroke={ink} strokeWidth="2" />
-            <ellipse cx="42" cy="38" rx="9.5" ry="4.5" fill="#E0A542" stroke={ink} strokeWidth="2" />
-            <ellipse cx="42" cy="31" rx="7" ry="4" fill="#F0C25B" stroke={ink} strokeWidth="2" />
-            <circle cx="42" cy="42" r="3" fill={ink} />
-          </>
-        )}
-        {actionId === 'reclaim_building' && (
-          <>
-            <path d="M16 42 L34 26 L42 34 L24 50 Z" fill="#B58958" stroke={ink} strokeWidth="2.1" />
-            <path d="M36 15 L44 23 L38 29 L30 21 Z" fill="#6C737E" stroke={ink} strokeWidth="2" />
-            <circle cx="46" cy="44" r="6.5" fill="#C24B4A" stroke={ink} strokeWidth="2" />
-            <circle cx="43.5" cy="41.5" r="1.8" fill="#FFD9DE" />
-            <path d="M14 19 A18 18 0 0 1 32 11" stroke="#3F7896" strokeWidth="2.3" fill="none" />
-            <path d="M14 13 L13 21 L21 20" stroke="#3F7896" strokeWidth="2.3" fill="none" />
           </>
         )}
       </g>
