@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="public/art/storybook/woodland.jpg" alt="The Unfaded Wood woodland border illustration" width="100%" />
+  <img src="docs/screenshots/day.jpg" alt="Daytime gameplay: a watercolor clearing with towers, lanterns, and creeks surrounded by pen-and-ink forest, with a hand of cards below" width="100%" />
 </p>
 
 <h1 align="center">The Unfaded Wood</h1>
@@ -23,6 +23,10 @@ Unlit woodland starts as a crisp black-and-white pen-and-ink map. Wherever firel
 2. **Shape the Path** — Each day gives you a free **Path** tile to extend enemy routes through your defenses. Cross a straight creek to build a slowing **Bridge**, or use Redraw to redirect a path tip.
 3. **Play Your Hand & Light the Clearing** — Play cards from your daily hand (buying extra plays with berries when needed). Link **Lanterns** to the Fire to reveal hidden raiders and enclose buildings inside **Light Loops** for bonuses.
 4. **Survive the Night & Draft at Dawn** — Check the night forecast and press **Space** to ring the dusk bell. Collect berries from lit, unraided **Berry Patches** and draft new Specials, Tactics, Actions, or Relics on Dawn draft days.
+
+<p align="center">
+  <img src="docs/screenshots/night.jpg" alt="Nighttime gameplay: raiders and crows approach the lantern-lit clearing through the dark forest" width="100%" />
+</p>
 
 ## Features
 
