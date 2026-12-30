@@ -1,16 +1,17 @@
 import React, { useId, useLayoutEffect, useRef, useState } from 'react';
 import { ENEMY_SPECS } from '../game/constants';
 import {
-  RUN_ACTION_SPECS, RUN_BOSS_ARCS, RUN_BUILD_COST, RUN_DEFAULT_SEEDS, RUN_KEEPERS,
-  RUN_LANTERN_BUILD_COST, RUN_NIGHT_MODIFIERS, RUN_RELIC_SPECS, RUN_RULE_SPECS,
-  RUN_SPECIAL_SPECS, RUN_TONIGHT_EFFECT_SPECS,
+  RUN_BOSS_ARCS, RUN_BUILD_COST, RUN_DEFAULT_SEEDS, RUN_KEEPERS,
+  RUN_LANTERN_BUILD_COST, RUN_MAX_DAYS, RUN_PLAYS_PER_DAY, RUN_NIGHT_MODIFIERS, RUN_RELIC_SPECS, RUN_RULE_SPECS,
+  RUN_SPECIAL_SPECS, getCardCategoryMeta,
 } from '../game/rules';
+import { getDawnStoryLine, getResultStoryLine } from '../game/story';
 import type { DawnReport, DraftOption, Snapshot } from '../game/runTypes';
 import {
-  ActionCardArt, BerryIcon, ResetCameraIcon, KeeperPortrait, RelicArt, RunRuleIcon,
+  ActionCardArt, BerryIcon, BossCrownIcon, ResetCameraIcon, KeeperPortrait, RelicArt, RunRuleIcon,
   TacticCardArt, TileCardArt,
 } from './icons';
-import { CardCostPill, CardMetaBadges, getCardFamily, type CardFamily } from './PlanningDock';
+import { CardCostPill, CardMetaBadges, type CardFamily } from './PlanningDock';
 import type { GameHudProps } from './GameHud';
 
 interface SheetProps {
@@ -54,6 +55,37 @@ function mapLabel(s: Snapshot) {
   return (RUN_DEFAULT_SEEDS.find(map => map.seed === s.seed)?.label ?? 'Woodland') + ' · Seed ' + s.seed;
 }
 
+export function Guide() {
+  return <div className="guide">
+    <p>Keep the Fire alive for {RUN_MAX_DAYS} nights. Raiders follow the paths to your Fire. Crows fly straight over them.</p>
+    <ol>
+      <li><strong>Shape a path.</strong> Each day you get a free path tile. Extend a path to keep raiders in range longer. Cross a straight creek to build a Bridge, or use Redraw to move the tip.</li>
+      <li><strong>Play {RUN_PLAYS_PER_DAY} cards.</strong> Pick a card, then choose a spot on the map. On touchscreens, tap to preview and tap again to place.</li>
+      <li><strong>Prepare for tonight.</strong> Check the forecast before you start the night. Unplayed cards are discarded unless you save one. At dawn, collect berries and plan again.</li>
+    </ol>
+    <details className="hud-details">
+      <summary>Buildings, light and tactics</summary>
+      <p>Lanterns cost {RUN_LANTERN_BUILD_COST} berry. Link them to the Fire or each other to light up the map. Close a Light Loop around buildings to boost them.</p>
+      <p>Spend {RUN_BUILD_COST} berries on a lit tile to build an Acorn Tower for ground raiders, a Beehive for Crows or a Berry Patch for income.</p>
+      <p>Tactics defend for one night. Actions change what you’ve built. Both use a play and cost no berries.</p>
+    </details>
+    <details className="hud-details">
+      <summary>Map controls and shortcuts</summary>
+      <p>Drag to pan with a mouse. Scroll or pinch to zoom. Use arrow keys to move on the map and Enter to place.</p>
+      <dl className="shortcuts">
+        <dt>Z</dt><dd>Undo</dd>
+        <dt>P</dt><dd>Save or swap a card</dd>
+        <dt>E</dt><dd>Buy an extra play</dd>
+        <dt>S</dt><dd>Skip a blocked card</dd>
+        <dt>Esc</dt><dd>Cancel</dd>
+        <dt>Hold N</dt><dd>Show light links</dd>
+        <dt>Space</dt><dd>Start night or pause</dd>
+        <dt>1 / 2</dt><dd>Choose night speed</dd>
+      </dl>
+    </details>
+  </div>;
+}
+
 export function Menu(props: GameHudProps & { close: () => void }) {
   const { snap: s, onVolumes, close } = props;
   const [confirm, setConfirm] = useState<'restart' | 'title' | null>(null);
@@ -64,9 +96,9 @@ export function Menu(props: GameHudProps & { close: () => void }) {
     const restart = confirm === 'restart';
     return (
       <Sheet key={confirm} title={restart ? 'Restart this map?' : 'Return to title?'} close={() => setConfirm(null)}>
-        <p>{restart ? 'Your current run will be erased and start over at Day 1.' : 'Your progress is saved. You can press Resume later.'}</p>
+        <p>{restart ? 'Your current run will be erased and start over at Day 1.' : 'Choose Resume to return to your saved run. If you leave during a night, you’ll resume just before it started.'}</p>
         <div className="hud-sheet-actions">
-          <button className="storybook-btn hud-btn-slip" onClick={() => setConfirm(null)}>Cancel</button>
+          <button className="storybook-btn" onClick={() => setConfirm(null)}>Cancel</button>
           <button className="storybook-btn storybook-btn--bell hud-btn-play" onClick={() => {
             close();
             if (restart) props.onRestart();
@@ -83,14 +115,14 @@ export function Menu(props: GameHudProps & { close: () => void }) {
         <div><KeeperPortrait species={s.keeperId} size={44} /><span><strong>{keeper.name} · {keeper.tagline}</strong> {keeper.shortDesc}</span></div>
         {rule && s.runRule && (
           <div>
-            <span className="hud-rule-icon-badge"><RunRuleIcon ruleId={s.runRule} size={22} /></span>
-            <span><strong>{rule.name}</strong> {rule.shortDesc}</span>
+            <span className="hud-rule-icon-badge"><RunRuleIcon ruleId={s.runRule} size={36} /></span>
+            <span><strong>{rule.name}</strong> {rule.shortDesc} <small>{rule.pills.join(' · ')}</small></span>
           </div>
         )}
-        <div>
-          <span className="hud-arc-menu-badge" style={{ '--arc-accent': bossArc.accent } as React.CSSProperties}>Arc</span>
-          <span><strong>{bossArc.name}</strong> D5 {bossArc.day5.title} · D9 {bossArc.day9.title}.</span>
-        </div>
+        {!s.isEndless && <div>
+          <span className="hud-arc-menu-badge"><BossCrownIcon size={26} /></span>
+          <span><strong>{bossArc.name}</strong> Night 5 · {bossArc.day5.title} · Night {s.maxDays} · {bossArc.day9.title}</span>
+        </div>}
         {s.relics.map(id => <div key={id}>
           <RelicArt relicId={id} size={40} />
           <span><strong>{RUN_RELIC_SPECS[id].name}</strong> {RUN_RELIC_SPECS[id].shortDesc}</span>
@@ -98,11 +130,7 @@ export function Menu(props: GameHudProps & { close: () => void }) {
       </section>
       <details className="hud-details">
         <summary>How to play</summary>
-        <p><strong>Paths (Bonus):</strong> Free daily extension that doesn’t use a play. Cross a straight creek for a Bridge, or use Redraw to move a path tip.</p>
-        <p><strong>Buildings (paid, forever):</strong> Lanterns cost {RUN_LANTERN_BUILD_COST} berry; Towers, Hives, and Patches cost {RUN_BUILD_COST} berries. Close a Light Loop around a building to boost it.</p>
-        <p><strong>Tactics &amp; Actions (free):</strong> Tactics affect tonight’s fight on a path tile. Actions reshape or cash in what you already built.</p>
-        <p><strong>Hand controls:</strong> Save a card for tomorrow (P), buy +1 play (E), or skip for free if a card can’t be placed.</p>
-        <p>Tap to preview and tap again to place. Z to undo, Space for bell/pause, hold N for light links.</p>
+        <Guide />
       </details>
       <section className="hud-audio" aria-label="Volume">
         <label>Effects<input type="range" min="0" max="1" step="0.05" value={props.effectsVolume}
@@ -113,8 +141,8 @@ export function Menu(props: GameHudProps & { close: () => void }) {
       </section>
       <div className="hud-sheet-actions">
         <button className="storybook-btn storybook-btn--bell hud-btn-play" onClick={close}>Continue</button>
-        <button className="storybook-btn hud-btn-slip" onClick={() => setConfirm('restart')}>Restart</button>
-        <button className="storybook-btn hud-btn-slip" onClick={() => setConfirm('title')}>Title</button>
+        <button className="storybook-btn" onClick={() => setConfirm('restart')}>Restart</button>
+        <button className="storybook-btn" onClick={() => setConfirm('title')}>Title screen</button>
       </div>
     </Sheet>
   );
@@ -140,22 +168,22 @@ function getDraftCardInfo(choice: DraftOption): {
   family: CardFamily | 'relic';
   cost: number | null;
   duration: string;
-  targetTag?: string;
+  placement?: string;
 } {
   if (choice.kind === 'relic') {
-    return { family: 'relic', cost: null, duration: 'All run' };
+    return { family: 'relic', cost: null, duration: 'All run', placement: 'Passive' };
   }
   if (choice.kind === 'tactic') {
-    const spec = RUN_TONIGHT_EFFECT_SPECS[choice.tacticId];
-    return { family: 'tactic', cost: 0, duration: spec.badge, targetTag: spec.targetTag };
+    const meta = getCardCategoryMeta({ kind: 'tactic', tacticId: choice.tacticId });
+    return { family: meta.family, cost: 0, duration: meta.duration, placement: meta.placement };
   }
   if (choice.kind === 'action') {
-    const spec = RUN_ACTION_SPECS[choice.actionId];
-    return { family: 'action', cost: 0, duration: spec.badge, targetTag: spec.targetTag };
+    const meta = getCardCategoryMeta({ kind: 'action', actionId: choice.actionId });
+    return { family: meta.family, cost: 0, duration: meta.duration, placement: meta.placement };
   }
-  const family = getCardFamily(choice.cardKind);
-  const cost = family === 'path' ? 0 : choice.cardKind === 'lantern' ? RUN_LANTERN_BUILD_COST : RUN_BUILD_COST;
-  return { family, cost, duration: 'Forever' };
+  const meta = getCardCategoryMeta({ kind: choice.cardKind });
+  const cost = meta.family === 'path' ? 0 : choice.cardKind === 'lantern' ? RUN_LANTERN_BUILD_COST : RUN_BUILD_COST;
+  return { family: meta.family, cost, duration: meta.duration, placement: meta.placement };
 }
 
 function Dawn({ snap: s, onContinueDawn, onPickDraft, onSkipDraft, view }: GameHudProps & { view: () => void }) {
@@ -186,8 +214,20 @@ function Dawn({ snap: s, onContinueDawn, onPickDraft, onSkipDraft, view }: GameH
       <Harvest report={r} />
       <div className="hud-dawn-forecast">
         <strong>Next night · {s.nextNightTitle}</strong>
-        {wakes.length > 0 && <span>Raiders now enter on both paths. Stoats hunt Lanterns.</span>}
+        {wakes.length > 0 && <span>Path {s.pathheads.indexOf(wakes[0]) + 1} opens tomorrow.</span>}
         {mod && <span>{mod.name} · {mod.shortDesc.replace(' tonight.', '.').replace(' tonight', '')}</span>}
+        <span className="hud-keeper-note">
+          <KeeperPortrait species={s.keeperId} size={34} />
+          <span>“{getDawnStoryLine(s.keeperId, {
+            fireDamage: r.fireDamage,
+            nextBossKind: !s.isEndless && s.day + 1 === 5
+              ? RUN_BOSS_ARCS[s.bossArc].day5.kind
+              : !s.isEndless && s.day + 1 === 9
+                ? RUN_BOSS_ARCS[s.bossArc].day9.kind
+                : null,
+            lanternsPutOut: r.lanternsPutOut,
+          })}”</span>
+        </span>
       </div>
       {draft && (
         <section className="hud-draft-section">
@@ -206,7 +246,7 @@ function Dawn({ snap: s, onContinueDawn, onPickDraft, onSkipDraft, view }: GameH
                   onClick={() => onPickDraft(i)}
                 >
                   {info.family !== 'relic' && info.cost !== null && (
-                    <CardCostPill family={info.family} cost={info.cost} floating />
+                    <CardCostPill family={info.family} cost={info.cost} />
                   )}
                   <span className="ui-card-art-window hud-draft-art">
                     {choice.kind === 'relic' ? (
@@ -224,7 +264,7 @@ function Dawn({ snap: s, onContinueDawn, onPickDraft, onSkipDraft, view }: GameH
                     <CardMetaBadges
                       family={info.family}
                       duration={info.duration}
-                      targetTag={info.targetTag}
+                      placement={info.placement}
                       rare={choice.rarity === 'rare'}
                     />
                     <span className="hud-draft-desc">{choice.shortDesc}</span>
@@ -236,9 +276,9 @@ function Dawn({ snap: s, onContinueDawn, onPickDraft, onSkipDraft, view }: GameH
         </section>
       )}
       <div className="hud-sheet-actions">
-        <button className="storybook-btn hud-btn-slip" onClick={view}>View board</button>
+        <button className="storybook-btn" onClick={view}>View board</button>
         {draft ?
-          <button className="storybook-btn hud-btn-slip" onClick={onSkipDraft}>Take {s.draftSkipBonus} berries</button> :
+          <button className="storybook-btn" onClick={onSkipDraft}>Take {s.draftSkipBonus} berries instead</button> :
           <button className="storybook-btn storybook-btn--bell hud-btn-play" onClick={onContinueDawn}>Next day</button>}
       </div>
     </Sheet>
@@ -261,10 +301,10 @@ export function AfterNight(props: GameHudProps) {
   }, [viewing, onViewBoard]);
 
   if (viewing) {
-    return <div className="hud-inspect-bar parchment-panel">
+    return <div className="hud-inspect-bar paper">
       <button className="ui-stationery-icon-btn" onClick={props.onResetCamera} aria-label="Reset camera"><ResetCameraIcon /></button>
       {victory && <button className="hud-text" onClick={props.onPostcard}>Save postcard</button>}
-      <button ref={returnButton} className="storybook-btn hud-btn-slip" onClick={() => setView(false)}>
+      <button ref={returnButton} className="storybook-btn" onClick={() => setView(false)}>
         {dawn ? 'Back to dawn' : 'Back to results'}
       </button>
     </div>;
@@ -280,6 +320,7 @@ export function AfterNight(props: GameHudProps) {
           <strong>
             {RUN_KEEPERS[s.keeperId].name} · {s.isEndless ? `Endless Night ${s.day}` : `Night ${s.day} / ${s.maxDays}`}
           </strong>
+          <p className="hud-keeper-note">“{getResultStoryLine(s.keeperId, victory)}”</p>
           <p>{s.resultSummary}</p>
           {s.bossOutcome && s.bossOutcome !== s.resultSummary && <p>{s.bossOutcome}</p>}
           {!victory && s.defenseSummary !== s.resultSummary && <p>{s.defenseSummary}</p>}
@@ -291,21 +332,21 @@ export function AfterNight(props: GameHudProps) {
         <span><strong>{s.stats.raidersStopped + s.stats.crowsStopped}</strong>Raiders stopped</span>
       </div>
       <div className="hud-sheet-actions">
-        <button className="storybook-btn hud-btn-slip" onClick={() => setView(true)}>{victory ? 'View village' : 'View breach'}</button>
-        {victory && <button className="storybook-btn hud-btn-slip" onClick={props.onPostcard}>Save postcard</button>}
+        <button className="storybook-btn" onClick={() => setView(true)}>{victory ? 'View village' : 'View breach'}</button>
+        {victory && <button className="storybook-btn" onClick={props.onPostcard}>Save postcard</button>}
       </div>
       <div className="hud-sheet-actions">
         {victory && !s.isEndless && (
           <button className="storybook-btn storybook-btn--bell hud-btn-play" onClick={props.onStartEndless}>
-            Continue Endless (Day 10+)
+            Continue in Endless
           </button>
         )}
-        <button className={victory && !s.isEndless ? 'storybook-btn hud-btn-slip' : 'storybook-btn storybook-btn--bell hud-btn-play'} onClick={props.onReplayMap}>
+        <button className={victory && !s.isEndless ? 'storybook-btn' : 'storybook-btn storybook-btn--bell hud-btn-play'} onClick={props.onReplayMap}>
           Replay map
         </button>
-        <button className="storybook-btn hud-btn-slip" onClick={props.onNewRun}>New run</button>
-        <button className="storybook-btn hud-btn-slip" onClick={props.onBackToTitle}>Title</button>
-        {props.onExit && <button className="storybook-btn hud-btn-slip" onClick={props.onExit}>Main menu</button>}
+        <button className="storybook-btn" onClick={props.onNewRun}>New run</button>
+        <button className="storybook-btn" onClick={props.onBackToTitle}>Title screen</button>
+        {props.onExit && <button className="storybook-btn" onClick={props.onExit}>Main menu</button>}
       </div>
     </Sheet>
   );

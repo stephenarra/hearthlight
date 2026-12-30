@@ -1,7 +1,7 @@
+import './index.css';
 import { StrictMode, lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { GameMode } from './GameMode';
-import './index.css';
 
 const params =
   typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;

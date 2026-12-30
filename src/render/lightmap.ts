@@ -58,7 +58,10 @@ export class LightMapField {
   }
 
   /** Update light pool & ripple channels using tight bounding boxes (very fast on mobile). */
-  public update(lights: LightSource[], time: number, realDt: number): void {
+  public update(
+    lights: LightSource[], time: number, realDt: number,
+    preview?: Pick<LightSource, 'x' | 'z' | 'radius'>,
+  ): void {
     const size = LIGHTMAP_SIZE;
     const half = LIGHTMAP_WORLD_HALF;
     const worldSpan = half * 2;
@@ -73,9 +76,13 @@ export class LightMapField {
     this.data32.fill(0xff000000);
 
     // Stamp each light source with soft painterly falloff and gentle candle flicker
-    for (let li = 0; li < lights.length; li++) {
-      const l = lights[li];
-      const rBase = l.radius * l.intensity;
+    const count = lights.length + (preview ? 1 : 0);
+    for (let li = 0; li < count; li++) {
+      const isPreview = li === lights.length;
+      const l = isPreview ? preview! : lights[li];
+      // Dilute the pigment, keeping the radius and existing pools intact.
+      const pigment = isPreview ? 108 : 255;
+      const rBase = l.radius * (isPreview ? 1 : lights[li].intensity);
       if (rBase <= 0.01) continue;
 
       const outerEnd = rBase + 0.84;
@@ -115,10 +122,10 @@ export class LightMapField {
           // Smooth Hermite paintFactor (max across overlapping pools)
           let tPaint = (dist - innerStart) * rangeInv;
           if (tPaint <= 0) {
-            if (data[idx] < 255) data[idx] = 255;
+            if (data[idx] < pigment) data[idx] = pigment;
           } else if (tPaint < 1) {
             const paint = 1 - tPaint * tPaint * (3 - 2 * tPaint);
-            const paintByte = (paint * 255 + 0.5) | 0;
+            const paintByte = (paint * pigment + 0.5) | 0;
             if (paintByte > data[idx]) {
               data[idx] = paintByte;
             }
@@ -126,7 +133,7 @@ export class LightMapField {
 
           // Additive soft amber lantern pool
           const tBounce = dist * bounceInv;
-          if (tBounce < 1) {
+          if (!isPreview && tBounce < 1) {
             const inner = 1 - tBounce * tBounce * (3 - 2 * tBounce);
             const innerSq = inner * inner;
             const bounceAdd = (innerSq * flicker + 0.5) | 0;

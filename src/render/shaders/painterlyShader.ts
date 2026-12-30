@@ -1174,15 +1174,17 @@ void main() {
     if (finalAlpha < 0.015) discard;
   }
 
-  // 11. High-contrast deep sumi-charcoal/plum ink treatment for enemy raiders
+  // 11. Readable silhouette rim & ink-wash contrast for enemy raiders
+  // Preserve each enemy's painted hues (brown, chestnut, slate-blue, dusty plum, briar)
+  // so 3D raiders match their watercolor portraits while popping over parchment & twilight.
   if (uIsEnemy > 0.5) {
-    vec3 enemyDark = vec3(0.1176, 0.0902, 0.1490); // #1E1726 crisp sumi-charcoal
-    vec3 enemyPlum = vec3(0.3020, 0.2118, 0.3804); // #4D3661 rich plum ink
-    vec3 enemyBody = mix(enemyDark, mix(baseCol, enemyPlum, 0.46), 0.34 + 0.26 * softStep);
-    finalColor = mix(enemyBody, enemyBody * 1.12 + amberGlow * 0.07 * amberBounce, colorFactor * 0.48);
+    vec3 enemyInk = vec3(0.14, 0.11, 0.11); // warm sumi-sepia shadow
+    vec3 enemyLit = baseCol * (0.76 + 0.38 * softStep);
+    vec3 enemyBody = mix(enemyInk, enemyLit, 0.74 + 0.20 * softStep);
+    finalColor = mix(enemyBody, enemyBody * 1.08 + amberGlow * 0.07 * amberBounce, colorFactor * 0.55);
     // Crisp pale silhouette rim pops cleanly over both bright cotton paper & dark twilight sumi
-    vec3 enemyRim = mix(vec3(0.95, 0.90, 0.93), vec3(0.98, 0.88, 0.92), localNight);
-    finalColor += enemyRim * rim * 0.52;
+    vec3 enemyRim = mix(vec3(0.95, 0.90, 0.86), vec3(0.98, 0.90, 0.88), localNight);
+    finalColor += enemyRim * rim * 0.42;
   }
 
   // 12. Emissive lanterns / embers / glowing eyes stay luminous day & night

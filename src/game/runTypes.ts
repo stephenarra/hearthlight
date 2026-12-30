@@ -152,6 +152,8 @@ export interface Breach {
 }
 
 export interface NetworkPreview {
+  /** Radius of the proposed relay, only when it would connect to the Fire. */
+  relayRadius?: number;
   neighborPositions: GridPos[];
   wouldLightLandmarks: string[];
   loopEdges?: LightLink[];

@@ -162,15 +162,17 @@ export function resolvePathBadgeAnchor(
 }
 
 export function getBoardViewport(width: number, height: number, root?: ParentNode) {
-  const landscape = width > height && height <= 520;
-  const tray = root?.querySelector(landscape ? '.hud-bottom-zone.is-planning' : '.hud-day-dock')?.getBoundingClientRect();
+  const tray = root?.querySelector('.hud-day-dock')?.getBoundingClientRect();
+  const night = root?.querySelector('.hud-night-bar')?.getBoundingClientRect();
   const header = root?.querySelector('.hud-top-bar')?.getBoundingClientRect();
+  const landscape = width > height && height <= 520 && !night;
   const side = Math.min(22, width * 0.025);
+  const bottom = night ? height - night.top + 8 : tray ? height - tray.top + 18 : 167;
   return {
-    top: Math.min(height * 0.26, (header?.bottom || (landscape ? 50 : 78)) + 6),
-    bottom: landscape ? 12 : Math.min(height * 0.42, (tray ? height - tray.top : 131) + 36),
+    top: Math.min(height * 0.32, (header?.bottom || (landscape ? 50 : 78)) + 6),
+    bottom: landscape ? 12 : Math.min(height * 0.56, bottom),
     left: side,
-    right: landscape ? Math.min(width * 0.42, (tray?.width || 220) + 12) : side,
+    right: landscape ? (tray ? width - tray.left + 6 : Math.min(width * 0.42, 232)) : side,
   };
 }
 

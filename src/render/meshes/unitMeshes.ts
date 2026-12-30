@@ -920,6 +920,160 @@ function buildSquirrelCritter(
 }
 
 // ---------------------------------------------------------------------------
+// Public Single Critter Builder (reused by diorama Keepers & neighbors)
+// ---------------------------------------------------------------------------
+
+export interface CritterFigure {
+  group: THREE.Group;
+  node: THREE.Group;
+  species: SquadSpecies;
+  flashMats: THREE.ShaderMaterial[];
+  lanternLightBulb?: THREE.Mesh;
+  lanternHalo?: THREE.Sprite;
+  jitter: UnitAnimJitter;
+}
+
+export function buildCritterFigure(
+  shared: PainterlyUniforms,
+  species: SquadSpecies,
+  seedKey: string,
+  scale = 1.0,
+  carryLantern = species === 'hare',
+): CritterFigure {
+  const group = new THREE.Group();
+  group.name = `story_critter_${species}_${seedKey}`;
+
+  const flashMats: THREE.ShaderMaterial[] = [];
+  const jitter = createSquadAnimJitter(seedKey, 1)[0];
+
+  let fallback: THREE.Group;
+  let lanternLightBulb: THREE.Mesh | undefined;
+  let lanternHalo: THREE.Sprite | undefined;
+
+  if (species === 'badger') {
+    fallback = buildBadgerCritter(shared, flashMats, scale);
+  } else if (species === 'hare') {
+    const built = buildHareCritter(shared, flashMats, scale, carryLantern);
+    fallback = built.group;
+    lanternLightBulb = built.bulb;
+    lanternHalo = built.halo;
+  } else if (species === 'otter') {
+    fallback = buildOtterCritter(shared, flashMats, scale);
+  } else {
+    fallback = buildSquirrelCritter(shared, flashMats, scale);
+  }
+
+  const node = new THREE.Group();
+  node.add(fallback);
+  node.userData.phase = jitter.procPhase;
+  node.userData.animJitter = jitter;
+  node.userData.procAttackTimer = 0;
+  group.add(node);
+
+  group.add(buildGroundShadowDisc(0.18 * scale, 0.28));
+
+  attachSquadUnitGlb(species, node, fallback, shared, flashMats, scale, jitter);
+
+  return {
+    group,
+    node,
+    species,
+    flashMats,
+    lanternLightBulb,
+    lanternHalo,
+    jitter,
+  };
+}
+
+export function updateCritterFigure(
+  fig: CritterFigure,
+  time: number,
+  dt: number,
+  opts: {
+    moving: boolean;
+    nightFactor: number;
+    hop?: number;
+    cower?: number;
+    pulse?: boolean;
+    swimming?: boolean;
+  },
+): void {
+  const clampedDt = Math.min(0.1, Math.max(0.001, dt));
+  const { node, jitter, lanternHalo, species } = fig;
+  const moveSmooth = opts.moving ? 1 : 0;
+  const hop = opts.hop ?? 0;
+  const cower = opts.cower ?? 0;
+
+  if (lanternHalo) {
+    lanternHalo.visible = true;
+    const flicker = 0.9 + Math.sin(time * 7.8 + jitter.procPhase) * 0.1;
+    const strength = (0.34 + opts.nightFactor * 0.66) * flicker;
+    (lanternHalo.material as THREE.SpriteMaterial).opacity = 0.24 * strength;
+    const sc = (0.58 + opts.nightFactor * 0.24) * (0.94 + flicker * 0.06);
+    lanternHalo.scale.set(sc, sc, 1);
+  }
+
+  const rig = node.userData.glbRig as {
+    mixer: THREE.AnimationMixer;
+    actions: Partial<Record<'idle' | 'walk' | 'attack', THREE.AnimationAction>>;
+    active: 'idle' | 'walk' | 'attack';
+    attackTimer: number;
+    attackDelayTimer: number;
+  } | undefined;
+
+  if (rig) {
+    node.position.set(0, hop, 0);
+    node.rotation.set(cower * 0.18, 0, 0);
+    const squash = 1 - cower * 0.12;
+    node.scale.set(1 + cower * 0.06, squash, 1 + cower * 0.06);
+
+    const atkClip = rig.actions.attack;
+    if (opts.pulse && atkClip && rig.attackTimer <= 0) {
+      const prev = rig.actions[rig.active];
+      if (prev && prev !== atkClip) prev.fadeOut(0.08);
+      atkClip.reset();
+      atkClip.setEffectiveTimeScale(jitter.attackSpeed);
+      atkClip.fadeIn(0.06).play();
+      rig.active = 'attack';
+      rig.attackTimer = Math.min(0.85, atkClip.getClip().duration / jitter.attackSpeed);
+    }
+    if (rig.attackTimer > 0) {
+      rig.attackTimer = Math.max(0, rig.attackTimer - clampedDt);
+    } else {
+      const want: 'walk' | 'idle' = opts.moving ? 'walk' : 'idle';
+      if (rig.active !== want && rig.actions[want]) {
+        playRigLoop(rig, want, 0.18);
+      }
+    }
+    rig.mixer.update(clampedDt);
+    return;
+  }
+
+  let procAtk = (node.userData.procAttackTimer as number) ?? 0;
+  if (opts.pulse) procAtk = 0.28;
+  procAtk = Math.max(0, procAtk - clampedDt);
+  node.userData.procAttackTimer = procAtk;
+  const atk = procAtk > 0 ? Math.sin(Math.min(1, procAtk * 4.5) * Math.PI) : 0;
+
+  if (opts.swimming) {
+    const bob = Math.sin(time * 5.2 * jitter.walkSpeed + jitter.procPhase) * 0.022;
+    node.position.set(0, -0.04 + bob + hop, 0);
+    node.rotation.set(1.0 + Math.sin(time * 4.4 + jitter.procPhase) * 0.08, 0, Math.sin(time * 3.8 + jitter.procPhase) * 0.1);
+    node.scale.set(1, 1, 1);
+    return;
+  }
+
+  const hopRate = (species === 'hare' ? 11.5 : 8.5) * jitter.walkSpeed;
+  const walkHop = Math.abs(Math.sin(time * hopRate + jitter.procPhase)) * 0.085 * moveSmooth;
+  const breathe = Math.sin(time * 2.7 * jitter.idleSpeed + jitter.procPhase) * 0.012 * (1 - moveSmooth);
+  const waddle = Math.sin(time * hopRate + jitter.procPhase) * 0.1 * moveSmooth;
+  node.position.set(0, hop + walkHop + breathe, atk * 0.08);
+  node.rotation.set(cower * 0.2 + atk * 0.22, Math.sin(time * 0.9 + jitter.procPhase) * 0.14 * (1 - moveSmooth), waddle);
+  const squash = 1 - cower * 0.14;
+  node.scale.set(1 + cower * 0.06 - atk * 0.06, squash + atk * 0.1, 1 + cower * 0.06 - atk * 0.06);
+}
+
+// ---------------------------------------------------------------------------
 // Public Squad Builder
 // ---------------------------------------------------------------------------
 
