@@ -1,5 +1,5 @@
 import { COMBAT_STEP_SECONDS, isInBounds } from './constants';
-import { RUN_KEEPER_IDS, RUN_MAX_DAYS, RUN_RULE_IDS } from './rules';
+import { RUN_KEEPER_IDS, RUN_RULE_IDS } from './rules';
 import type { Sim } from './sim';
 import type { CardPlayMode, KeeperId, RunRuleId } from './runTypes';
 import type { GridPos } from './types';
@@ -16,12 +16,16 @@ export type PlanAction =
   | { type: 'arm_lantern'; active: boolean }
   | { type: 'cancel' | 'pocket' | 'skip' | 'trade' | 'draw' | 'extra_play' };
 
-type JournalEntry = PlanAction | { type: 'night' } | { type: 'dawn'; reward: number | 'skip' | null };
+type JournalEntry =
+  | PlanAction
+  | { type: 'night' }
+  | { type: 'dawn'; reward: number | 'skip' | null; endless?: boolean };
 export interface Checkpoint {
   version: 1;
   keeper: KeeperId;
   seed: number;
   day: number;
+  endless?: boolean;
   entries: JournalEntry[];
 }
 
@@ -32,7 +36,7 @@ export function newCheckpoint(sim: Sim): Checkpoint {
 export function isCheckpoint(value: unknown): value is Checkpoint {
   const v = value as Partial<Checkpoint> | null;
   return v?.version === 1 && typeof v.seed === 'number' && v.seed === (v.seed >>> 0) &&
-    typeof v.day === 'number' && Number.isInteger(v.day) && v.day >= 1 && v.day <= RUN_MAX_DAYS &&
+    typeof v.day === 'number' && Number.isInteger(v.day) && v.day >= 1 && (v.endless === true || v.day <= 99) &&
     !!v.keeper && RUN_KEEPER_IDS.includes(v.keeper) && Array.isArray(v.entries);
 }
 
@@ -60,7 +64,8 @@ export function playAction(sim: Sim, action: PlanAction): boolean {
   }
 }
 
-export function leaveDawn(sim: Sim, reward: number | 'skip' | null): boolean {
+export function leaveDawn(sim: Sim, reward: number | 'skip' | null, endless = false): boolean {
+  if (endless && sim.phase === 'VICTORY') return sim.startEndless();
   if (sim.phase !== 'DAWN_PHASE') return false;
   if (reward === 'skip' && !sim.skipDraft()) return false;
   if (typeof reward === 'number' && !sim.pickDraft(reward)) return false;
@@ -76,9 +81,11 @@ export function replayCheckpoint(sim: Sim, checkpoint: Checkpoint): boolean {
     if (entry.type === 'night') {
       if (!sim.ringBell()) return false;
       while (sim.phase === 'NIGHT_PHASE') sim.step(COMBAT_STEP_SECONDS);
-      if (sim.phase !== 'DAWN_PHASE') return false;
+      if (sim.phase !== 'DAWN_PHASE' && !(entry.type === 'night' && sim.phase === 'VICTORY')) return false;
     } else if (entry.type === 'dawn') {
-      if (!leaveDawn(sim, entry.reward)) return false;
+      if (entry.endless && sim.phase === 'VICTORY') {
+        if (!sim.startEndless()) return false;
+      } else if (!leaveDawn(sim, entry.reward, !!entry.endless)) return false;
     } else if (!playAction(sim, entry)) return false;
     sim.drainEvents();
   }

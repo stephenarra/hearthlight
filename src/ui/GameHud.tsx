@@ -1,13 +1,14 @@
 import React, { useState } from 'react';
 import { ENEMY_SPECS } from '../game/constants';
 import {
-  GAME_TAGLINE, GAME_TITLE, RUN_DEFAULT_SEEDS, RUN_KEEPERS, RUN_KEEPER_IDS, RUN_MAX_DAYS,
+  GAME_TAGLINE, GAME_TITLE, RUN_BOSS_ARCS, RUN_DEFAULT_SEEDS, RUN_KEEPERS, RUN_KEEPER_IDS, RUN_MAX_DAYS,
   RUN_NIGHT_MODIFIERS, RUN_RULE_SPECS,
 } from '../game/rules';
 import type { CardPlayMode, KeeperId, RunRuleId, Snapshot } from '../game/runTypes';
 import type { EnemyKind } from '../game/types';
+import type { BestRuns } from '../storage';
 import { BerryIcon, EnemyGlyph, FireIcon, JournalIcon, PauseIcon, PlayIcon, ResetCameraIcon,
-  SoundOffIcon, SoundOnIcon, KeeperPortrait, LinkIcon } from './icons';
+  RunRuleIcon, SoundOffIcon, SoundOnIcon, KeeperPortrait, LinkIcon } from './icons';
 import { PlanningDock } from './PlanningDock';
 import { AfterNight, Menu, Sheet } from './GameSheets';
 import './GameHud.css';
@@ -35,6 +36,7 @@ export interface GameHudProps {
   onContinueDawn: () => void;
   onPickDraft: (index: number) => void;
   onSkipDraft: () => void;
+  onStartEndless: () => void;
   onCancelLanternMove: () => void;
   onToggleSpeed: () => void;
   onTogglePause: () => void;
@@ -51,6 +53,8 @@ export interface GameHudProps {
   onUndo: () => void;
   onPlaySeed: (seed: number) => void;
   dailySeed: number;
+  dailyLabel: string;
+  bestRuns: BestRuns;
   wins: Record<string, number>;
   effectsVolume: number;
   ambienceVolume: number;
@@ -63,24 +67,6 @@ export interface GameHudProps {
   onPostcard: () => void;
 }
 
-const MAP_NOTES: Record<string, string> = {
-  'Winding Creek': 'First walk · Follow the creek to the mill',
-  'S-Bend Creek': 'Winding banks · Watch the crossings',
-  'North Valley': 'Rich harvest · Plan your first defense',
-  'Forked Delta': 'Split rivers · Light the Sunken Bell',
-  'Highland Ridge': 'High ground · Claim the ridges',
-  'Corner Refuge': 'Tricky · Tight space by the creek',
-  'Twin Bridges': 'River crossing · Defend both banks',
-  'Open Clearing': 'Gentle · Plenty of room to build',
-};
-
-const KEEPER_PLANS: Record<KeeperId, string> = {
-  badger: 'Tough Lanterns that burst and stun raiders when put out. Starts with Barricade.',
-  hare: 'Longer light links and 1 free Lantern move each day. Starts with Watchfire.',
-  otter: 'Bridges hurt raiders, and creekside Patches earn extra berries. Starts with Lantern Bridge.',
-  squirrel: 'Acorn Towers reach farther and hit harder on high ground. Starts with Lookout Tower.',
-};
-
 function SoundButton({ snap, onToggleMute }: GameHudProps) {
   const label = snap.muted ? 'Unmute audio' : 'Mute audio';
   return (
@@ -91,7 +77,7 @@ function SoundButton({ snap, onToggleMute }: GameHudProps) {
 }
 
 function Title(props: GameHudProps) {
-  const { selectedSeed, selectedKeeper, onSelectSeed, onSelectKeeper, dailySeed, canResume } = props;
+  const { selectedSeed, selectedKeeper, onSelectSeed, onSelectKeeper, dailySeed, dailyLabel, bestRuns, canResume } = props;
   const [page, setPage] = useState<'book' | 'seed' | 'replace' | null>(null);
   const [custom, setCustom] = useState('');
   const [pendingSeed, setPendingSeed] = useState<number | undefined>();
@@ -108,15 +94,25 @@ function Title(props: GameHudProps) {
     } else if (seed !== undefined) props.onPlaySeed(seed);
     else props.onPlay();
   };
-  const label = selectedSeed === null ? 'Random map' : maps[index]?.label ?? 'Custom map';
-  const note = MAP_NOTES[label] ?? (selectedSeed === null ? 'Discover a new woodland' : 'Seed ' + selectedSeed);
+  const currentMap = index >= 0 ? maps[index] : null;
+  const label = selectedSeed === null ? 'Random map' : currentMap?.label ?? 'Custom map';
+  const note = currentMap?.note ?? (selectedSeed === null ? 'Discover a new woodland.' : 'Seed ' + selectedSeed);
   const keeper = RUN_KEEPERS[selectedKeeper];
+  const dailyBest = bestRuns.dailyBestDay[dailyLabel] ?? 0;
 
   return (
     <div className="hud-title-overlay">
-      <button className="ui-stationery-icon-btn hud-book-link" onClick={() => setPage('book')} aria-label="Stamp book">
-        <JournalIcon size={22} /><span>Stamp book</span>
-      </button>
+      <div className="hud-title-top-left">
+        <button className="ui-stationery-icon-btn hud-book-link" onClick={() => setPage('book')} aria-label="Stamp book">
+          <JournalIcon size={22} /><span>Stamp book</span>
+        </button>
+        {bestRuns.bestDay > 0 && (
+          <span className="hud-best-chip" title={`Best day reached: D${bestRuns.bestDay}${bestRuns.bestFireHp > 0 ? ` · Best win HP: ${bestRuns.bestFireHp}` : ''}`}>
+            Best D{bestRuns.bestDay}
+            {bestRuns.totalWins > 0 && ` · ${bestRuns.totalWins} ${bestRuns.totalWins === 1 ? 'win' : 'wins'}`}
+          </span>
+        )}
+      </div>
       <div className="hud-title-sound"><SoundButton {...props} /></div>
       <header className="hud-title-crest ui-wash-cluster">
         <h1>{GAME_TITLE}</h1>
@@ -147,8 +143,14 @@ function Title(props: GameHudProps) {
             <div className="hud-map-links">
               <button className="hud-map-random" aria-pressed={selectedSeed === null}
                 onClick={() => onSelectSeed(selectedSeed === null ? maps[0].seed : null)}>Random</button>
-              <button onClick={() => play(dailySeed)} title={'Play seed ' + dailySeed}>Daily map</button>
-              <button onClick={() => setPage('seed')}>Enter seed</button>
+              <button
+                className="hud-map-daily"
+                onClick={() => play(dailySeed)}
+                title={`Daily map (${dailyLabel}) · Seed ${dailySeed}${dailyBest > 0 ? ` · Best D${dailyBest}` : ''}`}
+              >
+                Daily · {dailyLabel.slice(5)}
+              </button>
+              <button onClick={() => setPage('seed')}>Seed</button>
             </div>
           </div>
           <div className="hud-title-actions">
@@ -162,7 +164,7 @@ function Title(props: GameHudProps) {
           </div>
         </div>
         <p className="hud-title-perk ui-wash-cluster" aria-live="polite">
-          <strong>{keeper.name} · {keeper.tagline}</strong> {KEEPER_PLANS[selectedKeeper]}
+          <strong>{keeper.name} · {keeper.tagline}</strong> {keeper.titleHint}
         </p>
       </div>
 
@@ -221,7 +223,42 @@ export const ENEMY_NAMES: Record<EnemyKind, string> = {
   crow: 'Crows fly over paths to raid Berry Patches, then hit the Fire if none are left.',
   stoat_boss: 'The Lantern Thief follows the shortest path and puts out Lanterns.',
   briarback_boss: 'The Pale Stag charges down the shortest path toward the Fire.',
+  crow_boss: 'The Crow Matriarch glides toward the Fire with a flock.',
+  gale_boss: 'The Gale Warden sweeps over paths toward the Fire.',
+  brute_boss: 'The Rootbound Brute marches slowly down the shortest path.',
 };
+
+function BossArcChip({ snap }: { snap: Snapshot }) {
+  const [open, setOpen] = useState(false);
+  const arc = RUN_BOSS_ARCS[snap.bossArc];
+  return (
+    <div className="hud-arc-wrap">
+      <button
+        className="hud-arc-chip"
+        style={{ '--arc-accent': arc.accent } as React.CSSProperties}
+        aria-expanded={open}
+        title={`${arc.name}: D5 ${arc.day5.title} · D9 ${arc.day9.title}`}
+        onClick={() => setOpen(v => !v)}
+      >
+        {arc.name}
+      </button>
+      {open && (
+        <div className="hud-arc-popover parchment-panel" role="tooltip">
+          <strong>{arc.name}</strong>
+          <div className="hud-arc-row">
+            <span className="hud-micro-pill is-target">D5</span>
+            <span>{arc.day5.title}</span>
+          </div>
+          <div className="hud-arc-row">
+            <span className="hud-micro-pill is-target">D9</span>
+            <span>{arc.day9.title}</span>
+          </div>
+          <button className="hud-text" onClick={() => setOpen(false)}>Close</button>
+        </div>
+      )}
+    </div>
+  );
+}
 
 function Forecast({ snap }: GameHudProps) {
   const [expanded, setExpanded] = useState(false);
@@ -232,15 +269,18 @@ function Forecast({ snap }: GameHudProps) {
   })).filter(entry => entry.count > 0);
   return (
     <div className="hud-forecast ui-wash-cluster">
-      <button aria-expanded={expanded} className="hud-forecast-label" onClick={() => setExpanded(!expanded)}>
-        <span className="hud-forecast-title">{plan.nightTitle}</span>
-        <span className="hud-enemies">{entries.map(({ kind, count }) =>
-          <span key={kind} title={ENEMY_NAMES[kind]}>
-            <EnemyGlyph kind={kind} size={26} label={ENEMY_SPECS[kind].name} />{count}
-          </span>
-        )}</span>
-        <span aria-hidden="true">{expanded ? '▴' : '▾'}</span>
-      </button>
+      <div className="hud-forecast-top-row">
+        <button aria-expanded={expanded} className="hud-forecast-label" onClick={() => setExpanded(!expanded)}>
+          <span className="hud-forecast-title">{plan.nightTitle}</span>
+          <span className="hud-enemies">{entries.map(({ kind, count }) =>
+            <span key={kind} title={ENEMY_NAMES[kind]}>
+              <EnemyGlyph kind={kind} size={26} label={ENEMY_SPECS[kind].name} />{count}
+            </span>
+          )}</span>
+          <span aria-hidden="true">{expanded ? '▴' : '▾'}</span>
+        </button>
+        {!snap.isEndless && <BossArcChip snap={snap} />}
+      </div>
       {snap.bossPath !== null && <strong className="hud-danger">Boss takes Path {snap.bossPath}</strong>}
       {mod && <button className="hud-mod-note" onClick={() => setExpanded(!expanded)}>{mod.name} · {mod.shortDesc}</button>}
       {expanded && (
@@ -283,13 +323,18 @@ export function GameHud(props: GameHudProps) {
   const { snap } = props;
   const night = snap.phase === 'NIGHT_PHASE';
   const day = snap.phase === 'DAY_PHASE';
-  const final = snap.day === snap.maxDays;
+  const final = !snap.isEndless && snap.day === snap.maxDays;
   const pickingRule = day && snap.runRuleChoices.length > 0;
   const activeRuleSpec = snap.runRule ? RUN_RULE_SPECS[snap.runRule] : null;
+  const bossArc = RUN_BOSS_ARCS[snap.bossArc];
   const openMenu = (open: boolean) => {
     setMenu(open);
     props.onMenuChange(open);
   };
+  const dayLabel = snap.isEndless
+    ? `Endless · ${day ? 'Day' : 'Night'} ${snap.day}`
+    : final ? 'Final night'
+      : `${day ? 'Day' : 'Night'} ${snap.day} / ${snap.maxDays}`;
 
   return (
     <div className={'hud-hud-layer' + (night ? ' is-night' : '')}>
@@ -297,13 +342,13 @@ export function GameHud(props: GameHudProps) {
         <>
           <header className="hud-top-bar">
             <div className="hud-stats-strip ui-wash-cluster ui-tnum">
-              <span className="hud-stat hud-stat-day">{final ? 'Final night' : (day ? 'Day ' : 'Night ') + snap.day + ' / ' + snap.maxDays}</span>
+              <span className="hud-stat hud-stat-day">{dayLabel}</span>
               <span className="hud-stat" title="Fire health"><FireIcon /><span className="sr-only">Health </span>{snap.fireHp}/{snap.fireMaxHp}</span>
               <span className="hud-stat" title="Berries (+ expected at Dawn)">
                 <BerryIcon /><span className="sr-only">Berries </span>{snap.berries}
                 {day && !final && <span className="hud-stat-income">+{snap.estimatedIncome}</span>}
               </span>
-              {activeRuleSpec && (
+              {activeRuleSpec && snap.runRule && (
                 <div className="hud-rule-wrap">
                   <button
                     className="hud-rule-chip"
@@ -312,11 +357,20 @@ export function GameHud(props: GameHudProps) {
                     title={activeRuleSpec.shortDesc}
                     onClick={() => setRuleOpen(v => !v)}
                   >
-                    {activeRuleSpec.name.replace(/^The /, '')}
+                    <RunRuleIcon ruleId={snap.runRule} size={15} />
+                    <span>{activeRuleSpec.name.replace(/^The /, '')}</span>
                   </button>
                   {ruleOpen && (
                     <div className="hud-rule-popover parchment-panel" role="tooltip">
-                      <strong>{activeRuleSpec.name}</strong>
+                      <div className="hud-rule-popover-head">
+                        <RunRuleIcon ruleId={snap.runRule} size={18} />
+                        <strong>{activeRuleSpec.name}</strong>
+                      </div>
+                      <div className="hud-rule-pills">
+                        {activeRuleSpec.pills.map(pill => (
+                          <span key={pill} className="hud-micro-pill is-rule">{pill}</span>
+                        ))}
+                      </div>
                       <p>{activeRuleSpec.shortDesc}</p>
                       <button className="hud-text" onClick={() => setRuleOpen(false)}>Close</button>
                     </div>
@@ -348,7 +402,11 @@ export function GameHud(props: GameHudProps) {
                 className="has-draft hud-rule-sheet"
                 close={() => setViewingRuleBoard(true)}
               >
-                <p>Each rule changes how you shape paths, place buildings, and value cards for all {snap.maxDays} nights.</p>
+                <div className="hud-boss-arc-strip" style={{ '--arc-accent': bossArc.accent } as React.CSSProperties}>
+                  <span className="hud-boss-arc-name">{bossArc.name}</span>
+                  <span className="hud-micro-pill is-target">D5 · {bossArc.day5.title}</span>
+                  <span className="hud-micro-pill is-target">D9 · {bossArc.day9.title}</span>
+                </div>
                 <div className="hud-rule-grid">
                   {snap.runRuleChoices.map(ruleId => {
                     const spec = RUN_RULE_SPECS[ruleId];
@@ -363,8 +421,20 @@ export function GameHud(props: GameHudProps) {
                         }}
                       >
                         <span className="hud-rule-card-bar" aria-hidden="true" />
-                        <span className="ui-card-name-ribbon hud-draft-name">{spec.name}</span>
-                        <span className="hud-rule-tagline">{spec.tagline}</span>
+                        <div className="hud-rule-card-head">
+                          <span className="hud-rule-icon-badge">
+                            <RunRuleIcon ruleId={ruleId} size={22} />
+                          </span>
+                          <div>
+                            <span className="ui-card-name-ribbon hud-rule-card-title">{spec.name}</span>
+                            <span className="hud-rule-tagline">{spec.tagline}</span>
+                          </div>
+                        </div>
+                        <div className="hud-rule-pills">
+                          {spec.pills.map(pill => (
+                            <span key={pill} className="hud-micro-pill is-rule">{pill}</span>
+                          ))}
+                        </div>
                         <span className="hud-draft-desc">{spec.shortDesc}</span>
                       </button>
                     );

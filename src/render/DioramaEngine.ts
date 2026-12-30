@@ -45,8 +45,16 @@ import type {
   TileNode,
   WavePlan,
 } from '../game/types';
-import type { KeeperId, PathheadState } from '../game/runTypes';
-import { getTowerRange, isWithinTowerRange } from '../game/rules';
+import type { Card, KeeperId, PathheadState, TonightEffectKind } from '../game/runTypes';
+import {
+  RUN_CROSSFIRE_RANGE,
+  RUN_LAST_LIGHT_BLAST_RADIUS,
+  RUN_TEMP_BELL_RADIUS,
+  RUN_TEMP_VOLLEY_RANGE,
+  RUN_THORN_GARDEN_RANGE,
+  getTowerRange,
+  isWithinTowerRange,
+} from '../game/rules';
 import type { Sim } from '../game/sim';
 import { playPerfNight } from './perfScenario';
 import { createBoardMark, type BoardMark } from './boardMarks';
@@ -103,9 +111,13 @@ export interface DioramaSim {
   runRule?: string | null;
   playMode?: 'build' | 'tonight';
   armingLantern?: boolean;
+  activeCard?: Card | null;
+  pendingActionFrom?: GridPos | null;
+  lastTacticId?: TonightEffectKind | null;
   tonightEffects?: { id: string; kind: string; pos: GridPos; tiles: GridPos[]; triggered?: boolean }[];
   armedLanterns?: Set<string>;
   getEmptyPathBrambleTiles?(): GridPos[];
+  getBurningRoadTiles?: () => Array<{ pos: GridPos; runLen: number }>;
   getTonightPreviewTiles?(pos: GridPos): GridPos[];
   canArmLanternAt?(pos: GridPos): boolean;
   phase: GamePhase;
@@ -242,6 +254,7 @@ export class DioramaEngine {
 
   private tileCache = new Map<string, TileCacheEntry>();
   private crewRings = new Map<string, THREE.Mesh>();
+  private statusRings = new Map<string, THREE.Mesh>();
   private terrainAccents = new THREE.Group();
   private cliffLayer = new THREE.Group();
   private lastCliffLayoutKey = '';
@@ -652,6 +665,9 @@ export class DioramaEngine {
       const k = `${grp.spawnTile.x},${grp.spawnTile.y}`;
       if (grp.enemyCounts.briarback_boss) bossByTip.set(k, '#5B2B78');
       else if (grp.enemyCounts.stoat_boss) bossByTip.set(k, '#8E2B4E');
+      else if (grp.enemyCounts.crow_boss) bossByTip.set(k, '#3E2E68');
+      else if (grp.enemyCounts.gale_boss) bossByTip.set(k, '#2E6E78');
+      else if (grp.enemyCounts.brute_boss) bossByTip.set(k, '#4F6A3B');
     }
     const key =
       `${this.worldRevision}|` +
@@ -660,7 +676,7 @@ export class DioramaEngine {
           const t0 = th.tiles[0];
           const t1 = th.tiles[1];
           const accent = t0 ? bossByTip.get(`${t0.x},${t0.y}`) ?? '#B24232' : '#B24232';
-          return `${th.id}:${th.active ? 1 : 0}:${t0?.x ?? -1},${t0?.y ?? -1}:${t1?.x ?? -1},${t1?.y ?? -1}:${accent}`;
+          return `${th.id}:${th.active ? 1 : 0}:${th.activatesOnDay}:${t0?.x ?? -1},${t0?.y ?? -1}:${t1?.x ?? -1},${t1?.y ?? -1}:${accent}`;
         })
         .join('|');
     if (key === this.lastPathheadArchKey) return;
@@ -684,7 +700,11 @@ export class DioramaEngine {
       const w = gridToWorld(tip.x, tip.y);
       const groundY = this.getElevationAtContinuous(tip.x, tip.y);
       const accentHex = bossByTip.get(`${tip.x},${tip.y}`) ?? '#B24232';
-      const arch = buildPathheadArch(this.sharedUniforms, { active: th.active, accentHex });
+      const arch = buildPathheadArch(this.sharedUniforms, {
+        active: th.active,
+        accentHex,
+        activatesOnDay: th.activatesOnDay,
+      });
       // Sit just toward the outer entry side of the tip tile so enemies walk cleanly through it.
       arch.position.set(w.x - nx * 0.24, groundY, w.z - ny * 0.24);
       arch.rotation.y = Math.atan2(nx, ny);
@@ -876,6 +896,11 @@ export class DioramaEngine {
       disposeObject3D(ring);
     }
     this.crewRings.clear();
+    for (const ring of this.statusRings.values()) {
+      this.tileGroup.remove(ring);
+      disposeObject3D(ring);
+    }
+    this.statusRings.clear();
 
     // Clear units
     for (const vis of this.squadVisuals.values()) {
@@ -1191,6 +1216,47 @@ export class DioramaEngine {
     return beacon;
   }
 
+  private addCausewayOverlay(tile: TileNode, parent: THREE.Group): void {
+    const topY = Math.max(0.08, tile.elevation || 0.12) + 0.008;
+    const stoneMat = createPainterlyMaterial(this.sharedUniforms, {
+      color: 0xa69b88,
+      unlitTint: 0x8e8d88,
+      roughness: 0.94,
+      inkBias: 0.14,
+    });
+    const edgeMat = createPainterlyMaterial(this.sharedUniforms, {
+      color: 0x8a8172,
+      unlitTint: 0x777671,
+      roughness: 0.95,
+      inkBias: 0.16,
+    });
+    const group = new THREE.Group();
+    group.name = 'causeway_slabs';
+    const seed = tile.gridPos.x * 13 + tile.gridPos.y * 29;
+    const jitter = (n: number) => Math.sin(seed + n * 7.3) * 0.022;
+    const slabs: Array<[number, number, number, number, number]> = [
+      [-0.22, -0.21, 0.34, 0.28, 0.03],
+      [0.18, -0.20, 0.36, 0.26, -0.04],
+      [-0.18, 0.13, 0.38, 0.29, -0.03],
+      [0.21, 0.17, 0.32, 0.27, 0.04],
+      [0.01, -0.02, 0.24, 0.22, 0.06],
+    ];
+    slabs.forEach(([sx, sz, w, d, rot], idx) => {
+      const slab = new THREE.Mesh(
+        new THREE.BoxGeometry(w, 0.024, d),
+        idx % 2 === 0 ? stoneMat : edgeMat,
+      );
+      slab.position.set(sx + jitter(idx), topY, sz + jitter(idx + 5));
+      slab.rotation.y = rot + jitter(idx + 11) * 1.4;
+      slab.receiveShadow = true;
+      slab.castShadow = false;
+      slab.raycast = () => {};
+      addInkOutline(slab, 0.0085, '#3b352d');
+      group.add(slab);
+    });
+    parent.add(group);
+  }
+
   private syncTiles(time: number): void {
     const grid = this.sim.grid;
     let geometryChanged = false;
@@ -1201,7 +1267,7 @@ export class DioramaEngine {
         const lm = this.getLandmarkAt(x, y);
         const bridgeRotKey =
           tile.tileId === 'bridge' ? Math.round(getBridgeRotationY(x, y, grid) * 100) : 0;
-        const key = `${tile.tileId}|${tile.placed ? 1 : 0}|${tile.landmarkId ?? ''}|${tile.specialCardId ?? ''}|${tile.pathSpecialId ?? ''}|${tile.isCliff ? 1 : 0}|${tile.tier ?? 1}|${bridgeRotKey}`;
+        const key = `${tile.tileId}|${tile.placed ? 1 : 0}|${tile.landmarkId ?? ''}|${tile.specialCardId ?? ''}|${tile.pathSpecialId ?? ''}|${tile.isCliff ? 1 : 0}|${tile.isCauseway ? 1 : 0}|${tile.tier ?? 1}|${bridgeRotKey}`;
         const cacheId = `${x},${y}`;
         let entry = this.tileCache.get(cacheId);
 
@@ -1217,6 +1283,9 @@ export class DioramaEngine {
             }
           }
           const visual = buildTileMesh(this.sharedUniforms, tile, lm, grid);
+          if (tile.isCauseway) {
+            this.addCausewayOverlay(tile, visual.group);
+          }
           const beaconGlow = tile.tier === 2 || tile.specialCardId || tile.pathSpecialId
             ? this.addUpgradeSilhouette(tile, visual.animRefs.hitGroup ?? visual.group)
             : undefined;
@@ -1317,6 +1386,48 @@ export class DioramaEngine {
             : 0.45 + Math.sin(time * 3.8 + x + y) * 0.18;
         } else if (crewRing) {
           crewRing.visible = false;
+        }
+
+        // Subtle status badges for temporary tonight buffs / resting patches
+        const isOvercharged = Boolean(tile.isOverchargedTonight) && !tile.isPutOut;
+        const isExhausted = Boolean(tile.exhaustedThisNight) && tile.tileId === 'berry_patch';
+        let statusRing = this.statusRings.get(cacheId);
+        if (isOvercharged || isExhausted) {
+          if (!statusRing) {
+            statusRing = new THREE.Mesh(
+              new THREE.RingGeometry(0.30, 0.37, 24),
+              new THREE.MeshBasicMaterial({
+                color: 0x3ea3a8,
+                transparent: true,
+                opacity: 0.65,
+                side: THREE.DoubleSide,
+                depthWrite: false,
+                toneMapped: false,
+              }),
+            );
+            statusRing.rotation.x = -Math.PI / 2;
+            const world = gridToWorld(x, y);
+            statusRing.position.set(world.x, Math.max(0.08, tile.elevation || 0.12) + 0.036, world.z);
+            statusRing.renderOrder = 4;
+            statusRing.raycast = () => {};
+            this.tileGroup.add(statusRing);
+            this.statusRings.set(cacheId, statusRing);
+          }
+          statusRing.visible = true;
+          statusRing.position.y = Math.max(0.08, tile.elevation || 0.12) + 0.036;
+          const mat = statusRing.material as THREE.MeshBasicMaterial;
+          if (isOvercharged) {
+            const blend = 0.5 + 0.5 * Math.sin(time * 4.8 + x * 0.8 + y * 0.5);
+            mat.color.setHex(blend > 0.5 ? 0x3ea3a8 : 0xf0b84e);
+            mat.opacity = this.reducedMotion ? 0.72 : 0.54 + blend * 0.32;
+            statusRing.scale.setScalar(this.reducedMotion ? 1 : 0.96 + blend * 0.07);
+          } else {
+            mat.color.setHex(0x7c7469);
+            mat.opacity = 0.42;
+            statusRing.scale.setScalar(0.95);
+          }
+        } else if (statusRing) {
+          statusRing.visible = false;
         }
         const { cottageProp, cottageSmokeAnchor } = entry.visual.animRefs;
         if (entry.smokeAnchor && cottageProp && cottageSmokeAnchor) {
@@ -1743,55 +1854,145 @@ export class DioramaEngine {
     if (!show) return;
 
     const brambles = this.sim.getEmptyPathBrambleTiles?.() ?? [];
+    const burningRoad = this.sim.runRule === 'burning_road' ? (this.sim.getBurningRoadTiles?.() ?? []) : [];
     const tonight = this.sim.tonightEffects ?? [];
     const armedKeys = this.sim.armedLanterns ? Array.from(this.sim.armedLanterns).sort() : [];
     const hoveredTile = hover && isInBounds(hover.x, hover.y) ? this.sim.grid[hover.y][hover.x] : null;
+    const activeRunCard = this.sim.activeCard ?? null;
+    const isActionCard = activeRunCard?.kind === 'action';
+    const isBuildingCard = activeRunCard
+      ? activeRunCard.kind !== 'path' && activeRunCard.kind !== 'tactic' && activeRunCard.kind !== 'action'
+      : Boolean(selectedCard && selectedCard.tileId !== 'path');
+    const isAcornCard = activeRunCard ? activeRunCard.kind === 'acorn' : selectedCard?.tileId === 'acorn_tower';
+    const isPatchCard = activeRunCard ? activeRunCard.kind === 'patch' : selectedCard?.tileId === 'berry_patch';
+    const pendingFrom = this.sim.pendingActionFrom ?? null;
+
+    const tacticId: TonightEffectKind | undefined =
+      activeRunCard?.kind === 'tactic' && activeRunCard.tacticId
+        ? activeRunCard.tacticId
+        : this.sim.playMode === 'tonight'
+          ? activeRunCard?.tacticId ??
+            (selectedCard?.tileId === 'acorn_tower'
+              ? 'acorn_volley'
+              : selectedCard?.tileId === 'lantern'
+                ? 'fireline'
+                : selectedCard?.tileId === 'berry_patch'
+                  ? 'berry_bait'
+                  : selectedCard?.tileId === 'beehive'
+                    ? 'loose_swarm'
+                    : undefined)
+          : undefined;
+
     const isCrossfireRule = this.sim.phase === 'DAY_PHASE' && this.sim.runRule === 'crossfire';
     const showCrossfireNew =
       isCrossfireRule &&
-      this.sim.playMode !== 'tonight' &&
-      selectedCard?.tileId === 'acorn_tower' &&
+      !tacticId &&
+      isAcornCard &&
       Boolean(hover && hoverValid);
     const showCrossfirePlaced =
       isCrossfireRule &&
       !selectedCard &&
+      !activeRunCard &&
       Boolean(hover && hoveredTile?.tileId === 'acorn_tower' && hoveredTile.isConnectedToFire && !hoveredTile.isPutOut);
     const showCrossfire = showCrossfireNew || showCrossfirePlaced;
+
     const previewTonight =
-      this.sim.phase === 'DAY_PHASE' && this.sim.playMode === 'tonight' && hover && hoverValid
+      this.sim.phase === 'DAY_PHASE' && Boolean(tacticId) && hover && hoverValid
         ? (this.sim.getTonightPreviewTiles?.(hover) ?? [])
         : [];
     const showArmBlast =
       this.sim.phase === 'DAY_PHASE' &&
-      Boolean(this.sim.armingLantern && hover && this.sim.canArmLanternAt?.(hover));
+      this.sim.runRule === 'last_light' &&
+      Boolean(
+        hover &&
+          ((this.sim.armingLantern && this.sim.canArmLanternAt?.(hover)) ||
+            (!this.sim.armingLantern &&
+              !activeRunCard &&
+              !selectedCard &&
+              hoveredTile?.tileId === 'lantern' &&
+              hoveredTile.isConnectedToFire &&
+              !hoveredTile.isPutOut)),
+      );
     const hoverBuildingOnBramble =
       this.sim.phase === 'DAY_PHASE' &&
       this.sim.runRule === 'empty_path' &&
-      this.sim.playMode !== 'tonight' &&
-      Boolean(selectedCard && selectedCard.tileId !== 'path' && hover && hoverValid) &&
+      !tacticId &&
+      isBuildingCard &&
+      Boolean(hover && hoverValid) &&
       Boolean(hover && brambles.some((b) => b.x === hover.x && b.y === hover.y));
+
+    const thornPatches: GridPos[] = [];
+    const greatSwarmHives: GridPos[] = [];
+    if (this.sim.runRule === 'thorn_garden' || this.sim.runRule === 'great_swarm') {
+      for (let gy = 0; gy < GRID_SIZE; gy++) {
+        for (let gx = 0; gx < GRID_SIZE; gx++) {
+          const t = this.sim.grid[gy][gx];
+          if (!t.isConnectedToFire || t.isPutOut) continue;
+          if (
+            this.sim.runRule === 'thorn_garden' &&
+            t.tileId === 'berry_patch' &&
+            !t.wasDamagedThisNight &&
+            !t.exhaustedThisNight
+          ) {
+            thornPatches.push({ x: gx, y: gy });
+          } else if (this.sim.runRule === 'great_swarm' && t.tileId === 'beehive') {
+            greatSwarmHives.push({ x: gx, y: gy });
+          }
+        }
+      }
+    }
+    const showThornRange =
+      this.sim.phase === 'DAY_PHASE' &&
+      this.sim.runRule === 'thorn_garden' &&
+      Boolean(
+        hover &&
+          ((!tacticId && isPatchCard && hoverValid) ||
+            (!activeRunCard &&
+              !selectedCard &&
+              hoveredTile?.tileId === 'berry_patch' &&
+              hoveredTile.isConnectedToFire &&
+              !hoveredTile.isPutOut &&
+              !hoveredTile.wasDamagedThisNight)),
+      );
 
     const key = [
       this.sim.phase,
       this.sim.runRule ?? '',
       brambles.map((p) => `${p.x},${p.y}`).join(';'),
+      burningRoad.map((b) => `${b.pos.x},${b.pos.y}:${b.runLen}`).join(';'),
+      thornPatches.map((p) => `${p.x},${p.y}`).join(';'),
+      greatSwarmHives.map((p) => `${p.x},${p.y}`).join(';'),
       tonight.filter((e) => !e.triggered).map((e) => `${e.id}:${e.tiles.map((p) => `${p.x},${p.y}`).join('.')}`).join(';'),
       armedKeys.join(';'),
       showCrossfire && hover ? `cf:${hover.x},${hover.y}` : '',
+      showThornRange && hover ? `tg:${hover.x},${hover.y}` : '',
+      tacticId && hover && hoverValid ? `tac:${tacticId}:${hover.x},${hover.y}` : '',
       previewTonight.length ? `tp:${previewTonight.map((p) => `${p.x},${p.y}`).join('.')}` : '',
       showArmBlast && hover ? `ab:${hover.x},${hover.y}` : '',
       hoverBuildingOnBramble && hover ? `hb:${hover.x},${hover.y}` : '',
+      isActionCard ? `act:${pendingFrom ? `${pendingFrom.x},${pendingFrom.y}` : ''}:${hover && hoverValid ? `${hover.x},${hover.y}` : ''}` : '',
     ].join('|');
 
     if (key !== this.lastRuleOverlayKey) {
       this.lastRuleOverlayKey = key;
       this.clearRuleOverlays();
 
-      const addRing = (pos: GridPos, inner: number, outer: number, color: number, opacity: number, tag: string) => {
+      const tileY = (pos: GridPos, offset = 0.042) =>
+        Math.max(0.08, this.sim.grid[pos.y]?.[pos.x]?.elevation || 0.12) + offset;
+
+      const addRing = (
+        pos: GridPos,
+        inner: number,
+        outer: number,
+        color: number,
+        opacity: number,
+        tag: string,
+        yOffset = 0.042,
+        segs = 28,
+      ) => {
         const w = gridToWorld(pos.x, pos.y);
-        const y = Math.max(0.08, this.sim.grid[pos.y]?.[pos.x]?.elevation || 0.12) + 0.042;
         const mesh = new THREE.Mesh(
-          new THREE.RingGeometry(inner, outer, 24),
+          new THREE.RingGeometry(inner, outer, segs),
           new THREE.MeshBasicMaterial({
             color,
             transparent: true,
@@ -1802,89 +2003,346 @@ export class DioramaEngine {
           }),
         );
         mesh.rotation.x = -Math.PI / 2;
-        mesh.position.set(w.x, y, w.z);
+        mesh.position.set(w.x, tileY(pos, yOffset), w.z);
         mesh.renderOrder = 6;
+        mesh.raycast = () => {};
         mesh.userData = { tag, baseOpacity: opacity, phase: pos.x * 0.7 + pos.y * 0.9 };
         this.ruleOverlayGroup.add(mesh);
       };
 
-      // Empty Path bramble indicators (warn amber-red if hovering a Building over one)
-      for (const p of brambles) {
-        const replacing = hoverBuildingOnBramble && hover && p.x === hover.x && p.y === hover.y;
-        addRing(p, replacing ? 0.22 : 0.24, replacing ? 0.42 : 0.37, replacing ? 0xd96b32 : 0x6e9a54, replacing ? 0.78 : 0.4, replacing ? 'armed' : 'bramble');
-      }
-
-      // Last Light armed lantern indicators + hover blast radius preview
-      for (const k of armedKeys) {
-        const [lx, ly] = k.split(',').map(Number);
-        if (isInBounds(lx, ly)) {
-          addRing({ x: lx, y: ly }, 0.34, 0.47, 0xe05832, 0.85, 'armed');
+      const addDashedRing = (
+        pos: GridPos,
+        radius: number,
+        thickness: number,
+        color: number,
+        opacity: number,
+        tag: string,
+        dashes = 28,
+        yOffset = 0.048,
+      ) => {
+        const w = gridToWorld(pos.x, pos.y);
+        const y = tileY(pos, yOffset);
+        const inner = Math.max(0.05, radius - thickness * 0.5);
+        const outer = radius + thickness * 0.5;
+        const step = (Math.PI * 2) / dashes;
+        const arc = step * 0.58;
+        const group = new THREE.Group();
+        const mat = new THREE.MeshBasicMaterial({
+          color,
+          transparent: true,
+          opacity,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+          toneMapped: false,
+        });
+        for (let i = 0; i < dashes; i++) {
+          const seg = new THREE.Mesh(new THREE.RingGeometry(inner, outer, 3, 1, i * step, arc), mat);
+          seg.rotation.x = -Math.PI / 2;
+          seg.position.set(w.x, y, w.z);
+          seg.renderOrder = 6;
+          seg.raycast = () => {};
+          group.add(seg);
         }
-      }
-      if (showArmBlast && hover) {
-        addRing(hover, 2.66, 2.82, 0xe05832, 0.62, 'armed');
-      }
-
-      // Tonight temporary effect markers (armed + hover preview)
-      const colorMap: Record<string, number> = {
-        fireline: 0xe87b2e,
-        acorn_volley: 0xd8a24a,
-        berry_bait: 0xc24b62,
-        loose_swarm: 0xe0c044,
-        bell_stun: 0x6ca6b0,
+        group.userData = { tag, baseOpacity: opacity, phase: pos.x * 0.5 + pos.y * 0.8, sharedMat: mat };
+        this.ruleOverlayGroup.add(group);
       };
-      for (const ef of tonight) {
-        if (ef.triggered) continue;
-        const col = colorMap[ef.kind] ?? 0xf4c25e;
-        for (const p of ef.tiles) {
-          addRing(p, 0.2, 0.38, col, 0.76, 'tonight');
-        }
-      }
-      for (const p of previewTonight) {
-        addRing(p, 0.26, 0.44, 0xf4b956, 0.78, 'tonight');
-      }
 
-      // Crossfire straight cardinal lane preview (clipped inside board edges!)
-      if (showCrossfire && hover) {
-        const hw = gridToWorld(hover.x, hover.y);
-        const hy = Math.max(0.08, this.sim.grid[hover.y]?.[hover.x]?.elevation || 0.12) + 0.055;
-        const maxRange = 5.0;
+      const addCrossOut = (pos: GridPos, size: number, color: number, opacity: number, tag: string) => {
+        const w = gridToWorld(pos.x, pos.y);
+        const y = tileY(pos, 0.052);
+        const mat = new THREE.MeshBasicMaterial({
+          color,
+          transparent: true,
+          opacity,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+          toneMapped: false,
+        });
+        for (const rot of [Math.PI / 4, -Math.PI / 4]) {
+          const bar = new THREE.Mesh(new THREE.PlaneGeometry(size, 0.075), mat);
+          bar.rotation.x = -Math.PI / 2;
+          bar.rotation.z = rot;
+          bar.position.set(w.x, y, w.z);
+          bar.renderOrder = 7;
+          bar.raycast = () => {};
+          bar.userData = { tag, baseOpacity: opacity, phase: pos.x * 0.7 + pos.y * 0.9 };
+          this.ruleOverlayGroup.add(bar);
+        }
+      };
+
+      const addCardinalStrip = (
+        origin: GridPos,
+        maxRange: number,
+        color: number,
+        opacity: number,
+        highlightPaths: boolean,
+        tag: string,
+      ) => {
+        const hw = gridToWorld(origin.x, origin.y);
+        const hy = tileY(origin, 0.055);
         for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
           const maxSteps =
-            dx > 0 ? Math.min(maxRange, GRID_SIZE - 1 - hover.x + 0.45)
-              : dx < 0 ? Math.min(maxRange, hover.x + 0.45)
-                : dz > 0 ? Math.min(maxRange, GRID_SIZE - 1 - hover.y + 0.45)
-                  : Math.min(maxRange, hover.y + 0.45);
+            dx > 0 ? Math.min(maxRange, GRID_SIZE - 1 - origin.x + 0.45)
+              : dx < 0 ? Math.min(maxRange, origin.x + 0.45)
+                : dz > 0 ? Math.min(maxRange, GRID_SIZE - 1 - origin.y + 0.45)
+                  : Math.min(maxRange, origin.y + 0.45);
           if (maxSteps <= 0.3) continue;
-          const bar = new THREE.Mesh(
-            new THREE.PlaneGeometry(dx !== 0 ? maxSteps : 0.24, dz !== 0 ? maxSteps : 0.24),
+          // Soft feathered outer watercolor strip
+          const outerBar = new THREE.Mesh(
+            new THREE.PlaneGeometry(dx !== 0 ? maxSteps : 0.42, dz !== 0 ? maxSteps : 0.42),
             new THREE.MeshBasicMaterial({
-              color: 0xf4b956,
+              color,
               transparent: true,
-              opacity: 0.46,
+              opacity: opacity * 0.42,
               side: THREE.DoubleSide,
               depthWrite: false,
               toneMapped: false,
             }),
           );
-          bar.rotation.x = -Math.PI / 2;
-          bar.position.set(hw.x + dx * (maxSteps * 0.5), hy, hw.z + dz * (maxSteps * 0.5));
-          bar.renderOrder = 7;
-          bar.userData = { tag: 'crossfire', baseOpacity: 0.46, phase: 0 };
-          this.ruleOverlayGroup.add(bar);
+          outerBar.rotation.x = -Math.PI / 2;
+          outerBar.position.set(hw.x + dx * (maxSteps * 0.5), hy - 0.004, hw.z + dz * (maxSteps * 0.5));
+          outerBar.renderOrder = 6;
+          outerBar.raycast = () => {};
+          outerBar.userData = { tag, baseOpacity: opacity * 0.42, phase: 0 };
+          this.ruleOverlayGroup.add(outerBar);
+
+          // Crisp inner lane beam
+          const innerBar = new THREE.Mesh(
+            new THREE.PlaneGeometry(dx !== 0 ? maxSteps : 0.14, dz !== 0 ? maxSteps : 0.14),
+            new THREE.MeshBasicMaterial({
+              color,
+              transparent: true,
+              opacity,
+              side: THREE.DoubleSide,
+              depthWrite: false,
+              toneMapped: false,
+            }),
+          );
+          innerBar.rotation.x = -Math.PI / 2;
+          innerBar.position.set(hw.x + dx * (maxSteps * 0.5), hy, hw.z + dz * (maxSteps * 0.5));
+          innerBar.renderOrder = 7;
+          innerBar.raycast = () => {};
+          innerBar.userData = { tag, baseOpacity: opacity, phase: 0 };
+          this.ruleOverlayGroup.add(innerBar);
+
+          if (highlightPaths) {
+            const tileSteps = Math.floor(maxRange);
+            for (let s = 1; s <= tileSteps; s++) {
+              const px = origin.x + dx * s;
+              const py = origin.y + dz * s;
+              if (!isInBounds(px, py)) break;
+              const pt = this.sim.grid[py][px];
+              if (pt.tileId === 'path' || pt.tileId === 'bridge') {
+                addRing({ x: px, y: py }, 0.16, 0.34, 0xf8d78e, 0.62, tag, 0.056);
+              }
+            }
+          }
+        }
+      };
+
+      const addBeaconArc = (from: GridPos, to: GridPos, color: number, opacity: number, tag: string, lift = 0.55) => {
+        const fw = gridToWorld(from.x, from.y);
+        const tw = gridToWorld(to.x, to.y);
+        const start = new THREE.Vector3(fw.x, tileY(from, 0.36), fw.z);
+        const end = new THREE.Vector3(tw.x, tileY(to, 0.36), tw.z);
+        const mid = start.clone().lerp(end, 0.5);
+        mid.y = Math.max(start.y, end.y) + lift;
+        const curve = new THREE.QuadraticBezierCurve3(start, mid, end);
+        const geo = new THREE.BufferGeometry().setFromPoints(curve.getPoints(24));
+        const mat = new THREE.LineDashedMaterial({
+          color,
+          transparent: true,
+          opacity,
+          dashSize: 0.16,
+          gapSize: 0.1,
+          depthWrite: false,
+        });
+        const line = new THREE.Line(geo, mat);
+        line.computeLineDistances();
+        line.renderOrder = 8;
+        line.raycast = () => {};
+        line.userData = { tag, baseOpacity: opacity, phase: from.x + to.y };
+        this.ruleOverlayGroup.add(line);
+      };
+
+      // 1. Empty Path: inked moss/bramble rings; warm rust cross-out when hovering a Building over one
+      for (const p of brambles) {
+        const replacing = hoverBuildingOnBramble && hover && p.x === hover.x && p.y === hover.y;
+        if (replacing) {
+          addRing(p, 0.22, 0.42, 0xc95532, 0.78, 'armed', 0.044);
+          addCrossOut(p, 0.52, 0xb84324, 0.86, 'armed');
+        } else {
+          addRing(p, 0.25, 0.36, 0x628c4b, 0.46, 'bramble', 0.04);
+        }
+      }
+
+      // 2. Burning Road: subtle ember-char indicator brightening softly on longer straight path runs
+      for (const { pos, runLen } of burningRoad) {
+        const heat = Math.min(1, Math.max(0, (runLen - 2) / 3));
+        const col = new THREE.Color(0x9e5028).lerp(new THREE.Color(0xe88635), heat).getHex();
+        const op = 0.28 + heat * 0.34;
+        addRing(pos, 0.14, 0.32 + heat * 0.06, col, op, 'burning', 0.032, 16);
+      }
+
+      // 3. Thorn Garden: muted sage/plum briar ring on lit undamaged Berry Patches + dashed range on hover
+      for (const p of thornPatches) {
+        addRing(p, 0.30, 0.38, 0x7c5b70, 0.52, 'thorn', 0.038);
+        addDashedRing(p, 0.44, 0.035, 0x668452, 0.44, 'thorn', 16, 0.036);
+      }
+      if (showThornRange && hover) {
+        addDashedRing(hover, RUN_THORN_GARDEN_RANGE, 0.075, 0x7c5b70, 0.62, 'thorn', 32, 0.048);
+      }
+
+      // 4. Great Swarm: soft golden hive-halo rings + subtle shared connected-light beacon arcs
+      for (const p of greatSwarmHives) {
+        addRing(p, 0.28, 0.39, 0xd9a93c, 0.58, 'swarm', 0.04);
+        addDashedRing(p, 0.49, 0.035, 0xe8c468, 0.46, 'swarm', 18, 0.042);
+      }
+      if (greatSwarmHives.length >= 2) {
+        for (let i = 0; i < greatSwarmHives.length - 1; i++) {
+          const a = greatSwarmHives[i];
+          const b = greatSwarmHives[i + 1];
+          const dist = Math.hypot(b.x - a.x, b.y - a.y);
+          addBeaconArc(a, b, 0xe5bc54, 0.38, 'swarm', Math.min(0.9, 0.28 + dist * 0.1));
+        }
+      }
+
+      // 5. Last Light: pulsing ember ring on armed lanterns + thin dashed blast circle
+      for (const k of armedKeys) {
+        const [lx, ly] = k.split(',').map(Number);
+        if (isInBounds(lx, ly)) {
+          addRing({ x: lx, y: ly }, 0.34, 0.47, 0xd9532f, 0.84, 'armed', 0.045);
+        }
+      }
+      if (showArmBlast && hover) {
+        addDashedRing(hover, RUN_LAST_LIGHT_BLAST_RADIUS, 0.09, 0xd9532f, 0.66, 'armed', 36, 0.05);
+      }
+
+      // 6. Crossfire: feathered cardinal lane bars clipped to board bounds + highlighted path intersections
+      if (showCrossfire && hover) {
+        addCardinalStrip(hover, RUN_CROSSFIRE_RANGE, 0xeab04c, 0.56, true, 'crossfire');
+      }
+
+      // Active Tonight temporary effect markers
+      const colorMap: Record<string, number> = {
+        fireline: 0xe87b2e,
+        acorn_volley: 0xd8a24a,
+        berry_bait: 0xc24b62,
+        loose_swarm: 0xe0c044,
+        bell_stun: 0x5d9fa8,
+      };
+      for (const ef of tonight) {
+        if (ef.triggered) continue;
+        const col = colorMap[ef.kind] ?? 0xf4c25e;
+        for (const p of ef.tiles) {
+          addRing(p, 0.2, 0.38, col, 0.76, 'tonight', 0.044);
+        }
+      }
+
+      // Tactic hover previews
+      if (this.sim.phase === 'DAY_PHASE' && tacticId && hover && hoverValid) {
+        if (tacticId === 'acorn_volley') {
+          addCardinalStrip(hover, RUN_TEMP_VOLLEY_RANGE, 0xd89f42, 0.62, true, 'tonight');
+        } else if (tacticId === 'fireline') {
+          const lineTiles = previewTonight.length > 0 ? previewTonight : [hover];
+          if (lineTiles.length >= 2) {
+            const first = lineTiles[0];
+            const last = lineTiles[lineTiles.length - 1];
+            const fw = gridToWorld(first.x, first.y);
+            const lw = gridToWorld(last.x, last.y);
+            const horiz = Math.abs(lw.x - fw.x) >= Math.abs(lw.z - fw.z);
+            const span = Math.hypot(lw.x - fw.x, lw.z - fw.z) + 0.72;
+            const ribbon = new THREE.Mesh(
+              new THREE.PlaneGeometry(horiz ? span : 0.44, horiz ? 0.44 : span),
+              new THREE.MeshBasicMaterial({
+                color: 0xe88232,
+                transparent: true,
+                opacity: 0.46,
+                side: THREE.DoubleSide,
+                depthWrite: false,
+                toneMapped: false,
+              }),
+            );
+            ribbon.rotation.x = -Math.PI / 2;
+            ribbon.position.set((fw.x + lw.x) * 0.5, tileY(hover, 0.048), (fw.z + lw.z) * 0.5);
+            ribbon.renderOrder = 6;
+            ribbon.raycast = () => {};
+            ribbon.userData = { tag: 'tonight', baseOpacity: 0.46, phase: 0 };
+            this.ruleOverlayGroup.add(ribbon);
+          }
+          for (const p of lineTiles) {
+            addRing(p, 0.24, 0.40, 0xe87b2e, 0.78, 'tonight', 0.052);
+          }
+        } else if (tacticId === 'bell_stun') {
+          addRing(hover, 0.22, 0.36, 0x5d9fa8, 0.7, 'tonight', 0.048);
+          addDashedRing(hover, RUN_TEMP_BELL_RADIUS, 0.085, 0x5d9fa8, 0.72, 'tonight', 28, 0.05);
+        } else if (tacticId === 'berry_bait') {
+          const w = gridToWorld(hover.x, hover.y);
+          const fill = new THREE.Mesh(
+            new THREE.CircleGeometry(0.32, 24),
+            new THREE.MeshBasicMaterial({
+              color: 0xc24b62,
+              transparent: true,
+              opacity: 0.24,
+              side: THREE.DoubleSide,
+              depthWrite: false,
+              toneMapped: false,
+            }),
+          );
+          fill.rotation.x = -Math.PI / 2;
+          fill.position.set(w.x, tileY(hover, 0.042), w.z);
+          fill.renderOrder = 6;
+          fill.raycast = () => {};
+          fill.userData = { tag: 'tonight', baseOpacity: 0.24, phase: 0 };
+          this.ruleOverlayGroup.add(fill);
+          addRing(hover, 0.26, 0.42, 0xc24b62, 0.84, 'tonight', 0.048);
+        } else if (tacticId === 'loose_swarm') {
+          addRing(hover, 0.26, 0.42, 0xe0b94a, 0.82, 'tonight', 0.048);
+          addDashedRing(hover, 0.56, 0.045, 0xebd078, 0.62, 'tonight', 18, 0.05);
+        } else {
+          for (const p of previewTonight) {
+            addRing(p, 0.26, 0.44, 0xf4b956, 0.78, 'tonight', 0.046);
+          }
+        }
+      }
+
+      // Action card hover previews (selection ring for shift_fire source + target ring + dashed arc)
+      if (this.sim.phase === 'DAY_PHASE' && isActionCard) {
+        if (pendingFrom && isInBounds(pendingFrom.x, pendingFrom.y)) {
+          addRing(pendingFrom, 0.31, 0.44, 0x2f9aa6, 0.88, 'action', 0.052);
+          addDashedRing(pendingFrom, 0.54, 0.038, 0x4eb3ba, 0.62, 'action', 18, 0.052);
+        }
+        if (hover && hoverValid) {
+          addRing(hover, 0.27, 0.41, 0x4eb3ba, 0.76, 'action', 0.048);
+          if (pendingFrom && (pendingFrom.x !== hover.x || pendingFrom.y !== hover.y)) {
+            const dist = Math.hypot(hover.x - pendingFrom.x, hover.y - pendingFrom.y);
+            addBeaconArc(pendingFrom, hover, 0x3ea3a8, 0.72, 'action', Math.min(0.85, 0.25 + dist * 0.1));
+          }
         }
       }
     }
 
-    // Subtle pulse on armed traps and active Tonight effects
+    // Subtle pulse on armed traps, active Tonight effects, burning road embers & action cues
     if (!this.reducedMotion) {
       for (const child of this.ruleOverlayGroup.children) {
-        const mesh = child as THREE.Mesh;
-        const mat = mesh.material as THREE.MeshBasicMaterial;
-        const { tag, baseOpacity, phase } = mesh.userData as { tag?: string; baseOpacity?: number; phase?: number };
-        if (tag === 'armed' || tag === 'tonight') {
-          const pulse = 0.72 + Math.sin(time * (tag === 'armed' ? 5.6 : 3.4) + (phase ?? 0)) * 0.26;
+        const { tag, baseOpacity, phase, sharedMat } = child.userData as {
+          tag?: string;
+          baseOpacity?: number;
+          phase?: number;
+          sharedMat?: THREE.Material;
+        };
+        const mat = (sharedMat ?? (child as THREE.Mesh).material) as
+          | THREE.MeshBasicMaterial
+          | THREE.LineDashedMaterial
+          | undefined;
+        if (!mat) continue;
+        if (tag === 'armed' || tag === 'tonight' || tag === 'action') {
+          const speed = tag === 'armed' ? 5.6 : tag === 'action' ? 4.2 : 3.4;
+          const pulse = 0.74 + Math.sin(time * speed + (phase ?? 0)) * 0.24;
           mat.opacity = (baseOpacity ?? 0.6) * pulse;
+        } else if (tag === 'burning' && this.sim.phase === 'NIGHT_PHASE') {
+          const flicker = 0.8 + Math.sin(time * 4.4 + (phase ?? 0)) * 0.2;
+          mat.opacity = (baseOpacity ?? 0.4) * flicker;
         }
       }
     }
@@ -3293,6 +3751,8 @@ export class DioramaEngine {
     disposeObject3D(this.pathheadArchLayer);
     for (const ring of this.crewRings.values()) disposeObject3D(ring);
     this.crewRings.clear();
+    for (const ring of this.statusRings.values()) disposeObject3D(ring);
+    this.statusRings.clear();
 
     this.effects.group.remove(this.markLayer);
     for (const mark of Object.values(this.marks)) mark.dispose();

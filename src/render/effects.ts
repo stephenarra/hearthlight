@@ -1903,43 +1903,83 @@ export class EffectsManager {
       this.lastDormantKey = key;
       this.clearGroup(this.dormantLayer);
       for (const h of heads) {
+        const isLate = h.activatesOnDay >= 7;
         const canvas = document.createElement('canvas');
-        canvas.width = 256;
-        canvas.height = 96;
+        canvas.width = isLate ? 320 : 256;
+        canvas.height = isLate ? 104 : 96;
         const ctx = canvas.getContext('2d')!;
-        // Rounded parchment tag with dashed sepia border so it reads clearly on unlit ink terrain.
-        ctx.fillStyle = 'rgba(246, 236, 214, 0.94)';
-        ctx.strokeStyle = 'rgba(104, 76, 52, 0.85)';
-        ctx.lineWidth = 4;
-        ctx.setLineDash([10, 7]);
-        const rx = 20, ry = 14, rw = 216, rh = 68, rad = 16;
-        ctx.beginPath();
-        ctx.moveTo(rx + rad, ry);
-        ctx.lineTo(rx + rw - rad, ry);
-        ctx.quadraticCurveTo(rx + rw, ry, rx + rw, ry + rad);
-        ctx.lineTo(rx + rw, ry + rh - rad);
-        ctx.quadraticCurveTo(rx + rw, ry + rh, rx + rw - rad, ry + rh);
-        ctx.lineTo(rx + rad, ry + rh);
-        ctx.quadraticCurveTo(rx, ry + rh, rx, ry + rh - rad);
-        ctx.lineTo(rx, ry + rad);
-        ctx.quadraticCurveTo(rx, ry, rx + rad, ry);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.font = 'bold 38px Georgia, serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillStyle = '#4f3827';
-        ctx.fillText(`Day ${h.activatesOnDay}`, 154, 49);
-        ctx.beginPath();
-        ctx.strokeStyle = '#4f3827';
-        ctx.lineWidth = 5;
-        ctx.moveTo(39, 39); ctx.quadraticCurveTo(59, 62, 80, 39);
-        ctx.moveTo(44, 45); ctx.lineTo(38, 51);
-        ctx.moveTo(59, 50); ctx.lineTo(59, 60);
-        ctx.moveTo(74, 45); ctx.lineTo(80, 51);
-        ctx.stroke();
+        const w = canvas.width;
+        const hh = canvas.height;
+        const drawRoundRect = (rx: number, ry: number, rw: number, rh: number, rad: number) => {
+          ctx.beginPath();
+          ctx.moveTo(rx + rad, ry);
+          ctx.lineTo(rx + rw - rad, ry);
+          ctx.quadraticCurveTo(rx + rw, ry, rx + rw, ry + rad);
+          ctx.lineTo(rx + rw, ry + rh - rad);
+          ctx.quadraticCurveTo(rx + rw, ry + rh, rx + rw - rad, ry + rh);
+          ctx.lineTo(rx + rad, ry + rh);
+          ctx.quadraticCurveTo(rx, ry + rh, rx, ry + rh - rad);
+          ctx.lineTo(rx, ry + rad);
+          ctx.quadraticCurveTo(rx, ry, rx + rad, ry);
+          ctx.closePath();
+        };
+
+        if (isLate) {
+          // Deep-ochre & slate double-dashed parchment tag for Day 7+ dormant pathheads (e.g. Third Path).
+          ctx.fillStyle = 'rgba(243, 233, 211, 0.96)';
+          drawRoundRect(14, 12, w - 28, hh - 24, 17);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(69, 76, 86, 0.92)';
+          ctx.lineWidth = 4;
+          ctx.setLineDash([12, 6]);
+          ctx.stroke();
+
+          ctx.strokeStyle = 'rgba(148, 101, 44, 0.88)';
+          ctx.lineWidth = 2.4;
+          ctx.setLineDash([7, 6]);
+          drawRoundRect(22, 20, w - 44, hh - 40, 12);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          ctx.font = 'bold 31px Georgia, serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = '#3f454e';
+          ctx.fillText(`Day ${h.activatesOnDay} · Path 3`, 184, 53);
+
+          // Small slate-ochre sealed eye glyph matching Day 4 icon language
+          ctx.beginPath();
+          ctx.strokeStyle = '#7e5928';
+          ctx.lineWidth = 4.5;
+          ctx.moveTo(36, 43); ctx.quadraticCurveTo(54, 65, 72, 43);
+          ctx.moveTo(41, 49); ctx.lineTo(35, 55);
+          ctx.moveTo(54, 54); ctx.lineTo(54, 64);
+          ctx.moveTo(67, 49); ctx.lineTo(73, 55);
+          ctx.stroke();
+        } else {
+          // Rounded parchment tag with dashed sepia border so it reads clearly on unlit ink terrain.
+          ctx.fillStyle = 'rgba(246, 236, 214, 0.94)';
+          ctx.strokeStyle = 'rgba(104, 76, 52, 0.85)';
+          ctx.lineWidth = 4;
+          ctx.setLineDash([10, 7]);
+          drawRoundRect(20, 14, 216, 68, 16);
+          ctx.fill();
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.font = 'bold 38px Georgia, serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = '#4f3827';
+          ctx.fillText(`Day ${h.activatesOnDay}`, 154, 49);
+          ctx.beginPath();
+          ctx.strokeStyle = '#4f3827';
+          ctx.lineWidth = 5;
+          ctx.moveTo(39, 39); ctx.quadraticCurveTo(59, 62, 80, 39);
+          ctx.moveTo(44, 45); ctx.lineTo(38, 51);
+          ctx.moveTo(59, 50); ctx.lineTo(59, 60);
+          ctx.moveTo(74, 45); ctx.lineTo(80, 51);
+          ctx.stroke();
+        }
 
         const tex = new THREE.CanvasTexture(canvas);
         tex.colorSpace = THREE.SRGBColorSpace;
@@ -1954,7 +1994,7 @@ export class EffectsManager {
         // Hover cleanly right above the closed dormant arch—no speculative edge route yet.
         const baseY = this.getTileTopY(grid, h.pos.x, h.pos.y) + 1.24;
         sprite.position.set(tipW.x, baseY, tipW.z);
-        sprite.scale.set(1.42, 0.53, 1);
+        sprite.scale.set(isLate ? 1.82 : 1.42, isLate ? 0.59 : 0.53, 1);
         sprite.userData.baseY = baseY;
         sprite.renderOrder = 22;
         this.dormantLayer.add(sprite);

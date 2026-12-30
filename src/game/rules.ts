@@ -6,6 +6,8 @@ import {
 } from './constants';
 import type { GridPos } from './types';
 import type {
+  ActionId,
+  BossArcId,
   Card,
   CardKind,
   KeeperId,
@@ -16,6 +18,7 @@ import type {
   SpecialId,
   TonightEffectKind,
 } from './runTypes';
+import type { BossEnemyKind } from './types';
 
 export const GAME_TITLE = 'Painted Light';
 export const GAME_TAGLINE = 'Shape the paths. Keep the warmth.';
@@ -42,6 +45,18 @@ export const RUN_LAST_LIGHT_TRIGGER_RADIUS = 1.75;
 export const RUN_LAST_LIGHT_ARM_PER_DAY = 1;
 export const RUN_LAST_LIGHT_ARM_LATE_PER_DAY = 2;
 export const RUN_LAST_LIGHT_BLAST_BERRIES = 3;
+export const RUN_BURNING_ROAD_BASE_DPS = 6;
+export const RUN_BURNING_ROAD_PER_TILE_DPS = 2;
+export const RUN_BURNING_ROAD_MAX_RUN = 5;
+export const RUN_THORN_GARDEN_DAMAGE = 26;
+export const RUN_THORN_GARDEN_RANGE = 2.9;
+export const RUN_THORN_GARDEN_INTERVAL = 1.05;
+export const RUN_THORN_GARDEN_YIELD_PENALTY = 1;
+export const RUN_GREAT_SWARM_DAMAGE_MULT = 1.45;
+export const RUN_SHIFT_FIRE_RATE_BONUS = 0.6;
+export const RUN_RECLAIM_BONUS_BERRIES = 1;
+export const RUN_OTTER_BRIDGE_DPS = 16;
+export const RUN_OTTER_BRIDGE_EXTRA_SLOW = 0.1;
 
 export function getLastLightArmsForDay(day: number): number {
   return day >= 4 ? RUN_LAST_LIGHT_ARM_LATE_PER_DAY : RUN_LAST_LIGHT_ARM_PER_DAY;
@@ -86,12 +101,15 @@ export const RUN_HARE_LINK_RANGE = 3.1;
 export const RUN_ENEMY_SPEED_MULT = 0.78;
 export const RUN_MIN_SPEED_MULT = 0.52;
 export const RUN_BOSS_MIN_SPEED_MULT = 0.72;
-export const RUN_ENEMY_HP_MULT: Readonly<Record<'weasel' | 'stoat' | 'crow' | 'stoat_boss' | 'briarback_boss', number>> = {
+export const RUN_ENEMY_HP_MULT: Readonly<Record<'weasel' | 'stoat' | 'crow' | BossEnemyKind, number>> = {
   weasel: 0.75,
   stoat: 0.9,
   crow: 0.8,
   stoat_boss: 0.95,
   briarback_boss: 1.0,
+  crow_boss: 0.95,
+  gale_boss: 1.0,
+  brute_boss: 0.85,
 };
 export const RUN_BEEHIVE_GROUND_MULT = 0.75;
 export const RUN_BRIDGE_SPEED_MULT = 0.65; // 35% slow
@@ -148,57 +166,66 @@ export const RUN_GOLDEN_LINK_LOOP_BONUS = 2;
 export const RUN_GOLDEN_LINK_MAX_LOOPS = 3;
 export const RUN_MILLWHEEL_MAX_BONUS = 4;
 export const RUN_BRIAR_HIVE_SPEED_MULT = 0.65; // 35% slow
-export const RUN_BADGER_LANTERN_HP_MULT = 1.4;
-export const RUN_BADGER_SNUFF_DAMAGE = 25;
+export const RUN_BADGER_LANTERN_HP_MULT = 1.2;
+export const RUN_BADGER_SNUFF_DAMAGE = 18;
 export const RUN_BADGER_SNUFF_STUN = 1.2;
 export const RUN_BADGER_SNUFF_RADIUS = 1.8;
 export const RUN_LOOKOUT_SHOT_MULT = 0.7;
-export const RUN_SQUIRREL_RANGE_BONUS = 0.4;
+export const RUN_SQUIRREL_RANGE_BONUS = 0.25;
 export const RUN_SQUIRREL_HG_DMG_MULT = 1.25;
 
-export const RUN_DEFAULT_SEEDS: readonly { seed: number; label: string }[] = [
-  { seed: 1, label: 'Winding Creek' },
-  { seed: 8, label: 'S-Bend Creek' },
-  { seed: 6, label: 'North Valley' },
-  { seed: 12, label: 'Forked Delta' },
-  { seed: 14, label: 'Highland Ridge' },
-  { seed: 2, label: 'Corner Refuge' },
-  { seed: 9021, label: 'Twin Bridges' },
-  { seed: 9003, label: 'Open Clearing' },
+export const RUN_DEFAULT_SEEDS: readonly { seed: number; label: string; note: string }[] = [
+  { seed: 1, label: 'Winding Creek', note: 'One bending creek.' },
+  { seed: 8, label: 'S-Bend Creek', note: 'Wide loop valley.' },
+  { seed: 6, label: 'North Valley', note: 'Open northern ridge.' },
+  { seed: 12, label: 'Forked Delta', note: 'Bridges & rich mud.' },
+  { seed: 14, label: 'Highland Ridge', note: 'High ground sniper cliffs.' },
+  { seed: 2, label: 'Corner Refuge', note: 'Tight corner bastion.' },
+  { seed: 9021, label: 'Twin Bridges', note: 'Dual river crossings.' },
+  { seed: 9003, label: 'Open Clearing', note: 'Space for big loops.' },
+  { seed: 701, label: 'Twin Isles', note: 'Three bands, scarce bridges.' },
+  { seed: 702, label: 'Stone Gorge', note: 'Narrow cliff firing lanes.' },
+  { seed: 703, label: 'Ancient Causeway', note: 'Pre-built stone road.' },
+  { seed: 704, label: 'Mire Pools', note: 'Interior ponds & islands.' },
+  { seed: 705, label: 'Third Path', note: 'Path 3 wakes on Day 7.' },
 ];
 
 export const RUN_KEEPER_IDS: KeeperId[] = ['badger', 'hare', 'otter', 'squirrel'];
 
 export const RUN_KEEPERS: Record<
   KeeperId,
-  { id: KeeperId; name: string; tagline: string; shortDesc: string; accent: string }
+  { id: KeeperId; name: string; tagline: string; shortDesc: string; titleHint: string; accent: string }
 > = {
   badger: {
     id: 'badger',
     name: 'Badger',
     tagline: 'Iron Wick',
-    shortDesc: 'Tough Lanterns that burst and stun raiders when put out. Starts with Barricade in your deck.',
+    shortDesc: 'Tough Lanterns burst and stun raiders when put out. Starts with Barricade.',
+    titleHint: 'Tough bursting Lanterns + Barricade.',
     accent: '#C97B32',
   },
   hare: {
     id: 'hare',
     name: 'Hare',
     tagline: 'Long Reach',
-    shortDesc: 'Longer light links. Move 1 lit Lantern for free each day. Starts with Watchfire in your deck.',
+    shortDesc: 'Longer links. Move 1 Lantern/day for free (even put out, relights it). Starts with Watchfire.',
+    titleHint: 'Wide links, free Lantern move/relight + Watchfire.',
     accent: '#D8A24A',
   },
   otter: {
     id: 'otter',
     name: 'Otter',
     tagline: 'River Warden',
-    shortDesc: `Bridges hurt raiders crossing them (${RUN_RIVER_SPLASH_DPS} damage/sec), and creekside Berry Patches earn +1 extra berry. Starts with Lantern Bridge in your deck.`,
+    shortDesc: `Bridges slow more and deal ${RUN_OTTER_BRIDGE_DPS} DPS. Creek Patches earn +1 berry. Starts with Lantern Bridge.`,
+    titleHint: 'Deadly slowing Bridges, richer creek Patches + Lantern Bridge.',
     accent: '#4F9DA6',
   },
   squirrel: {
     id: 'squirrel',
     name: 'Squirrel',
     tagline: 'High Watch',
-    shortDesc: 'Acorn Towers reach farther and hit harder on high ground. Starts with Lookout Tower in your deck.',
+    shortDesc: 'Acorn Towers reach farther and hit harder on high ground. Starts with Lookout Tower.',
+    titleHint: 'High-ground snipers + Lookout Tower.',
     accent: '#8B9B54',
   },
 };
@@ -487,83 +514,199 @@ export const RUN_CARD_SPECS: Record<
   tactic: {
     kind: 'tactic',
     name: 'Tactic',
-    shortDesc: 'Free one-night effect played onto an active path tile.',
+    shortDesc: 'One-night effect on an active path tile.',
     tileId: 'path',
+  },
+  action: {
+    kind: 'action',
+    name: 'Action',
+    shortDesc: 'Reshape or cash in what you already built.',
+    tileId: 'lantern',
   },
 };
 
-export const RUN_RULE_SPECS: Record<
-  RunRuleId,
-  { id: RunRuleId; name: string; tagline: string; shortDesc: string; accent: string }
-> = {
+export interface RunRuleSpec {
+  id: RunRuleId;
+  name: string;
+  tagline: string;
+  shortDesc: string;
+  pills: readonly string[];
+  accent: string;
+}
+
+export const RUN_RULE_SPECS: Record<RunRuleId, RunRuleSpec> = {
   empty_path: {
     id: 'empty_path',
     name: 'The Empty Path',
     tagline: 'Wild brambles',
-    shortDesc: `Empty dry tiles beside a path grow brambles each night (${RUN_EMPTY_PATH_BRAMBLE_DPS} damage/sec per empty tile). Buildings prevent growth.`,
+    shortDesc: 'Empty dry tiles beside paths grow brambles at night. Buildings clear them.',
+    pills: ['Bramble', `+${RUN_EMPTY_PATH_BRAMBLE_DPS} DPS/tile`],
     accent: '#6E9A54',
   },
   crossfire: {
     id: 'crossfire',
     name: 'The Crossfire',
     tagline: 'Piercing lanes',
-    shortDesc: `Acorn Towers fire piercing shots straight down rows and columns (${RUN_CROSSFIRE_RANGE} tiles), hitting every lit raider in the line.`,
+    shortDesc: 'Acorn Towers pierce straight down rows and columns through lit raiders.',
+    pills: ['Pierce', `${RUN_CROSSFIRE_RANGE} tiles`],
     accent: '#D8963C',
   },
   last_light: {
     id: 'last_light',
     name: 'The Last Light',
-    tagline: 'Exploding lanterns',
-    shortDesc: `Lanterns explode when put out (${RUN_LAST_LIGHT_BLAST_DAMAGE} damage, ${RUN_LAST_LIGHT_BLAST_STUN}s stun, +${RUN_LAST_LIGHT_BLAST_BERRIES} berries at Dawn). Arm ${RUN_LAST_LIGHT_ARM_PER_DAY} lit Lantern/day (${RUN_LAST_LIGHT_ARM_LATE_PER_DAY} on Day 4+) as a trap that relights at Dawn.`,
+    tagline: 'Trap lanterns',
+    shortDesc: 'Lost Lanterns burst, stun, and pay berries. Arm lit Lanterns to relight at Dawn.',
+    pills: [`Blast ${RUN_LAST_LIGHT_BLAST_DAMAGE}`, `+${RUN_LAST_LIGHT_BLAST_BERRIES} berries`, `Arm ${RUN_LAST_LIGHT_ARM_PER_DAY}/day`],
     accent: '#C95A3A',
+  },
+  burning_road: {
+    id: 'burning_road',
+    name: 'The Burning Road',
+    tagline: 'Straight flames',
+    shortDesc: 'Straight stretches of path carry fire between corners. Longer runs hit harder.',
+    pills: [`Burn ${RUN_BURNING_ROAD_BASE_DPS}+ DPS`, 'Straight runs'],
+    accent: '#D4622C',
+  },
+  thorn_garden: {
+    id: 'thorn_garden',
+    name: 'The Thorn Garden',
+    tagline: 'Armed harvest',
+    shortDesc: 'Lit Berry Patches fire thorns at raiders. Each firing Patch yields −1 berry at Dawn.',
+    pills: [`Thorn ${RUN_THORN_GARDEN_DAMAGE}`, '−1 berry if fired'],
+    accent: '#8C5B6E',
+  },
+  great_swarm: {
+    id: 'great_swarm',
+    name: 'The Great Swarm',
+    tagline: 'Shared light net',
+    shortDesc: 'All Beehives pool into one swarm attacking lit raiders anywhere in connected light.',
+    pills: ['Shared swarm', 'Whole light net'],
+    accent: '#C79B2E',
   },
 };
 
-export const RUN_RULE_IDS: RunRuleId[] = ['empty_path', 'crossfire', 'last_light'];
+export const RUN_RULE_IDS: RunRuleId[] = [
+  'empty_path',
+  'crossfire',
+  'last_light',
+  'burning_road',
+  'thorn_garden',
+  'great_swarm',
+];
 
-export const RUN_TONIGHT_EFFECT_SPECS: Record<
-  TonightEffectKind,
-  { kind: TonightEffectKind; name: string; shortDesc: string; color: string; tileId: Card['tileId']; badge: string }
-> = {
+/** Deterministic 3-of-6 opening rule offer for a run seed (does not consume deck RNG). */
+export function rollRunRuleChoices(seed: number, count = 3): RunRuleId[] {
+  const pool = RUN_RULE_IDS.slice();
+  let s = ((seed >>> 0) ^ 0x51a7c3d1) >>> 0;
+  const next = () => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(next() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  return pool.slice(0, Math.min(count, pool.length));
+}
+
+export interface BossArcSpec {
+  id: BossArcId;
+  name: string;
+  tagline: string;
+  day5: { kind: BossEnemyKind; count: number; title: string };
+  day9: { kind: BossEnemyKind; count: number; title: string };
+  accent: string;
+}
+
+export const RUN_BOSS_ARCS: Record<BossArcId, BossArcSpec> = {
+  classic: {
+    id: 'classic',
+    name: 'Classic Arc',
+    tagline: 'Lantern Thief → Pale Stag',
+    day5: { kind: 'stoat_boss', count: 1, title: 'The Lantern Thief' },
+    day9: { kind: 'briarback_boss', count: 1, title: 'The Pale Stag' },
+    accent: '#8E2B4E',
+  },
+  sky: {
+    id: 'sky',
+    name: 'Sky Arc',
+    tagline: 'Crow Matriarch → Gale Warden',
+    day5: { kind: 'crow_boss', count: 1, title: 'Crow Matriarch' },
+    day9: { kind: 'gale_boss', count: 1, title: 'Gale Warden' },
+    accent: '#4E7B9C',
+  },
+  siege: {
+    id: 'siege',
+    name: 'Siege Arc',
+    tagline: 'Twin Stoats → Rootbound Brute',
+    day5: { kind: 'stoat_boss', count: 2, title: 'Twin Stoats' },
+    day9: { kind: 'brute_boss', count: 1, title: 'Rootbound Brute' },
+    accent: '#6F5842',
+  },
+};
+
+export const RUN_BOSS_ARC_IDS: BossArcId[] = ['classic', 'sky', 'siege'];
+
+export function rollBossArc(seed: number): BossArcId {
+  const s = ((seed >>> 0) ^ 0x2c1b3c6d) >>> 0;
+  return RUN_BOSS_ARC_IDS[s % RUN_BOSS_ARC_IDS.length];
+}
+
+export interface TonightEffectSpec {
+  kind: TonightEffectKind;
+  name: string;
+  shortDesc: string;
+  color: string;
+  tileId: Card['tileId'];
+  badge: string;
+  targetTag: string;
+}
+
+export const RUN_TONIGHT_EFFECT_SPECS: Record<TonightEffectKind, TonightEffectSpec> = {
   fireline: {
     kind: 'fireline',
     name: 'Fireline',
-    shortDesc: `All night · Ground only. Burns up to 3 straight path tiles (${RUN_TEMP_FIRELINE_DPS} DPS).`,
+    shortDesc: `Burns up to 3 straight path tiles (${RUN_TEMP_FIRELINE_DPS} DPS).`,
     color: '#E07D32',
     tileId: 'lantern',
     badge: 'All night',
+    targetTag: 'Ground',
   },
   acorn_volley: {
     kind: 'acorn_volley',
     name: 'Acorn Volley',
-    shortDesc: `1× trigger · Ground & air. First raider fires a piercing line down ${RUN_TEMP_VOLLEY_RANGE} tiles (${RUN_TEMP_VOLLEY_DAMAGE} dmg).`,
+    shortDesc: `First raider fires a piercing ${RUN_TEMP_VOLLEY_RANGE}-tile shot (${RUN_TEMP_VOLLEY_DAMAGE} dmg).`,
     color: '#C78F42',
     tileId: 'acorn_tower',
-    badge: '1× trigger',
+    badge: '1×',
+    targetTag: 'Ground + Air',
   },
   berry_bait: {
     kind: 'berry_bait',
     name: 'Berry Bait',
-    shortDesc: `${RUN_TEMP_BAIT_CHARGES} raiders · Ground only. Slows raiders crossing this tile ${Math.round((1 - RUN_TEMP_BAIT_SLOW_MULT) * 100)}% for ${RUN_TEMP_BAIT_SLOW_DUR}s.`,
+    shortDesc: `Slows crossing raiders ${Math.round((1 - RUN_TEMP_BAIT_SLOW_MULT) * 100)}% for ${RUN_TEMP_BAIT_SLOW_DUR}s.`,
     color: '#B84A5E',
     tileId: 'berry_patch',
-    badge: `${RUN_TEMP_BAIT_CHARGES} raiders`,
+    badge: `${RUN_TEMP_BAIT_CHARGES} hits`,
+    targetTag: 'Ground',
   },
   loose_swarm: {
     kind: 'loose_swarm',
     name: 'Loose Swarm',
-    shortDesc: `All night · Air first. Chases lit raiders anywhere in your light (${RUN_TEMP_SWARM_DAMAGE} dmg).`,
+    shortDesc: `Chases lit raiders anywhere in your light (${RUN_TEMP_SWARM_DAMAGE} dmg).`,
     color: '#D8B43C',
     tileId: 'beehive',
     badge: 'All night',
+    targetTag: 'Air first',
   },
   bell_stun: {
     kind: 'bell_stun',
     name: 'Stun Bell',
-    shortDesc: `${RUN_TEMP_BELL_CHARGES} tolls · Ground & air. Stuns nearby raiders ${RUN_TEMP_BELL_STUN}s (${RUN_TEMP_BELL_DAMAGE} dmg).`,
+    shortDesc: `Stuns nearby raiders ${RUN_TEMP_BELL_STUN}s (${RUN_TEMP_BELL_DAMAGE} dmg).`,
     color: '#6CA6B0',
     tileId: 'lantern',
     badge: `${RUN_TEMP_BELL_CHARGES} tolls`,
+    targetTag: 'Ground + Air',
   },
 };
 
@@ -575,8 +718,91 @@ export const RUN_TACTIC_IDS: TonightEffectKind[] = [
   'bell_stun',
 ];
 
+export interface ActionSpec {
+  id: ActionId;
+  name: string;
+  shortDesc: string;
+  badge: string;
+  targetTag: string;
+  color: string;
+  tileId: Card['tileId'];
+  rarity: Rarity;
+}
+
+export const RUN_ACTION_SPECS: Record<ActionId, ActionSpec> = {
+  harvest_patch: {
+    id: 'harvest_patch',
+    name: 'Early Harvest',
+    shortDesc: 'Collect a lit Patch’s berries now (+2 min). It rests tonight.',
+    badge: 'Instant',
+    targetTag: 'Patch',
+    color: '#3F8B8A',
+    tileId: 'berry_patch',
+    rarity: 'common',
+  },
+  shift_fire: {
+    id: 'shift_fire',
+    name: 'Shift & Charge',
+    shortDesc: `Move a Tower for free and boost its fire rate +${Math.round(RUN_SHIFT_FIRE_RATE_BONUS * 100)}% tonight.`,
+    badge: 'Tonight',
+    targetTag: 'Tower',
+    color: '#4B7FA3',
+    tileId: 'acorn_tower',
+    rarity: 'common',
+  },
+  snuff_draw: {
+    id: 'snuff_draw',
+    name: 'Snuff & Draw',
+    shortDesc: 'Extinguish 1 lit Lantern to draw 2 cards and gain +1 play today.',
+    badge: 'Instant',
+    targetTag: 'Lantern',
+    color: '#8E5A4C',
+    tileId: 'lantern',
+    rarity: 'common',
+  },
+  echo_tactic: {
+    id: 'echo_tactic',
+    name: 'Echo Tactic',
+    shortDesc: 'Replay your last Tactic onto an active path tile.',
+    badge: 'Tonight',
+    targetTag: 'Path',
+    color: '#5D7D94',
+    tileId: 'path',
+    rarity: 'rare',
+  },
+  patch_to_hive: {
+    id: 'patch_to_hive',
+    name: 'Bud to Hive',
+    shortDesc: 'Turn a Berry Patch into a permanent Beehive.',
+    badge: 'Forever',
+    targetTag: 'Patch',
+    color: '#7A9248',
+    tileId: 'beehive',
+    rarity: 'rare',
+  },
+  reclaim_building: {
+    id: 'reclaim_building',
+    name: 'Reclaim',
+    shortDesc: `Remove a Building to refund its cost +${RUN_RECLAIM_BONUS_BERRIES} berry and gain +1 play.`,
+    badge: 'Instant',
+    targetTag: 'Building',
+    color: '#6C737E',
+    tileId: 'path',
+    rarity: 'common',
+  },
+};
+
+export const RUN_ACTION_IDS: ActionId[] = [
+  'harvest_patch',
+  'shift_fire',
+  'snuff_draw',
+  'echo_tactic',
+  'patch_to_hive',
+  'reclaim_building',
+];
+
 export function getCardBerryCost(card: Card): number {
-  if (card.kind === 'path' || card.kind === 'tactic') return 0;
+  if (card.kind === 'path' || card.kind === 'tactic' || card.kind === 'action') return 0;
   if (card.kind === 'lantern') return RUN_LANTERN_BUILD_COST;
   return RUN_BUILD_COST;
 }

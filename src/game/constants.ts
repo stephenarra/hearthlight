@@ -614,8 +614,22 @@ export function getDailySeed(date = new Date()): number {
   return ((y * 10000 + m * 100 + d) ^ 0x484c4954) >>> 0;
 }
 
+export function getDailyLabel(date = new Date()): string {
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`;
+}
+
 export const MAP_ARCHETYPE_LABELS: Record<
-  'winding_creek' | 'forked_river' | 'high_hill' | 'corner_refuge' | 'twin_bridges' | 'open_clearing',
+  | 'winding_creek'
+  | 'forked_river'
+  | 'high_hill'
+  | 'corner_refuge'
+  | 'twin_bridges'
+  | 'open_clearing'
+  | 'twin_isles'
+  | 'stone_gorge'
+  | 'ancient_causeway'
+  | 'mire_pools'
+  | 'third_path',
   string
 > = {
   winding_creek: 'Winding Creek',
@@ -624,6 +638,11 @@ export const MAP_ARCHETYPE_LABELS: Record<
   corner_refuge: 'Corner Refuge',
   twin_bridges: 'Twin Bridges',
   open_clearing: 'Open Clearing',
+  twin_isles: 'Twin Isles',
+  stone_gorge: 'Stone Gorge',
+  ancient_causeway: 'Ancient Causeway',
+  mire_pools: 'Mire Pools',
+  third_path: 'Third Path',
 };
 
 export interface SquadSpec {
@@ -785,6 +804,39 @@ export const ENEMY_SPECS: Record<EnemyKind, EnemySpec> = {
     attackInterval: 1.25,
     moveSpeed: 0.42,
     fireDamage: 4,
+    isFlying: false,
+    priority: 'fire',
+  },
+  crow_boss: {
+    kind: 'crow_boss',
+    name: 'Crow Matriarch',
+    hp: 360,
+    damage: 22,
+    attackInterval: 1.0,
+    moveSpeed: 0.88,
+    fireDamage: 2,
+    isFlying: true,
+    priority: 'fire',
+  },
+  gale_boss: {
+    kind: 'gale_boss',
+    name: 'Gale Warden',
+    hp: 620,
+    damage: 28,
+    attackInterval: 1.05,
+    moveSpeed: 0.72,
+    fireDamage: 3,
+    isFlying: true,
+    priority: 'fire',
+  },
+  brute_boss: {
+    kind: 'brute_boss',
+    name: 'Rootbound Brute',
+    hp: 1080,
+    damage: 38,
+    attackInterval: 1.35,
+    moveSpeed: 0.34,
+    fireDamage: 5,
     isFlying: false,
     priority: 'fire',
   },

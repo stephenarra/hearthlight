@@ -36,6 +36,12 @@ interface CreekTemplate {
   highGround?: GridPos[];
   /** Impassable rocky cliff wall tiles forming natural valley chokepoints. */
   cliffs?: GridPos[];
+  /** When true, do not extend edge creek tiles to the outer border (keeps interior ponds as ponds). */
+  preservePonds?: boolean;
+  /** When true, skip the automatic edge-to-Fire bridge carving pass (preserves island bands). */
+  skipAutoBridge?: boolean;
+  /** Pre-built neutral stone road tiles in 12x12 scaled coordinates. */
+  causewayTiles?: [number, number][];
   /** Dry tile in the 3x3 starter village for the initial lit Lantern. */
   starterLantern: GridPos;
   /** Dry tile in the 3x3 starter village for the initial Berry Patch. */
@@ -75,10 +81,12 @@ function scaleTemplateToGrid(t: CreekTemplate): CreekTemplate {
   for (const p of t.creek) {
     const sp = shift(p);
     addCreek(sp);
-    if (p.x === 0) for (let x = sp.x - 1; x >= 0; x--) addCreek({ x, y: sp.y });
-    if (p.x === BASE_GRID_SIZE - 1) for (let x = sp.x + 1; x < GRID_SIZE; x++) addCreek({ x, y: sp.y });
-    if (p.y === 0) for (let y = sp.y - 1; y >= 0; y--) addCreek({ x: sp.x, y });
-    if (p.y === BASE_GRID_SIZE - 1) for (let y = sp.y + 1; y < GRID_SIZE; y++) addCreek({ x: sp.x, y });
+    if (!t.preservePonds) {
+      if (p.x === 0) for (let x = sp.x - 1; x >= 0; x--) addCreek({ x, y: sp.y });
+      if (p.x === BASE_GRID_SIZE - 1) for (let x = sp.x + 1; x < GRID_SIZE; x++) addCreek({ x, y: sp.y });
+      if (p.y === 0) for (let y = sp.y - 1; y >= 0; y--) addCreek({ x: sp.x, y });
+      if (p.y === BASE_GRID_SIZE - 1) for (let y = sp.y + 1; y < GRID_SIZE; y++) addCreek({ x: sp.x, y });
+    }
   }
   return {
     ...t,
@@ -142,18 +150,17 @@ const CREEK_TEMPLATES: CreekTemplate[] = (
   {
     name: 'forked_river',
     archetype: 'forked_river',
-    // Y-shaped branching delta wrapping West, South, and East with room around the 3x3 village.
+    // Y-shaped branching delta wrapping West, South, and East with trimmer bends and cleaner West room.
     creek: [
-      { x: 0, y: 2 }, { x: 1, y: 2 }, { x: 2, y: 2 }, { x: 2, y: 3 },
-      { x: 2, y: 4 }, { x: 2, y: 5 }, { x: 2, y: 6 }, { x: 2, y: 7 },
-      { x: 2, y: 8 }, { x: 3, y: 8 }, { x: 4, y: 8 }, { x: 5, y: 8 },
-      { x: 6, y: 8 }, { x: 7, y: 8 }, { x: 8, y: 8 }, { x: 8, y: 7 },
-      { x: 8, y: 6 }, { x: 8, y: 5 }, { x: 8, y: 4 }, { x: 8, y: 3 },
-      { x: 9, y: 3 },
+      { x: 0, y: 4 }, { x: 1, y: 4 }, { x: 1, y: 5 }, { x: 1, y: 6 },
+      { x: 1, y: 7 }, { x: 1, y: 8 }, { x: 2, y: 8 }, { x: 3, y: 8 },
+      { x: 4, y: 8 }, { x: 5, y: 8 }, { x: 6, y: 8 }, { x: 7, y: 8 },
+      { x: 8, y: 8 }, { x: 8, y: 7 }, { x: 8, y: 6 }, { x: 8, y: 5 },
+      { x: 9, y: 5 },
       // South delta stem branching from (6,8)
       { x: 6, y: 9 },
     ],
-    bridges: [{ x: 2, y: 5 }, { x: 5, y: 8 }, { x: 8, y: 5 }],
+    bridges: [{ x: 1, y: 6 }, { x: 5, y: 8 }, { x: 8, y: 6 }],
     cobbleStubs: [{ x: 4, y: 5 }, { x: 5, y: 6 }, { x: 6, y: 5 }],
     starterLantern: { x: 4, y: 4 },
     starterBerry: { x: 6, y: 4 },
@@ -204,19 +211,20 @@ const CREEK_TEMPLATES: CreekTemplate[] = (
   {
     name: 'corner_refuge',
     archetype: 'corner_refuge',
-    firePos: { x: 2, y: 7 },
-    // Gentle curving creek guarding the Fire's north and east flanks, opening a sweeping NE frontier.
+    firePos: { x: 3, y: 6 },
+    // Roomier SW corner bastion (~47 dry tiles) guarded on the north and east flanks with a sweeping NE frontier.
     creek: [
-      { x: 0, y: 4 }, { x: 1, y: 4 }, { x: 2, y: 4 }, { x: 3, y: 4 },
-      { x: 3, y: 5 }, { x: 4, y: 5 }, { x: 4, y: 6 }, { x: 4, y: 7 },
-      { x: 4, y: 8 }, { x: 4, y: 9 },
+      { x: 0, y: 2 }, { x: 1, y: 2 }, { x: 2, y: 2 }, { x: 3, y: 2 },
+      { x: 4, y: 2 }, { x: 4, y: 3 }, { x: 5, y: 3 }, { x: 5, y: 4 },
+      { x: 5, y: 5 }, { x: 5, y: 6 }, { x: 5, y: 7 }, { x: 5, y: 8 },
+      { x: 5, y: 9 },
     ],
-    bridges: [{ x: 2, y: 4 }, { x: 4, y: 7 }],
-    cobbleStubs: [{ x: 2, y: 6 }, { x: 3, y: 7 }],
-    starterLantern: { x: 1, y: 6 },
-    starterBerry: { x: 1, y: 8 },
-    starterCottage: { x: 3, y: 8 },
-    extraCottage: { x: 1, y: 7 },
+    bridges: [{ x: 2, y: 2 }, { x: 5, y: 6 }],
+    cobbleStubs: [{ x: 3, y: 5 }, { x: 4, y: 6 }],
+    starterLantern: { x: 2, y: 5 },
+    starterBerry: { x: 2, y: 7 },
+    starterCottage: { x: 4, y: 7 },
+    extraCottage: { x: 2, y: 6 },
   },
   {
     name: 'twin_bridges',
@@ -252,7 +260,141 @@ const CREEK_TEMPLATES: CreekTemplate[] = (
     starterCottage: { x: 4, y: 6 },
     extraCottage: { x: 6, y: 6 },
   },
+  {
+    name: 'twin_isles',
+    archetype: 'twin_isles',
+    firePos: { x: 5, y: 4 },
+    skipAutoBridge: true,
+    // Two parallel horizontal creeks splitting the board into 3 island bands.
+    creek: [
+      { x: 0, y: 2 }, { x: 1, y: 2 }, { x: 2, y: 2 }, { x: 3, y: 2 },
+      { x: 4, y: 2 }, { x: 5, y: 2 }, { x: 6, y: 2 }, { x: 7, y: 2 },
+      { x: 8, y: 2 }, { x: 9, y: 2 },
+      { x: 0, y: 7 }, { x: 1, y: 7 }, { x: 2, y: 7 }, { x: 3, y: 7 },
+      { x: 4, y: 7 }, { x: 5, y: 7 }, { x: 6, y: 7 }, { x: 7, y: 7 },
+      { x: 8, y: 7 }, { x: 9, y: 7 },
+    ],
+    bridges: [{ x: 3, y: 2 }, { x: 7, y: 7 }],
+    cobbleStubs: [{ x: 4, y: 4 }, { x: 6, y: 5 }],
+    starterLantern: { x: 4, y: 3 },
+    starterBerry: { x: 6, y: 3 },
+    starterCottage: { x: 4, y: 5 },
+    extraCottage: { x: 6, y: 4 },
+  },
+  {
+    name: 'stone_gorge',
+    archetype: 'stone_gorge',
+    firePos: { x: 5, y: 5 },
+    // Twin cliff corridors creating serpentine firing lanes with a light southern brook.
+    creek: [
+      { x: 2, y: 8 }, { x: 3, y: 8 }, { x: 4, y: 8 }, { x: 5, y: 8 },
+      { x: 6, y: 8 }, { x: 7, y: 8 },
+    ],
+    bridges: [{ x: 4, y: 8 }, { x: 6, y: 8 }],
+    cobbleStubs: [{ x: 5, y: 6 }, { x: 6, y: 5 }],
+    highGround: [
+      { x: 4, y: 3 }, { x: 5, y: 3 }, { x: 6, y: 3 },
+    ],
+    cliffs: [
+      // NW ridge
+      { x: 0, y: 1 }, { x: 1, y: 1 }, { x: 2, y: 1 }, { x: 2, y: 2 },
+      // NE ridge
+      { x: 7, y: 1 }, { x: 8, y: 1 }, { x: 9, y: 1 }, { x: 7, y: 2 },
+      // Mid-west canyon wall
+      { x: 1, y: 4 }, { x: 2, y: 4 },
+      // Mid-east canyon wall
+      { x: 7, y: 4 }, { x: 8, y: 4 },
+      // SW bastion
+      { x: 0, y: 7 }, { x: 1, y: 7 },
+      // SE bastion
+      { x: 8, y: 7 }, { x: 9, y: 7 },
+    ],
+    starterLantern: { x: 4, y: 4 },
+    starterBerry: { x: 6, y: 4 },
+    starterCottage: { x: 4, y: 6 },
+    extraCottage: { x: 6, y: 6 },
+  },
+  {
+    name: 'ancient_causeway',
+    archetype: 'ancient_causeway',
+    firePos: { x: 5, y: 5 },
+    // Gentle southern creek plus a pre-built neutral stone road sweeping past the village.
+    creek: [
+      { x: 0, y: 7 }, { x: 1, y: 7 }, { x: 2, y: 7 }, { x: 2, y: 8 },
+      { x: 3, y: 8 }, { x: 4, y: 8 }, { x: 5, y: 8 }, { x: 6, y: 8 },
+      { x: 7, y: 8 }, { x: 8, y: 8 }, { x: 8, y: 9 },
+    ],
+    bridges: [{ x: 3, y: 8 }, { x: 6, y: 8 }],
+    cobbleStubs: [{ x: 5, y: 6 }, { x: 4, y: 5 }],
+    causewayTiles: [
+      [1, 4], [2, 4], [3, 4], [4, 4], [5, 4], [6, 4],
+      [7, 4], [8, 4], [9, 4], [9, 5], [9, 6], [9, 7],
+      [10, 7],
+    ],
+    cliffs: [
+      { x: 1, y: 1 }, { x: 2, y: 1 }, { x: 3, y: 1 },
+    ],
+    starterLantern: { x: 4, y: 4 },
+    starterBerry: { x: 6, y: 4 },
+    starterCottage: { x: 4, y: 6 },
+    extraCottage: { x: 6, y: 6 },
+  },
+  {
+    name: 'mire_pools',
+    archetype: 'mire_pools',
+    firePos: { x: 5, y: 5 },
+    preservePonds: true,
+    // Four scattered interior ponds tucked between rich dry soil islands.
+    creek: [
+      // NW pond
+      { x: 1, y: 2 }, { x: 2, y: 2 }, { x: 2, y: 3 },
+      // NE pond
+      { x: 7, y: 1 }, { x: 8, y: 1 }, { x: 7, y: 2 },
+      // SW pond
+      { x: 2, y: 7 }, { x: 3, y: 7 }, { x: 2, y: 8 }, { x: 3, y: 8 },
+      // SE pond
+      { x: 7, y: 6 }, { x: 8, y: 6 }, { x: 8, y: 7 },
+    ],
+    bridges: [{ x: 3, y: 7 }, { x: 7, y: 6 }],
+    cobbleStubs: [{ x: 4, y: 6 }, { x: 6, y: 6 }],
+    starterLantern: { x: 5, y: 4 },
+    starterBerry: { x: 5, y: 6 },
+    starterCottage: { x: 4, y: 4 },
+    extraCottage: { x: 6, y: 4 },
+  },
+  {
+    name: 'third_path',
+    archetype: 'third_path',
+    firePos: { x: 5, y: 5 },
+    // Wide open woodland on west, north, and east (plus south) for Path 1, 2, and 3 without collisions.
+    creek: [
+      { x: 6, y: 9 }, { x: 6, y: 8 }, { x: 7, y: 8 }, { x: 8, y: 8 },
+      { x: 9, y: 8 },
+    ],
+    bridges: [{ x: 6, y: 8 }, { x: 8, y: 8 }],
+    cobbleStubs: [{ x: 5, y: 4 }, { x: 4, y: 5 }],
+    starterLantern: { x: 4, y: 4 },
+    starterBerry: { x: 6, y: 4 },
+    starterCottage: { x: 4, y: 6 },
+    extraCottage: { x: 6, y: 6 },
+  },
 ] as CreekTemplate[]).map(scaleTemplateToGrid);
+
+const FIXED_SEED_TEMPLATE_NAMES: Record<number, string> = {
+  1: 'sw_to_east',
+  8: 'nw_to_south',
+  6: 'north_to_southeast',
+  12: 'forked_river',
+  14: 'high_hill',
+  2: 'corner_refuge',
+  9021: 'twin_bridges',
+  9003: 'open_clearing',
+  701: 'twin_isles',
+  702: 'stone_gorge',
+  703: 'ancient_causeway',
+  704: 'mire_pools',
+  705: 'third_path',
+};
 
 const EDGE_MID = Math.floor(GRID_SIZE / 2);
 const CANDIDATE_EDGE_TILES: GridPos[] = [EDGE_MID - 2, EDGE_MID - 1, EDGE_MID, EDGE_MID + 1].flatMap((i) => [
@@ -341,7 +483,7 @@ function chooseLandmarkPositions(
     if (!isInBounds(pos.x, pos.y)) return false;
     if (requireInner && !isOnInnerBoard(pos)) return false;
     const tile = grid[pos.y][pos.x];
-    if (tile.terrain === 'creek' || tile.isCliff) return false;
+    if (tile.terrain === 'creek' || tile.isCliff || tile.isCauseway) return false;
     if (tile.placed) return false;
     if (tile.tileId !== 'meadow') return false;
     // Keep both banks around starter bridges clear of landmark models.
@@ -509,7 +651,11 @@ export function generateMap(seed?: number): {
   const rng = createRng(resolvedSeed);
 
   const rngTemplateIdx = Math.floor(rng() * CREEK_TEMPLATES.length);
-  const templateIndex = resolvedSeed === 1 ? 0 : rngTemplateIdx;
+  const pinnedName = FIXED_SEED_TEMPLATE_NAMES[resolvedSeed];
+  const pinnedIdx = pinnedName
+    ? CREEK_TEMPLATES.findIndex((t) => t.name === pinnedName)
+    : -1;
+  const templateIndex = pinnedIdx >= 0 ? pinnedIdx : rngTemplateIdx;
   const template = CREEK_TEMPLATES[templateIndex];
   const firePos: GridPos = template.firePos ? { ...template.firePos } : { ...FIRE_POS };
 
@@ -570,6 +716,19 @@ export function generateMap(seed?: number): {
     }
   }
 
+  // Apply pre-built neutral causeway road tiles (12x12 coordinates).
+  if (template.causewayTiles) {
+    for (const [cx, cy] of template.causewayTiles) {
+      if (!isInBounds(cx, cy)) continue;
+      if (cx === firePos.x && cy === firePos.y) continue;
+      const tile = grid[cy][cx];
+      if (tile.terrain === 'creek' || tile.isCliff) continue;
+      tile.isCauseway = true;
+      tile.terrain = 'wilderness';
+      tile.elevation = 0.12;
+    }
+  }
+
   // Place Fire.
   const fire = grid[firePos.y][firePos.x];
   fire.terrain = 'village';
@@ -622,21 +781,46 @@ export function generateMap(seed?: number): {
 
   // Safety pass: verify every candidate edge spawn tile (3..6 on all 4 edges) has a
   // land/bridge route to Fire. If any were ever sealed off, bridge the closest creek tile along that axis.
-  for (const spawn of CANDIDATE_EDGE_TILES) {
-    const edgeTile = grid[spawn.y][spawn.x];
-    if (edgeTile.terrain === 'creek') continue;
-    if (isReachableByLandOrBridge(grid, spawn, firePos)) continue;
-    const dx = Math.sign(firePos.x - spawn.x);
-    const dy = Math.sign(firePos.y - spawn.y);
-    let cx = spawn.x;
-    let cy = spawn.y;
-    while (cx !== firePos.x || cy !== firePos.y) {
-      const t = grid[cy][cx];
-      if (t.terrain === 'creek' && t.tileId !== 'bridge') {
-        applyStructure(t, 'bridge');
+  if (!template.skipAutoBridge) {
+    for (const spawn of CANDIDATE_EDGE_TILES) {
+      const edgeTile = grid[spawn.y][spawn.x];
+      if (edgeTile.terrain === 'creek') continue;
+      if (isReachableByLandOrBridge(grid, spawn, firePos)) continue;
+      const dx = Math.sign(firePos.x - spawn.x);
+      const dy = Math.sign(firePos.y - spawn.y);
+      let cx = spawn.x;
+      let cy = spawn.y;
+      while (cx !== firePos.x || cy !== firePos.y) {
+        const t = grid[cy][cx];
+        if (t.terrain === 'creek' && t.tileId !== 'bridge') {
+          applyStructure(t, 'bridge');
+        }
+        if (cx !== firePos.x) cx += dx;
+        else if (cy !== firePos.y) cy += dy;
       }
-      if (cx !== firePos.x) cx += dx;
-      else if (cy !== firePos.y) cy += dy;
+    }
+  } else {
+    // Preserve intentional island bands, while still ensuring Fire is reachable from
+    // at least one outer edge via a valid crossing if no starter bridge already opens it.
+    const anyReachable = CANDIDATE_EDGE_TILES.some(
+      (spawn) => grid[spawn.y][spawn.x].terrain !== 'creek' && isReachableByLandOrBridge(grid, spawn, firePos),
+    );
+    if (!anyReachable) {
+      const target = CANDIDATE_EDGE_TILES.find((spawn) => grid[spawn.y][spawn.x].terrain !== 'creek');
+      if (target) {
+        const dx = Math.sign(firePos.x - target.x);
+        const dy = Math.sign(firePos.y - target.y);
+        let cx = target.x;
+        let cy = target.y;
+        while (cx !== firePos.x || cy !== firePos.y) {
+          const t = grid[cy][cx];
+          if (t.terrain === 'creek' && t.tileId !== 'bridge') {
+            applyStructure(t, 'bridge');
+          }
+          if (cx !== firePos.x) cx += dx;
+          else if (cy !== firePos.y) cy += dy;
+        }
+      }
     }
   }
 

@@ -1,5 +1,5 @@
 import React, { useId } from 'react';
-import type { RelicId, SpecialId } from '../game/runTypes';
+import type { ActionId, RelicId, RunRuleId, SpecialId, TonightEffectKind } from '../game/runTypes';
 import type { BoonId, CardTileKind, EnemyKind, LandmarkKind, SeasonTheme, SpecialCardId, SpellCardId, SquadSpecies } from '../game/types';
 
 function useSafeId(prefix: string): string {
@@ -12,7 +12,43 @@ export interface EnemyGlyphProps extends SmallIconProps {
   label?: string;
 }
 
+const BOSS_EMBLEM_FALLBACKS: Partial<Record<EnemyKind, { src: string; accent: string; tint: string }>> = {
+  crow_boss: { src: '/art/enemies/emblems/crow.png', accent: '#4E7B9C', tint: 'rgba(78, 123, 156, 0.22)' },
+  gale_boss: { src: '/art/enemies/emblems/crow.png', accent: '#3B6F8A', tint: 'rgba(59, 111, 138, 0.28)' },
+  brute_boss: { src: '/art/enemies/emblems/briarback_boss.png', accent: '#6F5842', tint: 'rgba(111, 88, 66, 0.26)' },
+};
+
 export const EnemyGlyph: React.FC<EnemyGlyphProps> = ({ kind, size = 28, className, style, label }) => {
+  const fallback = BOSS_EMBLEM_FALLBACKS[kind];
+  if (fallback) {
+    return (
+      <span
+        className={className ? `hud-enemy-boss-emblem ${className}` : 'hud-enemy-boss-emblem'}
+        style={{
+          width: size,
+          height: size,
+          borderColor: fallback.accent,
+          background: fallback.tint,
+          ...style,
+        }}
+        role={label ? 'img' : undefined}
+        aria-label={label}
+        aria-hidden={label ? undefined : true}
+      >
+        <img
+          src={fallback.src}
+          width={Math.round(size * 0.82)}
+          height={Math.round(size * 0.82)}
+          alt=""
+          draggable={false}
+          style={{ objectFit: 'contain', display: 'block' }}
+        />
+        <svg className="hud-enemy-boss-crown" width={Math.max(10, Math.round(size * 0.44))} height={Math.max(8, Math.round(size * 0.34))} viewBox="0 0 16 12" fill="none" aria-hidden="true">
+          <path d="M1.5 10.5L2.5 3.2L6 6.2L8 1.5L10 6.2L13.5 3.2L14.5 10.5Z" fill="#F2C85B" stroke="#34241B" strokeWidth="1.4" strokeLinejoin="round" />
+        </svg>
+      </span>
+    );
+  }
   return (
     <img
       src={`/art/enemies/emblems/${kind}.png`}
@@ -465,19 +501,19 @@ export const KeeperPortraitSvgFallback: React.FC<KeeperPortraitProps> = ({
 
 // Each vignette keeps its original aspect ratio even in the narrow queue.
 const SPECIAL_ART_CELLS: Partial<Record<SpecialId, { src: string; atlasW: number; atlasH: number; x: number; y: number; w: number; h: number }>> = {
-  barricade: { src: './art/tiles/specials.jpg', atlasW: 1536, atlasH: 1024, x: 0, y: 0, w: 512, h: 322 },
-  bramble_gate: { src: './art/tiles/specials.jpg', atlasW: 1536, atlasH: 1024, x: 512, y: 0, w: 512, h: 322 },
-  lantern_bridge: { src: './art/tiles/specials.jpg', atlasW: 1536, atlasH: 1024, x: 1024, y: 0, w: 512, h: 322 },
-  bell_post: { src: './art/tiles/specials.jpg', atlasW: 1536, atlasH: 1024, x: 0, y: 325, w: 512, h: 355 },
-  watchfire: { src: './art/tiles/specials.jpg', atlasW: 1536, atlasH: 1024, x: 512, y: 325, w: 512, h: 355 },
-  prism_post: { src: './art/tiles/specials.jpg', atlasW: 1536, atlasH: 1024, x: 1024, y: 325, w: 512, h: 355 },
-  lookout: { src: './art/tiles/specials.jpg', atlasW: 1536, atlasH: 1024, x: 0, y: 681, w: 512, h: 343 },
-  briar_hive: { src: './art/tiles/specials.jpg', atlasW: 1536, atlasH: 1024, x: 512, y: 681, w: 512, h: 343 },
-  millwheel: { src: './art/tiles/specials.jpg', atlasW: 1536, atlasH: 1024, x: 1024, y: 681, w: 512, h: 343 },
-  flare_post: { src: './art/tiles/rare_specials.jpg', atlasW: 1248, atlasH: 832, x: 0, y: 0, w: 624, h: 416 },
-  spark_lantern: { src: './art/tiles/rare_specials.jpg', atlasW: 1248, atlasH: 832, x: 624, y: 0, w: 624, h: 416 },
-  thorn_orchard: { src: './art/tiles/rare_specials.jpg', atlasW: 1248, atlasH: 832, x: 0, y: 416, w: 624, h: 416 },
-  corner_trap: { src: './art/tiles/rare_specials.jpg', atlasW: 1248, atlasH: 832, x: 624, y: 416, w: 624, h: 416 },
+  barricade: { src: '/art/tiles/specials.jpg', atlasW: 1536, atlasH: 1024, x: 0, y: 0, w: 512, h: 322 },
+  bramble_gate: { src: '/art/tiles/specials.jpg', atlasW: 1536, atlasH: 1024, x: 512, y: 0, w: 512, h: 322 },
+  lantern_bridge: { src: '/art/tiles/specials.jpg', atlasW: 1536, atlasH: 1024, x: 1024, y: 0, w: 512, h: 322 },
+  bell_post: { src: '/art/tiles/specials.jpg', atlasW: 1536, atlasH: 1024, x: 0, y: 325, w: 512, h: 355 },
+  watchfire: { src: '/art/tiles/specials.jpg', atlasW: 1536, atlasH: 1024, x: 512, y: 325, w: 512, h: 355 },
+  prism_post: { src: '/art/tiles/specials.jpg', atlasW: 1536, atlasH: 1024, x: 1024, y: 325, w: 512, h: 355 },
+  lookout: { src: '/art/tiles/specials.jpg', atlasW: 1536, atlasH: 1024, x: 0, y: 681, w: 512, h: 343 },
+  briar_hive: { src: '/art/tiles/specials.jpg', atlasW: 1536, atlasH: 1024, x: 512, y: 681, w: 512, h: 343 },
+  millwheel: { src: '/art/tiles/specials.jpg', atlasW: 1536, atlasH: 1024, x: 1024, y: 681, w: 512, h: 343 },
+  flare_post: { src: '/art/tiles/rare_specials.jpg', atlasW: 1248, atlasH: 832, x: 0, y: 0, w: 624, h: 416 },
+  spark_lantern: { src: '/art/tiles/rare_specials.jpg', atlasW: 1248, atlasH: 832, x: 624, y: 0, w: 624, h: 416 },
+  thorn_orchard: { src: '/art/tiles/rare_specials.jpg', atlasW: 1248, atlasH: 832, x: 0, y: 416, w: 624, h: 416 },
+  corner_trap: { src: '/art/tiles/rare_specials.jpg', atlasW: 1248, atlasH: 832, x: 624, y: 416, w: 624, h: 416 },
 };
 
 export interface TileCardArtProps {
@@ -1578,6 +1614,293 @@ export const SpellCardArt: React.FC<SpellCardArtProps> = ({
       </g>
 
       <rect x="3" y="3" width="58" height="58" rx="9" fill="none" stroke={ink} strokeWidth="2.6" />
+    </svg>
+  );
+};
+
+export interface TacticCardArtProps {
+  tacticId: TonightEffectKind;
+  size?: number;
+  className?: string;
+}
+
+export const TacticCardArt: React.FC<TacticCardArtProps> = ({
+  tacticId,
+  size = 54,
+  className,
+}) => {
+  const id = useSafeId(`tactic-${tacticId}`);
+  const ink = '#34241B';
+
+  if (tacticId === 'fireline') {
+    return (
+      <img
+        src="/art/tiles/fire_brazier.jpg"
+        alt=""
+        width={size}
+        height={size}
+        aria-hidden="true"
+        draggable={false}
+        className={className ? `ui-watercolor-art ${className}` : 'ui-watercolor-art'}
+        style={{ objectFit: 'cover' }}
+      />
+    );
+  }
+
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 64 64"
+      fill="none"
+      className={className}
+      aria-hidden="true"
+      style={{ display: 'block' }}
+    >
+      <defs>
+        <clipPath id={`${id}-frame`}>
+          <rect x="3" y="3" width="58" height="58" rx="9" />
+        </clipPath>
+        <linearGradient id={`${id}-sage`} x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stopColor="#EFF6E8" />
+          <stop offset="100%" stopColor="#C9DEC0" />
+        </linearGradient>
+        <linearGradient id={`${id}-amber`} x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stopColor="#FDF1D4" />
+          <stop offset="100%" stopColor="#E6C282" />
+        </linearGradient>
+        <linearGradient id={`${id}-blush`} x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stopColor="#FCEEEB" />
+          <stop offset="100%" stopColor="#E8C2C2" />
+        </linearGradient>
+        <linearGradient id={`${id}-bell`} x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stopColor="#E5F3F5" />
+          <stop offset="100%" stopColor="#A5CED6" />
+        </linearGradient>
+      </defs>
+      <g clipPath={`url(#${id}-frame)`} strokeLinecap="round" strokeLinejoin="round">
+        {tacticId === 'acorn_volley' && (
+          <>
+            <rect x="3" y="3" width="58" height="58" fill={`url(#${id}-amber)`} />
+            <path d="M8 52 Q24 38 48 16" stroke="#A66524" strokeWidth="2.8" strokeDasharray="4 3" />
+            <path d="M12 36 Q28 24 44 10" stroke="#D18E3C" strokeWidth="2" strokeDasharray="3 3" opacity="0.7" />
+            <path d="M22 56 Q36 42 56 26" stroke="#D18E3C" strokeWidth="2" strokeDasharray="3 3" opacity="0.7" />
+            <g transform="translate(41 21) rotate(36)">
+              <ellipse cx="0" cy="3" rx="7.5" ry="9.5" fill="#C97D2E" stroke={ink} strokeWidth="2.1" />
+              <ellipse cx="-2" cy="1" rx="2.4" ry="4" fill="#F2C879" opacity="0.7" />
+              <path d="M-8.5 -2 Q0 -10.5 8.5 -2 Z" fill="#6F482A" stroke={ink} strokeWidth="2" />
+              <path d="M0 -7 L0 -12" stroke={ink} strokeWidth="2.2" />
+            </g>
+            <g transform="translate(22 39) rotate(36)">
+              <ellipse cx="0" cy="2" rx="5.2" ry="6.5" fill="#E3A43B" stroke={ink} strokeWidth="1.8" />
+              <path d="M-6 -1.5 Q0 -7.5 6 -1.5 Z" fill="#6F482A" stroke={ink} strokeWidth="1.7" />
+            </g>
+          </>
+        )}
+        {tacticId === 'berry_bait' && (
+          <>
+            <rect x="3" y="3" width="58" height="58" fill={`url(#${id}-blush)`} />
+            <ellipse cx="32" cy="44" rx="21" ry="8" fill="none" stroke="#8C4E3A" strokeWidth="2.4" strokeDasharray="5 3" />
+            <path d="M18 46 Q25 32 32 24 Q39 32 46 46" stroke="#4D784B" strokeWidth="2.5" fill="none" />
+            <path d="M22 25 C25 18 32 16 32 24 C32 16 39 18 42 25 C37 28 27 28 22 25 Z" fill="#6E9A54" stroke={ink} strokeWidth="1.8" />
+            <circle cx="23" cy="40" r="8" fill="#B84A5E" stroke={ink} strokeWidth="2.1" />
+            <circle cx="41" cy="40" r="8" fill="#C94F5E" stroke={ink} strokeWidth="2.1" />
+            <circle cx="32" cy="32" r="8.8" fill="#D45764" stroke={ink} strokeWidth="2.2" />
+            <circle cx="29" cy="29" r="2.2" fill="#FFD9DE" />
+            <circle cx="20.5" cy="37.5" r="1.8" fill="#FFD9DE" />
+            <circle cx="38.5" cy="37.5" r="1.8" fill="#FFD9DE" />
+          </>
+        )}
+        {tacticId === 'loose_swarm' && (
+          <>
+            <rect x="3" y="3" width="58" height="58" fill={`url(#${id}-sage)`} />
+            <path d="M12 44 C18 22 46 22 50 40 C42 54 18 52 24 32" stroke="#8C7430" strokeWidth="1.8" strokeDasharray="3 3" fill="none" />
+            {[
+              { x: 24, y: 26, r: -16, s: 1.0 },
+              { x: 42, y: 22, r: 18, s: 0.85 },
+              { x: 35, y: 43, r: -8, s: 0.92 },
+            ].map((b, i) => (
+              <g key={i} transform={`translate(${b.x} ${b.y}) rotate(${b.r}) scale(${b.s})`}>
+                <ellipse cx="-3" cy="-6" rx="5.5" ry="3.2" transform="rotate(-24 -3 -6)" fill="#F7FCFD" stroke={ink} strokeWidth="1.4" />
+                <ellipse cx="4" cy="-6" rx="5.5" ry="3.2" transform="rotate(24 4 -6)" fill="#F7FCFD" stroke={ink} strokeWidth="1.4" />
+                <ellipse cx="0" cy="1" rx="8.5" ry="6" fill="#F2C047" stroke={ink} strokeWidth="1.9" />
+                <line x1="-2.5" y1="-4.5" x2="-2.5" y2="6.5" stroke={ink} strokeWidth="2.1" />
+                <line x1="2.5" y1="-4.2" x2="2.5" y2="6.2" stroke={ink} strokeWidth="2.1" />
+                <path d="M8.5 1 L12 1" stroke={ink} strokeWidth="1.8" />
+              </g>
+            ))}
+          </>
+        )}
+        {tacticId === 'bell_stun' && (
+          <>
+            <rect x="3" y="3" width="58" height="58" fill={`url(#${id}-bell)`} />
+            <path d="M12 20 C6 28 6 40 12 48" stroke="#3D7885" strokeWidth="2.8" fill="none" />
+            <path d="M52 20 C58 28 58 40 52 48" stroke="#3D7885" strokeWidth="2.8" fill="none" />
+            <path d="M17 24 C13 30 13 38 17 44" stroke="#6CA6B0" strokeWidth="2.2" fill="none" />
+            <path d="M47 24 C51 30 51 38 47 44" stroke="#6CA6B0" strokeWidth="2.2" fill="none" />
+            <path d="M27 14 C27 9 37 9 37 14" stroke={ink} strokeWidth="2.2" fill="none" />
+            <path d="M32 14 C22 14 20 24 19 36 L14 43 L50 43 L45 36 C44 24 42 14 32 14 Z" fill="#E8B955" stroke={ink} strokeWidth="2.2" />
+            <ellipse cx="32" cy="43" rx="18" ry="3.4" fill="#C48F35" stroke={ink} strokeWidth="1.9" />
+            <circle cx="32" cy="48" r="4.2" fill="#9A683D" stroke={ink} strokeWidth="1.9" />
+            <path d="M28 24 L31 28 L27 32" stroke="#FFF4CC" strokeWidth="2" fill="none" />
+          </>
+        )}
+      </g>
+      <rect x="3" y="3" width="58" height="58" rx="9" fill="none" stroke="#4F7F4C" strokeWidth="2.6" />
+    </svg>
+  );
+};
+
+export interface ActionCardArtProps {
+  actionId: ActionId;
+  size?: number;
+  className?: string;
+}
+
+export const ActionCardArt: React.FC<ActionCardArtProps> = ({
+  actionId,
+  size = 54,
+  className,
+}) => {
+  const id = useSafeId(`action-${actionId}`);
+  const ink = '#34241B';
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 64 64"
+      fill="none"
+      className={className}
+      aria-hidden="true"
+      style={{ display: 'block' }}
+    >
+      <defs>
+        <clipPath id={`${id}-frame`}>
+          <rect x="3" y="3" width="58" height="58" rx="9" />
+        </clipPath>
+        <linearGradient id={`${id}-slate`} x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stopColor="#E6F0F2" />
+          <stop offset="100%" stopColor="#BCD2D8" />
+        </linearGradient>
+      </defs>
+      <g clipPath={`url(#${id}-frame)`} strokeLinecap="round" strokeLinejoin="round">
+        <rect x="3" y="3" width="58" height="58" fill={`url(#${id}-slate)`} />
+        {actionId === 'harvest_patch' && (
+          <>
+            <path d="M16 32 L48 32 L44 51 L20 51 Z" fill="#C48F56" stroke={ink} strokeWidth="2.2" />
+            <path d="M22 32 C22 18 42 18 42 32" stroke="#8C5D32" strokeWidth="3.2" fill="none" />
+            <circle cx="25" cy="29" r="5.5" fill="#C24B4A" stroke={ink} strokeWidth="1.7" />
+            <circle cx="39" cy="29" r="5.5" fill="#C24B4A" stroke={ink} strokeWidth="1.7" />
+            <circle cx="32" cy="25" r="6" fill="#D45759" stroke={ink} strokeWidth="1.8" />
+            <path d="M46 14 L48 18 L52 19 L48 20 L46 24 L44 20 L40 19 L44 18 Z" fill="#F2C85B" stroke={ink} strokeWidth="1" />
+          </>
+        )}
+        {actionId === 'shift_fire' && (
+          <>
+            <path d="M14 44 L44 22" stroke="#3F7896" strokeWidth="3.2" strokeDasharray="4 3" />
+            <path d="M36 20 L47 20 L45 31" stroke="#3F7896" strokeWidth="3.2" fill="none" />
+            <rect x="11" y="34" width="12" height="18" rx="2" fill="#CBB89E" stroke={ink} strokeWidth="1.9" opacity="0.65" />
+            <path d="M37 31 L53 31 L50 51 L40 51 Z" fill="#A67444" stroke={ink} strokeWidth="2.1" />
+            <path d="M35 31 L45 22 L55 31 Z" fill="#D98B3E" stroke={ink} strokeWidth="2" />
+            <path d="M22 13 L25 20 L20 20 L24 27" stroke="#F2B84B" strokeWidth="2.4" fill="none" />
+          </>
+        )}
+        {actionId === 'snuff_draw' && (
+          <>
+            <path d="M14 48 L28 48 L26 28 L16 28 Z" fill="#7D888F" stroke={ink} strokeWidth="2" />
+            <path d="M21 28 C18 22 25 18 21 12" stroke="#5D6970" strokeWidth="2.2" fill="none" opacity="0.7" />
+            <rect x="31" y="18" width="18" height="26" rx="3" transform="rotate(-10 40 31)" fill="#FCF4E0" stroke={ink} strokeWidth="2" />
+            <rect x="36" y="21" width="18" height="26" rx="3" transform="rotate(8 45 34)" fill="#F2DFB8" stroke={ink} strokeWidth="2" />
+            <circle cx="45" cy="34" r="4" fill="#E39D3E" stroke={ink} strokeWidth="1.4" />
+          </>
+        )}
+        {actionId === 'echo_tactic' && (
+          <>
+            <circle cx="24" cy="32" r="9" fill="#5D7D94" stroke={ink} strokeWidth="2" opacity="0.45" />
+            <circle cx="34" cy="32" r="9" fill="#7EA3BC" stroke={ink} strokeWidth="2" opacity="0.72" />
+            <circle cx="43" cy="32" r="9" fill="#F2C86B" stroke={ink} strokeWidth="2.1" />
+            <path d="M43 26 L44.5 30.5 L49 32 L44.5 33.5 L43 38 L41.5 33.5 L37 32 L41.5 30.5 Z" fill="#FFFDF0" />
+          </>
+        )}
+        {actionId === 'patch_to_hive' && (
+          <>
+            <circle cx="19" cy="40" r="6" fill="#C24B4A" stroke={ink} strokeWidth="1.9" />
+            <path d="M19 34 Q22 22 33 18" stroke="#4F7A38" strokeWidth="2.5" fill="none" />
+            <path d="M29 18 L36 18 L33 24" stroke="#4F7A38" strokeWidth="2.2" fill="none" />
+            <ellipse cx="42" cy="45" rx="11" ry="5" fill="#C98A32" stroke={ink} strokeWidth="2" />
+            <ellipse cx="42" cy="38" rx="9.5" ry="4.5" fill="#E0A542" stroke={ink} strokeWidth="2" />
+            <ellipse cx="42" cy="31" rx="7" ry="4" fill="#F0C25B" stroke={ink} strokeWidth="2" />
+            <circle cx="42" cy="42" r="3" fill={ink} />
+          </>
+        )}
+        {actionId === 'reclaim_building' && (
+          <>
+            <path d="M16 42 L34 26 L42 34 L24 50 Z" fill="#B58958" stroke={ink} strokeWidth="2.1" />
+            <path d="M36 15 L44 23 L38 29 L30 21 Z" fill="#6C737E" stroke={ink} strokeWidth="2" />
+            <circle cx="46" cy="44" r="6.5" fill="#C24B4A" stroke={ink} strokeWidth="2" />
+            <circle cx="43.5" cy="41.5" r="1.8" fill="#FFD9DE" />
+            <path d="M14 19 A18 18 0 0 1 32 11" stroke="#3F7896" strokeWidth="2.3" fill="none" />
+            <path d="M14 13 L13 21 L21 20" stroke="#3F7896" strokeWidth="2.3" fill="none" />
+          </>
+        )}
+      </g>
+      <rect x="3" y="3" width="58" height="58" rx="9" fill="none" stroke="#3F6E82" strokeWidth="2.6" />
+    </svg>
+  );
+};
+
+export interface RunRuleIconProps extends SmallIconProps {
+  ruleId: RunRuleId;
+}
+
+export const RunRuleIcon: React.FC<RunRuleIconProps> = ({ ruleId, size = 20, className, style }) => {
+  const ink = '#34241B';
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
+      {ruleId === 'empty_path' && (
+        <g strokeLinecap="round" strokeLinejoin="round">
+          <path d="M4 19 C8 11 13 7 20 5" stroke="#4D783B" strokeWidth="2.4" />
+          <path d="M9 12 L6 8 M13 9 L12 4 M12 13 L16 14 M16 7 L20 10" stroke={ink} strokeWidth="1.7" />
+          <circle cx="9.5" cy="17" r="2" fill="#8CC06E" stroke={ink} strokeWidth="1.2" />
+        </g>
+      )}
+      {ruleId === 'crossfire' && (
+        <g strokeLinecap="round" strokeLinejoin="round">
+          <line x1="12" y1="3" x2="12" y2="21" stroke="#B86B22" strokeWidth="2.1" />
+          <line x1="3" y1="12" x2="21" y2="12" stroke="#B86B22" strokeWidth="2.1" />
+          <circle cx="12" cy="12" r="5" fill="#F2C86B" stroke={ink} strokeWidth="1.7" />
+          <circle cx="12" cy="12" r="1.8" fill={ink} />
+        </g>
+      )}
+      {ruleId === 'last_light' && (
+        <g strokeLinecap="round" strokeLinejoin="round">
+          <path d="M12 2.5 L14.4 8.2 L20.5 9 L16 13.2 L17.3 19.5 L12 16.2 L6.7 19.5 L8 13.2 L3.5 9 L9.6 8.2 Z" fill="#F28A4B" stroke={ink} strokeWidth="1.6" />
+          <circle cx="12" cy="11.5" r="2.6" fill="#FFF6C4" />
+        </g>
+      )}
+      {ruleId === 'burning_road' && (
+        <g strokeLinecap="round" strokeLinejoin="round">
+          <rect x="3" y="15" width="18" height="5" rx="2" fill="#CBB394" stroke={ink} strokeWidth="1.5" />
+          <path d="M8 15 C8 10 10 9 10.5 6 C12 8.5 13 9.5 13.5 11 C14.5 9.5 15.5 7 16 4 C18 7.5 18.5 11 17 15 Z" fill="#E0672C" stroke={ink} strokeWidth="1.5" />
+          <path d="M11 15 C11 12.5 12.5 11 13 9.5 C14.2 11.5 14.5 13 14 15 Z" fill="#FFE692" />
+        </g>
+      )}
+      {ruleId === 'thorn_garden' && (
+        <g strokeLinecap="round" strokeLinejoin="round">
+          <path d="M12 20 L12 10" stroke="#4D783B" strokeWidth="2.1" />
+          <path d="M9 15 L6 13 M15 16 L18 14" stroke={ink} strokeWidth="1.7" />
+          <circle cx="12" cy="8.5" r="4.8" fill="#B84A5E" stroke={ink} strokeWidth="1.7" />
+          <path d="M12 2 L12 4.5 M6.5 5.5 L8.2 7 M17.5 5.5 L15.8 7" stroke={ink} strokeWidth="1.6" />
+        </g>
+      )}
+      {ruleId === 'great_swarm' && (
+        <g strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="12" cy="12" r="8.2" stroke="#D8B43C" strokeWidth="1.7" strokeDasharray="3 2" />
+          <ellipse cx="9" cy="10" rx="3" ry="2" fill="#F2C047" stroke={ink} strokeWidth="1.3" />
+          <ellipse cx="15.5" cy="9.5" rx="2.6" ry="1.8" fill="#F2C047" stroke={ink} strokeWidth="1.3" />
+          <ellipse cx="12" cy="15.5" rx="3" ry="2" fill="#F2C047" stroke={ink} strokeWidth="1.3" />
+        </g>
+      )}
     </svg>
   );
 };
