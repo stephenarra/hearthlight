@@ -10,11 +10,11 @@ import * as THREE from 'three';
  */
 
 export class ShadowMapPass {
-  public readonly renderTarget: THREE.WebGLRenderTarget;
-  public readonly depthTexture: THREE.DepthTexture;
+  public renderTarget: THREE.WebGLRenderTarget;
+  public depthTexture: THREE.DepthTexture;
   public readonly lightCamera: THREE.OrthographicCamera;
   public readonly shadowMatrix = new THREE.Matrix4();
-  public readonly resolution: number;
+  public resolution: number;
 
   private depthOverrideMat: THREE.MeshBasicMaterial;
   private biasMatrix = new THREE.Matrix4().set(
@@ -28,25 +28,15 @@ export class ShadowMapPass {
   private hiddenOutlines: THREE.Object3D[] = [];
   private staticHiddenCache: THREE.Object3D[] = [];
   private staticCacheValid = false;
+  private lastLightDir = new THREE.Vector3(99, 99, 99);
+  private hasRenderedOnce = false;
+  private lastDynamicActive = false;
 
   constructor(isMobile: boolean) {
     this.resolution = isMobile ? 1024 : 2048;
 
-    this.depthTexture = new THREE.DepthTexture(this.resolution, this.resolution);
-    this.depthTexture.type = THREE.UnsignedIntType;
-    this.depthTexture.format = THREE.DepthFormat;
-    this.depthTexture.minFilter = THREE.NearestFilter;
-    this.depthTexture.magFilter = THREE.NearestFilter;
-    this.depthTexture.wrapS = THREE.ClampToEdgeWrapping;
-    this.depthTexture.wrapT = THREE.ClampToEdgeWrapping;
-
-    this.renderTarget = new THREE.WebGLRenderTarget(this.resolution, this.resolution, {
-      minFilter: THREE.NearestFilter,
-      magFilter: THREE.NearestFilter,
-      format: THREE.RGBAFormat,
-      depthBuffer: true,
-      depthTexture: this.depthTexture,
-    });
+    this.depthTexture = this.createDepthTexture(this.resolution);
+    this.renderTarget = this.createRenderTarget(this.resolution, this.depthTexture);
 
     // Tight frustum framing the 10x10 island & outer diorama trees cleanly
     const half = 11.2;
@@ -59,9 +49,43 @@ export class ShadowMapPass {
     });
   }
 
+  private createDepthTexture(res: number): THREE.DepthTexture {
+    const tex = new THREE.DepthTexture(res, res);
+    tex.type = THREE.UnsignedIntType;
+    tex.format = THREE.DepthFormat;
+    tex.minFilter = THREE.NearestFilter;
+    tex.magFilter = THREE.NearestFilter;
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    return tex;
+  }
+
+  private createRenderTarget(res: number, depthTexture: THREE.DepthTexture): THREE.WebGLRenderTarget {
+    return new THREE.WebGLRenderTarget(res, res, {
+      minFilter: THREE.NearestFilter,
+      magFilter: THREE.NearestFilter,
+      format: THREE.RGBAFormat,
+      depthBuffer: true,
+      depthTexture,
+    });
+  }
+
+  /** Dynamically adjust shadow map resolution (e.g. 2048 -> 1024 on slower GPUs). */
+  public setResolution(res: number): void {
+    const next = Math.max(512, Math.floor(res));
+    if (next === this.resolution) return;
+    this.resolution = next;
+    this.depthTexture.dispose();
+    this.renderTarget.dispose();
+    this.depthTexture = this.createDepthTexture(next);
+    this.renderTarget = this.createRenderTarget(next, this.depthTexture);
+    this.hasRenderedOnce = false;
+  }
+
   /** Call when static world geometry (base or tiles) is rebuilt or modified. */
   public invalidateCache(): void {
     this.staticCacheValid = false;
+    this.hasRenderedOnce = false;
   }
 
   private isNonShadowCaster(obj: THREE.Object3D): boolean {
@@ -69,6 +93,7 @@ export class ShadowMapPass {
       obj.name === 'ink_outline' ||
       obj.name === 'ink_edges' ||
       obj.userData?.isHitBox ||
+      obj.userData?.noShadowCaster ||
       obj instanceof THREE.Sprite
     ) {
       return true;
@@ -90,8 +115,24 @@ export class ShadowMapPass {
     scene: THREE.Scene,
     lightDir: THREE.Vector3,
     hiddenObjects: THREE.Object3D[],
-    dynamicSubtrees?: THREE.Object3D[]
-  ): void {
+    dynamicSubtrees?: THREE.Object3D[],
+    dynamicActive = true,
+    forceRender = false
+  ): boolean {
+    const lightMoved = this.lastLightDir.distanceToSquared(lightDir) > 1e-5;
+    if (
+      !forceRender &&
+      this.hasRenderedOnce &&
+      this.staticCacheValid &&
+      !lightMoved &&
+      !dynamicActive &&
+      !this.lastDynamicActive
+    ) {
+      return false;
+    }
+    this.lastLightDir.copy(lightDir);
+    this.lastDynamicActive = dynamicActive;
+    this.hasRenderedOnce = true;
     const dist = 24.0;
     this.lightCamera.position.set(
       this.tempTarget.x + lightDir.x * dist,
@@ -186,6 +227,7 @@ export class ShadowMapPass {
       hiddenOutlines[i].visible = true;
     }
     hiddenOutlines.length = 0;
+    return true;
   }
 
   public dispose(): void {

@@ -155,6 +155,8 @@ async function collectScenario(cdp, name, warmup, frames) {
       enemies: p.enemies,
       squads: p.squads,
       lights: p.lights,
+      quality: p.quality ?? 'n/a',
+      dpr: p.dpr ?? 0,
       jsHeapMB: mem,
     };
   })()`);
@@ -167,7 +169,7 @@ function fmt(n) {
 
 function printScenario(r) {
   const fps = r.raf.mean > 0 ? (1000 / r.raf.mean).toFixed(1) : 'inf';
-  console.log(`\n[${r.name}] phase=${r.phase}  FPS=${fps}  calls=${r.sceneCalls} tris=${r.sceneTriangles} geo=${r.geometries} tex=${r.textures} prog=${r.programs} heap=${r.jsHeapMB ?? 'n/a'}MB`);
+  console.log(`\n[${r.name}] phase=${r.phase}  FPS=${fps}  q=${r.quality} dpr=${r.dpr}  calls=${r.sceneCalls} tris=${r.sceneTriangles} geo=${r.geometries} tex=${r.textures} prog=${r.programs} enemies=${r.enemies} squads=${r.squads} lights=${r.lights} heap=${r.jsHeapMB ?? 'n/a'}MB`);
   console.log(`  GPU: ${r.gpuRenderer}  motionSkipped=${r.motionSkipped}`);
   console.log(`  Metric         |   Mean |    P50 |    P95 |    Max`);
   console.log(`  ---------------+--------+--------+--------+-------`);
@@ -199,6 +201,10 @@ async function main() {
   );
 
   const userDataDir = mkdtempSync(join(tmpdir(), 'hearthlight-cdp-'));
+  const useSwiftShader = process.env.PERF_SWIFTSHADER === '1';
+  const glArgs = useSwiftShader
+    ? ['--use-gl=angle', '--use-angle=swiftshader-webgl', '--enable-unsafe-swiftshader']
+    : ['--use-gl=angle', '--use-angle=metal', '--enable-unsafe-swiftshader'];
   const chrome = spawn(
     CHROME_PATH,
     [
@@ -208,9 +214,7 @@ async function main() {
       '--window-size=1280,720',
       '--disable-gpu-sandbox',
       '--ignore-gpu-blocklist',
-      '--enable-unsafe-swiftshader',
-      '--use-gl=angle',
-      '--use-angle=metal',
+      ...glArgs,
       '--no-first-run',
       '--no-default-browser-check',
       'about:blank',

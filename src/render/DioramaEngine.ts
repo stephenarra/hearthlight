@@ -51,10 +51,10 @@ import { getLedgeRim, makeWoodlandLedge } from './woodlandLedge';
 import { buildGateTrail, EffectsManager } from './effects';
 import { createHearthlightEnvMaps, type HearthlightEnvMaps } from './envMap';
 import { LIGHTMAP_WORLD_HALF, LightMapField } from './lightmap';
-import { PostProcessPipeline } from './PostProcessPipeline';
+import { PostProcessPipeline, type QualityTier } from './PostProcessPipeline';
 import { ShadowMapPass } from './ShadowMapPass';
 import { HEARTH_PROP_OFFSET, bridgeDeckHeight, getSquadStandingPoint, getStructureGathering, structureClearance } from './villageLayout';
-import { getGlbAttachVersion } from './meshes/glbLoader';
+import { clearSharedGlbMaterials, getGlbAttachVersion } from './meshes/glbLoader';
 import {
   buildDioramaBase,
   buildTileMesh,
@@ -184,6 +184,12 @@ export class DioramaEngine {
   private shadowPass: ShadowMapPass;
   private postProcess: PostProcessPipeline;
   private isCoarsePointer: boolean;
+  private qualityTier: QualityTier;
+  private lowDprCap = 1.0;
+  private frameEmaMs = 16.6;
+  private slowFrameStreak = 0;
+  private governorWarmup = 1.5;
+  private shadowFrameCounter = 0;
   private motionPreference: MediaQueryList | undefined;
   private reducedMotion = false;
   private tempKeyLightDir = new THREE.Vector3();
@@ -299,6 +305,8 @@ export class DioramaEngine {
     enemies: number;
     squads: number;
     lights: number;
+    quality?: QualityTier;
+    dpr?: number;
     startGame?: () => void;
     startNight?: () => void;
     selectFirstCard?: () => void;
@@ -339,9 +347,10 @@ export class DioramaEngine {
 
     this.isCoarsePointer =
       typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches);
+    this.qualityTier = this.isCoarsePointer ? 'balanced' : 'high';
     this.motionPreference = window.matchMedia?.('(prefers-reduced-motion: reduce)');
     this.reducedMotion = Boolean(this.motionPreference?.matches);
-    const maxDpr = this.isCoarsePointer ? 1.5 : 2.0;
+    const maxDpr = this.getEffectiveMaxDpr();
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: false,
@@ -421,7 +430,10 @@ export class DioramaEngine {
 
     if (typeof window !== 'undefined' && (window as unknown as { __HEARTHLIGHT_PERF_ENABLE__?: boolean }).__HEARTHLIGHT_PERF_ENABLE__) {
       const simAny = this.sim as unknown as {
-        startGame?: () => void;
+        quality?: QualityTier;
+    dpr?: number;
+    startGame?: () => void;
+        ringBell?: () => boolean;
         ringDuskBell?: () => void;
         selectCard?: (uid: string | null) => void;
       };
@@ -449,7 +461,10 @@ export class DioramaEngine {
         squads: 0,
         lights: 0,
         startGame: () => simAny.startGame?.(),
-        startNight: () => simAny.ringDuskBell?.(),
+        startNight: () => {
+          if (simAny.ringBell) simAny.ringBell();
+          else simAny.ringDuskBell?.();
+        },
         selectFirstCard: () => {
           const first = this.sim.hand[0];
           if (first) simAny.selectCard?.(first.uid);
@@ -622,6 +637,52 @@ export class DioramaEngine {
     this.camera.updateMatrixWorld();
   }
 
+  private getEffectiveMaxDpr(): number {
+    if (this.qualityTier === 'low') return this.lowDprCap;
+    if (this.qualityTier === 'balanced') return 1.25;
+    return this.isCoarsePointer ? 1.5 : 2.0;
+  }
+
+  private applyQualityTier(next: QualityTier): void {
+    this.qualityTier = next;
+    this.postProcess.setQuality(next);
+    if (next !== 'high') {
+      this.shadowPass.setResolution(1024);
+      this.sharedUniforms.uShadowMap.value = this.shadowPass.depthTexture;
+      this.sharedUniforms.uShadowTexelSize.value.set(
+        1 / this.shadowPass.resolution,
+        1 / this.shadowPass.resolution
+      );
+    }
+    this.handleResize();
+  }
+
+  private updateQualityGovernor(rawFrameMs: number, realDt: number): void {
+    if (this.governorWarmup > 0) {
+      this.governorWarmup -= realDt;
+      return;
+    }
+    if (rawFrameMs <= 0 || rawFrameMs > 2500) return;
+    const clamped = Math.min(250, rawFrameMs);
+    this.frameEmaMs = this.frameEmaMs * 0.85 + clamped * 0.15;
+    if (this.frameEmaMs > 28) {
+      this.slowFrameStreak++;
+      if (this.slowFrameStreak >= 18) {
+        this.slowFrameStreak = 0;
+        if (this.qualityTier === 'high') {
+          this.applyQualityTier('balanced');
+        } else if (this.qualityTier === 'balanced') {
+          this.applyQualityTier('low');
+        } else if (this.frameEmaMs > 46 && this.lowDprCap > 0.8) {
+          this.lowDprCap = 0.8;
+          this.handleResize();
+        }
+      }
+    } else {
+      this.slowFrameStreak = Math.max(0, this.slowFrameStreak - 1);
+    }
+  }
+
   private handleResize(): void {
     if (this.disposed) return;
     const width = Math.max(1, this.container.clientWidth);
@@ -629,7 +690,7 @@ export class DioramaEngine {
     this.camera.aspect = width / height;
     this.updateBoardFit(width, height);
     this.updateCameraTransform(this.elapsedTime);
-    const maxDpr = this.isCoarsePointer ? 1.5 : 2.0;
+    const maxDpr = this.getEffectiveMaxDpr();
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
     this.renderer.setSize(width, height, false);
     const drawSize = this.renderer.getDrawingBufferSize(new THREE.Vector2());
@@ -1736,9 +1797,11 @@ export class DioramaEngine {
     if (this.disposed) return;
     this.rafId = requestAnimationFrame(this.loop);
 
-    const realDt = Math.min(0.05, Math.max(0.001, (nowMs - this.lastFrameMs) / 1000));
+    const rawFrameMs = nowMs - this.lastFrameMs;
+    const realDt = Math.min(0.05, Math.max(0.001, rawFrameMs / 1000));
     this.lastFrameMs = nowMs;
     this.elapsedTime += realDt;
+    this.updateQualityGovernor(rawFrameMs, realDt);
 
     // Gentle keyboard pan (WASD / Arrow keys)
     const panSpeed = 4.2 * this.camZoom * realDt;
@@ -2053,20 +2116,35 @@ export class DioramaEngine {
         this.lastGlbAttachVersion = glbVer;
         this.shadowPass.invalidateCache();
       }
-      this.shadowPass.render(
-        this.renderer,
-        this.scene,
-        this.tempKeyLightDir,
-        [this.effects.group],
-        [this.unitGroup]
-      );
+      const dynamicUnitsActive =
+        this.sim.enemies.length > 0 ||
+        this.sim.squads.length > 0 ||
+        this.sim.phase === 'NIGHT_PHASE';
+      // Throttle dynamic shadow map updates on balanced (1/2) & low (1/3) quality tiers
+      this.shadowFrameCounter++;
+      const shadowThrottle = this.qualityTier === 'low' ? 3 : this.qualityTier === 'balanced' ? 2 : 1;
+      const forceShadow = dynamicUnitsActive && this.shadowFrameCounter % shadowThrottle === 0;
+      const renderedShadow =
+        !dynamicUnitsActive || forceShadow
+          ? this.shadowPass.render(
+              this.renderer,
+              this.scene,
+              this.tempKeyLightDir,
+              [this.effects.group],
+              [this.unitGroup],
+              dynamicUnitsActive,
+              forceShadow
+            )
+          : false;
       this.sharedUniforms.uShadowMatrix.value.copy(this.shadowPass.shadowMatrix);
       tAfterShadow = perf ? performance.now() : 0;
 
       // 2. Render HDR scene -> SSAO -> Bloom -> Motion Blur -> TAA -> ACES Filmic Composite
-      // ShadowMapPass just updated all world matrices this frame; skip redundant full-tree matrix walk.
+      // If ShadowMapPass just ran, all world matrices are fresh; skip redundant full-tree walk.
       const prevMatrixAuto = this.scene.matrixWorldAutoUpdate;
-      this.scene.matrixWorldAutoUpdate = false;
+      if (renderedShadow) {
+        this.scene.matrixWorldAutoUpdate = false;
+      }
       this.postProcess.render(this.scene, this.camera, this.sim.nightFactor, this.elapsedTime);
       this.scene.matrixWorldAutoUpdate = prevMatrixAuto;
       tAfterPost = perf ? performance.now() : 0;
@@ -2089,6 +2167,8 @@ export class DioramaEngine {
         perf.enemies = this.sim.enemies.length;
         perf.squads = this.sim.squads.length;
         perf.lights = lights.length;
+        perf.quality = this.qualityTier;
+        perf.dpr = this.renderer.getPixelRatio();
       }
     }
 
@@ -2814,6 +2894,7 @@ export class DioramaEngine {
     this.postProcess.dispose();
     this.shadowPass.dispose();
     this.envMaps.dispose();
+    clearSharedGlbMaterials(this.sharedUniforms);
     clearTileMaterialCache();
     disposeOutlineMaterials();
     this.renderer.dispose();
