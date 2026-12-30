@@ -21,10 +21,34 @@ import { Sim } from '../src/game/sim';
 import type { GridPos } from '../src/game/types';
 import type { Card, DraftOption, KeeperId, RunRuleId } from '../src/game/runTypes';
 
+type PersonaId = 'first_timer' | 'greed' | 'combo' | 'vanilla_td';
+
+const PERSONAS: Record<PersonaId, { name: string; prompt: string }> = {
+  first_timer: {
+    name: 'First-Timer',
+    prompt: 'You are a first-time player. Follow the badges and short card text, prioritize staying alive, and flag only real rule clarity gaps.',
+  },
+  greed: {
+    name: 'Economy Greed',
+    prompt: 'You love compounding engines: Berry Patches, Light Loops, long paths, Causeway steps, and landmarks. Push your economy hard before committing to pure defense.',
+  },
+  combo: {
+    name: 'Combo Hunter',
+    prompt: 'You chase bold rule + Action + Tactic synergies (e.g., Last Light + Snuff & Draw, Crossfire + Shift & Charge, Echo Tactic). Build around the run rule.',
+  },
+  vanilla_td: {
+    name: 'Vanilla TD',
+    prompt: 'You prefer straightforward tower defense: Acorn Towers, Beehives, solid coverage, and simple slowing. Only follow the run rule if it clearly outperforms basic towers.',
+  },
+};
+
+const PERSONA_IDS: PersonaId[] = ['first_timer', 'greed', 'combo', 'vanilla_td'];
+
 interface Args {
   seed: number;
   keeper: KeeperId;
   rule?: RunRuleId;
+  persona: PersonaId;
   model: string;
   maxCalls: number;
   saveDir: string;
@@ -43,12 +67,15 @@ function parseArgs(argv: string[]): Args {
     console.warn(`Unknown --rule "${rawRule}". Valid rules: ${RUN_RULE_IDS.join(', ')}. Falling back to opening choice.`);
   }
   const rule = rawRule && RUN_RULE_IDS.includes(rawRule) ? rawRule : undefined;
+  const rawPersona = (get('--persona') ?? 'first_timer') as PersonaId;
+  const persona = PERSONA_IDS.includes(rawPersona) ? rawPersona : 'first_timer';
   const model = get('--model') ?? 'opencode-go/claude-haiku-5-5';
   const maxCalls = Number(get('--max-calls') ?? '60');
   return {
     seed: Number.isFinite(seed) ? seed : 1,
     keeper,
     rule,
+    persona,
     model,
     maxCalls: Number.isFinite(maxCalls) && maxCalls > 0 ? maxCalls : 60,
     saveDir: resolve('balance-reports'),
@@ -211,7 +238,24 @@ function bestPlacementsFor(
     sim.selectCard(prevUid);
   }
   out.sort((a, b) => b.score - a.score || a.pos.y - b.pos.y || a.pos.x - b.pos.x);
-  return out.slice(0, maxCount);
+  if (out.length <= maxCount) return out;
+  const picked: typeof out = [];
+  const used = new Set<string>();
+  const add = (item: (typeof out)[number] | undefined) => {
+    if (!item) return;
+    const k = `${item.pos.x},${item.pos.y}`;
+    if (used.has(k) || picked.length >= maxCount) return;
+    used.add(k);
+    picked.push(item);
+  };
+  add(out[0]);
+  add(out.find((o) => o.hints.some((h) => h.includes('Lights ') || h.includes('Loop'))));
+  add(out.find((o) => o.hints.some((h) => h.includes('Causeway') || h.includes('Burning road:') || h.includes('Crossfire hits '))));
+  add(out.find((o) => o.hints.some((h) => h.includes('Bridge') || h.includes('creek') || h.includes('High ground'))));
+  add(out.find((o) => o.hints.some((h) => h.includes('hits raiders for') || h.includes('twice'))));
+  if (picked.length < maxCount) add(out[Math.floor(out.length * 0.65)]);
+  for (const item of out) add(item);
+  return picked;
 }
 
 function buildDayOptions(sim: Sim): ActionOption[] {
@@ -403,13 +447,15 @@ function buildDayOptions(sim: Sim): ActionOption[] {
   return options;
 }
 
-function buildRulePrompt(sim: Sim, options: ActionOption[]): string {
+function buildRulePrompt(sim: Sim, options: ActionOption[], persona: PersonaId): string {
   const keeper = RUN_KEEPERS[sim.keeperId];
   const bossArc = RUN_BOSS_ARCS[sim.bossArc];
+  const p = PERSONAS[persona];
   return [
     'You are playing Painted Light (a 9-night tile-defense deckbuilder roguelite).',
+    `PERSONA (${p.name}): ${p.prompt}`,
     'Before Day 1 starts, choose ONE run-defining rule. Do NOT use any tools.',
-    'Reply with ONE JSON object ONLY: {"choice":<id>,"reason":"<max 18 words>","confused":"<max 18 words or empty string>"}',
+    'Reply with ONE JSON object ONLY: {"choice":<id>,"reason":"<max 18 words>","confused":null|"<only if a real rule is unclear>"}',
     '',
     `MAP: ${sim.mapArchetype} (seed ${sim.seed}) | Keeper: ${keeper.name} (${keeper.shortDesc}) | Boss Arc: ${bossArc.name} (${bossArc.tagline})`,
     `STARTING HAND: [PATH · Bonus] + ${sim.handCards.map((c) => `${formatCardBadge(c)} ${c.name}`).join(', ')} | Play 2 per day.`,
@@ -423,11 +469,15 @@ function buildRulePrompt(sim: Sim, options: ActionOption[]): string {
   ].join('\n');
 }
 
-function buildDayPrompt(sim: Sim, options: ActionOption[]): string {
+function buildDayPrompt(sim: Sim, options: ActionOption[], persona: PersonaId, recentMemory: string[]): string {
   const snap = sim.getRunSnapshot();
   const keeper = RUN_KEEPERS[sim.keeperId];
   const ruleSpec = snap.runRule ? RUN_RULE_SPECS[snap.runRule] : null;
   const bossArc = RUN_BOSS_ARCS[snap.bossArc];
+  const p = PERSONAS[persona];
+  const memoryLines = recentMemory.length
+    ? ['RECENT HISTORY (your last moves):', ...recentMemory.map((m) => `  ${m}`)]
+    : [];
   const thLines = snap.pathheads.map((th, i) => {
     const status = th.active ? 'active' : `dormant, wakes Day ${th.activatesOnDay}`;
     return `Path #${i + 1}: tip=(${th.tiles[0].x},${th.tiles[0].y}), len=${th.tiles.length}, corners=${th.corners}, ${status}${th.sealed ? ', SEALED' : ''}`;
@@ -446,8 +496,9 @@ function buildDayPrompt(sim: Sim, options: ActionOption[]): string {
     : null;
 
   return [
-    'You are playing Painted Light (a 9-night tile-defense deckbuilder roguelite). Play to win, and report anything confusing or fun.',
-    'Do NOT use any tools. Reply with ONE JSON object ONLY: {"choice":<id>,"reason":"<max 18 words>","confused":"<max 18 words or empty string>"}',
+    'You are playing Painted Light (a 9-night tile-defense deckbuilder roguelite). Play to win.',
+    `PERSONA (${p.name}): ${p.prompt}`,
+    'Do NOT use any tools. Reply with ONE JSON object ONLY: {"choice":<id>,"reason":"<max 18 words>","confused":null|"<only genuine rule ambiguity, else null>"}',
     '',
     `STATE: Day ${snap.day}/${snap.maxDays} | Map: ${snap.mapArchetype} | Keeper: ${keeper.name} | Boss Arc: ${bossArc.name} (${bossArc.tagline})`,
     ruleSpec ? `RULE: ${ruleSpec.name} — ${ruleSpec.shortDesc}` : 'RULE: none',
@@ -458,6 +509,7 @@ function buildDayPrompt(sim: Sim, options: ActionOption[]): string {
     `Landmarks: ${lmList}`,
     `Path card: ${snap.pathCard ? `${formatCardBadge(snap.pathCard)} ${snap.pathCard.name}` : 'played'} | Saved: ${snap.pocketCard ? snap.pocketCard.name : 'none'} | Last tactic (for Echo): ${lastTacticLine} | Tonight effects armed: ${tonightList}`,
     `Hand: ${handList}`,
+    ...memoryLines,
     ...(pendingLine ? ['', pendingLine] : []),
     '',
     'MAP (cols=x 0..9+, rows=y; F=Fire 1/2=Path tip a/b=path ==bridge ~=creek #=cliff ^=high ground G=lit high ground L=lantern !=armed trap x=out A=Acorn B=Hive P=Patch M=dark landmark *=lit landmark c=cottage :=lit .=unlit):',
@@ -470,23 +522,29 @@ function buildDayPrompt(sim: Sim, options: ActionOption[]): string {
   ].join('\n');
 }
 
-function buildDawnPrompt(sim: Sim, options: ActionOption[]): string {
+function buildDawnPrompt(sim: Sim, options: ActionOption[], persona: PersonaId, recentMemory: string[]): string {
   const snap = sim.getRunSnapshot();
   const r = snap.dawnReport;
   const ruleSpec = snap.runRule ? RUN_RULE_SPECS[snap.runRule] : null;
   const bossArc = RUN_BOSS_ARCS[snap.bossArc];
+  const p = PERSONAS[persona];
+  const memoryLines = recentMemory.length
+    ? ['RECENT HISTORY:', ...recentMemory.slice(-3).map((m) => `  ${m}`)]
+    : [];
   const reportLine = r
     ? `Earned +${r.totalEarned} berries (base ${r.baseIncome}, patches ${r.patchYield}, creek +${r.creekBonus}, loop +${r.loopBonus}, watermill +${r.watermillBonus}, millwheel +${r.millwheelBonus}, crowTithe +${r.crowTitheBonus}, ember/blast +${r.emberTitheBonus ?? 0}); putOut=${r.lanternsPutOut}, raided=${r.patchesRaided}.`
     : '';
   return [
     'You are playing Painted Light — DAWN DRAFT. Do NOT use any tools.',
-    'Reply with ONE JSON object ONLY: {"choice":<id>,"reason":"<max 18 words>","confused":"<max 18 words or empty string>"}',
+    `PERSONA (${p.name}): ${p.prompt}`,
+    'Reply with ONE JSON object ONLY: {"choice":<id>,"reason":"<max 18 words>","confused":null|"<only genuine ambiguity, else null>"}',
     '',
     `STATE: After Night ${snap.day} -> entering Day ${snap.day + 1}/${snap.maxDays} | HP: ${snap.fireHp}/${snap.fireMaxHp} | Berries: ${snap.berries} | Boss Arc: ${bossArc.name} (${bossArc.tagline})`,
     ruleSpec ? `RULE: ${ruleSpec.name}` : '',
     `Next night: ${snap.nextNightTitle}`,
     reportLine,
     `Relics: ${snap.relics.map((id) => RUN_RELIC_SPECS[id].name).join(', ') || 'none'}`,
+    ...memoryLines,
     '',
     'DRAFT OPTIONS:',
     ...options.map((o) => `${o.id}: ${o.label}`),
@@ -532,7 +590,7 @@ function callOpenCode(model: string, prompt: string, validIds: Set<number>): Llm
         return {
           choice,
           reason: String(parsed.reason ?? '').trim(),
-          confused: String(parsed.confused ?? '').trim(),
+          confused: parsed.confused && parsed.confused !== 'null' ? String(parsed.confused).trim() : '',
           tokensIn,
           tokensOut,
           cacheRead,
@@ -575,10 +633,56 @@ function callOpenCode(model: string, prompt: string, validIds: Set<number>): Llm
   };
 }
 
+function callDebrief(model: string, sim: Sim, persona: PersonaId, diary: string[]): string {
+  const snap = sim.getRunSnapshot();
+  const prompt = [
+    `You just finished a Painted Light playtest as persona "${PERSONAS[persona].name}".`,
+    `Outcome: ${sim.phase} on Day ${snap.day}/${snap.maxDays} (HP ${snap.fireHp}/${snap.fireMaxHp}) | Map=${sim.mapArchetype} | Rule=${sim.runRule} | BossArc=${sim.bossArc} | Berries=${snap.berries}`,
+    'Do NOT use any tools. Based ONLY on this run diary, reply with ONE JSON object ONLY:',
+    '{"fun_score":<1-10>,"best_moment":"<max 22 words>","biggest_trap":"<max 22 words>","deadest_card":"<max 18 words>","clarity_issues":["<real game-rule/balance issue>","<optional second>"]}',
+    '',
+    'RUN DIARY:',
+    ...diary.slice(-28),
+  ].join('\n');
+  const res = spawnSync(
+    'opencode',
+    ['run', '--archived', '--format', 'json', '--model', model, prompt],
+    { encoding: 'utf8', timeout: 35_000 },
+  );
+  let text = '';
+  for (const line of (res.stdout || '').split('\n')) {
+    if (!line.trim()) continue;
+    try {
+      const evt = JSON.parse(line);
+      if (evt.type === 'text' && typeof evt.part?.text === 'string') text += evt.part.text;
+    } catch { /* ignore */ }
+  }
+  const m = text.match(/\{[\s\S]*\}/);
+  if (!m) return '- *(no debrief JSON returned)*';
+  try {
+    const d = JSON.parse(m[0]);
+    const issues = Array.isArray(d.clarity_issues) ? d.clarity_issues.filter(Boolean) : [];
+    return [
+      `- **Fun score:** ${d.fun_score ?? '?'}/10`,
+      `- **Best moment:** ${d.best_moment || '—'}`,
+      `- **Biggest trap:** ${d.biggest_trap || '—'}`,
+      `- **Deadest card:** ${d.deadest_card || '—'}`,
+      `- **Real clarity/balance issues:** ${issues.length ? issues.join(' | ') : 'none'}`,
+    ].join('\n');
+  } catch {
+    return `- *(debrief parse error: ${text.slice(0, 120)})*`;
+  }
+}
+
 function main() {
   const args = parseArgs(process.argv.slice(2));
   const sim = new Sim(args.seed, args.keeper);
   const diary: string[] = [];
+  const recentMemory: string[] = [];
+  const remember = (entry: string) => {
+    recentMemory.push(entry);
+    if (recentMemory.length > 4) recentMemory.shift();
+  };
   const confusions: string[] = [];
   let calls = 0;
   let totalIn = 0;
@@ -598,7 +702,7 @@ function main() {
   }
 
   const bossArcSpec = RUN_BOSS_ARCS[sim.bossArc];
-  console.log(`Painted Light LLM playtest: seed=${args.seed} (${sim.mapArchetype}), keeper=${args.keeper}, rule=${sim.runRule ?? 'LLM-picks'}, bossArc=${sim.bossArc} (${bossArcSpec.tagline}), model=${args.model}, maxCalls=${args.maxCalls}`);
+  console.log(`Painted Light LLM playtest: seed=${args.seed} (${sim.mapArchetype}), keeper=${args.keeper}, persona=${args.persona}, rule=${sim.runRule ?? 'LLM-picks'}, bossArc=${sim.bossArc} (${bossArcSpec.tagline}), model=${args.model}, maxCalls=${args.maxCalls}`);
 
   let guard = 0;
   while (sim.phase !== 'VICTORY' && sim.phase !== 'GAME_OVER' && guard++ < 140) {
@@ -614,6 +718,7 @@ function main() {
       const putOut = sim.stats.lanternsPutOut - putOutBefore;
       const line = `- **Night ${sim.day} resolved** in ${elapsed.toFixed(1)}s — HP ${hpBefore}→${sim.fireHp}${dmg > 0 ? ` (-${dmg})` : ''}, putOut=${putOut}, phase=${sim.phase}`;
       diary.push(line);
+      remember(`Night ${sim.day}: HP ${hpBefore}→${sim.fireHp}, putOut=${putOut}`);
       console.log(line);
       continue;
     }
@@ -630,7 +735,7 @@ function main() {
         ruleId,
         label: `${RUN_RULE_SPECS[ruleId].name} (${RUN_RULE_SPECS[ruleId].tagline}) — ${RUN_RULE_SPECS[ruleId].shortDesc}`,
       }));
-      const prompt = buildRulePrompt(sim, options);
+      const prompt = buildRulePrompt(sim, options, args.persona);
       const validIds = new Set(options.map((o) => o.id));
       const reply = callOpenCode(args.model, prompt, validIds);
       calls++;
@@ -647,6 +752,7 @@ function main() {
       const errNote = reply.rawError ? ` | *(fallback: ${reply.rawError})*` : '';
       const line = `- Opening RULE \`${picked.ruleId}\` — ${reply.reason || '(no reason)'}${confNote}${errNote}`;
       diary.push(line);
+      remember(`Picked rule ${picked.ruleId}`);
       console.log(`[${calls}/${args.maxCalls} ${(reply.ms / 1000).toFixed(1)}s] ${line}`);
       continue;
     }
@@ -654,7 +760,7 @@ function main() {
     if (sim.phase === 'DAY_PHASE') {
       const options = buildDayOptions(sim);
       if (options.length === 0) break;
-      const prompt = buildDayPrompt(sim, options);
+      const prompt = buildDayPrompt(sim, options, args.persona, recentMemory);
       const validIds = new Set(options.map((o) => o.id));
       const reply = callOpenCode(args.model, prompt, validIds);
       calls++;
@@ -700,6 +806,7 @@ function main() {
       const errNote = reply.rawError ? ` | *(fallback: ${reply.rawError})*` : '';
       const line = `- D${sim.day} \`${picked.label}\` — ${reply.reason || '(no reason)'}${confNote}${errNote}`;
       diary.push(line);
+      remember(`D${sim.day}: ${picked.label.split(' — ')[0]}`);
       console.log(`[${calls}/${args.maxCalls} ${(reply.ms / 1000).toFixed(1)}s] ${line}`);
     } else if (sim.phase === 'DAWN_PHASE') {
       const snap = sim.getRunSnapshot();
@@ -715,7 +822,7 @@ function main() {
           kind: 'draft_skip',
           label: `Skip draft (+${snap.draftSkipBonus} berries)`,
         });
-        const prompt = buildDawnPrompt(sim, options);
+        const prompt = buildDawnPrompt(sim, options, args.persona, recentMemory);
         const validIds = new Set(options.map((o) => o.id));
         const reply = callOpenCode(args.model, prompt, validIds);
         calls++;
@@ -733,29 +840,35 @@ function main() {
         if (reply.confused) confusions.push(`Dawn D${snap.day}: ${reply.confused}`);
         const line = `- Dawn D${snap.day} DRAFT \`${picked.label}\` — ${reply.reason || '(no reason)'}${confNote}`;
         diary.push(line);
+        remember(`Dawn D${snap.day}: drafted ${picked.label.split(' — ')[0]}`);
         console.log(`[${calls}/${args.maxCalls} ${(reply.ms / 1000).toFixed(1)}s] ${line}`);
       }
       sim.continueFromDawn();
     }
   }
 
+  const debriefMd = callDebrief(args.model, sim, args.persona, diary);
   const snap = sim.getRunSnapshot();
   mkdirSync(args.saveDir, { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-  const outPath = join(args.saveDir, `llm-playtest-s${args.seed}-${args.keeper}-${sim.runRule ?? 'norule'}-${stamp}.md`);
+  const outPath = join(args.saveDir, `llm-playtest-s${args.seed}-${args.keeper}-${args.persona}-${sim.runRule ?? 'norule'}-${stamp}.md`);
 
   const report = [
-    `# Painted Light LLM Playtest — Seed ${args.seed} (${sim.mapArchetype}) · ${RUN_KEEPERS[args.keeper].name} · ${sim.runRule ? RUN_RULE_SPECS[sim.runRule].name : 'No Rule'} · ${RUN_BOSS_ARCS[snap.bossArc].name}`,
+    `# Painted Light LLM Playtest — Seed ${args.seed} (${sim.mapArchetype}) · ${RUN_KEEPERS[args.keeper].name} · ${PERSONAS[args.persona].name} · ${sim.runRule ? RUN_RULE_SPECS[sim.runRule].name : 'No Rule'} · ${RUN_BOSS_ARCS[snap.bossArc].name}`,
     '',
     `- **Model:** \`${args.model}\``,
+    `- **Persona:** ${PERSONAS[args.persona].name}`,
     `- **Boss Arc:** ${RUN_BOSS_ARCS[snap.bossArc].name} (${RUN_BOSS_ARCS[snap.bossArc].tagline})`,
     `- **Outcome:** **${sim.phase}** on Day ${snap.day}/${snap.maxDays} (HP ${snap.fireHp}/${snap.fireMaxHp})${stoppedReason ? ` — ${stoppedReason}` : ''}`,
     `- **Stats:** Path ${snap.totalPathLength} · Bridges ${snap.stats.bridgesBuilt} · Loops ${snap.stats.loopsBuilt} · Landmarks ${snap.landmarks.filter((l) => l.isLit).length}/3 · PutOut ${snap.stats.lanternsPutOut} · End berries ${snap.berries}`,
     `- **Roguelite Actions:** Tactics ${tonightPlays} · Actions ${actionPlays} · +1 plays ${extraPlays} · Saved ${pockets} · Traps armed ${armedCount}`,
     `- **Relics:** ${snap.relics.map((id) => RUN_RELIC_SPECS[id].name).join(', ') || 'none'}`,
-    `- **Calls / Tokens:** ${calls} calls (${parseErrors} parse fallbacks) · ${(totalMs / 1000).toFixed(1)}s total · in=${totalIn} (cache=${totalCache}) · out=${totalOut}`,
+    `- **Calls / Tokens:** ${calls} calls (+1 debrief, ${parseErrors} parse fallbacks) · ${(totalMs / 1000).toFixed(1)}s total · in=${totalIn} (cache=${totalCache}) · out=${totalOut}`,
     '',
-    '## Confusion Points Reported',
+    '## End-of-Run Debrief',
+    debriefMd,
+    '',
+    '## In-Run Confusion Points Reported',
     confusions.length ? confusions.map((c) => `- ${c}`).join('\n') : '- *(none reported)*',
     '',
     '## Playtest Diary',
@@ -764,8 +877,9 @@ function main() {
   ].join('\n');
 
   writeFileSync(outPath, report);
+  console.log(`\n${debriefMd}`);
   console.log(`\nSaved report -> ${outPath}`);
-  console.log(`Outcome: ${sim.phase} D${snap.day} HP=${snap.fireHp}/${snap.fireMaxHp} | Rule=${sim.runRule} | BossArc=${snap.bossArc} | Tactics=${tonightPlays} Actions=${actionPlays} +Plays=${extraPlays} Traps=${armedCount} | Path=${snap.totalPathLength} Loops=${snap.stats.loopsBuilt} | Calls=${calls} ParseErr=${parseErrors} Time=${(totalMs / 1000).toFixed(1)}s`);
+  console.log(`Outcome: ${sim.phase} D${snap.day} HP=${snap.fireHp}/${snap.fireMaxHp} | Persona=${args.persona} | Rule=${sim.runRule} | BossArc=${snap.bossArc} | Tactics=${tonightPlays} Actions=${actionPlays} +Plays=${extraPlays} Traps=${armedCount} | Path=${snap.totalPathLength} Loops=${snap.stats.loopsBuilt} | Calls=${calls} ParseErr=${parseErrors} Time=${(totalMs / 1000).toFixed(1)}s`);
 }
 
 main();

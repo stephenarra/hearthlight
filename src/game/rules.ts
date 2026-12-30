@@ -678,7 +678,7 @@ export const RUN_TONIGHT_EFFECT_SPECS: Record<TonightEffectKind, TonightEffectSp
   loose_swarm: {
     kind: 'loose_swarm',
     name: 'Loose Swarm',
-    shortDesc: `Chases lit raiders anywhere in your light (${RUN_TEMP_SWARM_DAMAGE} dmg).`,
+    shortDesc: `Place on any lit spot. Chases lit raiders anywhere in your light (${RUN_TEMP_SWARM_DAMAGE} dmg).`,
     color: '#D8B43C',
     tileId: 'beehive',
     badge: 'All night',
@@ -718,7 +718,7 @@ export const RUN_ACTION_SPECS: Record<ActionId, ActionSpec> = {
   harvest_patch: {
     id: 'harvest_patch',
     name: 'Early Harvest',
-    shortDesc: 'Collect a lit Patch’s berries now (+2 min). It rests tonight.',
+    shortDesc: 'Collect a lit Patch’s berries now (+2 min). Skips Dawn berries & thorns tonight.',
     badge: 'Instant',
     targetTag: 'Patch',
     color: '#3F8B8A',

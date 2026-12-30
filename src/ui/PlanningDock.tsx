@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import {
-  RUN_ACTION_SPECS, RUN_TONIGHT_EFFECT_SPECS, getCardBerryCost,
+  RUN_ACTION_SPECS, RUN_EXTRA_PLAY_BASE_COST, RUN_TONIGHT_EFFECT_SPECS, getCardBerryCost,
 } from '../game/rules';
 import type { Card, CardKind, Snapshot, TonightEffect } from '../game/runTypes';
 import type { GameHudProps } from './GameHud';
@@ -166,7 +166,7 @@ function teaching(s: Snapshot) {
 
 function modeNote(s: Snapshot) {
   if (s.pendingActionFrom) return 'Pick a lit empty tile to place your shifted Tower.';
-  if (s.armingLantern) return 'Click a lit Lantern to arm it as a trap for tonight.';
+  if (s.armingLantern) return 'Click a lit Lantern to arm it — explodes when raiders pass near or destroy it.';
   if (s.movingLanternFrom) return 'Pick a new spot within reach of the Fire or another lit Lantern.';
   if (s.redrawingPath) return 'Pick a new spot for the path tip.';
   if (s.selectedPathIndex !== null) return 'Adding to Path ' + (s.selectedPathIndex + 1);
@@ -381,7 +381,7 @@ export function PlanningDock(props: GameHudProps) {
                 className="storybook-btn hud-btn-buy"
                 disabled={manipulating || s.handCards.length === 0 || s.playsLeft >= s.handCards.length || s.berries < s.extraPlayCost}
                 onClick={onBuyExtraPlay}
-                {...explain(s.playsLeft >= s.handCards.length ? 'You already have enough plays for every card in hand' : 'Buy 1 extra card play today (E)')}
+                {...explain(s.playsLeft >= s.handCards.length ? 'You already have enough plays for every card in hand' : `Buy 1 extra card play today — cost resets to ${RUN_EXTRA_PLAY_BASE_COST} tomorrow (E)`)}
               >
                 <span>+1 play <Cost amount={s.extraPlayCost} /></span>
               </button>
@@ -411,7 +411,7 @@ export function PlanningDock(props: GameHudProps) {
                   className="hud-arm-trap-btn"
                   aria-pressed={s.armingLantern}
                   onClick={onToggleArmLantern}
-                  {...explain('Arm 1 lit Lantern to explode as a trap tonight')}
+                  {...explain('Arm 1 lit Lantern — explodes when raiders pass near or destroy it')}
                 >
                   Arm trap ({s.armLanternsLeft})
                 </button>
