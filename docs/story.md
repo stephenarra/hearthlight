@@ -1,6 +1,6 @@
-# Painted Light · Story
+# Unfaded Wood · Story
 
-*Painted Light* is a quiet woodland folktale. No lore walls or cutscenes—the story lives in the contrast between ink and watercolor, the animals who move back into the clearing, and a short line from your Keeper when the night turns.
+*Unfaded Wood* is a quiet woodland folktale. No lore walls or cutscenes—the story lives in the contrast between ink and watercolor, the animals who move back into the clearing, and a short line from your Keeper when the night turns.
 
 ## The Premise
 

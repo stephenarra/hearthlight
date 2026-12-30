@@ -1,5 +1,5 @@
 """
-Hearthlight articulated rigged 3D critter: Sleek Raccoon Raider (internal ID 'stoat', Blender 5.3.1).
+Unfaded Wood articulated rigged 3D critter: Sleek Raccoon Raider (internal ID 'stoat', Blender 5.3.1).
 
 Compact, flowing, sneaky masked lantern-raider with:
 - Continuous smooth lofted S-curve ring tail (alternating ink & ash bands — zero spheres!)
@@ -9,7 +9,7 @@ Compact, flowing, sneaky masked lantern-raider with:
 - Slim gnarled driftwood spiked club
 
 Uses a rigid hierarchical ANIM_* Empty rig (NO vertex skinning / Armature modifier)
-so Hearthlight's custom watercolor ShaderMaterial and ink outlines animate cleanly
+so Unfaded Wood's custom watercolor ShaderMaterial and ink outlines animate cleanly
 with real glTF NLA AnimationClips: idle, walk, attack.
 
 Run headless:
@@ -52,7 +52,7 @@ FPS = 24
 def _parse_args() -> argparse.Namespace:
     argv = sys.argv
     argv = argv[argv.index("--") + 1 :] if "--" in argv else []
-    parser = argparse.ArgumentParser(description="Build Hearthlight Sleek Raccoon Raider ('stoat') GLB.")
+    parser = argparse.ArgumentParser(description="Build Unfaded Wood Sleek Raccoon Raider ('stoat') GLB.")
     parser.add_argument("--variant", type=int, default=0, help="Visual variant index.")
     parser.add_argument("--skip-preview", action="store_true", help="Skip EEVEE preview PNG.")
     return parser.parse_args(argv)

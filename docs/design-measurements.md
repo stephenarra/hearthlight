@@ -1,5 +1,8 @@
 # Design Measurements
 
+> [!NOTE]
+> **Archived notes** from the legacy `GameSim` build preserved in git tag `archive/legacy-and-prototypes`. Scripts (`npm run metrics`, `npm run audit`) and files (`src/game/designMetrics.ts`, `src/game/layerAudit.ts`, `src/game/balance.ts`) belong to that archived version. For the current **Unfaded Wood** harness, see [`docs/metrics.md`](metrics.md) and `npm run balance`.
+
 Persistent record of our paired-seed design targets, baseline numbers, and ablation findings so future changes can verify they actually improve the game instead of adding noise.
 
 ## How to run

@@ -1,6 +1,9 @@
 # Evolution Roadmap
 
-A grounded plan for deepening **Painted Light** without losing its tight 5-card core (`Path`, `Lantern`, `Acorn Tower`, `Beehive`, `Berry Patch`). Keep `src/game/rules.ts` and `src/game/constants.ts` as the single source of truth, and validate every change against `npm run balance` and the core bands in [metrics.md](./metrics.md).
+> [!NOTE]
+> Many items proposed below have since shipped: Keeper reworks (`Barricade`, `Watchfire`, `Lantern Bridge`, `Lookout Tower`), **forecasted Night Modifiers** (now on Days 2, 4, 6, 8), **3 rotating Boss Arcs**, **Endless Nights**, **Daily Seed** and **Stamp Book** persistence, all **11 maps** (including *Twin Isles*, *Stone Gorge*, *Ancient Causeway*, *Mire Pools*, and *Third Path*), **6 Opening Rules**, **Tactics & Actions**, and dedicated rare card/relic art. This document is kept for design context; check [`src/game/rules.ts`](../src/game/rules.ts) for current mechanics.
+
+A grounded plan for deepening **Unfaded Wood** without losing its tight 5-card core (`Path`, `Lantern`, `Acorn Tower`, `Beehive`, `Berry Patch`). Keep `src/game/rules.ts` and `src/game/constants.ts` as the single source of truth, and validate every change against `npm run balance` and the core bands in [metrics.md](./metrics.md).
 
 ## 1. Make Keepers Actually Change How You Play
 

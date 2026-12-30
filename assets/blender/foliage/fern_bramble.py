@@ -1,5 +1,5 @@
 """
-Hearthlight procedural storybook woodland fern & berry bramble undergrowth (Blender 5.3.1).
+Unfaded Wood procedural storybook woodland fern & berry bramble undergrowth (Blender 5.3.1).
 
 Run headless:
   Blender --background --python assets/blender/foliage/fern_bramble.py -- [--variant 0|1] [--skip-preview]
@@ -43,7 +43,7 @@ MAX_FOOTPRINT = 1.15
 def parse_args() -> argparse.Namespace:
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
     parser = argparse.ArgumentParser(
-        description="Build Hearthlight woodland fern & berry bramble undergrowth GLB."
+        description="Build Unfaded Wood woodland fern & berry bramble undergrowth GLB."
     )
     parser.add_argument(
         "--variant",

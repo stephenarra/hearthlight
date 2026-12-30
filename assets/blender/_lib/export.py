@@ -290,7 +290,7 @@ def export_asset(
     if footprint > max_fp:
         failures.append(f"footprint {footprint:.4f} > maxFootprint {max_fp:.4f}")
 
-    print(f"=== Hearthlight Asset Export: {asset_id} ({asset_class}, v{variant}) ===")
+    print(f"=== Unfaded Wood Asset Export: {asset_id} ({asset_class}, v{variant}) ===")
     print(f"  GLB:       {glb_path}")
     print(f"  Tris:      {tris} / {max_tris} [{'FAIL' if tris > max_tris else 'OK'}]")
     print(f"  DrawCalls: {draw_calls}")

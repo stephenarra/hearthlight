@@ -1,4 +1,4 @@
-"""Fast storybook watercolor & dip-pen ink EEVEE preview renderer for Hearthlight assets."""
+"""Fast storybook watercolor & dip-pen ink EEVEE preview renderer for Unfaded Wood assets."""
 
 from __future__ import annotations
 

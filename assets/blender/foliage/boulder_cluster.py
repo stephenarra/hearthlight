@@ -1,4 +1,4 @@
-"""Procedural Blender 5.3+ generator for Hearthlight's Mossy Boulder Cluster vignette.
+"""Procedural Blender 5.3+ generator for Unfaded Wood's Mossy Boulder Cluster vignette.
 
 Builds two distinct storybook silhouette variants batched cleanly by palette material:
   --variant 0  -> boulder_cluster     (classic 3-stone mossy outcrop with side ferns)

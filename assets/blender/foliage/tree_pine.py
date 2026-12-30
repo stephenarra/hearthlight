@@ -1,5 +1,5 @@
 """
-Hearthlight procedural storybook sculptural Pine / Spruce tree (Blender 5.3.1).
+Unfaded Wood procedural storybook sculptural Pine / Spruce tree (Blender 5.3.1).
 
 Three distinct silhouette variants:
   --variant 0  -> tree_pine     (tall stately storybook spruce)
@@ -44,7 +44,7 @@ ASSET_CLASS = "foliage"
 
 def parse_args() -> argparse.Namespace:
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
-    parser = argparse.ArgumentParser(description="Build Hearthlight storybook pine/spruce tree GLB.")
+    parser = argparse.ArgumentParser(description="Build Unfaded Wood storybook pine/spruce tree GLB.")
     parser.add_argument(
         "--variant",
         type=int,

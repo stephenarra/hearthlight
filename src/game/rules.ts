@@ -20,7 +20,7 @@ import type {
 } from './runTypes';
 import type { BossEnemyKind, DamageSourceId } from './types';
 
-export const GAME_TITLE = 'Painted Light';
+export const GAME_TITLE = 'Unfaded Wood';
 export const GAME_TAGLINE = 'Shape the paths. Keep the warmth.';
 export const RUN_MAX_DAYS = 9;
 export const RUN_STARTING_FIRE_HP = 10;

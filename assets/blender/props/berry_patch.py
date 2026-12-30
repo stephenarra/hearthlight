@@ -1,5 +1,5 @@
 """
-Hearthlight storybook kitchen-garden berry patch (Blender 5.3.1).
+Unfaded Wood storybook kitchen-garden berry patch (Blender 5.3.1).
 
 A low, tidy Beatrix Potter strawberry/berry plot with neat raised dark-soil rows,
 weathered oak edging, sculpted leafy rosettes, nestled teardrop ruby berries,
@@ -44,7 +44,7 @@ ASSET_CLASS = "prop"
 
 def parse_args() -> argparse.Namespace:
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
-    parser = argparse.ArgumentParser(description="Build Hearthlight kitchen-garden berry patch GLB.")
+    parser = argparse.ArgumentParser(description="Build Unfaded Wood kitchen-garden berry patch GLB.")
     parser.add_argument("--variant", type=int, default=0, help="Procedural variation seed offset.")
     parser.add_argument("--skip-preview", action="store_true", help="Skip EEVEE preview PNG.")
     return parser.parse_args(argv)

@@ -1,5 +1,5 @@
 """
-Hearthlight procedural storybook woodland cottage (Blender 5.3.1).
+Unfaded Wood procedural storybook woodland cottage (Blender 5.3.1).
 
 Run headless:
   Blender --background --python assets/blender/props/cottage.py -- [--variant 0] [--skip-preview]
@@ -43,7 +43,7 @@ COTTAGE_SCALE = 0.52
 
 def parse_args() -> argparse.Namespace:
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
-    parser = argparse.ArgumentParser(description="Build Hearthlight cottage prop GLB.")
+    parser = argparse.ArgumentParser(description="Build Unfaded Wood cottage prop GLB.")
     parser.add_argument("--variant", type=int, default=0, help="Procedural variation seed offset.")
     parser.add_argument("--skip-preview", action="store_true", help="Skip EEVEE preview PNG.")
     return parser.parse_args(argv)
@@ -814,7 +814,7 @@ def build_cottage(variant: int = 0) -> bpy.types.Object:
         add(_create_tuft("StemLeaf", (0.044, 0.040, 0.022), (fx, fy, 0.014), mat=mat_moss, jitter=0.18, rng=rng))
         add(_create_tuft("WildBloom", (0.024, 0.024, 0.020), (fx, fy, 0.040), mat=col_m, jitter=0.1, rng=rng))
 
-    # Scale directly to real Hearthlight world scale (1.0 unit = 1 tile).
+    # Scale directly to real Unfaded Wood world scale (1.0 unit = 1 tile).
     root.scale = (COTTAGE_SCALE, COTTAGE_SCALE, COTTAGE_SCALE)
     bpy.context.view_layer.update()
     return root

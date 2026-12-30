@@ -1,5 +1,5 @@
 """
-Hearthlight procedural Storybook Oak Tree generator (Blender 5.3.1).
+Unfaded Wood procedural Storybook Oak Tree generator (Blender 5.3.1).
 
 Builds 3 distinct silhouette variants:
   --variant 0 -> tree_oak     (classic wide-crowned grandfather oak)
@@ -48,7 +48,7 @@ VARIANT_IDS = {
 
 def parse_args() -> argparse.Namespace:
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
-    parser = argparse.ArgumentParser(description="Build Hearthlight Storybook Oak Tree GLB.")
+    parser = argparse.ArgumentParser(description="Build Unfaded Wood Storybook Oak Tree GLB.")
     parser.add_argument(
         "--variant",
         type=int,

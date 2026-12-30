@@ -453,7 +453,7 @@ function buildRulePrompt(sim: Sim, options: ActionOption[], persona: PersonaId):
   const bossArc = RUN_BOSS_ARCS[sim.bossArc];
   const p = PERSONAS[persona];
   return [
-    'You are playing Painted Light (a 9-night tile-defense deckbuilder roguelite).',
+    'You are playing Unfaded Wood (a 9-night tile-defense deckbuilder roguelite).',
     `PERSONA (${p.name}): ${p.prompt}`,
     'Before Day 1 starts, choose ONE run-defining rule. Do NOT use any tools.',
     'Reply with ONE JSON object ONLY: {"choice":<id>,"reason":"<max 18 words>","confused":null|"<only if a real rule is unclear>"}',
@@ -497,7 +497,7 @@ function buildDayPrompt(sim: Sim, options: ActionOption[], persona: PersonaId, r
     : null;
 
   return [
-    'You are playing Painted Light (a 9-night tile-defense deckbuilder roguelite). Play to win.',
+    'You are playing Unfaded Wood (a 9-night tile-defense deckbuilder roguelite). Play to win.',
     `PERSONA (${p.name}): ${p.prompt}`,
     'Do NOT use any tools. Reply with ONE JSON object ONLY: {"choice":<id>,"reason":"<max 18 words>","confused":null|"<only genuine rule ambiguity, else null>"}',
     '',
@@ -540,7 +540,7 @@ function buildDawnPrompt(sim: Sim, options: ActionOption[], persona: PersonaId, 
     ? `Earned +${r.totalEarned} berries (base ${r.baseIncome}, patches ${r.patchYield}, creek +${r.creekBonus}, loop +${r.loopBonus}, watermill +${r.watermillBonus}, millwheel +${r.millwheelBonus}, crowTithe +${r.crowTitheBonus}, ember/blast +${r.emberTitheBonus ?? 0}); putOut=${r.lanternsPutOut}, raided=${r.patchesRaided}.${damageLine ? ` ${damageLine}.` : ''}`
     : '';
   return [
-    'You are playing Painted Light — DAWN DRAFT. Do NOT use any tools.',
+    'You are playing Unfaded Wood — DAWN DRAFT. Do NOT use any tools.',
     `PERSONA (${p.name}): ${p.prompt}`,
     'Reply with ONE JSON object ONLY: {"choice":<id>,"reason":"<max 18 words>","confused":null|"<only genuine ambiguity, else null>"}',
     '',
@@ -641,7 +641,7 @@ function callOpenCode(model: string, prompt: string, validIds: Set<number>): Llm
 function callDebrief(model: string, sim: Sim, persona: PersonaId, diary: string[]): string {
   const snap = sim.getRunSnapshot();
   const prompt = [
-    `You just finished a Painted Light playtest as persona "${PERSONAS[persona].name}".`,
+    `You just finished a Unfaded Wood playtest as persona "${PERSONAS[persona].name}".`,
     `Outcome: ${sim.phase} on Day ${snap.day}/${snap.maxDays} (HP ${snap.fireHp}/${snap.fireMaxHp}) | Map=${sim.mapArchetype} | Rule=${sim.runRule} | BossArc=${sim.bossArc} | Berries=${snap.berries}`,
     'Do NOT use any tools. Based ONLY on this run diary, reply with ONE JSON object ONLY:',
     '{"fun_score":<1-10>,"best_moment":"<max 22 words>","biggest_trap":"<max 22 words>","deadest_card":"<max 18 words>","clarity_issues":["<real game-rule/balance issue>","<optional second>"]}',
@@ -707,7 +707,7 @@ function main() {
   }
 
   const bossArcSpec = RUN_BOSS_ARCS[sim.bossArc];
-  console.log(`Painted Light LLM playtest: seed=${args.seed} (${sim.mapArchetype}), keeper=${args.keeper}, persona=${args.persona}, rule=${sim.runRule ?? 'LLM-picks'}, bossArc=${sim.bossArc} (${bossArcSpec.tagline}), model=${args.model}, maxCalls=${args.maxCalls}`);
+  console.log(`Unfaded Wood LLM playtest: seed=${args.seed} (${sim.mapArchetype}), keeper=${args.keeper}, persona=${args.persona}, rule=${sim.runRule ?? 'LLM-picks'}, bossArc=${sim.bossArc} (${bossArcSpec.tagline}), model=${args.model}, maxCalls=${args.maxCalls}`);
 
   let guard = 0;
   while (sim.phase !== 'VICTORY' && sim.phase !== 'GAME_OVER' && guard++ < 140) {
@@ -865,7 +865,7 @@ function main() {
   const outPath = join(args.saveDir, `llm-playtest-s${args.seed}-${args.keeper}-${args.persona}-${sim.runRule ?? 'norule'}-${stamp}.md`);
 
   const report = [
-    `# Painted Light LLM Playtest — Seed ${args.seed} (${sim.mapArchetype}) · ${RUN_KEEPERS[args.keeper].name} · ${PERSONAS[args.persona].name} · ${sim.runRule ? RUN_RULE_SPECS[sim.runRule].name : 'No Rule'} · ${RUN_BOSS_ARCS[snap.bossArc].name}`,
+    `# Unfaded Wood LLM Playtest — Seed ${args.seed} (${sim.mapArchetype}) · ${RUN_KEEPERS[args.keeper].name} · ${PERSONAS[args.persona].name} · ${sim.runRule ? RUN_RULE_SPECS[sim.runRule].name : 'No Rule'} · ${RUN_BOSS_ARCS[snap.bossArc].name}`,
     '',
     `- **Model:** \`${args.model}\``,
     `- **Persona:** ${PERSONAS[args.persona].name}`,

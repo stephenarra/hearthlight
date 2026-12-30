@@ -1,5 +1,5 @@
 """
-Hearthlight procedural Sunken Bell Shrine landmark (Blender 5.3.1).
+Unfaded Wood procedural Sunken Bell Shrine landmark (Blender 5.3.1).
 
 Run headless:
   Blender --background --python assets/blender/landmarks/sunken_bell.py -- [--variant 0] [--skip-preview]
@@ -52,7 +52,7 @@ BELL_PIVOT_Z = CROSSBAR_UNDERSIDE_Z
 
 def parse_args() -> argparse.Namespace:
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
-    parser = argparse.ArgumentParser(description="Build Hearthlight Sunken Bell Shrine landmark GLB.")
+    parser = argparse.ArgumentParser(description="Build Unfaded Wood Sunken Bell Shrine landmark GLB.")
     parser.add_argument("--variant", type=int, default=0, help="Procedural variation seed offset.")
     parser.add_argument("--skip-preview", action="store_true", help="Skip EEVEE preview PNG.")
     return parser.parse_args(argv)

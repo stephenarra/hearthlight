@@ -1,8 +1,8 @@
 """
-Hearthlight articulated rigged boss unit: Stoat Lantern-Thief Warlord (Blender 5.3.1).
+Unfaded Wood articulated rigged boss unit: Stoat Lantern-Thief Warlord (Blender 5.3.1).
 
 Uses a rigid hierarchical ANIM_* Empty rig (NO vertex skinning / Armature modifier)
-so Hearthlight's custom watercolor ShaderMaterial and ink outlines animate cleanly
+so Unfaded Wood's custom watercolor ShaderMaterial and ink outlines animate cleanly
 with real glTF NLA AnimationClips: idle, walk, attack.
 
 Run headless:
@@ -50,7 +50,7 @@ def _parse_args() -> argparse.Namespace:
         argv = argv[argv.index("--") + 1 :]
     else:
         argv = []
-    parser = argparse.ArgumentParser(description="Build Hearthlight Stoat Boss unit GLB.")
+    parser = argparse.ArgumentParser(description="Build Unfaded Wood Stoat Boss unit GLB.")
     parser.add_argument("--variant", type=int, default=0, help="Visual variant index.")
     parser.add_argument("--skip-preview", action="store_true", help="Skip EEVEE preview PNG.")
     return parser.parse_args(argv)

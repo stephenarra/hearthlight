@@ -1,4 +1,4 @@
-"""Hearthlight reusable Blender 5.3+ procedural asset kit."""
+"""Unfaded Wood reusable Blender 5.3+ procedural asset kit."""
 
 from .materials import get_budget, get_mat, load_palette
 from .geometry import (

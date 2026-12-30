@@ -1,5 +1,8 @@
 # Playable berry-card system: holistic measurement
 
+> [!NOTE]
+> **Archived notes** from the legacy `GameSim` / `Short Campaign` build preserved in git tag `archive/legacy-and-prototypes`. Commands like `npm run balance:compare` and files under `balance/` belong to that archived version. For the current **Unfaded Wood** harness, see [`docs/metrics.md`](metrics.md) and `npm run balance`.
+
 Use the comparison command for tuneable rules. It runs two profiles through the same playable simulator with the same seeds, charters and policies.
 
 ```bash

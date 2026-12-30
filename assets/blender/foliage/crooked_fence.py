@@ -1,5 +1,5 @@
 """
-Hearthlight procedural storybook Crooked Split-Rail Wooden Fence (Blender 5.3.1).
+Unfaded Wood procedural storybook Crooked Split-Rail Wooden Fence (Blender 5.3.1).
 
 Run headless:
   Blender --background --python assets/blender/foliage/crooked_fence.py -- [--variant 0|1] [--skip-preview]
@@ -60,7 +60,7 @@ class PostSpec:
 def parse_args() -> argparse.Namespace:
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
     parser = argparse.ArgumentParser(
-        description="Build Hearthlight crooked split-rail wooden fence GLB."
+        description="Build Unfaded Wood crooked split-rail wooden fence GLB."
     )
     parser.add_argument(
         "--variant",

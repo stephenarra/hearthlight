@@ -492,7 +492,7 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
         ref={containerRef}
         className="hud-canvas"
         role="application"
-        aria-label="Painted Light 3D woodland diorama"
+        aria-label="Unfaded Wood 3D woodland diorama"
       />
       <div className={`paper-grain-overlay${isNight ? ' is-night' : ''}`} aria-hidden="true" />
       <div className={`vignette-overlay${isNight ? ' is-night' : ''}`} aria-hidden="true" />

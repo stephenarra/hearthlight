@@ -1,4 +1,4 @@
-# Painted Light · Storybook design system
+# Unfaded Wood · Storybook design system
 
 The diorama is a picture-book illustration. The title is its title page, the Field Guide is a naturalist’s notebook, and the dawn and ending screens are pages from the village ledger. During play, the edges of the map carry the information a reader needs for the current turn.
 

@@ -43,7 +43,7 @@ export async function downloadPostcard(image: string, snap: Snapshot) {
   ctx.font = '600 30px "Crimson Pro", Georgia, serif';
   ctx.fillText(`Seed ${snap.seed} · Night ${snap.day}`, width - 62, height + 153);
   const link = document.createElement('a');
-  link.download = `painted-light-${snap.keeperId}-${snap.seed}.png`;
+  link.download = `unfaded-wood-${snap.keeperId}-${snap.seed}.png`;
   link.href = canvas.toDataURL();
   link.click();
 }

@@ -1,5 +1,5 @@
 """
-Hearthlight procedural storybook Fallen Hollow Mossy Log vignette (Blender 5.3.1).
+Unfaded Wood procedural storybook Fallen Hollow Mossy Log vignette (Blender 5.3.1).
 
 Run headless:
   Blender --background --python assets/blender/foliage/mossy_log.py -- [--variant 0|1] [--skip-preview]
@@ -44,7 +44,7 @@ MAX_FOOTPRINT = 1.45
 def parse_args() -> argparse.Namespace:
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
     parser = argparse.ArgumentParser(
-        description="Build Hearthlight Fallen Hollow Mossy Log border vignette GLB."
+        description="Build Unfaded Wood Fallen Hollow Mossy Log border vignette GLB."
     )
     parser.add_argument(
         "--variant",

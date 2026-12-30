@@ -1,5 +1,8 @@
 # Core Experience Metrics
 
+> [!NOTE]
+> **Archived notes** from the legacy `GameSim` / `Expedition` / `Short Campaign` build preserved in git tag `archive/legacy-and-prototypes`. Referenced scripts (`balance:compare`) and terms (`Hearth`, `Charters`, `win-path mix`) belong to that archived version. For the current **Unfaded Wood** harness, see [`docs/metrics.md`](metrics.md) and `npm run balance`.
+
 A compact framework for evaluating **simplicity**, **strategic depth**, **pacing & drama**, and **replayability** on every rule change—without chasing raw win rate or adding cognitive clutter.
 
 Use alongside:

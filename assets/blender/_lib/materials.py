@@ -1,4 +1,4 @@
-"""Palette-driven Principled BSDF materials for Hearthlight assets."""
+"""Palette-driven Principled BSDF materials for Unfaded Wood assets."""
 
 from __future__ import annotations
 

@@ -73,7 +73,7 @@ async function waitForHttp(url, timeoutMs = 15000) {
 
 async function collectScenario(cdp, name, warmup, frames) {
   const data = await cdp.eval(`(async () => {
-    const p = window.__HEARTHLIGHT_PERF__;
+    const p = window.__UNFADED_WOOD_PERF__;
     const rafTimes = [];
     const simMs = [];
     const lightMapMs = [];
@@ -243,7 +243,7 @@ async function main() {
     await cdp.send('Page.enable');
     await cdp.send('Runtime.enable');
     await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
-      source: 'window.__HEARTHLIGHT_PERF_ENABLE__ = true;',
+      source: 'window.__UNFADED_WOOD_PERF_ENABLE__ = true;',
     });
     await cdp.send('Page.navigate', { url: URL });
 
@@ -251,20 +251,20 @@ async function main() {
     const start = Date.now();
     let ready = false;
     while (Date.now() - start < 20000) {
-      ready = await cdp.eval('Boolean(window.__HEARTHLIGHT_PERF__)');
+      ready = await cdp.eval('Boolean(window.__UNFADED_WOOD_PERF__)');
       if (ready) break;
       await sleep(200);
     }
-    if (!ready) throw new Error('Timed out waiting for window.__HEARTHLIGHT_PERF__');
+    if (!ready) throw new Error('Timed out waiting for window.__UNFADED_WOOD_PERF__');
 
     // Scenario 1: Title screen
     const titleRes = await collectScenario(cdp, 'Title', WARMUP, FRAMES);
     printScenario(titleRes);
 
     // Scenario 2: Day phase with first card selected (stationary camera)
-    await cdp.eval('window.__HEARTHLIGHT_PERF__.startGame(); window.__HEARTHLIGHT_PERF__.selectFirstCard();');
+    await cdp.eval('window.__UNFADED_WOOD_PERF__.startGame(); window.__UNFADED_WOOD_PERF__.selectFirstCard();');
     await sleep(300);
-    const breakdown = await cdp.eval('window.__HEARTHLIGHT_PERF__.getSceneBreakdown ? window.__HEARTHLIGHT_PERF__.getSceneBreakdown() : null');
+    const breakdown = await cdp.eval('window.__UNFADED_WOOD_PERF__.getSceneBreakdown ? window.__UNFADED_WOOD_PERF__.getSceneBreakdown() : null');
     if (breakdown) {
       console.log('\n[Scene Breakdown (Day)]');
       for (const [k, v] of Object.entries(breakdown)) {
@@ -275,7 +275,7 @@ async function main() {
     printScenario(dayRes);
 
     // Scenario 3: Active late-night combat (Night 5 boss wave)
-    const started = await cdp.eval('window.__HEARTHLIGHT_PERF__.startNight(5);');
+    const started = await cdp.eval('window.__UNFADED_WOOD_PERF__.startNight(5);');
     if (!started) throw new Error('playPerfNight(5) failed to enter active NIGHT_PHASE');
     const nightRes = await collectScenario(cdp, 'Night 5 (active wave)', WARMUP, FRAMES);
     printScenario(nightRes);

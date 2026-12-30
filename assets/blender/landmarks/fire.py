@@ -1,5 +1,5 @@
 """
-Hearthlight procedural central village Fire brazier landmark (Blender 5.3.1).
+Unfaded Wood procedural central village Fire brazier landmark (Blender 5.3.1).
 
 Run headless:
   Blender --background --python assets/blender/landmarks/fire.py -- [--variant 0] [--skip-preview]
@@ -42,7 +42,7 @@ ASSET_CLASS = "landmark"
 
 def parse_args() -> argparse.Namespace:
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
-    parser = argparse.ArgumentParser(description="Build Hearthlight Fire landmark GLB.")
+    parser = argparse.ArgumentParser(description="Build Unfaded Wood Fire landmark GLB.")
     parser.add_argument("--variant", type=int, default=0, help="Procedural variation seed offset.")
     parser.add_argument("--skip-preview", action="store_true", help="Skip EEVEE preview PNG.")
     return parser.parse_args(argv)

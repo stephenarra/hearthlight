@@ -1,4 +1,4 @@
-"""Procedural Blender 5.3+ generator for Hearthlight's Multi-Stem Silver Birch Clump.
+"""Procedural Blender 5.3+ generator for Unfaded Wood's Multi-Stem Silver Birch Clump.
 
 Usage:
     /Applications/Blender.app/Contents/MacOS/Blender --background --python \

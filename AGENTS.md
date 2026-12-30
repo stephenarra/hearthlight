@@ -1,4 +1,4 @@
-# Painted Light
+# Unfaded Wood
 
 Cozy storybook woodland strategy-roguelite: sculpt incoming enemy paths through an unlit pen-and-ink map, expand lit watercolor terrain with Lanterns and Light Loops, place towers and Berry Patches on lit tiles, and defend the Fire across 9 nights. Shape the paths. Keep the warmth.
 

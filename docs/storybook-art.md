@@ -1,4 +1,4 @@
-# Painted Light illustrations
+# Unfaded Wood illustrations
 
 The cover frames the live clearing. Its branches stop at the title page so the map has clear edges during play. The smaller paintings carry through to the rules, tactics, actions and Fire health. Both images use white paper, multiplied over the game's parchment. Keep the grid in sync with the spot index in src/ui/icons.tsx.
 
@@ -13,7 +13,7 @@ Lowest LEFT and RIGHT corners only: little forest floor vignettes growing out of
 
 ## public/art/storybook/spots.jpg
 
-Use case: illustration-story. Asset type: one SQUARE sprite atlas for the illustrated tabletop game Painted Light. Draw exactly SIXTEEN separate tiny storybook watercolor spot illustrations arranged as a perfectly regular FOUR COLUMN by FOUR ROW grid of identically sized square cells. Each picture centered inside its own square with blank white gutters and at least 10% padding on all four sides. No gridlines. No frames, no typography, NO lettering or numbers anywhere. The whole background is plain pure WHITE. Everything is small isolated objects to cut apart. Classic English woodland storybook illustrations with crisp lively fine sepia pen contours, hand hatching, gorgeous transparent watercolor pooling in burnt sienna, sap green, warm honey amber, muted woodland teal, and rich berry red. Bold, simple, handsome silhouettes, legible at stamp size. Only a few faint grounding tufts. Organic, exquisitely crafted, traditional, no digital gloss, no emoji or vector look. Each picture should fill about 80% of its cell.
+Use case: illustration-story. Asset type: one SQUARE sprite atlas for the illustrated tabletop game Unfaded Wood. Draw exactly SIXTEEN separate tiny storybook watercolor spot illustrations arranged as a perfectly regular FOUR COLUMN by FOUR ROW grid of identically sized square cells. Each picture centered inside its own square with blank white gutters and at least 10% padding on all four sides. No gridlines. No frames, no typography, NO lettering or numbers anywhere. The whole background is plain pure WHITE. Everything is small isolated objects to cut apart. Classic English woodland storybook illustrations with crisp lively fine sepia pen contours, hand hatching, gorgeous transparent watercolor pooling in burnt sienna, sap green, warm honey amber, muted woodland teal, and rich berry red. Bold, simple, handsome silhouettes, legible at stamp size. Only a few faint grounding tufts. Organic, exquisitely crafted, traditional, no digital gloss, no emoji or vector look. Each picture should fill about 80% of its cell.
 Exact reading order:
 ROW 1: (1) a row of three vivid dancing orange flames running along a short curved cobble path; (2) three large chestnut acorns hurtling diagonally up right with golden streaks trailing from them; (3) a tempting big juicy red berry with two green leaves and a trail of little red berries on the ground; (4) a tight little flight of three plump fuzzy golden bumblebees, one large one in front and looping dotted flight trails.
 ROW 2: (1) swinging bronze bell with a tied red cord vibrating with sound; (2) woven wicker basket overflowing with red berries and green leaves; (3) a wooden lookout tower on a cart with two wagon wheels rolling to the right, pennant flying; (4) a dark extinguished antique brass lantern with a plume of curling blue-grey smoke.
@@ -24,7 +24,7 @@ Keep all 4 rows evenly spaced with identical height and all 4 columns equal widt
 ## public/art/enemies/enemies.jpg
 
 1344×756 landscape 4×2 sprite sheet on pure `#FFFFFF` white background (no gridlines, borders, or text) replacing the monochrome pen-and-ink enemy emblems and supplying bespoke watercolor art for every enemy and boss. Keep crop boxes in sync with `ENEMY_ART_CELLS` in `src/ui/icons.tsx`.
-- Row 1: `weasel` (Weasel Runner), `stoat` (Stoat Raider), `crow` (Crow Flyer), `stoat_boss` (The Lantern Thief).
+- Row 1: `weasel` (Weasel Runner), `stoat` (Raccoon Raider; internal ID `stoat`), `crow` (Crow Flyer), `stoat_boss` (The Lantern Thief).
 - Row 2: `briarback_boss` (The Pale Stag), `crow_boss` (Crow Matriarch), `gale_boss` (Gale Warden), `brute_boss` (Rootbound Brute).
 
 ## public/art/tiles/specials.jpg

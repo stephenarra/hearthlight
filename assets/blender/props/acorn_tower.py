@@ -1,5 +1,5 @@
 """
-Hearthlight procedural storybook Squirrel Belfry (Blender 5.3.1).
+Unfaded Wood procedural storybook Squirrel Belfry (Blender 5.3.1).
 
 Miniature wooden woodland belltower defense turret with a mossy fieldstone plinth,
 battered oak frame, open arched belfry housing, flared scalloped shingled turret roof,
@@ -47,7 +47,7 @@ ASSET_CLASS = "prop"
 
 def parse_args() -> argparse.Namespace:
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
-    parser = argparse.ArgumentParser(description="Build Hearthlight Squirrel Belfry prop GLB.")
+    parser = argparse.ArgumentParser(description="Build Unfaded Wood Squirrel Belfry prop GLB.")
     parser.add_argument("--variant", type=int, default=0, help="Procedural variation seed offset.")
     parser.add_argument("--skip-preview", action="store_true", help="Skip EEVEE preview PNG.")
     return parser.parse_args(argv)
@@ -335,7 +335,7 @@ def build_acorn_tower(variant: int = 0) -> bpy.types.Object:
         return obj
 
     # ------------------------------------------------------------------
-    # Key proportions (real Hearthlight scale: 1.0 unit = 1 tile)
+    # Key proportions (real Unfaded Wood scale: 1.0 unit = 1 tile)
     # ------------------------------------------------------------------
     post_r_bot = 0.195  # half-span of battered oak posts at stone cap
     post_r_top = 0.148  # half-span at upper belfry ring beam

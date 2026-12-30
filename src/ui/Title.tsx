@@ -31,7 +31,7 @@ export function Title(props: GameHudProps) {
   return (
     <div className="hud-title-overlay">
       <header className="hud-title-crest">
-        <h1>{GAME_TITLE}</h1>
+        <h1>The {GAME_TITLE}</h1>
         <p>{GAME_TAGLINE}</p>
       </header>
       <div className="hud-title-bar paper">

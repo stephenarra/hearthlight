@@ -1,5 +1,8 @@
 # Playtest notes
 
+> [!NOTE]
+> **Archived template** from the legacy `GameSim` / `Short Campaign` build preserved in git tag `archive/legacy-and-prototypes` (references `Charter`, `10/12 opening berries`, `Practice`, and animal training). Update prompts before using it for current **Unfaded Wood** runs (Keepers, Opening Rules, Boss Arcs, Daily Hand).
+
 Copy this file for each playtest. Ask permission before collecting or sharing notes; leave any field blank if the player prefers. These observations complement the headless harness and do not measure engagement automatically.
 
 - Date / build or commit:

@@ -1,11 +1,11 @@
 """
-Hearthlight articulated rigged 3D critter: Quadruped Weasel Runner (Blender 5.3.1).
+Unfaded Wood articulated rigged 3D critter: Quadruped Weasel Runner (Blender 5.3.1).
 
 Low, sinuous, four-legged night-scout darting along paths with a tattered ash
 cloak, ember-gold eyes, and a tiny stolen brass cloak clasp.
 
 Uses a rigid hierarchical ANIM_* Empty rig (NO vertex skinning / Armature modifier)
-so Hearthlight's custom watercolor ShaderMaterial and ink outlines animate cleanly
+so Unfaded Wood's custom watercolor ShaderMaterial and ink outlines animate cleanly
 with real glTF NLA AnimationClips: idle, walk, attack.
 
 Run headless:
@@ -48,7 +48,7 @@ FPS = 24
 def _parse_args() -> argparse.Namespace:
     argv = sys.argv
     argv = argv[argv.index("--") + 1 :] if "--" in argv else []
-    parser = argparse.ArgumentParser(description="Build Hearthlight Quadruped Weasel Runner GLB.")
+    parser = argparse.ArgumentParser(description="Build Unfaded Wood Quadruped Weasel Runner GLB.")
     parser.add_argument("--variant", type=int, default=0, help="Visual variant index.")
     parser.add_argument("--skip-preview", action="store_true", help="Skip EEVEE preview PNG.")
     return parser.parse_args(argv)

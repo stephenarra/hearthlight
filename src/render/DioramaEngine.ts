@@ -493,7 +493,7 @@ export class DioramaEngine {
     // Emit initial snapshot immediately
     this.callbacks.onSnapshot(this.sim.getSnapshot());
 
-    if (typeof window !== 'undefined' && (window as unknown as { __HEARTHLIGHT_PERF_ENABLE__?: boolean }).__HEARTHLIGHT_PERF_ENABLE__) {
+    if (typeof window !== 'undefined' && (window as unknown as { __UNFADED_WOOD_PERF_ENABLE__?: boolean }).__UNFADED_WOOD_PERF_ENABLE__) {
       const sim = this.sim as Sim;
       this.postProcess.lastPassStats.enabled = true;
       const gl = this.renderer.getContext();
@@ -566,7 +566,7 @@ export class DioramaEngine {
           };
         },
       };
-      (window as unknown as Record<string, unknown>).__HEARTHLIGHT_PERF__ = this.perfHook;
+      (window as unknown as Record<string, unknown>).__UNFADED_WOOD_PERF__ = this.perfHook;
     }
 
     this.lastFrameMs = performance.now();
