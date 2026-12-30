@@ -24,8 +24,8 @@ import {
   RUN_POCKET_COST,
   RUN_BADGER_LANTERN_HP_MULT,
   RUN_LANTERN_HP_MULT,
+  RUN_LAST_LIGHT_BLAST_DAMAGE,
   RUN_RICOCHET_DAMAGE_MULT,
-  RUN_ROYAL_JELLY_CROW_BERRY,
   RUN_SKIP_BASE_COST,
   RUN_STARTING_BERRIES,
   RUN_STARTING_FIRE_HP,
@@ -155,9 +155,12 @@ describe('Sim rules & initialization', () => {
     expect(unlitTiles).toBeGreaterThan(20);
   });
 
-  it('supports all RUN_DEFAULT_SEEDS cleanly', () => {
+  it('supports all 11 unique RUN_DEFAULT_SEEDS cleanly', () => {
+    expect(RUN_DEFAULT_SEEDS).toHaveLength(11);
+    const archetypes = new Set<string>();
     for (const entry of RUN_DEFAULT_SEEDS) {
       const sim = readySim(entry.seed, 'badger');
+      archetypes.add(sim.mapArchetype);
       if (entry.seed === 705) {
         expect(sim.pathheads).toHaveLength(3);
         expect(sim.pathheads.map((th) => th.activatesOnDay)).toEqual([1, 4, 7]);
@@ -172,6 +175,7 @@ describe('Sim rules & initialization', () => {
       expect(sim.isActiveCardUnplaceable()).toBe(false);
       expect(sim.getRunSnapshot().day).toBe(1);
     }
+    expect(archetypes.size).toBe(11);
   });
 
   it('enforces Light = Buildable for towers/patches and link range for lanterns', () => {
@@ -718,7 +722,7 @@ describe('Sim keepers, synergies, and combat', () => {
     expect(sim.enemies[0].hp).toBeLessThan(40);
   });
 
-  it('activates Prism wire burn, Millwheel income, Briar Hive requirement, Watchfire zap, and Short Wick burst', () => {
+  it('activates Prism wire burn, Millwheel income, Briar Hive requirement, Watchfire zap, and Last Light burst', () => {
     const sim = readySim(9003, 'hare');
 
     // Millwheel patch income scales with bridges
@@ -767,13 +771,14 @@ describe('Sim keepers, synergies, and combat', () => {
     (sim as any).updatePrismWires(0.5);
     expect(sim.enemies[0].hp).toBeLessThan(100);
 
-    // Short Wick bursts when lantern put outs
-    sim.relics.push('short_wick');
+    // Last Light bursts when lantern is put out
+    sim.runRule = 'last_light';
     const hpBeforePutOut = sim.enemies[0].hp;
     (sim as any).putOutLanternAt(lPos);
     expect(sim.grid[lPos.y][lPos.x].isPutOut).toBe(true);
-    expect(sim.enemies[0].hp).toBeLessThan(hpBeforePutOut);
+    expect(hpBeforePutOut - sim.enemies[0].hp).toBeGreaterThanOrEqual(RUN_LAST_LIGHT_BLAST_DAMAGE);
     expect(sim.enemies[0].stunTimer).toBeGreaterThan(0);
+    sim.runRule = 'empty_path';
 
     // Watchfire zaps lit ground enemy
     const wf = { x: hp.x - 1, y: hp.y - 1 };
@@ -1270,7 +1275,7 @@ describe('Sim keepers, synergies, and combat', () => {
     expect(dmgThreeLoops).toBeGreaterThan(dmgOneLoop);
   });
 
-  it('scales Beehive fire rate with held Berries and awards bee-killed Crow berries under Royal Jelly', () => {
+  it('scales Beehive fire rate with held Berries under Royal Jelly (capped at +100%)', () => {
     const sim = readySim(1, 'badger');
     const hivePos = findDryEmptyTile(sim, true);
     const ht = sim.grid[hivePos.y][hivePos.x];
@@ -1281,41 +1286,14 @@ describe('Sim keepers, synergies, and combat', () => {
 
     const baseRate = (sim as any).getFireRateMultiplier(hivePos);
     sim.relics.push('royal_jelly');
+    sim.berries = 0;
+    expect((sim as any).getFireRateMultiplier(hivePos)).toBeCloseTo(baseRate, 2);
+    sim.berries = 10;
+    expect((sim as any).getFireRateMultiplier(hivePos)).toBeCloseTo(baseRate + 0.5, 2);
     sim.berries = 20;
-    const boostedRate = (sim as any).getFireRateMultiplier(hivePos);
-    expect(boostedRate).toBeCloseTo(baseRate + 1.0, 2);
-
-    // Bee-killed Crow yields bonus Berry at Dawn.
-    const crow: EnemyState = {
-      id: 'rj_crow',
-      kind: 'crow',
-      entryEdge: 'west',
-      pos: { x: hivePos.x, y: hivePos.y },
-      hp: 10,
-      maxHp: 10,
-      damage: 5,
-      attackInterval: 1,
-      attackCooldown: 0,
-      moveSpeed: 0,
-      isFlying: true,
-      targetTile: null,
-      targetSquadId: null,
-      path: [{ x: hivePos.x, y: hivePos.y }],
-      pathIndex: 0,
-      slowFactor: 1,
-      slowTimer: 0,
-      hitFlashTimer: 0,
-      attackAnimTimer: 0,
-      facingAngle: 0,
-      knockbackTimer: 0,
-      knockbackVel: { x: 0, y: 0 },
-      stunTimer: 0,
-      isRetreating: false,
-    };
-    sim.day = 1;
-    (sim as any).damageEnemy(crow, 20, 'bee');
-    (sim as any).resolveDawn();
-    expect(sim.dawnReport?.royalJellyBonus).toBe(RUN_ROYAL_JELLY_CROW_BERRY);
+    expect((sim as any).getFireRateMultiplier(hivePos)).toBeCloseTo(baseRate + 1.0, 2);
+    sim.berries = 30;
+    expect((sim as any).getFireRateMultiplier(hivePos)).toBeCloseTo(baseRate + 1.0, 2);
   });
 
   it('bounces Acorn shots off slowed raiders only when Ricochet Acorns is owned', () => {

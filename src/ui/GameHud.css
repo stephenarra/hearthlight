@@ -2169,7 +2169,8 @@ dialog.hud-sheet.is-victory::backdrop {
 
   .hud-action-subrow {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
     gap: 5px;
     width: 100%;
   }
@@ -2365,7 +2366,7 @@ dialog.hud-sheet.is-victory::backdrop {
     gap: 4px;
   }
 
-  .hud-btn-buy {
+  .hud-btn-skip {
     grid-column: 1 / -1;
   }
 
@@ -2761,31 +2762,6 @@ dialog.hud-sheet.is-victory::backdrop {
   justify-content: space-between;
   gap: 6px;
   width: 100%;
-}
-
-.hud-mode-toggle {
-  display: inline-flex;
-  border: 1.5px solid #804d23;
-  border-radius: 999px;
-  overflow: hidden;
-  background: #eadbc1;
-  flex-shrink: 0;
-}
-
-.hud-mode-toggle button {
-  border: none;
-  background: transparent;
-  color: #5c4330;
-  font-family: var(--font-body);
-  font-size: 11px;
-  font-weight: 800;
-  padding: 2px 8px;
-  cursor: pointer;
-}
-
-.hud-mode-toggle button[aria-pressed='true'] {
-  background: #b86f24;
-  color: #fff8eb;
 }
 
 .hud-arm-trap-btn {
