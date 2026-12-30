@@ -157,8 +157,20 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
       return;
     }
     engineRef.current = engine;
-    const frame = requestAnimationFrame(() => setStatus('ready'));
+    let cancelled = false;
+    const markReady = () => {
+      if (!cancelled) setStatus('ready');
+    };
+    const fallbackTimer = window.setTimeout(markReady, 2500);
+    const frame = requestAnimationFrame(() => {
+      void engine.whenAssetsReady().then(() => {
+        window.clearTimeout(fallbackTimer);
+        markReady();
+      });
+    });
     return () => {
+      cancelled = true;
+      window.clearTimeout(fallbackTimer);
       cancelAnimationFrame(frame);
       engine.dispose();
       engineRef.current = null;

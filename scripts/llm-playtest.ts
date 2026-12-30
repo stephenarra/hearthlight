@@ -14,6 +14,7 @@ import {
   RUN_RULE_IDS,
   RUN_RULE_SPECS,
   RUN_TONIGHT_EFFECT_SPECS,
+  formatDamageBreakdown,
   getCardBerryCost,
   getTonightEffectForCard,
 } from '../src/game/rules';
@@ -531,8 +532,12 @@ function buildDawnPrompt(sim: Sim, options: ActionOption[], persona: PersonaId, 
   const memoryLines = recentMemory.length
     ? ['RECENT HISTORY:', ...recentMemory.slice(-3).map((m) => `  ${m}`)]
     : [];
+  const damageItems = r ? formatDamageBreakdown(r.damageBySource, snap.runRule, 6) : [];
+  const damageLine = damageItems.length
+    ? `Damage: ${damageItems.map((d) => `${d.label} ${d.amount}`).join(' · ')}`
+    : '';
   const reportLine = r
-    ? `Earned +${r.totalEarned} berries (base ${r.baseIncome}, patches ${r.patchYield}, creek +${r.creekBonus}, loop +${r.loopBonus}, watermill +${r.watermillBonus}, millwheel +${r.millwheelBonus}, crowTithe +${r.crowTitheBonus}, ember/blast +${r.emberTitheBonus ?? 0}); putOut=${r.lanternsPutOut}, raided=${r.patchesRaided}.`
+    ? `Earned +${r.totalEarned} berries (base ${r.baseIncome}, patches ${r.patchYield}, creek +${r.creekBonus}, loop +${r.loopBonus}, watermill +${r.watermillBonus}, millwheel +${r.millwheelBonus}, crowTithe +${r.crowTitheBonus}, ember/blast +${r.emberTitheBonus ?? 0}); putOut=${r.lanternsPutOut}, raided=${r.patchesRaided}.${damageLine ? ` ${damageLine}.` : ''}`
     : '';
   return [
     'You are playing Painted Light — DAWN DRAFT. Do NOT use any tools.',
@@ -810,6 +815,12 @@ function main() {
       console.log(`[${calls}/${args.maxCalls} ${(reply.ms / 1000).toFixed(1)}s] ${line}`);
     } else if (sim.phase === 'DAWN_PHASE') {
       const snap = sim.getRunSnapshot();
+      if (snap.dawnReport) {
+        const dmg = formatDamageBreakdown(snap.dawnReport.damageBySource, snap.runRule, 6);
+        if (dmg.length > 0) {
+          diary.push(`- Dawn D${snap.dawnReport.dayCompleted} Damage: ${dmg.map((d) => `${d.label} ${d.amount}`).join(' · ')}`);
+        }
+      }
       if (snap.draftChoices.length > 0) {
         const options: ActionOption[] = snap.draftChoices.map((c, idx) => ({
           id: idx + 1,

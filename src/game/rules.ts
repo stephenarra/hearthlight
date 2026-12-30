@@ -18,7 +18,7 @@ import type {
   SpecialId,
   TonightEffectKind,
 } from './runTypes';
-import type { BossEnemyKind } from './types';
+import type { BossEnemyKind, DamageSourceId } from './types';
 
 export const GAME_TITLE = 'Painted Light';
 export const GAME_TAGLINE = 'Shape the paths. Keep the warmth.';
@@ -311,7 +311,7 @@ export const RUN_NIGHT_MODIFIERS: Record<
   lantern_hunters: {
     id: 'lantern_hunters',
     name: 'Lantern Hunters',
-    shortDesc: `+${RUN_HUNTERS_EXTRA_STOATS} extra Stoats hunt Lanterns tonight.`,
+    shortDesc: `+${RUN_HUNTERS_EXTRA_STOATS} extra Raccoons hunt Lanterns tonight.`,
   },
   new_moon: {
     id: 'new_moon',
@@ -623,8 +623,8 @@ export const RUN_BOSS_ARCS: Record<BossArcId, BossArcSpec> = {
   siege: {
     id: 'siege',
     name: 'Siege Arc',
-    tagline: 'Twin Stoats → Rootbound Brute',
-    day5: { kind: 'stoat_boss', count: 2, title: 'Twin Stoats' },
+    tagline: 'Twin Raccoons → Rootbound Brute',
+    day5: { kind: 'stoat_boss', count: 2, title: 'Twin Raccoons' },
     day9: { kind: 'brute_boss', count: 1, title: 'Rootbound Brute' },
     accent: '#6F5842',
   },
@@ -880,4 +880,40 @@ export function getTowerRange(elevation: number, keeperId: KeeperId): number {
 
 export function isWithinTowerRange(from: GridPos, to: GridPos, range: number): boolean {
   return gridDist(from, to) <= range + RUN_TARGET_RANGE_EPS;
+}
+
+export function formatDamageBreakdown(
+  damageBySource: Partial<Record<DamageSourceId, number>> | undefined,
+  runRule: RunRuleId | null,
+  maxItems = 3,
+): Array<{ label: string; amount: number }> {
+  if (!damageBySource) return [];
+  const buckets = new Map<string, number>();
+  const add = (label: string, raw: number | undefined) => {
+    const val = raw ?? 0;
+    if (val <= 0) return;
+    buckets.set(label, (buckets.get(label) ?? 0) + val);
+  };
+
+  if (runRule === 'crossfire') {
+    add('Crossfire', damageBySource.towers);
+    add('Beehives', damageBySource.hives);
+  } else if (runRule === 'great_swarm') {
+    add('Great Swarm', damageBySource.hives);
+    add('Towers', damageBySource.towers);
+  } else {
+    add('Towers', (damageBySource.towers ?? 0) + (damageBySource.hives ?? 0));
+  }
+
+  const ruleLabel = runRule ? RUN_RULE_SPECS[runRule].name.replace(/^The\s+/, '') : 'Rule';
+  add(ruleLabel, damageBySource.rule);
+  add('Tactics', damageBySource.tactics);
+  add('Traps', damageBySource.traps);
+  add('Other', damageBySource.other);
+
+  return Array.from(buckets.entries())
+    .map(([label, total]) => ({ label, amount: Math.round(total) }))
+    .filter((entry) => entry.amount > 0)
+    .sort((a, b) => b.amount - a.amount)
+    .slice(0, maxItems);
 }

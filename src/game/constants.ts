@@ -434,7 +434,7 @@ export const LANDMARK_SPECS: Record<
   sunken_bell: {
     name: 'Sunken Bell',
     description: 'Rings every 10s while Lit, stunning nearby raiders.',
-    darkEffect: '+1 Stoat targets lanterns each night while dark.',
+    darkEffect: '+1 Raccoon targets lanterns each night while dark.',
     berryYield: 0,
     lightRange: SHRINE_STUN_RADIUS,
   },
@@ -765,7 +765,7 @@ export const ENEMY_SPECS: Record<EnemyKind, EnemySpec> = {
   },
   stoat: {
     kind: 'stoat',
-    name: 'Stoat Raider',
+    name: 'Raccoon Raider',
     hp: 135,
     damage: 19,
     attackInterval: 1.15,

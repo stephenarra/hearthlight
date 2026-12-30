@@ -35,6 +35,7 @@ from _lib import (
     link_obj,
     render_asset_preview,
     reset_scene,
+    ruffle_organic_meshes,
     smooth_shade,
 )
 
@@ -572,7 +573,8 @@ def _create_lantern_assembly(
 
 def _build_stoat_boss(variant: int = 0) -> tuple[bpy.types.Object, dict[str, bpy.types.Object]]:
     mat_charcoal = get_mat("EnemyCharcoal")
-    mat_violet = get_mat("EnemyViolet")
+    mat_violet = get_mat("BossCloakPlum")
+    mat_wood = get_mat("EnemyWood")
     mat_iron = get_mat("EnemyIron")
     mat_bone = get_mat("EnemyBone")
     mat_glow = get_mat("LanternGlow")
@@ -905,7 +907,7 @@ def _build_stoat_boss(variant: int = 0) -> tuple[bpy.types.Object, dict[str, bpy
         "BossHookStaff",
         staff_pts,
         ring_segs=6,
-        mat=mat_iron,
+        mat=mat_wood,
         parent=anim_arm_r,
         smooth=False,
     )
@@ -1346,6 +1348,7 @@ def main() -> None:
 
     bpy.context.scene.frame_set(1)
     bpy.context.view_layer.update()
+    ruffle_organic_meshes(bpy.context.scene)
 
     export_asset(
         asset_id=ASSET_ID,

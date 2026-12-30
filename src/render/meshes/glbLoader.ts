@@ -55,6 +55,8 @@ export interface AttachGlbOptions {
   emissiveMat?: THREE.ShaderMaterial;
   scale?: number;
   onAttached?: (handle: AttachedGlbHandle) => void;
+  /** Called when the asset cannot be loaded (missing manifest entry or network/parse error). */
+  onFailed?: () => void;
   skipCacheClone?: boolean;
   /** Reuse palette-matched ShaderMaterials across static instances (never mutate uniforms per instance). */
   shareMaterials?: boolean;
@@ -96,7 +98,34 @@ interface CachedGlbAsset {
 }
 
 const glbTemplateCache = new Map<string, Promise<CachedGlbAsset | null>>();
+const resolvedGlbCache = new Map<string, CachedGlbAsset | null>();
 const sharedGlbMatCache = new WeakMap<object, Map<string, THREE.ShaderMaterial>>();
+let inFlightAttachCount = 0;
+let attachIdleResolvers: Array<() => void> = [];
+
+function notifyAttachSettled(): void {
+  inFlightAttachCount = Math.max(0, inFlightAttachCount - 1);
+  if (inFlightAttachCount === 0 && attachIdleResolvers.length > 0) {
+    const resolvers = attachIdleResolvers;
+    attachIdleResolvers = [];
+    for (const resolve of resolvers) resolve();
+  }
+}
+
+/**
+ * Resolves once the model manifest and all currently in-flight `attachGlbAsset`
+ * calls have finished attaching (or failed). Safe to call repeatedly.
+ */
+export async function waitForPendingGlbLoads(): Promise<void> {
+  if (manifestPromise) {
+    await manifestPromise;
+  }
+  while (inFlightAttachCount > 0) {
+    await new Promise<void>((resolve) => {
+      attachIdleResolvers.push(resolve);
+    });
+  }
+}
 
 /** Dispose all cached shared GLB materials for a given shared uniform bundle. */
 export function clearSharedGlbMaterials(shared: PainterlyUniforms): void {
@@ -199,7 +228,10 @@ function loadGlbRaw(url: string): Promise<CachedGlbAsset | null> {
 function loadGlbTemplate(url: string): Promise<CachedGlbAsset | null> {
   let promise = glbTemplateCache.get(url);
   if (!promise) {
-    promise = loadGlbRaw(url);
+    promise = loadGlbRaw(url).then((asset) => {
+      resolvedGlbCache.set(url, asset);
+      return asset;
+    });
     glbTemplateCache.set(url, promise);
   }
   return promise;
@@ -262,29 +294,16 @@ function isTargetAlive(targetGroup: THREE.Group): boolean {
   return Boolean(targetGroup.parent) && !targetGroup.userData.disposed;
 }
 
-/**
- * Loads a manifest-registered GLB asset, remaps every mesh to the game's
- * storybook shader + palette-driven sepia ink outlines, attaches it to `targetGroup`,
- * and returns a handle exposing scaled sockets and `ANIM_*` object references.
- */
-export async function attachGlbAsset(
-  assetId: string,
+function finalizeGlbAttachment(
+  entry: ModelManifestEntry,
+  template: CachedGlbAsset,
   targetGroup: THREE.Group,
   shared: PainterlyUniforms,
   opts?: AttachGlbOptions
-): Promise<AttachedGlbHandle | null> {
-  const manifest = await loadModelManifest();
-  if (!isTargetAlive(targetGroup)) return null;
-
-  const entry = manifest[assetId];
-  if (!entry?.file) return null;
-
-  const url = resolveModelUrl(entry.file);
-  const template = opts?.skipCacheClone ? await loadGlbRaw(url) : await loadGlbTemplate(url);
-  if (!template || !isTargetAlive(targetGroup)) return null;
-
+): AttachedGlbHandle {
   const root = opts?.skipCacheClone ? template.scene : template.scene.clone(true);
   const scale = opts?.scale ?? 1.0;
+  const isUnitAsset = entry.class === 'unit';
   root.scale.setScalar(scale);
 
   // Cache one painterly ShaderMaterial per resolved material key (globally shared if opts.shareMaterials)
@@ -340,6 +359,7 @@ export async function attachGlbAsset(
       isFoliage: spec?.isFoliage ?? false,
       doubleSided: spec?.doubleSided ?? spec?.isFoliage ?? false,
       isEnemy: spec?.isEnemy ?? false,
+      isUnit: isUnitAsset,
       alwaysLit: spec?.alwaysLit ?? false,
       ...(spec?.emissive
         ? {
@@ -360,7 +380,13 @@ export async function attachGlbAsset(
 
   const animNodeNames = new Set(entry.animNodes ?? []);
   const animNodes: Record<string, THREE.Object3D> = {};
-  const toOutline: { mesh: THREE.Mesh; thickness: number; color: string; isFoliage: boolean }[] = [];
+  const toOutline: {
+    mesh: THREE.Mesh;
+    thickness: number;
+    color: string;
+    isFoliage: boolean;
+    keepInk: boolean;
+  }[] = [];
   const castShadow = opts?.castShadow ?? true;
 
   root.traverse((obj) => {
@@ -386,13 +412,14 @@ export async function attachGlbAsset(
         thickness: outlineThickness,
         color: paletteMatch?.spec.outlineColor ?? PALETTE.inkBrown,
         isFoliage: paletteMatch?.spec.isFoliage ?? false,
+        keepInk: Boolean(paletteMatch?.spec.isEnemy),
       });
     }
   });
 
   // Attach sepia ink outlines after traversal so we don't traverse newly added outline children
-  for (const { mesh, thickness, color, isFoliage } of toOutline) {
-    addInkOutline(mesh, thickness, color, { isFoliage, shared });
+  for (const { mesh, thickness, color, isFoliage, keepInk } of toOutline) {
+    addInkOutline(mesh, thickness, color, { isFoliage, keepInk, isUnit: isUnitAsset, shared });
   }
 
   const sockets: Record<string, THREE.Vector3> = {};
@@ -444,4 +471,75 @@ export async function attachGlbAsset(
   };
   opts?.onAttached?.(handle);
   return handle;
+}
+
+/**
+ * Loads a manifest-registered GLB asset, remaps every mesh to the game's
+ * storybook shader + palette-driven sepia ink outlines, attaches it to `targetGroup`,
+ * and returns a handle exposing scaled sockets and `ANIM_*` object references.
+ *
+ * When the manifest and template are already cached, attachment happens synchronously
+ * to avoid a single-frame fallback flash. While loading asynchronously, any provided
+ * `fallbackGroup` is kept hidden and only revealed if loading actually fails.
+ */
+export function attachGlbAsset(
+  assetId: string,
+  targetGroup: THREE.Group,
+  shared: PainterlyUniforms,
+  opts?: AttachGlbOptions
+): Promise<AttachedGlbHandle | null> {
+  // Synchronous fast-path when manifest & template are already resident in memory.
+  // Check only `disposed` (not `.parent`) because builders may attach before parenting.
+  if (!opts?.skipCacheClone && cachedManifest !== null) {
+    if (targetGroup.userData.disposed) return Promise.resolve(null);
+    const entry = cachedManifest[assetId];
+    if (!entry?.file) {
+      if (opts?.fallbackGroup) opts.fallbackGroup.visible = true;
+      opts?.onFailed?.();
+      return Promise.resolve(null);
+    }
+    const url = resolveModelUrl(entry.file);
+    if (resolvedGlbCache.has(url)) {
+      const template = resolvedGlbCache.get(url) ?? null;
+      if (!template) {
+        if (opts?.fallbackGroup) opts.fallbackGroup.visible = true;
+        opts?.onFailed?.();
+        return Promise.resolve(null);
+      }
+      return Promise.resolve(finalizeGlbAttachment(entry, template, targetGroup, shared, opts));
+    }
+  }
+
+  // Hide procedural fallback while GLB loads so old models never flash before swap-in.
+  if (opts?.fallbackGroup) {
+    opts.fallbackGroup.visible = false;
+  }
+
+  inFlightAttachCount++;
+  return (async () => {
+    try {
+      const manifest = await loadModelManifest();
+      if (!isTargetAlive(targetGroup)) return null;
+
+      const entry = manifest[assetId];
+      if (!entry?.file) {
+        if (opts?.fallbackGroup) opts.fallbackGroup.visible = true;
+        opts?.onFailed?.();
+        return null;
+      }
+
+      const url = resolveModelUrl(entry.file);
+      const template = opts?.skipCacheClone ? await loadGlbRaw(url) : await loadGlbTemplate(url);
+      if (!isTargetAlive(targetGroup)) return null;
+      if (!template) {
+        if (opts?.fallbackGroup) opts.fallbackGroup.visible = true;
+        opts?.onFailed?.();
+        return null;
+      }
+
+      return finalizeGlbAttachment(entry, template, targetGroup, shared, opts);
+    } finally {
+      notifyAttachSettled();
+    }
+  })();
 }

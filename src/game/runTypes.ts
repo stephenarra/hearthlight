@@ -1,4 +1,4 @@
-import type { EnemyKind, GamePhase, GridPos, LandmarkNode, MapArchetype, LightLink, TileKind, WavePlan } from './types';
+import type { DamageSourceId, EnemyKind, GamePhase, GridPos, LandmarkNode, MapArchetype, LightLink, TileKind, WavePlan } from './types';
 
 export type KeeperId = 'badger' | 'hare' | 'otter' | 'squirrel';
 
@@ -133,6 +133,7 @@ export interface DawnReport {
   patchesPaid: number;
   fireDamage: number;
   damageByEnemyAndPath: Array<{ kind: EnemyKind; pathNumber: number | null; damage: number; count: number }>;
+  damageBySource?: Partial<Record<DamageSourceId, number>>;
   lanternsLost: GridPos[];
   patchesLost: GridPos[];
   fireHealed?: number;

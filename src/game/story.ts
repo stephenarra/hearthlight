@@ -10,7 +10,7 @@ const DAY_ONE_LINES: Record<KeeperId, string> = {
 
 const BOSS_NIGHT_LINES: Record<KeeperId, Record<BossEnemyKind, string>> = {
   badger: {
-    stoat_boss: 'Big stoat’s hunting lanterns tonight. Brace the lights.',
+    stoat_boss: 'Big raccoon’s hunting lanterns tonight. Brace the lights.',
     briarback_boss: 'The Pale Stag is on the road. Hold the Fire—morning’s close.',
     crow_boss: 'That flock’s got a leader. Guard the berries and hives.',
     gale_boss: 'Cold wind’s coming over the trees. Don’t let the Fire blink.',

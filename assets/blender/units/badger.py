@@ -34,6 +34,7 @@ from _lib import (
     link_obj,
     render_asset_preview,
     reset_scene,
+    ruffle_organic_meshes,
     smooth_shade,
 )
 
@@ -412,12 +413,13 @@ def _create_buckle_box(
 
 
 def _build_badger(variant: int = 0) -> tuple[bpy.types.Object, dict[str, bpy.types.Object]]:
-    mat_fur_dark = get_mat("FurDark")
+    mat_fur_dark = get_mat("BadgerDark")
     mat_fur_light = get_mat("FurLight")
     mat_cloak = get_mat("ScarfRust" if variant == 1 else "CloakBlue")
     mat_oak = get_mat("Oak")
     mat_oak_light = get_mat("OakLight")
     mat_brass = get_mat("Brass")
+    mat_shield_iron = get_mat("ShieldIron")
     mat_steel = get_mat("Steel")
     mat_recess = get_mat("RecessDark")
 
@@ -445,69 +447,55 @@ def _build_badger(variant: int = 0) -> tuple[bpy.types.Object, dict[str, bpy.typ
         parent=anim_body,
     )
 
-    # Snug wooden/leather belt + brass buckle
-    _create_torus(
-        "BadgerBelt",
-        major_radius=0.104,
-        minor_radius=0.011,
-        major_seg=12,
-        minor_seg=5,
-        loc=(0.0, 0.001, -0.014),
-        scale=(1.0, 0.90, 1.35),
-        mat=mat_oak,
-        parent=anim_body,
-    )
-    _create_buckle_box(
-        "BadgerBeltBuckle",
-        (0.036, 0.014, 0.032),
-        (0.0, -0.101, -0.014),
-        mat=mat_brass,
-        parent=anim_body,
-    )
-    _create_buckle_box(
-        "BadgerBeltBuckleInner",
-        (0.018, 0.010, 0.015),
-        (0.0, -0.105, -0.014),
-        mat=mat_recess,
-        parent=anim_body,
-        bevel=0.002,
-    )
-
-    # Wool shoulder collar + brass clasp brooch
+    # Draped blue-slate wool shoulder mantle wrapping over chest & arms (no heavy gold belt)
     _create_torus(
         "BadgerCollar",
-        major_radius=0.078,
-        minor_radius=0.022,
-        major_seg=10,
-        minor_seg=5,
-        loc=(0.0, -0.004, 0.095),
+        major_radius=0.088,
+        minor_radius=0.028,
+        major_seg=12,
+        minor_seg=6,
+        loc=(0.0, -0.002, 0.086),
         rot=(math.radians(8.0), 0.0, 0.0),
-        scale=(1.06, 0.98, 0.85),
+        scale=(1.12, 1.04, 0.92),
         mat=mat_cloak,
         parent=anim_body,
     )
+    # Shoulder cape drape curving slightly down the upper chest under the pin
+    _create_torus(
+        "BadgerShoulderDrape",
+        major_radius=0.098,
+        minor_radius=0.020,
+        major_seg=12,
+        minor_seg=5,
+        loc=(0.0, 0.004, 0.058),
+        rot=(math.radians(10.0), 0.0, 0.0),
+        scale=(1.12, 1.04, 0.95),
+        mat=mat_cloak,
+        parent=anim_body,
+    )
+    # Slender brass cloak pin brooch sitting cleanly in front of the collar
     clasp = create_cyl(
         "BadgerClasp",
-        r1=0.020,
-        r2=0.018,
+        r1=0.017,
+        r2=0.016,
         depth=0.010,
         verts=10,
-        loc=(0.0, -0.088, 0.086),
+        loc=(0.014, -0.120, 0.082),
         rot=(math.radians(78.0), 0.0, 0.0),
         mat=mat_brass,
     )
     _parent_mesh(clasp, anim_body)
-    clasp_stud = _create_uv_sphere(
-        "BadgerClaspStud",
-        (0.008, 0.008, 0.006),
-        loc=(0.0, -0.095, 0.087),
-        rot=(math.radians(78.0), 0.0, 0.0),
-        segments=6,
-        ring_count=4,
+    clasp_pin = create_cyl(
+        "BadgerClaspPin",
+        r1=0.0044,
+        r2=0.0026,
+        depth=0.072,
+        verts=6,
+        loc=(-0.012, -0.124, 0.079),
+        rot=(math.radians(8.0), math.radians(82.0), math.radians(-8.0)),
         mat=mat_brass,
-        parent=anim_body,
     )
-    del clasp_stud
+    _parent_mesh(clasp_pin, anim_body)
 
     # Tiny cozy tail puff peeking at the rear
     _create_uv_sphere(
@@ -531,12 +519,12 @@ def _build_badger(variant: int = 0) -> tuple[bpy.types.Object, dict[str, bpy.typ
         mat=mat_fur_light,
         parent=anim_head,
     )
-    # Fluffy lower cheek tufts
+    # Slightly sleeker cream cheeks so the mask stripes frame the face cleanly
     for side_tag, sx in (("L", -1.0), ("R", 1.0)):
         _create_uv_sphere(
             f"BadgerCheek_{side_tag}",
-            (0.044, 0.052, 0.038),
-            loc=(sx * 0.068, -0.012, 0.034),
+            (0.036, 0.044, 0.032),
+            loc=(sx * 0.064, -0.014, 0.034),
             segments=8,
             ring_count=5,
             mat=mat_fur_light,
@@ -554,15 +542,15 @@ def _build_badger(variant: int = 0) -> tuple[bpy.types.Object, dict[str, bpy.typ
         parent=anim_head,
     )
 
-    # Iconic bold dark badger face stripes sweeping over each eye and tucking behind ears
+    # Bold wide dark vertical badger face stripes sweeping over each eye and behind ears
     for side_tag, sx in (("L", -1.0), ("R", 1.0)):
         stripe_pts = [
-            (Vector((sx * 0.026, -0.094, 0.045)), 0.013, 0.009),
-            (Vector((sx * 0.038, -0.081, 0.067)), 0.021, 0.014),
-            (Vector((sx * 0.044, -0.058, 0.096)), 0.025, 0.014),
-            (Vector((sx * 0.050, -0.018, 0.118)), 0.026, 0.014),
-            (Vector((sx * 0.054, 0.024, 0.114)), 0.025, 0.013),
-            (Vector((sx * 0.052, 0.058, 0.086)), 0.020, 0.012),
+            (Vector((sx * 0.025, -0.095, 0.044)), 0.017, 0.011),
+            (Vector((sx * 0.039, -0.080, 0.068)), 0.028, 0.018),
+            (Vector((sx * 0.046, -0.055, 0.098)), 0.032, 0.018),
+            (Vector((sx * 0.050, -0.014, 0.120)), 0.032, 0.017),
+            (Vector((sx * 0.054, 0.028, 0.114)), 0.028, 0.015),
+            (Vector((sx * 0.052, 0.058, 0.084)), 0.022, 0.013),
         ]
         _create_tube_along_points(
             f"BadgerStripe_{side_tag}",
@@ -670,15 +658,15 @@ def _build_badger(variant: int = 0) -> tuple[bpy.types.Object, dict[str, bpy.typ
         parent=anim_arm_l,
     )
 
-    # Buckler shield nestled snugly against the left paw facing forward-left
-    shield_center = Vector((-0.042, -0.064, -0.036))
+    # Weathered oak plank buckler shield with iron rim, boss dome & rivets (matches portrait!)
+    shield_center = Vector((-0.044, -0.066, -0.034))
     shield_rot = (math.radians(82.0), math.radians(-6.0), math.radians(-28.0))
     shield_face = create_cyl(
         "BadgerShieldFace",
-        r1=0.072,
-        r2=0.068,
+        r1=0.078,
+        r2=0.074,
         depth=0.018,
-        verts=12,
+        verts=14,
         loc=shield_center,
         rot=shield_rot,
         mat=mat_oak_light,
@@ -686,13 +674,13 @@ def _build_badger(variant: int = 0) -> tuple[bpy.types.Object, dict[str, bpy.typ
     _parent_mesh(shield_face, anim_arm_l)
     shield_rim = _create_torus(
         "BadgerShieldRim",
-        major_radius=0.071,
-        minor_radius=0.0085,
-        major_seg=12,
+        major_radius=0.077,
+        minor_radius=0.0095,
+        major_seg=14,
         minor_seg=4,
         loc=shield_center,
         rot=shield_rot,
-        mat=mat_brass,
+        mat=mat_shield_iron,
         parent=anim_arm_l,
     )
     # Transform helper for shield-front boss & rivets
@@ -703,17 +691,17 @@ def _build_badger(variant: int = 0) -> tuple[bpy.types.Object, dict[str, bpy.typ
         shield_front_dir = -shield_front_dir
     _create_uv_sphere(
         "BadgerShieldBoss",
-        (0.022, 0.022, 0.016),
+        (0.025, 0.025, 0.017),
         loc=shield_center + shield_front_dir * 0.008,
         rot=shield_rot,
         segments=8,
         ring_count=5,
-        mat=mat_brass,
+        mat=mat_shield_iron,
         parent=anim_arm_l,
     )
     for r_idx in range(6):
         ang = (2.0 * math.pi * r_idx) / 6.0
-        local_pt = Vector((math.cos(ang) * 0.056, math.sin(ang) * 0.056, 0.0))
+        local_pt = Vector((math.cos(ang) * 0.062, math.sin(ang) * 0.062, 0.0))
         rivet_pos = shield_center + (shield_mat @ local_pt) + shield_front_dir * 0.009
         _create_uv_sphere(
             f"BadgerShieldRivet_{r_idx}",
@@ -722,7 +710,7 @@ def _build_badger(variant: int = 0) -> tuple[bpy.types.Object, dict[str, bpy.typ
             rot=shield_rot,
             segments=4,
             ring_count=3,
-            mat=mat_brass,
+            mat=mat_shield_iron,
             parent=anim_arm_l,
         )
     del shield_rim
@@ -1179,6 +1167,7 @@ def main() -> None:
 
     bpy.context.scene.frame_set(1)
     bpy.context.view_layer.update()
+    ruffle_organic_meshes(bpy.context.scene)
 
     export_asset(
         asset_id=ASSET_ID,

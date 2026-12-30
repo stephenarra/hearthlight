@@ -2019,7 +2019,8 @@ export class EffectsManager {
     grid: TileNode[][],
     visible: boolean,
     time: number,
-    anchorToSpawnTile = false
+    anchorToSpawnTile = false,
+    revealedDormantPathIndices: readonly number[] = []
   ): void {
     this.waveLayer.visible = visible;
     if (!visible) {
@@ -2028,7 +2029,8 @@ export class EffectsManager {
       return;
     }
 
-    const key = `${anchorToSpawnTile ? 1 : 0}|${plan.day}|${plan.groups
+    const revealedKey = revealedDormantPathIndices.join(',');
+    const key = `${anchorToSpawnTile ? 1 : 0}|${revealedKey}|${plan.day}|${plan.groups
       .map((g) => {
         const counts = Object.entries(g.enemyCounts)
           .map(([k, v]) => `${k}:${v}`)
@@ -2036,7 +2038,7 @@ export class EffectsManager {
         const paths = Object.entries(g.previewPaths)
           .map(([k, pts]) => `${k}=${(pts ?? []).map((p) => `${p.x}.${p.y}`).join('-')}`)
           .join(',');
-        return `${g.spawnTile.x},${g.spawnTile.y}:${counts}:${paths}`;
+        return `${g.spawnTile.x},${g.spawnTile.y}:${g.dormantUntilDay ?? ''}:${counts}:${paths}`;
       })
       .join(';')}`;
 
@@ -2052,6 +2054,13 @@ export class EffectsManager {
       this.activeEdgeBadgeAnchors = [];
 
       for (const grp of plan.groups) {
+        const isDormant = grp.dormantUntilDay !== undefined;
+        const isRevealedDormant =
+          isDormant &&
+          grp.pathIndex !== undefined &&
+          revealedDormantPathIndices.includes(grp.pathIndex);
+        if (isDormant && !isRevealedDormant) continue;
+
         const spawnW = gridToWorld(grp.spawnTile.x, grp.spawnTile.y);
         const edgeOutward = {
           north: new THREE.Vector3(0, 0, -1),
@@ -2059,9 +2068,11 @@ export class EffectsManager {
           east: new THREE.Vector3(1, 0, 0),
           west: new THREE.Vector3(-1, 0, 0),
         }[grp.edge];
-        const entries = Object.entries(grp.enemyCounts)
-          .filter(([, count]) => (count ?? 0) > 0)
-          .map(([kind, count]) => ({ kind: kind as EnemyKind, count: count ?? 0 }));
+        const entries = isDormant
+          ? []
+          : Object.entries(grp.enemyCounts)
+              .filter(([, count]) => (count ?? 0) > 0)
+              .map(([kind, count]) => ({ kind: kind as EnemyKind, count: count ?? 0 }));
         const isGroundGroup = entries.some((e) => e.kind !== 'crow');
         const tipAnchor = anchorToSpawnTile && isGroundGroup;
         let markerOutward = edgeOutward;
@@ -2100,7 +2111,9 @@ export class EffectsManager {
             }
           }
         }
-        this.activeEdgeBadgeAnchors.push({ pos: badgeBase.clone(), normal: markerOutward.clone() });
+        if (!isDormant) {
+          this.activeEdgeBadgeAnchors.push({ pos: badgeBase.clone(), normal: markerOutward.clone() });
+        }
         const sideways = new THREE.Vector3(-markerOutward.z, 0, markerOutward.x);
         entries.forEach((entry, index) => {
           const offset = (index - (entries.length - 1) / 2) * 1.7;
@@ -2114,7 +2127,16 @@ export class EffectsManager {
             facingAngle: Math.atan2(-markerOutward.x, -markerOutward.z),
           });
           const marker = this.createWaveCountLabel(entry.kind, entry.count);
-          const labelY = entry.kind === 'briarback_boss' ? 2.15 : entry.kind === 'crow' ? 1.72 : entry.kind === 'stoat_boss' ? 1.55 : 1.18;
+          const labelY =
+            entry.kind === 'briarback_boss'
+              ? 2.40
+              : entry.kind === 'crow'
+                ? 1.92
+                : entry.kind === 'stoat_boss'
+                  ? 1.80
+                  : entry.kind === 'stoat'
+                    ? 1.42
+                    : 1.24;
           marker.position.set(figureX, labelY, figureZ);
           this.waveLayer.add(marker);
           this.wavePreviewHitBoxes.push(marker);
@@ -2174,17 +2196,21 @@ export class EffectsManager {
             const dz = p0.z - p1.z;
             const len = Math.hypot(dx, dz);
             const tipDir = len > 0.01 ? new THREE.Vector3(dx / len, 0, dz / len) : markerOutward;
-            const badgePt = new THREE.Vector3(badgeBase.x, p0.y, badgeBase.z);
-            const distToBadge = p0.distanceTo(badgePt);
-            if (distToBadge > 0.55) {
-              const archPt = p0.clone().addScaledVector(tipDir, 0.24);
-              const midPt = badgePt.clone().lerp(archPt, 0.5);
-              midPt.y = p0.y;
-              pts.unshift(archPt);
-              pts.unshift(midPt);
-              pts.unshift(badgePt);
-            } else {
+            if (isDormant) {
               pts.unshift(p0.clone().addScaledVector(tipDir, 0.35));
+            } else {
+              const badgePt = new THREE.Vector3(badgeBase.x, p0.y, badgeBase.z);
+              const distToBadge = p0.distanceTo(badgePt);
+              if (distToBadge > 0.55) {
+                const archPt = p0.clone().addScaledVector(tipDir, 0.24);
+                const midPt = badgePt.clone().lerp(archPt, 0.5);
+                midPt.y = p0.y;
+                pts.unshift(archPt);
+                pts.unshift(midPt);
+                pts.unshift(badgePt);
+              } else {
+                pts.unshift(p0.clone().addScaledVector(tipDir, 0.35));
+              }
             }
           } else {
             const entrance = pts[0].clone();
@@ -2194,17 +2220,29 @@ export class EffectsManager {
 
           const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal', 0.5);
           const totalLen = Math.max(0.5, curve.getLength());
-          const litColor = new THREE.Color(this.waveRouteColor(kind));
+          const isLateDormant = isDormant && (grp.dormantUntilDay ?? 4) >= 7;
+          const litColor = new THREE.Color(
+            isDormant
+              ? isLateDormant
+                ? '#4A5157'
+                : '#6A6157'
+              : this.waveRouteColor(kind)
+          );
           // Secondary wet-on-wet bleed color echoing the clearing's warm ochre / cool teal wash
           const bleedColor = new THREE.Color(
-            isBoss
-              ? kind === 'stoat_boss'
-                ? '#B9874E'
-                : '#3E6E80'
-              : isCrow
-                ? '#458394'
-                : '#CE9A52'
+            isDormant
+              ? isLateDormant
+                ? '#6F777E'
+                : '#8C8276'
+              : isBoss
+                ? kind === 'stoat_boss'
+                  ? '#B9874E'
+                  : '#3E6E80'
+                : isCrow
+                  ? '#458394'
+                  : '#CE9A52'
           );
+          const dormantOpacityScale = isDormant ? 0.62 : 1.0;
           const seedBase = grp.spawnTile.x * 3.7 + grp.spawnTile.y * 1.9 + kIdx * 5.3;
 
           const ribbonW = isBoss ? 0.50 : isCrow ? 0.36 : 0.43;
@@ -2215,7 +2253,7 @@ export class EffectsManager {
             map: this.routeWashStripTex,
             color: bleedColor,
             transparent: true,
-            opacity: isBoss ? 0.19 : isCrow ? 0.17 : 0.19,
+            opacity: (isBoss ? 0.19 : isCrow ? 0.17 : 0.19) * dormantOpacityScale,
             side: THREE.DoubleSide,
             depthWrite: false,
           });
@@ -2232,7 +2270,7 @@ export class EffectsManager {
             map: this.routeWashStripTex,
             color: litColor,
             transparent: true,
-            opacity: isBoss ? 0.27 : isCrow ? 0.21 : 0.24,
+            opacity: (isBoss ? 0.27 : isCrow ? 0.21 : 0.24) * dormantOpacityScale,
             side: THREE.DoubleSide,
             depthWrite: false,
           });
@@ -2271,7 +2309,7 @@ export class EffectsManager {
             const texIdx = Math.floor(rand() * this.routeDashTexs.length);
             const dashTex = this.routeDashTexs[texIdx];
             // Translucent strokes let overlapping routes and washes mingle like wet pigment.
-            const baseOpacity = isBoss ? 0.53 : isCrow ? 0.43 : 0.50;
+            const baseOpacity = (isBoss ? 0.53 : isCrow ? 0.43 : 0.50) * dormantOpacityScale;
             const opacity = baseOpacity * (0.76 + rand() * 0.24);
 
             const fillMat = new THREE.MeshBasicMaterial({

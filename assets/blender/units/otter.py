@@ -35,6 +35,7 @@ from _lib import (
     link_obj,
     render_asset_preview,
     reset_scene,
+    ruffle_organic_meshes,
     smooth_shade,
 )
 
@@ -508,12 +509,11 @@ def _build_otter(variant: int = 0) -> tuple[bpy.types.Object, dict[str, bpy.type
     mat_fur = get_mat("FurOtter")
     mat_light = get_mat("FurLight")
     mat_dark = get_mat("FurDark")
-    mat_cap = get_mat("Oak" if variant == 1 else "CloakBlue")
+    mat_sash = get_mat("CloakBlue" if variant == 1 else "SashTeal")
     mat_rope = get_mat("ThatchB")
     mat_oak = get_mat("Oak")
     mat_oak_light = get_mat("OakLight")
     mat_brass = get_mat("Brass")
-    mat_steel = get_mat("Steel")
     mat_recess = get_mat("RecessDark")
 
     # ── Rig hierarchy (exact requested names & clean pivots) ──
@@ -541,44 +541,39 @@ def _build_otter(variant: int = 0) -> tuple[bpy.types.Object, dict[str, bpy.type
         parent=anim_body,
     )
 
-    # Diagonal river-rope crossbody strap (ThatchB) riding cleanly over the cream belly bib
-    strap_pts = [
-        (Vector((0.044, -0.036, 0.094)), 0.010, 0.007),
-        (Vector((0.022, -0.074, 0.058)), 0.010, 0.007),
-        (Vector((-0.014, -0.083, 0.016)), 0.010, 0.007),
-        (Vector((-0.054, -0.058, -0.018)), 0.010, 0.007),
-        (Vector((-0.070, 0.004, -0.028)), 0.010, 0.007),
-        (Vector((-0.034, 0.064, -0.004)), 0.010, 0.007),
-        (Vector((0.016, 0.062, 0.042)), 0.010, 0.007),
-        (Vector((0.046, 0.024, 0.086)), 0.010, 0.007),
+    # Broad draped blue-teal woven river sash crossing diagonally over shoulder & chest (matches portrait!)
+    sash_pts = [
+        (Vector((0.048, -0.032, 0.098)), 0.028, 0.011),
+        (Vector((0.022, -0.072, 0.058)), 0.034, 0.011),
+        (Vector((-0.018, -0.080, 0.012)), 0.036, 0.011),
+        (Vector((-0.060, -0.052, -0.024)), 0.034, 0.011),
+        (Vector((-0.076, 0.004, -0.034)), 0.032, 0.011),
+        (Vector((-0.038, 0.062, -0.008)), 0.034, 0.011),
+        (Vector((0.016, 0.062, 0.044)), 0.034, 0.011),
+        (Vector((0.050, 0.024, 0.088)), 0.028, 0.011),
     ]
     _create_tube_along_points(
-        "OtterRopeStrap",
-        strap_pts,
-        ring_segs=5,
-        mat=mat_rope,
+        "OtterWovenSash",
+        sash_pts,
+        ring_segs=6,
+        mat=mat_sash,
         parent=anim_body,
         closed=True,
     )
-    # Brass chest buckle seated flush on the front diagonal strap
-    buckle_rot = (math.radians(-6.0), math.radians(-38.0), math.radians(-10.0))
-    _create_buckle_box(
-        "OtterStrapBuckle",
-        (0.028, 0.011, 0.024),
-        (-0.004, -0.085, 0.028),
-        rot=buckle_rot,
-        mat=mat_brass,
+    # Soft folded sash edge resting across the upper chest
+    sash_trim_pts = [
+        (Vector((0.054, -0.030, 0.104)), 0.012, 0.008),
+        (Vector((0.028, -0.078, 0.066)), 0.012, 0.008),
+        (Vector((-0.012, -0.088, 0.020)), 0.012, 0.008),
+        (Vector((-0.058, -0.062, -0.014)), 0.011, 0.008),
+    ]
+    _create_tube_along_points(
+        "OtterWovenSashTrim",
+        sash_trim_pts,
+        ring_segs=5,
+        mat=mat_sash,
         parent=anim_body,
-        bevel=0.003,
-    )
-    _create_buckle_box(
-        "OtterStrapBuckleInner",
-        (0.014, 0.008, 0.011),
-        (-0.004, -0.088, 0.028),
-        rot=buckle_rot,
-        mat=mat_recess,
-        parent=anim_body,
-        bevel=0.001,
+        closed=False,
     )
 
     # Snug waist river-rope cord + tiny skirmisher hip pouch on the left
@@ -719,8 +714,7 @@ def _build_otter(variant: int = 0) -> tuple[bpy.types.Object, dict[str, bpy.type
         parent=anim_head,
     )
 
-    # Cute flat leather river cap/bandana (CloakBlue)
-    _create_river_cap(mat_cap, mat_rope, mat_brass, anim_head)
+    # Sleek bare otter head — NO pirate cap/bandana (matches public/art/keepers/otter.jpg!)
 
     # ── LEFT ARM (ANIM_arm_L — nimble paw bracing forward, exact vector-aligned) ──
     _create_uv_sphere(
@@ -857,33 +851,23 @@ def _build_otter(variant: int = 0) -> tuple[bpy.types.Object, dict[str, bpy.type
     )
     _parent_mesh(butt, anim_arm_r)
 
-    # Brass stepped ferrule collar + small cross-guard ring where blade meets shaft
+    # Cord lashing wrap securing the carved spearhead (matches rustic wooden spear in portrait!)
     ferrule_pos = paw_r_loc + spear_up * 0.178
-    ferrule = create_cyl(
-        "OtterSpearFerrule",
-        r1=0.0125,
-        r2=0.0105,
-        depth=0.030,
-        verts=8,
-        loc=ferrule_pos,
-        rot=spear_rot,
-        mat=mat_brass,
-    )
-    _parent_mesh(ferrule, anim_arm_r)
-    _create_torus(
-        "OtterSpearRing",
-        major_radius=0.013,
-        minor_radius=0.0035,
-        major_seg=8,
-        minor_seg=4,
-        loc=ferrule_pos - spear_up * 0.012,
-        rot=spear_rot,
-        mat=mat_brass,
-        parent=anim_arm_r,
-    )
+    for wrap_idx, wrap_off in enumerate((-0.014, -0.004, 0.006)):
+        _create_torus(
+            f"OtterSpearLashing_{wrap_idx}",
+            major_radius=0.0118,
+            minor_radius=0.0042,
+            major_seg=8,
+            minor_seg=4,
+            loc=ferrule_pos + spear_up * wrap_off,
+            rot=spear_rot,
+            mat=mat_rope,
+            parent=anim_arm_r,
+        )
 
-    # Faceted steel leaf spearhead
-    spear_tip = _create_spear_head(mat_steel, anim_arm_r)
+    # Carved bone/wood leaf spearhead (matches warm carved tip in portrait!)
+    spear_tip = _create_spear_head(mat_light, anim_arm_r)
     spear_tip.location = ferrule_pos + spear_up * 0.012
     spear_tip.rotation_euler = spear_rot
 
@@ -1226,6 +1210,7 @@ def main() -> None:
 
     bpy.context.scene.frame_set(1)
     bpy.context.view_layer.update()
+    ruffle_organic_meshes(bpy.context.scene)
 
     export_asset(
         asset_id=ASSET_ID,

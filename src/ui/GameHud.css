@@ -665,6 +665,7 @@ button.paper-tab:hover, .paper-tab button:hover { color: #9c491b; box-shadow: va
 .hud-seed input { width: 100%; font: inherit; margin-top: 8px; padding: 10px; background: #fffaf0; border: var(--rule); }
 .hud-ledger-row { margin-top: 6px; justify-content: space-between; }
 .hud-hits { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; color: var(--berry-red); }
+.hud-damage-line { color: var(--ink-soft); font-size: 14px; }
 .hud-dawn-forecast, .hud-draft-copy { display: grid; gap: 5px; }
 .hud-draft-section h3 { margin-block: 16px 12px; }
 .hud-draft-card { padding: 12px; }

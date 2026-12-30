@@ -199,6 +199,7 @@ import type {
 import type {
   BossEnemyKind,
   CardTileKind,
+  DamageSourceId,
   EdgeSide,
   EnemyKind,
   EnemyState,
@@ -388,6 +389,7 @@ export class Sim implements DioramaSim {
   private enemiesTotal = 0;
   private crowsKilledTonight = 0;
   private lanternsPutOutTonight = 0;
+  private damageBySourceTonight: Partial<Record<DamageSourceId, number>> = {};
   private usedCausewayTiles = new Set<string>();
   private flarePendingRelights = new Map<string, number>();
   private flareRelightUsed = new Set<string>();
@@ -597,6 +599,7 @@ export class Sim implements DioramaSim {
     this.firedThornPatches.clear();
     this.crowsKilledTonight = 0;
     this.lanternsPutOutTonight = 0;
+    this.damageBySourceTonight = {};
     this.usedCausewayTiles.clear();
     this.flarePendingRelights.clear();
     this.flareRelightUsed.clear();
@@ -2365,6 +2368,7 @@ export class Sim implements DioramaSim {
     this.nightElapsed = 0;
     this.crowsKilledTonight = 0;
     this.lanternsPutOutTonight = 0;
+    this.damageBySourceTonight = {};
     this.firedThornPatches.clear();
     this.flarePendingRelights.clear();
     this.flareRelightUsed.clear();
@@ -2450,17 +2454,17 @@ export class Sim implements DioramaSim {
           base = { weasels: 3, stoats: 0, crows: 2, title: 'Early Wings', flavor: 'Crows fly straight for berries tonight.' };
           break;
         case 3:
-          base = { weasels: 5, stoats: 1, crows: 0, title: 'Lantern Scout', flavor: 'A Stoat hunts your Lanterns tonight.' };
+          base = { weasels: 5, stoats: 1, crows: 0, title: 'Lantern Scout', flavor: 'A Raccoon hunts your Lanterns tonight.' };
           break;
         case 4:
           base = {
             weasels: 8,
             stoats: 1,
             crows: 3,
-            title: openingCount > 0 ? 'Second Path Opens' : 'Crow & Stoat Pack',
+            title: openingCount > 0 ? 'Second Path Opens' : 'Crow & Raccoon Pack',
             flavor: openingCount > 0
-              ? `Path ${activeCount} opens (${pathsWord} active). Crows and a Stoat join the pack.`
-              : 'Crows and a Stoat join the pack.',
+              ? `Path ${activeCount} opens (${pathsWord} active). Crows and a Raccoon join the pack.`
+              : 'Crows and a Raccoon join the pack.',
           };
           break;
         case 5: {
@@ -2835,7 +2839,7 @@ export class Sim implements DioramaSim {
       for (const e of this.enemies) {
         if (e.hp <= 0) continue;
         if (Math.hypot(e.pos.x - x, e.pos.y - y) <= RUN_FLARE_BLAST_RADIUS) {
-          this.damageEnemy(e, RUN_FLARE_BLAST_DAMAGE);
+          this.damageEnemy(e, RUN_FLARE_BLAST_DAMAGE, 'other');
           e.stunTimer = Math.max(e.stunTimer ?? 0, RUN_FLARE_BLAST_STUN);
         }
       }
@@ -2888,7 +2892,7 @@ export class Sim implements DioramaSim {
     }
     for (const [enemy, dps] of maxDpsByEnemy.entries()) {
       this.lastCovered.set(enemy.id, { x: enemy.pos.x, y: enemy.pos.y });
-      this.damageEnemy(enemy, dps * dt);
+      this.damageEnemy(enemy, dps * dt, 'other');
     }
   }
 
@@ -3006,7 +3010,7 @@ export class Sim implements DioramaSim {
       const perp = Math.abs(dx * -dir.y + dy * dir.x);
       if (forward > 0.1 && forward <= range + RUN_TARGET_RANGE_EPS && perp <= 0.62) {
         this.lastCovered.set(e.id, { x: e.pos.x, y: e.pos.y });
-        this.damageEnemy(e, damage);
+        this.damageEnemy(e, damage, 'towers');
         hits++;
       }
     }
@@ -3053,7 +3057,7 @@ export class Sim implements DioramaSim {
           const gy = Math.round(e.pos.y);
           if (ef.tiles.some((p) => p.x === gx && p.y === gy)) {
             this.lastCovered.set(e.id, { x: e.pos.x, y: e.pos.y });
-            this.damageEnemy(e, RUN_TEMP_FIRELINE_DPS * dt);
+            this.damageEnemy(e, RUN_TEMP_FIRELINE_DPS * dt, 'tactics');
           }
         }
       } else if (ef.kind === 'berry_bait') {
@@ -3111,7 +3115,7 @@ export class Sim implements DioramaSim {
           const perp = Math.abs(dx * -bestDir.y + dy * bestDir.x);
           if (fwd >= -0.6 && fwd <= RUN_TEMP_VOLLEY_RANGE && perp <= 0.72) {
             this.lastCovered.set(e.id, { x: e.pos.x, y: e.pos.y });
-            this.damageEnemy(e, RUN_TEMP_VOLLEY_DAMAGE);
+            this.damageEnemy(e, RUN_TEMP_VOLLEY_DAMAGE, 'tactics');
           }
         }
         this.events.push({
@@ -3129,7 +3133,7 @@ export class Sim implements DioramaSim {
           this.pickTarget(ef.pos, GRID_SIZE * 2, false);
         if (!target) continue;
         this.lastCovered.set(target.id, { x: target.pos.x, y: target.pos.y });
-        this.damageEnemy(target, RUN_TEMP_SWARM_DAMAGE);
+        this.damageEnemy(target, RUN_TEMP_SWARM_DAMAGE, 'tactics');
         this.events.push({
           type: 'APIARY_STING',
           from: { ...ef.pos },
@@ -3144,7 +3148,7 @@ export class Sim implements DioramaSim {
         if (hits.length === 0) continue;
         for (const e of hits) {
           this.lastCovered.set(e.id, { x: e.pos.x, y: e.pos.y });
-          this.damageEnemy(e, RUN_TEMP_BELL_DAMAGE);
+          this.damageEnemy(e, RUN_TEMP_BELL_DAMAGE, 'tactics');
           e.stunTimer = Math.max(e.stunTimer ?? 0, RUN_TEMP_BELL_STUN);
         }
         this.events.push({ type: 'BELL_TOLL', gridPos: { ...ef.pos }, radius: RUN_TEMP_BELL_RADIUS });
@@ -3201,7 +3205,7 @@ export class Sim implements DioramaSim {
           const shots = (isDouble ? 2 : 1) + this.getLoopResonanceExtraShots(tile);
           const shotDmg = isDouble ? dmg * RUN_LOOKOUT_SHOT_MULT : dmg;
           for (let s = 0; s < shots; s++) {
-            this.fireAcorn({ x, y }, target, shotDmg);
+            this.fireAcorn({ x, y }, target, shotDmg, false, 'towers');
           }
           tile.fireCooldown = BELFRY_FIRE_INTERVAL / this.getFireRateMultiplier({ x, y });
         } else if (tile.tileId === 'beehive') {
@@ -3224,7 +3228,7 @@ export class Sim implements DioramaSim {
             (target.isFlying ? BEEHIVE_CROW_MULT : groundMult);
           const shots = (nearPatch ? 2 : 1) + this.getLoopResonanceExtraShots(tile);
           for (let s = 0; s < shots; s++) {
-            this.damageEnemy(target, baseDmg);
+            this.damageEnemy(target, baseDmg, 'hives');
             if (isBriar) {
               target.slowFactor = Math.min(target.slowFactor, RUN_BRIAR_HIVE_SPEED_MULT);
               target.slowTimer = Math.max(target.slowTimer, 2.0);
@@ -3241,7 +3245,7 @@ export class Sim implements DioramaSim {
           const target = this.pickTarget({ x, y }, RUN_WATCHFIRE_RANGE, false);
           if (!target) continue;
           this.lastCovered.set(target.id, { x: target.pos.x, y: target.pos.y });
-          this.damageEnemy(target, RUN_WATCHFIRE_DAMAGE * dmgMult);
+          this.damageEnemy(target, RUN_WATCHFIRE_DAMAGE * dmgMult, 'other');
           this.events.push({
             type: 'APIARY_STING',
             from: { x, y },
@@ -3258,7 +3262,7 @@ export class Sim implements DioramaSim {
           const safePatches = Math.min(this.countSafeLitPatches(), RUN_THORN_ORCHARD_MAX_PATCHES);
           const thornDmg =
             (RUN_THORN_ORCHARD_BASE_DAMAGE + safePatches * RUN_THORN_ORCHARD_PER_PATCH_DAMAGE) * dmgMult;
-          this.damageEnemy(target, thornDmg);
+          this.damageEnemy(target, thornDmg, 'other');
           this.events.push({
             type: 'APIARY_STING',
             from: { x, y },
@@ -3277,7 +3281,7 @@ export class Sim implements DioramaSim {
             this.pickTarget({ x, y }, RUN_THORN_GARDEN_RANGE, true);
           if (!target) continue;
           this.lastCovered.set(target.id, { x: target.pos.x, y: target.pos.y });
-          this.damageEnemy(target, RUN_THORN_GARDEN_DAMAGE * dmgMult);
+          this.damageEnemy(target, RUN_THORN_GARDEN_DAMAGE * dmgMult, 'rule');
           this.firedThornPatches.add(key);
           this.events.push({
             type: 'APIARY_STING',
@@ -3297,7 +3301,7 @@ export class Sim implements DioramaSim {
       if (lm.landmarkId === 'hollow_oak' && lm.fireCooldown <= 0) {
         const target = this.pickTarget(lm.gridPos, OAK_RANGE, false);
         if (target) {
-          this.fireAcorn(lm.gridPos, target, ACORN_TOWER_DAMAGE * dmgMult);
+          this.fireAcorn(lm.gridPos, target, ACORN_TOWER_DAMAGE * dmgMult, false, 'other');
           lm.fireCooldown = OAK_FIRE_INTERVAL;
         }
       } else if (lm.landmarkId === 'sunken_bell' && lm.fireCooldown <= 0) {
@@ -3306,7 +3310,7 @@ export class Sim implements DioramaSim {
         );
         if (hits.length > 0) {
           for (const e of hits) {
-            this.damageEnemy(e, SHRINE_DAMAGE);
+            this.damageEnemy(e, SHRINE_DAMAGE, 'other');
             e.stunTimer = Math.max(e.stunTimer ?? 0, SHRINE_STUN_DURATION);
           }
           this.events.push({ type: 'BELL_TOLL', gridPos: lm.gridPos, radius: SHRINE_STUN_RADIUS });
@@ -3349,7 +3353,13 @@ export class Sim implements DioramaSim {
     return false;
   }
 
-  private fireAcorn(from: GridPos, target: EnemyState, damage: number, bounced = false): void {
+  private fireAcorn(
+    from: GridPos,
+    target: EnemyState,
+    damage: number,
+    bounced = false,
+    damageSource: DamageSourceId = 'towers',
+  ): void {
     this.projectiles.push({
       id: this.nextUid('proj'),
       kind: 'acorn',
@@ -3359,6 +3369,7 @@ export class Sim implements DioramaSim {
       duration: bounced ? 0.18 : 0.28,
       arcHeight: bounced ? 0.35 : 0.55,
       damage,
+      damageSource,
       targetEnemyId: target.id,
       slowFactor: 1,
       slowDuration: 0,
@@ -3404,11 +3415,12 @@ export class Sim implements DioramaSim {
         const target = p.targetEnemyId ? this.enemies.find((e) => e.id === p.targetEnemyId) : null;
         if (target && target.hp > 0) {
           const wasSlowed = !p.bounced && this.hasRelic('bouncing_acorns') && this.isEnemySlowed(target);
-          this.damageEnemy(target, p.damage);
+          const source = p.damageSource ?? 'towers';
+          this.damageEnemy(target, p.damage, source);
           if (wasSlowed) {
             const bounce = this.findRicochetTarget(target);
             if (bounce) {
-              this.fireAcorn(target.pos, bounce, p.damage * RUN_RICOCHET_DAMAGE_MULT, true);
+              this.fireAcorn(target.pos, bounce, p.damage * RUN_RICOCHET_DAMAGE_MULT, true, source);
             }
           }
         }
@@ -3418,9 +3430,13 @@ export class Sim implements DioramaSim {
     }
   }
 
-  private damageEnemy(enemy: EnemyState, amount: number): void {
+  private damageEnemy(enemy: EnemyState, amount: number, source: DamageSourceId = 'other'): void {
     if (enemy.hp <= 0 || amount <= 0) return;
+    const applied = Math.min(enemy.hp, amount);
     enemy.hp -= amount;
+    if (applied > 0) {
+      this.damageBySourceTonight[source] = (this.damageBySourceTonight[source] ?? 0) + applied;
+    }
     enemy.hitFlashTimer = 0.12;
     const killed = enemy.hp <= 0;
     this.events.push({
@@ -3482,9 +3498,8 @@ export class Sim implements DioramaSim {
     const lastLight = this.runRule === 'last_light';
     if (lastLight || this.keeperId === 'badger') {
       const radius = lastLight ? RUN_LAST_LIGHT_BLAST_RADIUS : RUN_BADGER_SNUFF_RADIUS;
-      const dmg =
-        (lastLight ? RUN_LAST_LIGHT_BLAST_DAMAGE : 0) +
-        (this.keeperId === 'badger' ? RUN_BADGER_SNUFF_DAMAGE : 0);
+      const lastLightDmg = lastLight ? RUN_LAST_LIGHT_BLAST_DAMAGE : 0;
+      const badgerDmg = this.keeperId === 'badger' ? RUN_BADGER_SNUFF_DAMAGE : 0;
       const stun = Math.max(
         lastLight ? RUN_LAST_LIGHT_BLAST_STUN : 0,
         this.keeperId === 'badger' ? RUN_BADGER_SNUFF_STUN : 0,
@@ -3492,7 +3507,8 @@ export class Sim implements DioramaSim {
       for (const e of this.enemies) {
         if (e.hp <= 0) continue;
         if (Math.hypot(e.pos.x - pos.x, e.pos.y - pos.y) <= radius) {
-          this.damageEnemy(e, dmg);
+          if (lastLightDmg > 0) this.damageEnemy(e, lastLightDmg, 'rule');
+          if (badgerDmg > 0 && e.hp > 0) this.damageEnemy(e, badgerDmg, 'other');
           e.stunTimer = Math.max(e.stunTimer ?? 0, stun);
         }
       }
@@ -3539,7 +3555,7 @@ export class Sim implements DioramaSim {
           const brambles = this.getPathTileBrambleCount({ x: gx, y: gy });
           if (brambles > 0) {
             this.lastCovered.set(e.id, { x: e.pos.x, y: e.pos.y });
-            this.damageEnemy(e, brambles * RUN_EMPTY_PATH_BRAMBLE_DPS * dt);
+            this.damageEnemy(e, brambles * RUN_EMPTY_PATH_BRAMBLE_DPS * dt, 'rule');
             if (e.hp <= 0) {
               this.enemies.splice(i, 1);
               continue;
@@ -3552,7 +3568,7 @@ export class Sim implements DioramaSim {
           const runLen = burningMap.get(key) ?? 0;
           if (runLen >= 2) {
             this.lastCovered.set(e.id, { x: e.pos.x, y: e.pos.y });
-            this.damageEnemy(e, this.getBurningRoadDps(runLen) * dt);
+            this.damageEnemy(e, this.getBurningRoadDps(runLen) * dt, 'rule');
             if (e.hp <= 0) {
               this.enemies.splice(i, 1);
               continue;
@@ -3568,7 +3584,7 @@ export class Sim implements DioramaSim {
           speedMult = Math.min(speedMult, bridgeMult);
           if (bridgeSplashActive) {
             this.lastCovered.set(e.id, { x: e.pos.x, y: e.pos.y });
-            this.damageEnemy(e, RUN_OTTER_BRIDGE_DPS * dt);
+            this.damageEnemy(e, RUN_OTTER_BRIDGE_DPS * dt, 'other');
             const lastSplash = this.lastSplashAt.get(key) ?? -10;
             if (this.simTime - lastSplash >= 0.35) {
               this.lastSplashAt.set(key, this.simTime);
@@ -3591,7 +3607,7 @@ export class Sim implements DioramaSim {
                 if (this.grid[oy][ox].tileId === 'bridge') {
                   triggered = true;
                   this.lastCovered.set(other.id, { x: other.pos.x, y: other.pos.y });
-                  this.damageEnemy(other, RUN_TIDEBREAKER_DAMAGE);
+                  this.damageEnemy(other, RUN_TIDEBREAKER_DAMAGE, 'other');
                   this.events.push({ type: 'RIVER_SPLASH', pos: { x: other.pos.x, y: other.pos.y } });
                 }
               }
@@ -3601,16 +3617,16 @@ export class Sim implements DioramaSim {
         }
         if (sp === 'bramble_gate') {
           speedMult = Math.min(speedMult, RUN_BRAMBLE_GATE_SPEED_MULT);
-          this.triggerOncePerTile(e, key, RUN_BRAMBLE_GATE_DAMAGE);
+          this.triggerOncePerTile(e, key, RUN_BRAMBLE_GATE_DAMAGE, 'traps');
         } else if (sp === 'barricade') {
           speedMult = Math.min(speedMult, RUN_BARRICADE_SPEED_MULT);
-          this.triggerOncePerTile(e, key, RUN_BARRICADE_DAMAGE);
+          this.triggerOncePerTile(e, key, RUN_BARRICADE_DAMAGE, 'traps');
         } else if (sp === 'corner_trap') {
           const thId = this.enemyPathheadMap.get(e.id);
           const th = thId ? this.pathheads.find((t) => t.id === thId) : undefined;
           const corners = Math.min(th?.corners ?? 0, RUN_SWITCHBACK_MAX_CORNERS);
           const snapDmg = RUN_SWITCHBACK_BASE_DAMAGE + corners * RUN_SWITCHBACK_PER_CORNER_DAMAGE;
-          if (this.triggerOncePerTile(e, key, snapDmg)) {
+          if (this.triggerOncePerTile(e, key, snapDmg, 'traps')) {
             e.stunTimer = Math.max(e.stunTimer ?? 0, RUN_SWITCHBACK_STUN);
           }
         } else if (heavyRain && tile.tileId === 'path') {
@@ -3722,7 +3738,12 @@ export class Sim implements DioramaSim {
     }
   }
 
-  private triggerOncePerTile(enemy: EnemyState, key: string, damage: number): boolean {
+  private triggerOncePerTile(
+    enemy: EnemyState,
+    key: string,
+    damage: number,
+    source: DamageSourceId = 'traps',
+  ): boolean {
     let set = this.enemySteppedPaths.get(enemy.id);
     if (!set) {
       set = new Set();
@@ -3730,7 +3751,7 @@ export class Sim implements DioramaSim {
     }
     if (set.has(key)) return false;
     set.add(key);
-    this.damageEnemy(enemy, damage);
+    this.damageEnemy(enemy, damage, source);
     return true;
   }
 
@@ -3875,6 +3896,7 @@ export class Sim implements DioramaSim {
     this.dawnReport = {
       dayCompleted: this.day,
       ...breakdown,
+      damageBySource: { ...this.damageBySourceTonight },
       crowTitheBonus,
       emberTitheBonus,
       fireHealed,
@@ -4613,7 +4635,14 @@ export class Sim implements DioramaSim {
       nightModifier: this.getNightModifier(),
       nextNightModifier: this.getNightModifier(this.day + 1),
       draftChoices: [...this.draftChoices],
-      dawnReport: this.dawnReport ? { ...this.dawnReport } : null,
+      dawnReport: this.dawnReport
+        ? {
+            ...this.dawnReport,
+            ...(this.dawnReport.damageBySource
+              ? { damageBySource: { ...this.dawnReport.damageBySource } }
+              : {}),
+          }
+        : null,
       defenseSummary: this.defenseSummary,
       bossPath: this.getBossPathIndex(),
       bossOutcome: this.bossOutcome,

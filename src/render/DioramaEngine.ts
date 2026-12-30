@@ -66,7 +66,7 @@ import { PostProcessPipeline, type QualityTier } from './PostProcessPipeline';
 import { ShadowMapPass } from './ShadowMapPass';
 import { FIRE_PROP_OFFSET, bridgeDeckHeight, getSquadStandingPoint, getStructureGathering, structureClearance } from './villageLayout';
 import { StoryCritters } from './storyCritters';
-import { clearSharedGlbMaterials, getGlbAttachVersion } from './meshes/glbLoader';
+import { clearSharedGlbMaterials, getGlbAttachVersion, waitForPendingGlbLoads } from './meshes/glbLoader';
 import {
   buildDioramaBase,
   buildTileMesh,
@@ -597,6 +597,10 @@ export class DioramaEngine {
 
   public forceSnapshot(): void {
     this.callbacks.onSnapshot(this.sim.getSnapshot());
+  }
+
+  public whenAssetsReady(): Promise<void> {
+    return waitForPendingGlbLoads();
   }
 
   public setFocusedLane(edge: EdgeSide | null): void {
@@ -2841,6 +2845,19 @@ export class DioramaEngine {
     }
 
     // Effects layers
+    const revealedDormantPathIndices: number[] = [];
+    if (selectedCard?.tileId === 'path' && hover && placementCheck?.valid) {
+      for (const grp of displayWavePlan.groups) {
+        if (
+          grp.dormantUntilDay !== undefined &&
+          grp.pathIndex !== undefined &&
+          grp.spawnTile.x === hover.x &&
+          grp.spawnTile.y === hover.y
+        ) {
+          revealedDormantPathIndices.push(grp.pathIndex);
+        }
+      }
+    }
     this.effects.updateLinks(this.sim.links, this.sim.grid, this.sim.simTime, this.sim.nightFactor, this.networkVisible);
     this.effects.updateDarkStrongholds(
       this.sim.landmarks,
@@ -2853,7 +2870,8 @@ export class DioramaEngine {
       this.sim.grid,
       this.sim.phase === 'DAY_PHASE',
       this.elapsedTime,
-      Boolean(this.sim.getWavePlanPreview)
+      Boolean(this.sim.getWavePlanPreview),
+      revealedDormantPathIndices
     );
     this.syncWavePreviewFigures(this.elapsedTime, realDt);
     this.effects.updateDormantPathheads(

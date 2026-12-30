@@ -1,5 +1,12 @@
 """
-Hearthlight articulated rigged 3D enemy: Stoat Brute (Blender 5.3.1).
+Hearthlight articulated rigged 3D critter: Sleek Raccoon Raider (internal ID 'stoat', Blender 5.3.1).
+
+Compact, flowing, sneaky masked lantern-raider with:
+- Continuous smooth lofted S-curve ring tail (alternating ink & ash bands — zero spheres!)
+- Smooth sculpted torso, tapered snout & continuous cheek tufts
+- Route-matching dusty terracotta-crimson scarf & X-harness (#B24232)
+- Tarnished tallow-copper chest buckle & glowing copper eyes
+- Slim gnarled driftwood spiked club
 
 Uses a rigid hierarchical ANIM_* Empty rig (NO vertex skinning / Armature modifier)
 so Hearthlight's custom watercolor ShaderMaterial and ink outlines animate cleanly
@@ -21,20 +28,19 @@ from typing import Sequence
 
 import bmesh
 import bpy
-from mathutils import Euler, Vector
+from mathutils import Vector
 
-# Ensure assets/blender is importable when invoked by Blender directly.
 BLENDER_ROOT = Path(__file__).resolve().parents[1]
 if str(BLENDER_ROOT) not in sys.path:
     sys.path.insert(0, str(BLENDER_ROOT))
 
 from _lib import (
-    create_cyl,
     export_asset,
     get_mat,
     link_obj,
     render_asset_preview,
     reset_scene,
+    ruffle_organic_meshes,
     smooth_shade,
 )
 
@@ -45,11 +51,8 @@ FPS = 24
 
 def _parse_args() -> argparse.Namespace:
     argv = sys.argv
-    if "--" in argv:
-        argv = argv[argv.index("--") + 1 :]
-    else:
-        argv = []
-    parser = argparse.ArgumentParser(description="Build Hearthlight Stoat Brute enemy GLB.")
+    argv = argv[argv.index("--") + 1 :] if "--" in argv else []
+    parser = argparse.ArgumentParser(description="Build Hearthlight Sleek Raccoon Raider ('stoat') GLB.")
     parser.add_argument("--variant", type=int, default=0, help="Visual variant index.")
     parser.add_argument("--skip-preview", action="store_true", help="Skip EEVEE preview PNG.")
     return parser.parse_args(argv)
@@ -71,14 +74,6 @@ def _create_empty(
     return link_obj(empty)
 
 
-def _parent_mesh(
-    obj: bpy.types.Object,
-    parent: bpy.types.Object,
-) -> bpy.types.Object:
-    obj.parent = parent
-    return obj
-
-
 def _create_uv_sphere(
     name: str,
     scale: Sequence[float],
@@ -90,12 +85,7 @@ def _create_uv_sphere(
     parent: bpy.types.Object | None = None,
 ) -> bpy.types.Object:
     bm = bmesh.new()
-    bmesh.ops.create_uvsphere(
-        bm,
-        u_segments=segments,
-        v_segments=ring_count,
-        radius=1.0,
-    )
+    bmesh.ops.create_uvsphere(bm, u_segments=segments, v_segments=ring_count, radius=1.0)
     bmesh.ops.scale(bm, vec=scale, verts=bm.verts)
     mesh = bpy.data.meshes.new(name)
     bm.to_mesh(mesh)
@@ -125,27 +115,22 @@ def _create_torus(
     parent: bpy.types.Object | None = None,
 ) -> bpy.types.Object:
     bm = bmesh.new()
-    rings: list[list[bmesh.types.BMVert]] = []
+    ring_verts: list[list[bmesh.types.BMVert]] = []
     for i in range(major_seg):
-        theta = (2.0 * math.pi * i) / major_seg
-        ct, st = math.cos(theta), math.sin(theta)
+        theta = 2.0 * math.pi * i / major_seg
         ring: list[bmesh.types.BMVert] = []
         for j in range(minor_seg):
-            phi = (2.0 * math.pi * j) / minor_seg
-            cp, sp = math.cos(phi), math.sin(phi)
-            r = major_radius + minor_radius * cp
-            x = r * ct * scale[0]
-            y = r * st * scale[1]
-            z = minor_radius * sp * scale[2]
-            ring.append(bm.verts.new((x, y, z)))
-        rings.append(ring)
-
+            phi = 2.0 * math.pi * j / minor_seg
+            r = major_radius + minor_radius * math.cos(phi)
+            ring.append(bm.verts.new(Vector((r * math.cos(theta), r * math.sin(theta), minor_radius * math.sin(phi)))))
+        ring_verts.append(ring)
     for i in range(major_seg):
-        ni = (i + 1) % major_seg
+        r0 = ring_verts[i]
+        r1 = ring_verts[(i + 1) % major_seg]
         for j in range(minor_seg):
-            nj = (j + 1) % minor_seg
-            bm.faces.new((rings[i][j], rings[ni][j], rings[ni][nj], rings[i][nj]))
-
+            jn = (j + 1) % minor_seg
+            bm.faces.new((r0[j], r1[j], r1[jn], r0[jn]))
+    bmesh.ops.scale(bm, vec=scale, verts=bm.verts)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     mesh = bpy.data.meshes.new(name)
     bm.to_mesh(mesh)
@@ -162,28 +147,20 @@ def _create_torus(
     return obj
 
 
-def _create_beveled_box(
+def _create_bevel_box(
     name: str,
     size: Sequence[float],
-    loc: Sequence[float] = (0.0, 0.0, 0.0),
+    loc: Sequence[float],
     rot: Sequence[float] = (0.0, 0.0, 0.0),
+    bevel: float = 0.003,
     mat: bpy.types.Material | None = None,
     parent: bpy.types.Object | None = None,
-    bevel: float = 0.006,
 ) -> bpy.types.Object:
     bm = bmesh.new()
     bmesh.ops.create_cube(bm, size=1.0)
     bmesh.ops.scale(bm, vec=size, verts=bm.verts)
     if bevel > 0.0:
-        bmesh.ops.bevel(
-            bm,
-            geom=list(bm.edges),
-            offset=bevel,
-            segments=1,
-            affect="EDGES",
-            clamp_overlap=True,
-        )
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        bmesh.ops.bevel(bm, geom=list(bm.edges), offset=bevel, segments=1, affect="EDGES", clamp_overlap=True)
     mesh = bpy.data.meshes.new(name)
     bm.to_mesh(mesh)
     bm.free()
@@ -204,29 +181,18 @@ def _create_cone(
     r1: float,
     r2: float,
     depth: float,
-    verts: int = 6,
+    verts: int = 8,
     loc: Sequence[float] = (0.0, 0.0, 0.0),
     rot: Sequence[float] = (0.0, 0.0, 0.0),
     mat: bpy.types.Material | None = None,
     parent: bpy.types.Object | None = None,
-    flat: bool = True,
 ) -> bpy.types.Object:
     bm = bmesh.new()
-    bmesh.ops.create_cone(
-        bm,
-        cap_ends=True,
-        cap_tris=False,
-        segments=verts,
-        radius1=r1,
-        radius2=r2,
-        depth=depth,
-    )
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=verts, radius1=r1, radius2=r2, depth=depth)
     mesh = bpy.data.meshes.new(name)
     bm.to_mesh(mesh)
     bm.free()
-    if not flat:
-        smooth_shade(mesh)
+    smooth_shade(mesh)
     obj = bpy.data.objects.new(name, mesh)
     obj.location = tuple(loc)
     obj.rotation_euler = tuple(rot)
@@ -241,42 +207,42 @@ def _create_cone(
 def _create_tube_along_points(
     name: str,
     points: Sequence[tuple[Vector, float, float]],
-    ring_segs: int = 8,
+    ring_segs: int = 12,
     mat: bpy.types.Material | None = None,
     parent: bpy.types.Object | None = None,
 ) -> bpy.types.Object:
-    """Create a closed lofted tube along a sequence of (pos, rx, rz) points."""
     bm = bmesh.new()
     rings: list[list[bmesh.types.BMVert]] = []
-    n = len(points)
-    for idx, (pos, rx, rz) in enumerate(points):
-        if idx == 0:
+    n_pts = len(points)
+    for i, (pos, rx, rz) in enumerate(points):
+        if i == 0:
             tangent = (points[1][0] - pos).normalized()
-        elif idx == n - 1:
+        elif i == n_pts - 1:
             tangent = (pos - points[-2][0]).normalized()
         else:
-            tangent = (points[idx + 1][0] - points[idx - 1][0]).normalized()
-
-        ref = Vector((0.0, 0.0, 1.0)) if abs(tangent.z) < 0.9 else Vector((1.0, 0.0, 0.0))
-        normal = (ref - tangent * ref.dot(tangent)).normalized()
-        side = tangent.cross(normal).normalized()
-
-        ring: list[bmesh.types.BMVert] = []
-        for s in range(ring_segs):
-            ang = (2.0 * math.pi * s) / ring_segs
-            offset = side * (math.cos(ang) * rx) + normal * (math.sin(ang) * rz)
-            ring.append(bm.verts.new(pos + offset))
+            tangent = (points[i + 1][0] - points[i - 1][0]).normalized()
+        ref = Vector((0.0, 0.0, 1.0)) if abs(tangent.z) < 0.92 else Vector((1.0, 0.0, 0.0))
+        side = tangent.cross(ref).normalized()
+        up = side.cross(tangent).normalized()
+        ring = [
+            bm.verts.new(pos + side * (math.cos(2.0 * math.pi * s / ring_segs) * rx) + up * (math.sin(2.0 * math.pi * s / ring_segs) * rz))
+            for s in range(ring_segs)
+        ]
         rings.append(ring)
 
-    for i in range(n - 1):
+    for r_idx in range(len(rings) - 1):
+        r0, r1 = rings[r_idx], rings[r_idx + 1]
         for s in range(ring_segs):
-            ns = (s + 1) % ring_segs
-            bm.faces.new((rings[i][s], rings[i][ns], rings[i + 1][ns], rings[i + 1][s]))
+            sn = (s + 1) % ring_segs
+            bm.faces.new((r0[s], r0[sn], r1[sn], r1[s]))
+    c0 = bm.verts.new(points[0][0])
+    c1 = bm.verts.new(points[-1][0])
+    for s in range(ring_segs):
+        sn = (s + 1) % ring_segs
+        bm.faces.new((c0, rings[0][sn], rings[0][s]))
+        bm.faces.new((c1, rings[-1][s], rings[-1][sn]))
 
-    bm.faces.new(list(reversed(rings[0])))
-    bm.faces.new(rings[-1])
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-
     mesh = bpy.data.meshes.new(name)
     bm.to_mesh(mesh)
     bm.free()
@@ -290,643 +256,370 @@ def _create_tube_along_points(
     return obj
 
 
-def _create_barrel_torso(mat: bpy.types.Material, parent: bpy.types.Object) -> bpy.types.Object:
-    """Create a heavy, barrel-chested inverted-trapezoid brute torso."""
-    bm = bmesh.new()
-    segs = 10
-    # (z, rx, ry, y_off) — broad muscular upper chest tapering to stout hips
-    rings_spec = [
-        (-0.125, 0.072, 0.062, 0.008),
-        (-0.088, 0.126, 0.104, 0.006),
-        (-0.032, 0.138, 0.112, 0.000),
-        (0.032, 0.162, 0.126, -0.010),
-        (0.095, 0.168, 0.128, -0.018),
-        (0.145, 0.132, 0.104, -0.022),
-        (0.175, 0.078, 0.068, -0.020),
-    ]
-    rings: list[list[bmesh.types.BMVert]] = []
-    for z, rx, ry, y_off in rings_spec:
-        ring: list[bmesh.types.BMVert] = []
-        for s in range(segs):
-            ang = (2.0 * math.pi * s) / segs
-            # Slightly flatten the back & push out broad pectoral ridge
-            chest_bulge = 1.0 + (0.08 if math.sin(ang) < -0.2 and z > 0.0 else 0.0)
-            x = math.cos(ang) * rx
-            y = math.sin(ang) * ry * chest_bulge + y_off
-            ring.append(bm.verts.new((x, y, z)))
-        rings.append(ring)
-
-    for i in range(len(rings) - 1):
-        for s in range(segs):
-            ns = (s + 1) % segs
-            bm.faces.new((rings[i][s], rings[i][ns], rings[i + 1][ns], rings[i + 1][s]))
-
-    bm.faces.new(list(reversed(rings[0])))
-    bm.faces.new(rings[-1])
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-
-    mesh = bpy.data.meshes.new("StoatTorso")
-    bm.to_mesh(mesh)
-    bm.free()
-    smooth_shade(mesh)
-    obj = bpy.data.objects.new("StoatTorso", mesh)
-    obj.data.materials.append(mat)
-    link_obj(obj)
-    return _parent_mesh(obj, parent)
-
-
-def _create_tattered_scarf_tail(mat: bpy.types.Material, parent: bpy.types.Object) -> bpy.types.Object:
-    """Create a thick, ragged trailing scarf tail hanging behind ANIM_scarf (+Y)."""
-    bm = bmesh.new()
-    cols = 5
-    rows = 4
-    thickness = 0.015
-
-    outer_grid: list[list[bmesh.types.BMVert]] = []
-    inner_grid: list[list[bmesh.types.BMVert]] = []
-
-    for r in range(rows):
-        t = r / (rows - 1)  # 0 at shoulders, 1 at ragged hem
-        z = 0.010 - t * 0.215
-        y_center = 0.004 + t * 0.056 + (t * t) * 0.022
-        half_w = 0.068 + t * 0.028
-        row_out: list[bmesh.types.BMVert] = []
-        row_in: list[bmesh.types.BMVert] = []
-
-        for c in range(cols):
-            u = (c / (cols - 1)) * 2.0 - 1.0  # -1..+1
-            x = u * half_w + math.sin(t * math.pi) * 0.012
-            # Dramatic ragged notch pattern along bottom edge
-            jag = ((c % 2) * 0.028 - 0.010) * (t ** 1.4)
-            curl_y = math.cos(u * math.pi) * 0.012 * t
-            z_hem = z - jag
-
-            row_out.append(bm.verts.new((x, y_center + curl_y + thickness * 0.5, z_hem)))
-            row_in.append(bm.verts.new((x, y_center + curl_y - thickness * 0.5, z_hem)))
-
-        outer_grid.append(row_out)
-        inner_grid.append(row_in)
-
-    for r in range(rows - 1):
-        for c in range(cols - 1):
-            bm.faces.new((
-                outer_grid[r][c],
-                outer_grid[r + 1][c],
-                outer_grid[r + 1][c + 1],
-                outer_grid[r][c + 1],
-            ))
-            bm.faces.new((
-                inner_grid[r][c],
-                inner_grid[r][c + 1],
-                inner_grid[r + 1][c + 1],
-                inner_grid[r + 1][c],
-            ))
-
-    for c in range(cols - 1):
-        bm.faces.new((outer_grid[0][c], outer_grid[0][c + 1], inner_grid[0][c + 1], inner_grid[0][c]))
-        bm.faces.new((outer_grid[-1][c], inner_grid[-1][c], inner_grid[-1][c + 1], outer_grid[-1][c + 1]))
-    for r in range(rows - 1):
-        bm.faces.new((outer_grid[r][0], inner_grid[r][0], inner_grid[r + 1][0], outer_grid[r + 1][0]))
-        bm.faces.new((outer_grid[r][-1], outer_grid[r + 1][-1], inner_grid[r + 1][-1], inner_grid[r][-1]))
-
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    mesh = bpy.data.meshes.new("StoatScarfTail")
-    bm.to_mesh(mesh)
-    bm.free()
-    smooth_shade(mesh)
-    obj = bpy.data.objects.new("StoatScarfTail", mesh)
-    obj.data.materials.append(mat)
-    link_obj(obj)
-    return _parent_mesh(obj, parent)
-
-
-def _create_club_body(mat: bpy.types.Material, parent: bpy.types.Object) -> bpy.types.Object:
-    """Create a chunky, knobbly wooden war club along local +Z (grip at z=0)."""
-    bm = bmesh.new()
-    segs = 8
-    # (z, radius, knot_amp, phase)
+def _create_smooth_ringed_tail(
+    parent: bpy.types.Object,
+    mat_ash: bpy.types.Material,
+    mat_ink: bpy.types.Material,
+) -> bpy.types.Object:
+    """ONE seamless smooth lofted S-curve tail with alternating ash & ink ring bands (no spheres!)."""
     stations = [
-        (-0.075, 0.024, 0.002, 0.0),  # pommel flare
-        (-0.045, 0.017, 0.001, 0.6),  # lower grip
-        (0.020, 0.018, 0.001, 1.2),   # upper grip in fist
-        (0.095, 0.032, 0.003, 1.9),   # swelling neck
-        (0.175, 0.056, 0.006, 2.5),   # lower club head
-        (0.245, 0.070, 0.008, 0.4),   # thickest smash head
-        (0.305, 0.062, 0.006, 1.5),   # upper taper
-        (0.342, 0.034, 0.003, 2.2),   # blunt crown
+        (Vector((-0.008, 0.000, -0.012)), 0.032, 0.030),
+        (Vector((-0.022, 0.032, -0.006)), 0.044, 0.040),
+        (Vector((-0.044, 0.068, 0.006)), 0.052, 0.048),
+        (Vector((-0.072, 0.104, 0.028)), 0.055, 0.051),
+        (Vector((-0.100, 0.132, 0.058)), 0.054, 0.050),
+        (Vector((-0.122, 0.150, 0.094)), 0.050, 0.047),
+        (Vector((-0.136, 0.158, 0.130)), 0.044, 0.042),
+        (Vector((-0.144, 0.156, 0.162)), 0.036, 0.035),
+        (Vector((-0.148, 0.148, 0.186)), 0.024, 0.024),
+        (Vector((-0.150, 0.140, 0.200)), 0.010, 0.010),
     ]
+    ring_segs = 12
+    # Band material indices per segment (9 rings -> smooth alternating stripes + dark ink tip!)
+    band_mats = [0, 1, 0, 1, 0, 1, 0, 1, 1]
+
+    bm = bmesh.new()
     rings: list[list[bmesh.types.BMVert]] = []
-    for z, rad, knot, phase in stations:
-        ring: list[bmesh.types.BMVert] = []
-        for s in range(segs):
-            ang = (2.0 * math.pi * s) / segs
-            wobble = math.sin(ang * 3.0 + phase) * knot + math.cos(ang * 2.0 - phase) * (knot * 0.5)
-            r = rad + wobble
-            ring.append(bm.verts.new((math.cos(ang) * r, math.sin(ang) * r, z)))
+    n_pts = len(stations)
+    prev_up = Vector((0.0, 0.0, 1.0))
+
+    for i, (pos, rx, rz) in enumerate(stations):
+        if i == 0:
+            tangent = (stations[1][0] - pos).normalized()
+        elif i == n_pts - 1:
+            tangent = (pos - stations[-2][0]).normalized()
+        else:
+            tangent = (stations[i + 1][0] - stations[i - 1][0]).normalized()
+        # Parallel-transport frame so the loft NEVER twists or pinches
+        side = tangent.cross(prev_up)
+        if side.length < 1e-4:
+            side = tangent.cross(Vector((1.0, 0.0, 0.0)))
+        side.normalize()
+        up = side.cross(tangent).normalized()
+        prev_up = up
+
+        ring = []
+        for s in range(ring_segs):
+            ang = 2.0 * math.pi * s / ring_segs
+            ring.append(bm.verts.new(pos + side * (math.cos(ang) * rx) + up * (math.sin(ang) * rz)))
         rings.append(ring)
 
-    for i in range(len(rings) - 1):
-        for s in range(segs):
-            ns = (s + 1) % segs
-            bm.faces.new((rings[i][s], rings[i][ns], rings[i + 1][ns], rings[i + 1][s]))
+    for r_idx in range(n_pts - 1):
+        r0, r1 = rings[r_idx], rings[r_idx + 1]
+        m_idx = band_mats[r_idx]
+        for s in range(ring_segs):
+            sn = (s + 1) % ring_segs
+            f = bm.faces.new((r0[s], r0[sn], r1[sn], r1[s]))
+            f.material_index = m_idx
 
-    bm.faces.new(list(reversed(rings[0])))
-    bm.faces.new(rings[-1])
+    c0 = bm.verts.new(stations[0][0])
+    c1 = bm.verts.new(stations[-1][0])
+    for s in range(ring_segs):
+        sn = (s + 1) % ring_segs
+        f0 = bm.faces.new((c0, rings[0][sn], rings[0][s]))
+        f0.material_index = 0
+        f1 = bm.faces.new((c1, rings[-1][s], rings[-1][sn]))
+        f1.material_index = 1
+
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-
-    mesh = bpy.data.meshes.new("StoatClubBody")
+    mesh = bpy.data.meshes.new("RaccoonTail")
     bm.to_mesh(mesh)
     bm.free()
     smooth_shade(mesh)
-    obj = bpy.data.objects.new("StoatClubBody", mesh)
-    obj.data.materials.append(mat)
+
+    obj = bpy.data.objects.new("RaccoonTail", mesh)
+    obj.data.materials.append(mat_ash)
+    obj.data.materials.append(mat_ink)
     link_obj(obj)
-    return _parent_mesh(obj, parent)
+    obj.parent = parent
+    return obj
+
+
+def _create_flowing_scarf(
+    parent: bpy.types.Object,
+    mat_route: bpy.types.Material,
+) -> None:
+    """Draped route-colored scarf wrap + trailing fluttering tail over shoulders."""
+    _create_torus(
+        "RaccoonScarfCollar",
+        major_radius=0.072,
+        minor_radius=0.017,
+        major_seg=14,
+        minor_seg=6,
+        loc=(0.0, -0.008, 0.114),
+        rot=(math.radians(10.0), 0.0, 0.0),
+        scale=(1.04, 0.94, 0.85),
+        mat=mat_route,
+        parent=parent,
+    )
+    # Fluttering scarf tail flowing gracefully over the left shoulder & down the back
+    tail_pts = [
+        (Vector((-0.056, 0.008, 0.110)), 0.022, 0.007),
+        (Vector((-0.074, 0.058, 0.092)), 0.026, 0.007),
+        (Vector((-0.086, 0.110, 0.064)), 0.030, 0.006),
+        (Vector((-0.092, 0.148, 0.032)), 0.024, 0.005),
+    ]
+    _create_tube_along_points("RaccoonScarfTail", tail_pts, ring_segs=6, mat=mat_route, parent=parent)
 
 
 def _create_spiked_club(
     parent: bpy.types.Object,
-    grip_pos: Vector,
-    club_rot: tuple[float, float, float],
     mat_wood: bpy.types.Material,
     mat_iron: bpy.types.Material,
-    mat_violet: bpy.types.Material,
 ) -> None:
-    """Assemble the heavy knobbly war club with iron bands and iron/violet spikes."""
-    rot_m = Euler(club_rot, "XYZ").to_matrix()
+    """Sleek tapered driftwood spiked club held in right paw."""
+    club_root = _create_empty("RaccoonClubPivot", (0.014, -0.030, -0.056), parent=parent, display_size=0.03)
+    club_root.rotation_euler = (math.radians(-26.0), math.radians(14.0), math.radians(-8.0))
 
-    club = _create_club_body(mat_wood, parent)
-    club.location = grip_pos
-    club.rotation_euler = club_rot
+    club_pts = [
+        (Vector((0.0, 0.0, -0.050)), 0.014, 0.014),
+        (Vector((0.0, 0.0, 0.045)), 0.016, 0.016),
+        (Vector((0.0, 0.0, 0.145)), 0.028, 0.028),
+        (Vector((0.0, 0.0, 0.220)), 0.040, 0.040),
+        (Vector((0.0, 0.0, 0.262)), 0.022, 0.022),
+    ]
+    _create_tube_along_points("RaccoonClubShaft", club_pts, ring_segs=9, mat=mat_wood, parent=club_root)
 
-    # Iron pommel cap
-    pommel_pos = grip_pos + (rot_m @ Vector((0.0, 0.0, -0.072)))
-    _create_uv_sphere(
-        "StoatClubPommel",
-        (0.025, 0.025, 0.018),
-        loc=pommel_pos,
-        rot=club_rot,
-        segments=6,
-        ring_count=4,
-        mat=mat_iron,
-        parent=parent,
-    )
-
-    # Two chunky iron bands wrapping the club head
-    for b_idx, (bz, br, minor) in enumerate(((0.168, 0.055, 0.010), (0.282, 0.066, 0.010))):
-        band_pos = grip_pos + (rot_m @ Vector((0.0, 0.0, bz)))
+    for b_idx, (bz, br) in enumerate(((0.150, 0.030), (0.218, 0.041))):
         _create_torus(
-            f"StoatClubBand_{b_idx}",
+            f"RaccoonClubBand_{b_idx}",
             major_radius=br,
-            minor_radius=minor,
+            minor_radius=0.0055,
             major_seg=10,
             minor_seg=4,
-            loc=band_pos,
-            rot=club_rot,
+            loc=(0.0, 0.0, bz),
             mat=mat_iron,
-            parent=parent,
+            parent=club_root,
         )
-
-    # Two rings of menacing spikes (alternating iron & violet accents)
-    spike_rings = [
-        (0.205, 0.058, 5, 0.0, 0.054),
-        (0.268, 0.064, 5, math.pi / 5.0, 0.058),
-    ]
-    for ring_idx, (sz, sr, count, phase, length) in enumerate(spike_rings):
-        for i in range(count):
-            ang = phase + (2.0 * math.pi * i) / count
-            local_dir = Vector((math.cos(ang), math.sin(ang), 0.14)).normalized()
-            local_base = Vector((math.cos(ang) * sr, math.sin(ang) * sr, sz))
-            world_pos = grip_pos + (rot_m @ (local_base + local_dir * (length * 0.42)))
-            world_dir = (rot_m @ local_dir).normalized()
-            quat = world_dir.to_track_quat("Z", "Y")
-            use_violet = (i + ring_idx) % 2 == 1
+        n_spikes = 4
+        for s_idx in range(n_spikes):
+            ang = (2.0 * math.pi * s_idx / n_spikes) + b_idx * 0.65
+            sx = math.cos(ang) * (br + 0.012)
+            sy = math.sin(ang) * (br + 0.012)
             _create_cone(
-                f"StoatClubSpike_{ring_idx}_{i}",
-                r1=0.017,
-                r2=0.002,
-                depth=length,
+                f"RaccoonClubSpike_{b_idx}_{s_idx}",
+                r1=0.0085,
+                r2=0.0016,
+                depth=0.030,
                 verts=4,
-                loc=world_pos,
-                rot=quat.to_euler("XYZ"),
-                mat=mat_violet if use_violet else mat_iron,
-                parent=parent,
-                flat=True,
+                loc=(sx, sy, bz),
+                rot=(0.0, math.pi * 0.5, ang),
+                mat=mat_iron,
+                parent=club_root,
             )
-
-    # Top crown spike on the tip of the club
-    tip_dir = (rot_m @ Vector((0.0, 0.0, 1.0))).normalized()
-    tip_pos = grip_pos + (rot_m @ Vector((0.0, 0.0, 0.352)))
-    _create_cone(
-        "StoatClubSpikeTop",
-        r1=0.019,
-        r2=0.002,
-        depth=0.055,
-        verts=4,
-        loc=tip_pos,
-        rot=tip_dir.to_track_quat("Z", "Y").to_euler("XYZ"),
-        mat=mat_iron,
-        parent=parent,
-        flat=True,
-    )
 
 
 def _build_stoat(variant: int = 0) -> tuple[bpy.types.Object, dict[str, bpy.types.Object]]:
-    mat_charcoal = get_mat("EnemyCharcoal")
-    mat_violet = get_mat("EnemyViolet")
-    mat_wood = get_mat("EnemyWood")
-    mat_iron = get_mat("EnemyIron")
-    mat_eye_red = get_mat("EnemyEyeRed")
+    del variant
+    mat_fur = get_mat("StoatFur")               # Rich smoky pewter-ash fur
+    mat_ink = get_mat("EnemyCharcoal")          # Deep charcoal mask, ears, tail rings, paws
+    mat_belly = get_mat("StoatBelly")           # Warm chalk-bone cheeks, snout & belly
+    mat_route = get_mat("StoatHarness")         # Route-matching dusty terracotta-crimson scarf & harness!
+    mat_iron = get_mat("EnemyIron")             # Belt buckle & club spikes
+    mat_wood = get_mat("EnemyWood")             # Slim driftwood club
+    mat_copper = get_mat("StoatStolenCopper")   # Unique minimal stolen accent (chest buckle!)
+    mat_eye = get_mat("EnemyEyeCopper")         # Unique tallow-copper glowing eyes!
 
-    # ── Rig hierarchy (exact requested names & pivots) ──
-    anim_root = _create_empty("ANIM_stoat_root", (0.0, 0.0, 0.0), display_size=0.08)
-    anim_body = _create_empty("ANIM_body", (0.0, 0.0, 0.258), parent=anim_root, display_size=0.06)
-    anim_head = _create_empty("ANIM_head", (0.0, -0.036, 0.172), parent=anim_body, display_size=0.05)
-    anim_scarf = _create_empty("ANIM_scarf", (0.0, 0.105, 0.132), parent=anim_body, display_size=0.05)
-    anim_arm_l = _create_empty("ANIM_arm_L", (-0.150, -0.020, 0.112), parent=anim_body, display_size=0.05)
-    anim_arm_r = _create_empty("ANIM_arm_R", (0.150, -0.020, 0.112), parent=anim_body, display_size=0.05)
-    anim_leg_l = _create_empty("ANIM_leg_L", (-0.088, -0.005, 0.118), parent=anim_root, display_size=0.04)
-    anim_leg_r = _create_empty("ANIM_leg_R", (0.088, -0.005, 0.118), parent=anim_root, display_size=0.04)
+    # ── Trimmer, sleeker proportions (~18% smaller & less blocky!) ──
+    anim_root = _create_empty("ANIM_stoat_root", (0.0, 0.0, 0.0), display_size=0.07)
+    anim_body = _create_empty("ANIM_body", (0.0, 0.0, 0.195), parent=anim_root, display_size=0.05)
+    anim_head = _create_empty("ANIM_head", (0.0, -0.034, 0.128), parent=anim_body, display_size=0.045)
+    anim_scarf = _create_empty("ANIM_scarf", (0.0, 0.078, -0.042), parent=anim_body, display_size=0.045)
+    anim_arm_l = _create_empty("ANIM_arm_L", (-0.098, -0.012, 0.076), parent=anim_body, display_size=0.04)
+    anim_arm_r = _create_empty("ANIM_arm_R", (0.098, -0.012, 0.076), parent=anim_body, display_size=0.04)
+    anim_leg_l = _create_empty("ANIM_leg_L", (-0.056, -0.004, 0.105), parent=anim_root, display_size=0.035)
+    anim_leg_r = _create_empty("ANIM_leg_R", (0.056, -0.004, 0.105), parent=anim_root, display_size=0.035)
 
-    # ── BODY (ANIM_body) ──
-    _create_barrel_torso(mat_charcoal, anim_body)
+    # ── BODY: sleek smooth pear-shaped bandit torso (14 segs for silky silhouette) ──
+    torso_pts = [
+        (Vector((0.0, 0.010, -0.088)), 0.074, 0.068),
+        (Vector((0.0, 0.002, -0.022)), 0.096, 0.086),
+        (Vector((0.0, -0.008, 0.048)), 0.086, 0.078),
+        (Vector((0.0, -0.018, 0.108)), 0.058, 0.054),
+    ]
+    _create_tube_along_points("RaccoonTorso", torso_pts, ring_segs=14, mat=mat_fur, parent=anim_body)
 
-    # Heavy belt wrap + chunky iron buckle at waist
+    # Smooth chalk-bone belly wash
+    _create_uv_sphere(
+        "RaccoonBelly",
+        (0.062, 0.034, 0.080),
+        loc=(0.0, -0.068, 0.008),
+        segments=12,
+        ring_count=8,
+        mat=mat_belly,
+        parent=anim_body,
+    )
+
+    # Route-colored scarf wrap + trailing flap + chest X-harness
+    _create_flowing_scarf(anim_body, mat_route)
+
     _create_torus(
-        "StoatBelt",
-        major_radius=0.134,
-        minor_radius=0.017,
-        major_seg=10,
-        minor_seg=4,
-        loc=(0.0, 0.002, -0.042),
-        scale=(1.02, 0.85, 1.35),
-        mat=mat_violet,
+        "RaccoonBelt",
+        major_radius=0.092,
+        minor_radius=0.011,
+        major_seg=14,
+        minor_seg=5,
+        loc=(0.0, 0.0, -0.042),
+        scale=(1.02, 0.88, 1.18),
+        mat=mat_ink,
         parent=anim_body,
     )
-    _create_beveled_box(
-        "StoatBeltBuckle",
-        (0.062, 0.022, 0.052),
-        loc=(0.0, -0.122, -0.042),
+    _create_bevel_box(
+        "RaccoonBeltBuckle",
+        (0.032, 0.014, 0.028),
+        loc=(0.0, -0.088, -0.042),
         mat=mat_iron,
-        parent=anim_body,
-        bevel=0.006,
-    )
-    _create_beveled_box(
-        "StoatBeltBuckleInner",
-        (0.032, 0.016, 0.026),
-        loc=(0.0, -0.128, -0.042),
-        mat=mat_charcoal,
         parent=anim_body,
         bevel=0.003,
     )
-    # Iron belt studs flanking the buckle
-    for sx in (-1.0, 1.0):
-        _create_uv_sphere(
-            f"StoatBeltStud_{'L' if sx < 0 else 'R'}",
-            (0.012, 0.010, 0.012),
-            loc=(sx * 0.068, -0.106, -0.042),
-            segments=6,
-            ring_count=4,
-            mat=mat_iron,
-            parent=anim_body,
-        )
 
-    # Thick tattered violet scarf collar wrapping broad neck & upper chest
-    _create_torus(
-        "StoatScarfCollarLower",
-        major_radius=0.118,
-        minor_radius=0.036,
-        major_seg=10,
-        minor_seg=5,
-        loc=(0.0, -0.014, 0.132),
-        rot=(math.radians(10.0), 0.0, 0.0),
-        scale=(1.12, 0.96, 0.90),
-        mat=mat_violet,
-        parent=anim_body,
-    )
-    _create_torus(
-        "StoatScarfCollarUpper",
-        major_radius=0.100,
-        minor_radius=0.028,
-        major_seg=10,
-        minor_seg=4,
-        loc=(0.0, -0.018, 0.160),
-        rot=(math.radians(14.0), 0.0, 0.0),
-        scale=(1.08, 0.94, 0.85),
-        mat=mat_violet,
-        parent=anim_body,
-    )
-    # Front scarf tuck/drape flap sitting cleanly over upper chest
-    _create_beveled_box(
-        "StoatScarfFrontFlap",
-        (0.066, 0.022, 0.082),
-        loc=(0.016, -0.142, 0.102),
-        rot=(math.radians(-6.0), math.radians(6.0), math.radians(8.0)),
-        mat=mat_violet,
-        parent=anim_body,
-        bevel=0.008,
-    )
-
-    # Short thick stubby stoat tail curling slightly up at rear (+Y)
-    tail_pts = [
-        (Vector((0.0, 0.092, -0.078)), 0.042, 0.038),
-        (Vector((0.0, 0.145, -0.064)), 0.036, 0.032),
-        (Vector((0.0, 0.188, -0.030)), 0.022, 0.020),
-    ]
-    _create_tube_along_points(
-        "StoatStubTail",
-        tail_pts,
-        ring_segs=6,
-        mat=mat_charcoal,
-        parent=anim_body,
-    )
-
-    # ── HEAD (ANIM_head) ──
-    # Heavy skull dome tucked slightly low between massive brute shoulders
-    _create_uv_sphere(
-        "StoatHeadDome",
-        (0.110, 0.104, 0.096),
-        loc=(0.0, -0.004, 0.072),
-        segments=10,
-        ring_count=6,
-        mat=mat_charcoal,
-        parent=anim_head,
-    )
-    # Thick jowls / heavy lower jaw
-    for side_tag, sx in (("L", -1.0), ("R", 1.0)):
-        _create_uv_sphere(
-            f"StoatJowl_{side_tag}",
-            (0.056, 0.062, 0.046),
-            loc=(sx * 0.068, -0.028, 0.038),
-            segments=6,
-            ring_count=4,
-            mat=mat_charcoal,
-            parent=anim_head,
-        )
-
-    # Blunt menacing snout + iron nose tip
-    snout = _create_beveled_box(
-        "StoatSnout",
-        (0.082, 0.082, 0.058),
-        loc=(0.0, -0.102, 0.040),
-        rot=(math.radians(8.0), 0.0, 0.0),
-        mat=mat_charcoal,
-        parent=anim_head,
-        bevel=0.016,
-    )
-    del snout
-    _create_uv_sphere(
-        "StoatNose",
-        (0.022, 0.016, 0.016),
-        loc=(0.0, -0.144, 0.050),
-        segments=6,
-        ring_count=4,
-        mat=mat_iron,
-        parent=anim_head,
-    )
-
-    # Heavy scowling violet brow ridge overhanging recessed coral-red eyes
-    for side_tag, sx in (("L", -1.0), ("R", 1.0)):
-        brow_pts = [
-            (Vector((sx * 0.008, -0.114, 0.076)), 0.019, 0.014),
-            (Vector((sx * 0.046, -0.108, 0.092)), 0.023, 0.016),
-            (Vector((sx * 0.082, -0.072, 0.106)), 0.018, 0.013),
+    for tag, sx in (("L", -1.0), ("R", 1.0)):
+        strap_pts = [
+            (Vector((sx * 0.064, -0.048, 0.098)), 0.013, 0.006),
+            (Vector((sx * 0.028, -0.098, 0.048)), 0.013, 0.006),
+            (Vector((-sx * 0.010, -0.104, 0.004)), 0.013, 0.006),
+            (Vector((-sx * 0.056, -0.082, -0.036)), 0.013, 0.006),
         ]
-        _create_tube_along_points(
-            f"StoatBrow_{side_tag}",
-            brow_pts,
-            ring_segs=5,
-            mat=mat_violet,
-            parent=anim_head,
-        )
+        _create_tube_along_points(f"RaccoonStrap_{tag}", strap_pts, ring_segs=6, mat=mat_route, parent=anim_body)
 
-        # Fierce glowing coral-red eye tucked right underneath the brow
-        _create_uv_sphere(
-            f"StoatEye_{side_tag}",
-            (0.022, 0.015, 0.016),
-            loc=(sx * 0.045, -0.103, 0.068),
-            rot=(0.0, math.radians(-sx * 20.0), math.radians(sx * 14.0)),
-            segments=6,
-            ring_count=4,
-            mat=mat_eye_red,
-            parent=anim_head,
-        )
+    _create_bevel_box(
+        "RaccoonChestBuckle",
+        (0.028, 0.014, 0.026),
+        loc=(0.0, -0.104, 0.028),
+        mat=mat_copper,
+        parent=anim_body,
+        bevel=0.003,
+    )
 
-        # Rounded menacing ears angled outward
-        _create_uv_sphere(
-            f"StoatEar_{side_tag}",
-            (0.034, 0.020, 0.038),
-            loc=(sx * 0.088, 0.014, 0.150),
-            rot=(math.radians(10.0), math.radians(-sx * 32.0), math.radians(-sx * 18.0)),
-            segments=6,
-            ring_count=4,
-            mat=mat_charcoal,
-            parent=anim_head,
-        )
-        _create_uv_sphere(
-            f"StoatEarInner_{side_tag}",
-            (0.018, 0.010, 0.022),
-            loc=(sx * 0.088, 0.000, 0.148),
-            rot=(math.radians(10.0), math.radians(-sx * 32.0), math.radians(-sx * 18.0)),
-            segments=5,
-            ring_count=3,
-            mat=mat_violet,
-            parent=anim_head,
-        )
+    # ── SEAMLESS SMOOTH LOFTED S-CURVE RING TAIL (NO separate spheres!) ──
+    _create_smooth_ringed_tail(anim_scarf, mat_fur, mat_ink)
 
-    # ── SCARF TAIL (ANIM_scarf) ──
-    _create_tattered_scarf_tail(mat_violet, anim_scarf)
-
-    # ── LEFT ARM + PAULDRON + IRON BRACER & FIST (ANIM_arm_L) ──
-    # Ragged violet shoulder pauldron wrap over left brute shoulder
+    # ── HEAD: sleek smooth fox-like raccoon silhouette, flowing cheek tufts & bandit mask ──
     _create_uv_sphere(
-        "StoatPauldron_L",
-        (0.068, 0.072, 0.052),
-        loc=(-0.018, 0.0, 0.022),
-        rot=(0.0, math.radians(-24.0), 0.0),
-        segments=8,
-        ring_count=5,
-        mat=mat_violet,
-        parent=anim_arm_l,
+        "RaccoonCranium",
+        (0.094, 0.084, 0.076),
+        loc=(0.0, 0.0, 0.042),
+        segments=14,
+        ring_count=10,
+        mat=mat_fur,
+        parent=anim_head,
     )
-    for sp_idx, sy in enumerate((-0.026, 0.018)):
-        _create_cone(
-            f"StoatPauldronSpike_L_{sp_idx}",
-            r1=0.015,
-            r2=0.002,
-            depth=0.036,
-            verts=4,
-            loc=(-0.058, sy, 0.054),
-            rot=(math.radians(sy * 350.0), math.radians(-52.0), 0.0),
-            mat=mat_iron,
-            parent=anim_arm_l,
-        )
+    # Flowing tapered cheek ruffs blended tightly into the skull (no stuck-on side balls!)
+    for tag, sx in (("L", -1.0), ("R", 1.0)):
+        cheek_pts = [
+            (Vector((sx * 0.022, -0.048, 0.018)), 0.032, 0.028),
+            (Vector((sx * 0.068, -0.028, 0.016)), 0.030, 0.025),
+            (Vector((sx * 0.112, -0.008, 0.014)), 0.016, 0.014),
+            (Vector((sx * 0.130, 0.006, 0.012)), 0.004, 0.004),
+        ]
+        _create_tube_along_points(f"RaccoonCheekRuff_{tag}", cheek_pts, ring_segs=8, mat=mat_belly, parent=anim_head)
 
-    upper_arm_l = create_cyl(
-        "StoatUpperArm_L",
-        r1=0.044,
-        r2=0.050,
-        depth=0.105,
-        verts=8,
-        loc=(-0.024, -0.014, -0.032),
-        rot=(math.radians(24.0), math.radians(-18.0), math.radians(10.0)),
-        mat=mat_charcoal,
-    )
-    _parent_mesh(upper_arm_l, anim_arm_l)
+    # Smooth sweeping bandit mask wrap across eyes
+    mask_pts = [
+        (Vector((-0.074, -0.042, 0.046)), 0.014, 0.016),
+        (Vector((-0.038, -0.070, 0.048)), 0.026, 0.026),
+        (Vector((0.0, -0.078, 0.050)), 0.020, 0.020),
+        (Vector((0.038, -0.070, 0.048)), 0.026, 0.026),
+        (Vector((0.074, -0.042, 0.046)), 0.014, 0.016),
+    ]
+    _create_tube_along_points("RaccoonBanditMask", mask_pts, ring_segs=10, mat=mat_ink, parent=anim_head)
 
-    forearm_l = create_cyl(
-        "StoatForearm_L",
-        r1=0.046,
-        r2=0.040,
-        depth=0.095,
-        verts=8,
-        loc=(-0.042, -0.046, -0.098),
-        rot=(math.radians(48.0), math.radians(-6.0), math.radians(12.0)),
-        mat=mat_charcoal,
-    )
-    _parent_mesh(forearm_l, anim_arm_l)
-
-    # Heavy iron bracer band on left forearm
-    bracer_l = create_cyl(
-        "StoatBracer_L",
-        r1=0.052,
-        r2=0.049,
-        depth=0.044,
-        verts=8,
-        loc=(-0.044, -0.056, -0.108),
-        rot=(math.radians(48.0), math.radians(-6.0), math.radians(12.0)),
-        mat=mat_iron,
-    )
-    _parent_mesh(bracer_l, anim_arm_l)
-
-    # Clenched heavy brute fist
-    _create_beveled_box(
-        "StoatFist_L",
-        (0.072, 0.068, 0.064),
-        loc=(-0.048, -0.088, -0.138),
-        rot=(math.radians(18.0), math.radians(-8.0), math.radians(18.0)),
-        mat=mat_charcoal,
-        parent=anim_arm_l,
-        bevel=0.018,
-    )
-
-    # ── RIGHT ARM + SPIKED WOODEN WAR CLUB (ANIM_arm_R) ──
-    # Smaller ragged violet shoulder wrap on right shoulder
-    _create_uv_sphere(
-        "StoatPauldron_R",
-        (0.058, 0.064, 0.044),
-        loc=(0.012, 0.0, 0.020),
-        rot=(0.0, math.radians(22.0), 0.0),
-        segments=8,
-        ring_count=5,
-        mat=mat_violet,
-        parent=anim_arm_r,
-    )
-
-    upper_arm_r = create_cyl(
-        "StoatUpperArm_R",
-        r1=0.044,
-        r2=0.050,
-        depth=0.105,
-        verts=8,
-        loc=(0.022, -0.018, -0.028),
-        rot=(math.radians(32.0), math.radians(16.0), math.radians(-10.0)),
-        mat=mat_charcoal,
-    )
-    _parent_mesh(upper_arm_r, anim_arm_r)
-
-    forearm_r = create_cyl(
-        "StoatForearm_R",
-        r1=0.046,
-        r2=0.040,
-        depth=0.095,
-        verts=8,
-        loc=(0.036, -0.058, -0.082),
-        rot=(math.radians(66.0), math.radians(6.0), math.radians(-10.0)),
-        mat=mat_charcoal,
-    )
-    _parent_mesh(forearm_r, anim_arm_r)
-
-    bracer_r = create_cyl(
-        "StoatBracer_R",
-        r1=0.052,
-        r2=0.049,
-        depth=0.044,
-        verts=8,
-        loc=(0.038, -0.068, -0.088),
-        rot=(math.radians(66.0), math.radians(6.0), math.radians(-10.0)),
-        mat=mat_iron,
-    )
-    _parent_mesh(bracer_r, anim_arm_r)
-
-    fist_r_pos = Vector((0.044, -0.072, -0.094))
-    _create_beveled_box(
-        "StoatFist_R",
-        (0.070, 0.066, 0.064),
-        loc=fist_r_pos,
-        rot=(math.radians(22.0), math.radians(8.0), math.radians(-16.0)),
-        mat=mat_charcoal,
-        parent=anim_arm_r,
-        bevel=0.018,
-    )
-
-    # Hoist the chunky spiked club outward & slightly back so the face and glowing eyes read clearly!
-    grip_pos = Vector((0.044, -0.072, -0.094))
-    club_rot = (math.radians(-16.0), math.radians(8.0), math.radians(-10.0))
-    _create_spiked_club(
-        parent=anim_arm_r,
-        grip_pos=grip_pos,
-        club_rot=club_rot,
-        mat_wood=mat_wood,
-        mat_iron=mat_iron,
-        mat_violet=mat_violet,
-    )
-
-    # ── LEGS + WIDE STURDY BOOTS (ANIM_leg_L / ANIM_leg_R) ──
-    # Pivot is at z = 0.118 world, so foot sole MUST sit strictly at local z = -0.118!
-    for side_tag, sx, leg_empty in (("L", -1.0, anim_leg_l), ("R", 1.0, anim_leg_r)):
-        leg = create_cyl(
-            f"StoatLeg_{side_tag}",
-            r1=0.044,
-            r2=0.052,
-            depth=0.112,
-            verts=8,
-            loc=(0.0, 0.0, -0.036),
-            mat=mat_charcoal,
-        )
-        _parent_mesh(leg, leg_empty)
-
-        toe_yaw = math.radians(-sx * 12.0)
-        # Iron boot cuff wrap
-        cuff = _create_torus(
-            f"StoatBootCuff_{side_tag}",
-            major_radius=0.044,
-            minor_radius=0.011,
-            major_seg=8,
-            minor_seg=4,
-            loc=(0.0, -0.004, -0.068),
-            mat=mat_iron,
-            parent=leg_empty,
-        )
-        del cuff
-
-        # Flat-bottomed wide sturdy boot seated at local z = -0.118 (world z = 0.000)
-        foot = _create_uv_sphere(
-            f"StoatFoot_{side_tag}",
-            (0.052, 0.072, 0.034),
-            loc=(0.0, -0.022, -0.088),
-            rot=(0.0, 0.0, toe_yaw),
+    for tag, sx in (("L", -1.0), ("R", 1.0)):
+        _create_uv_sphere(
+            f"RaccoonEye_{tag}",
+            (0.013, 0.010, 0.011),
+            loc=(sx * 0.035, -0.088, 0.048),
+            rot=(0.0, sx * math.radians(-14.0), sx * math.radians(-18.0)),
             segments=8,
-            ring_count=5,
-            mat=mat_charcoal,
+            ring_count=6,
+            mat=mat_eye,
+            parent=anim_head,
+        )
+
+    # Smooth tapered pale snout & nose
+    snout_pts = [
+        (Vector((0.0, -0.054, 0.020)), 0.038, 0.030),
+        (Vector((0.0, -0.098, 0.013)), 0.026, 0.021),
+        (Vector((0.0, -0.128, 0.008)), 0.015, 0.013),
+    ]
+    _create_tube_along_points("RaccoonSnout", snout_pts, ring_segs=10, mat=mat_belly, parent=anim_head)
+    _create_uv_sphere(
+        "RaccoonNose",
+        (0.014, 0.011, 0.010),
+        loc=(0.0, -0.132, 0.010),
+        segments=8,
+        ring_count=6,
+        mat=mat_ink,
+        parent=anim_head,
+    )
+
+    # Neat triangular dark ears with pale inner trim
+    for tag, sx in (("L", -1.0), ("R", 1.0)):
+        _create_cone(
+            f"RaccoonEar_{tag}",
+            r1=0.030,
+            r2=0.007,
+            depth=0.062,
+            verts=8,
+            loc=(sx * 0.064, 0.004, 0.112),
+            rot=(math.radians(-10.0), sx * math.radians(22.0), sx * math.radians(-10.0)),
+            mat=mat_ink,
+            parent=anim_head,
+        )
+        _create_cone(
+            f"RaccoonEarInner_{tag}",
+            r1=0.018,
+            r2=0.004,
+            depth=0.044,
+            verts=7,
+            loc=(sx * 0.062, -0.008, 0.109),
+            rot=(math.radians(-10.0), sx * math.radians(22.0), sx * math.radians(-10.0)),
+            mat=mat_belly,
+            parent=anim_head,
+        )
+
+    # ── SLIM, FLOWING ARMS & LEGS ──
+    for tag, sx, arm_empty in (("L", -1.0, anim_arm_l), ("R", 1.0, anim_arm_r)):
+        arm_pts = [
+            (Vector((0.0, 0.0, 0.0)), 0.030, 0.028),
+            (Vector((sx * 0.022, -0.018, -0.048)), 0.024, 0.023),
+            (Vector((sx * 0.020, -0.040, -0.088)), 0.020, 0.020),
+        ]
+        _create_tube_along_points(f"RaccoonArm_{tag}", arm_pts, ring_segs=9, mat=mat_fur, parent=arm_empty)
+        _create_uv_sphere(
+            f"RaccoonHand_{tag}",
+            (0.024, 0.024, 0.022),
+            loc=(sx * 0.018, -0.042, -0.094),
+            segments=9,
+            ring_count=6,
+            mat=mat_ink,
+            parent=arm_empty,
+        )
+    _create_spiked_club(anim_arm_r, mat_wood, mat_iron)
+
+    for tag, sx, leg_empty in (("L", -1.0, anim_leg_l), ("R", 1.0, anim_leg_r)):
+        leg_pts = [
+            (Vector((0.0, 0.0, 0.0)), 0.036, 0.035),
+            (Vector((0.0, 0.004, -0.050)), 0.028, 0.027),
+            (Vector((0.0, -0.006, -0.088)), 0.022, 0.022),
+        ]
+        _create_tube_along_points(f"RaccoonLeg_{tag}", leg_pts, ring_segs=9, mat=mat_fur, parent=leg_empty)
+        foot = _create_uv_sphere(
+            f"RaccoonFoot_{tag}",
+            (0.028, 0.044, 0.020),
+            loc=(0.0, -0.018, -0.088),
+            rot=(0.0, 0.0, sx * math.radians(-8.0)),
+            segments=9,
+            ring_count=6,
+            mat=mat_ink,
             parent=leg_empty,
         )
         mw = foot.matrix_local
         inv_mw = mw.inverted()
         for v in foot.data.vertices:
             lp = mw @ v.co
-            if lp.z < -0.118:
-                lp.z = -0.118
+            if lp.z < -0.105:
+                lp.z = -0.105
                 v.co = inv_mw @ lp
         foot.data.update()
 
@@ -944,7 +637,6 @@ def _build_stoat(variant: int = 0) -> tuple[bpy.types.Object, dict[str, bpy.type
 
 
 def _iter_action_fcurves(action: bpy.types.Action):
-    """Yield FCurves in both legacy Blender 4.x and slotted/layered Blender 5.x Actions."""
     if hasattr(action, "fcurves") and action.fcurves:
         yield from action.fcurves
         return
@@ -973,34 +665,21 @@ def _key_clip_for_object(
     rest_rot: tuple[float, float, float],
     keyframes: Sequence[tuple[int, tuple[float, float, float], tuple[float, float, float]]],
 ) -> None:
-    """Create an Action with delta (dloc, drot) keyframes, smooth it, and push to an NLA track."""
     if obj.animation_data is None:
         obj.animation_data_create()
-
-    action_name = f"{obj.name}_{clip_name}"
-    action = bpy.data.actions.new(name=action_name)
+    action = bpy.data.actions.new(name=f"{obj.name}_{clip_name}")
     obj.animation_data.action = action
     obj.rotation_mode = "XYZ"
 
     for frame, dloc, drot in keyframes:
-        obj.location = (
-            rest_loc.x + dloc[0],
-            rest_loc.y + dloc[1],
-            rest_loc.z + dloc[2],
-        )
-        obj.rotation_euler = (
-            rest_rot[0] + drot[0],
-            rest_rot[1] + drot[1],
-            rest_rot[2] + drot[2],
-        )
+        obj.location = (rest_loc.x + dloc[0], rest_loc.y + dloc[1], rest_loc.z + dloc[2])
+        obj.rotation_euler = (rest_rot[0] + drot[0], rest_rot[1] + drot[1], rest_rot[2] + drot[2])
         obj.scale = (1.0, 1.0, 1.0)
         obj.keyframe_insert(data_path="location", frame=frame)
         obj.keyframe_insert(data_path="rotation_euler", frame=frame)
         obj.keyframe_insert(data_path="scale", frame=frame)
 
     _apply_smooth_interpolation(action)
-
-    # Push onto a non-muted NLA track named EXACTLY clip_name so glTF groups all objects together.
     track = obj.animation_data.nla_tracks.new()
     track.name = clip_name
     track.mute = False
@@ -1009,7 +688,6 @@ def _key_clip_for_object(
     strip.action_frame_end = float(end_frame)
     strip.extrapolation = "HOLD"
 
-    # Detach active action and restore rest pose
     obj.animation_data.action = None
     obj.location = rest_loc.copy()
     obj.rotation_euler = rest_rot
@@ -1017,218 +695,138 @@ def _key_clip_for_object(
 
 
 def _author_animations(nodes: dict[str, bpy.types.Object]) -> None:
-    """Author 3 real NLA clips: idle (1..49), walk (1..25), attack (1..25)."""
     scene = bpy.context.scene
     scene.render.fps = FPS
     scene.frame_start = 1
     scene.frame_end = 49
-
     z = (0.0, 0.0, 0.0)
     rad = math.radians
 
-    rest: dict[str, tuple[Vector, tuple[float, float, float]]] = {
-        key: (obj.location.copy(), tuple(obj.rotation_euler))
-        for key, obj in nodes.items()
-    }
+    rest = {key: (obj.location.copy(), tuple(obj.rotation_euler)) for key, obj in nodes.items()}
 
-    # ── 1. IDLE (frames 1..49, slow heavy breathing, subtle weight shift, flexing club arm) ──
-    idle_data: dict[str, list[tuple[int, tuple[float, float, float], tuple[float, float, float]]]] = {
-        "root": [
-            (1, z, z),
-            (25, z, z),
-            (49, z, z),
-        ],
+    idle_data = {
+        "root": [(1, z, z), (25, z, z), (49, z, z)],
         "body": [
-            (1, (0.0, 0.0, 0.0), (rad(-2.0), 0.0, 0.0)),
-            (14, (0.0, 0.0, 0.011), (rad(-4.0), rad(1.5), rad(2.0))),
-            (26, (0.0, 0.0, 0.0), (rad(-2.0), 0.0, 0.0)),
-            (38, (0.0, 0.0, 0.010), (rad(-4.0), rad(-1.5), rad(-2.0))),
-            (49, (0.0, 0.0, 0.0), (rad(-2.0), 0.0, 0.0)),
+            (1, z, (rad(-3.0), 0.0, 0.0)),
+            (14, (0.0, 0.0, 0.007), (rad(-5.0), rad(2.0), rad(3.0))),
+            (26, z, (rad(-3.0), 0.0, 0.0)),
+            (38, (0.0, 0.0, 0.007), (rad(-5.0), rad(-2.0), rad(-3.0))),
+            (49, z, (rad(-3.0), 0.0, 0.0)),
         ],
         "head": [
             (1, z, (rad(3.0), 0.0, 0.0)),
-            (14, (0.0, 0.0, 0.002), (rad(5.5), rad(2.5), rad(4.5))),
-            (26, z, (rad(2.5), 0.0, 0.0)),
-            (38, (0.0, 0.0, 0.002), (rad(5.0), rad(-2.5), rad(-4.5))),
+            (14, z, (rad(5.0), rad(2.5), rad(8.0))),
+            (26, z, (rad(3.0), 0.0, 0.0)),
+            (38, z, (rad(5.0), rad(-2.5), rad(-8.0))),
             (49, z, (rad(3.0), 0.0, 0.0)),
         ],
         "scarf": [
-            (1, z, (rad(4.0), 0.0, 0.0)),
-            (18, z, (rad(9.0), rad(3.0), 0.0)),
-            (34, z, (rad(6.0), rad(-3.0), 0.0)),
-            (49, z, (rad(4.0), 0.0, 0.0)),
+            (1, z, (0.0, 0.0, rad(-6.0))),
+            (18, z, (rad(4.0), 0.0, rad(8.0))),
+            (34, z, (rad(-3.0), 0.0, rad(-8.0))),
+            (49, z, (0.0, 0.0, rad(-6.0))),
         ],
-        "arm_L": [
-            (1, z, z),
-            (15, (0.0, 0.0, -0.003), (rad(4.0), rad(-3.0), 0.0)),
-            (33, (0.0, 0.0, 0.003), (rad(-2.5), rad(2.0), 0.0)),
-            (49, z, z),
-        ],
-        # Heavy club arm flexes slightly with breathing
-        "arm_R": [
-            (1, z, z),
-            (16, (0.0, 0.0, 0.004), (rad(-6.0), rad(3.0), rad(2.0))),
-            (32, (0.0, 0.0, -0.003), (rad(4.0), rad(-2.0), rad(-2.0))),
-            (49, z, z),
-        ],
+        "arm_L": [(1, z, z), (15, z, (rad(5.0), 0.0, 0.0)), (33, z, (rad(-4.0), 0.0, 0.0)), (49, z, z)],
+        "arm_R": [(1, z, z), (16, z, (rad(-6.0), rad(3.0), 0.0)), (32, z, (rad(4.0), rad(-2.0), 0.0)), (49, z, z)],
         "leg_L": [(1, z, z), (25, z, z), (49, z, z)],
         "leg_R": [(1, z, z), (25, z, z), (49, z, z)],
     }
 
-    # ── 2. WALK (frames 1..25, lumbering stomp march with side-to-side shoulder roll) ──
-    walk_data: dict[str, list[tuple[int, tuple[float, float, float], tuple[float, float, float]]]] = {
+    walk_data = {
         "root": [
-            (1, (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)),
-            (7, (0.0, 0.0, 0.022), (0.0, rad(-7.5), 0.0)),
-            (13, (0.0, 0.0, -0.004), (0.0, 0.0, 0.0)),
-            (19, (0.0, 0.0, 0.022), (0.0, rad(7.5), 0.0)),
-            (25, (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)),
+            (1, z, z),
+            (7, (0.0, 0.0, 0.015), (0.0, rad(-5.0), 0.0)),
+            (13, (0.0, 0.0, -0.003), z),
+            (19, (0.0, 0.0, 0.015), (0.0, rad(5.0), 0.0)),
+            (25, z, z),
         ],
         "body": [
-            (1, z, (rad(-8.0), 0.0, 0.0)),
-            (7, (0.0, 0.0, 0.005), (rad(-11.0), rad(4.0), rad(9.5))),
-            (13, z, (rad(-8.0), 0.0, 0.0)),
-            (19, (0.0, 0.0, 0.005), (rad(-11.0), rad(-4.0), rad(-9.5))),
-            (25, z, (rad(-8.0), 0.0, 0.0)),
+            (1, z, (rad(-9.0), 0.0, 0.0)),
+            (7, z, (rad(-12.0), rad(3.5), rad(8.5))),
+            (13, z, (rad(-9.0), 0.0, 0.0)),
+            (19, z, (rad(-12.0), rad(-3.5), rad(-8.5))),
+            (25, z, (rad(-9.0), 0.0, 0.0)),
         ],
         "head": [
-            (1, z, (rad(6.0), 0.0, 0.0)),
-            (7, (0.0, 0.0, 0.004), (rad(9.0), rad(-4.5), rad(-6.5))),
-            (13, z, (rad(6.0), 0.0, 0.0)),
-            (19, (0.0, 0.0, 0.004), (rad(9.0), rad(4.5), rad(6.5))),
-            (25, z, (rad(6.0), 0.0, 0.0)),
+            (1, z, (rad(7.0), 0.0, 0.0)),
+            (7, z, (rad(9.0), rad(-3.5), rad(-6.0))),
+            (13, z, (rad(7.0), 0.0, 0.0)),
+            (19, z, (rad(9.0), rad(3.5), rad(6.0))),
+            (25, z, (rad(7.0), 0.0, 0.0)),
         ],
         "scarf": [
-            (1, z, (rad(16.0), 0.0, 0.0)),
-            (7, z, (rad(28.0), rad(6.0), rad(-5.0))),
-            (13, z, (rad(16.0), 0.0, 0.0)),
-            (19, z, (rad(28.0), rad(-6.0), rad(5.0))),
-            (25, z, (rad(16.0), 0.0, 0.0)),
+            (1, z, (rad(4.0), 0.0, rad(-12.0))),
+            (7, z, (rad(8.0), 0.0, rad(14.0))),
+            (13, z, (rad(4.0), 0.0, rad(-12.0))),
+            (19, z, (rad(8.0), 0.0, rad(14.0))),
+            (25, z, (rad(4.0), 0.0, rad(-12.0))),
         ],
-        "leg_L": [
-            (1, z, z),
-            (7, (0.0, -0.010, 0.020), (rad(34.0), 0.0, 0.0)),
-            (13, z, z),
-            (19, (0.0, 0.008, 0.002), (rad(-26.0), 0.0, 0.0)),
-            (25, z, z),
-        ],
-        "leg_R": [
-            (1, z, z),
-            (7, (0.0, 0.008, 0.002), (rad(-26.0), 0.0, 0.0)),
-            (13, z, z),
-            (19, (0.0, -0.010, 0.020), (rad(34.0), 0.0, 0.0)),
-            (25, z, z),
-        ],
-        "arm_L": [
-            (1, z, z),
-            (7, z, (rad(-22.0), rad(-4.0), rad(-4.0))),
-            (13, z, z),
-            (19, z, (rad(24.0), rad(3.0), rad(5.0))),
-            (25, z, z),
-        ],
-        "arm_R": [
-            (1, z, z),
-            (7, z, (rad(18.0), rad(-2.0), rad(-5.0))),
-            (13, z, z),
-            (19, z, (rad(-18.0), rad(4.0), rad(4.0))),
-            (25, z, z),
-        ],
+        "leg_L": [(1, z, z), (7, (0.0, -0.010, 0.016), (rad(32.0), 0.0, 0.0)), (13, z, z), (19, z, (rad(-26.0), 0.0, 0.0)), (25, z, z)],
+        "leg_R": [(1, z, z), (7, z, (rad(-26.0), 0.0, 0.0)), (13, z, z), (19, (0.0, -0.010, 0.016), (rad(32.0), 0.0, 0.0)), (25, z, z)],
+        "arm_L": [(1, z, z), (7, z, (rad(-24.0), 0.0, 0.0)), (13, z, z), (19, z, (rad(24.0), 0.0, 0.0)), (25, z, z)],
+        "arm_R": [(1, z, z), (7, z, (rad(16.0), 0.0, 0.0)), (13, z, z), (19, z, (rad(-16.0), 0.0, 0.0)), (25, z, z)],
     }
 
-    # ── 3. ATTACK (frames 1..25, heavy overhead club smash: wind-up f1..8, slam f9..13, bounce & recover) ──
-    attack_data: dict[str, list[tuple[int, tuple[float, float, float], tuple[float, float, float]]]] = {
+    attack_data = {
         "root": [
             (1, z, z),
-            (8, (0.0, 0.028, 0.014), (rad(10.0), 0.0, 0.0)),
-            (13, (0.0, -0.056, -0.022), (rad(-14.0), 0.0, 0.0)),
-            (16, (0.0, -0.044, -0.008), (rad(-9.0), 0.0, 0.0)),
-            (19, (0.0, -0.028, -0.012), (rad(-6.0), 0.0, 0.0)),
+            (8, (0.0, 0.022, 0.010), (rad(8.0), 0.0, 0.0)),
+            (13, (0.0, -0.048, -0.016), (rad(-12.0), 0.0, 0.0)),
+            (18, (0.0, -0.022, -0.008), (rad(-5.0), 0.0, 0.0)),
             (25, z, z),
         ],
         "body": [
             (1, z, z),
-            (8, z, (rad(16.0), rad(-3.0), rad(-14.0))),
-            (13, z, (rad(-24.0), rad(5.0), rad(18.0))),
-            (16, z, (rad(-16.0), rad(3.0), rad(12.0))),
-            (19, z, (rad(-11.0), rad(2.0), rad(7.0))),
+            (8, z, (rad(14.0), rad(-3.0), rad(-12.0))),
+            (13, z, (rad(-22.0), rad(4.0), rad(16.0))),
+            (18, z, (rad(-9.0), rad(2.0), rad(6.0))),
             (25, z, z),
         ],
         "head": [
             (1, z, z),
             (8, z, (rad(-10.0), 0.0, rad(10.0))),
             (13, z, (rad(16.0), 0.0, rad(-12.0))),
-            (16, z, (rad(10.0), 0.0, rad(-8.0))),
             (25, z, z),
         ],
         "scarf": [
-            (1, z, (rad(4.0), 0.0, 0.0)),
-            (8, z, (rad(14.0), rad(-6.0), 0.0)),
-            (13, z, (rad(52.0), rad(8.0), 0.0)),
-            (16, z, (rad(36.0), rad(4.0), 0.0)),
-            (25, z, (rad(4.0), 0.0, 0.0)),
+            (1, z, z),
+            (8, z, (rad(-10.0), 0.0, rad(-12.0))),
+            (13, z, (rad(18.0), 0.0, rad(16.0))),
+            (25, z, z),
         ],
-        # Left arm pulls back to counterbalance overhead wind-up, then braces on slam
         "arm_L": [
             (1, z, z),
-            (8, (0.0, 0.014, 0.016), (rad(38.0), rad(-10.0), rad(-12.0))),
-            (13, (-0.010, 0.022, -0.008), (rad(-32.0), rad(-16.0), rad(-18.0))),
-            (17, (-0.006, 0.012, -0.004), (rad(-18.0), rad(-8.0), rad(-10.0))),
+            (8, z, (rad(34.0), rad(-8.0), rad(-10.0))),
+            (13, z, (rad(-28.0), rad(-12.0), rad(-14.0))),
             (25, z, z),
         ],
-        # Right arm hoists club WAY overhead on f1..8, slams brutally downward on f9..13, bounces on f16
         "arm_R": [
             (1, z, z),
-            (8, (0.0, 0.024, 0.042), (rad(98.0), rad(-10.0), rad(-10.0))),
-            (13, (-0.018, -0.036, -0.024), (rad(-88.0), rad(14.0), rad(18.0))),
-            (16, (-0.012, -0.024, -0.010), (rad(-66.0), rad(10.0), rad(12.0))),
-            (19, (-0.008, -0.016, -0.008), (rad(-46.0), rad(6.0), rad(8.0))),
+            (8, (0.0, 0.020, 0.032), (rad(94.0), rad(-8.0), rad(-8.0))),
+            (13, (-0.014, -0.030, -0.018), (rad(-86.0), rad(12.0), rad(16.0))),
+            (18, (-0.008, -0.014, -0.008), (rad(-42.0), rad(6.0), rad(8.0))),
             (25, z, z),
         ],
-        "leg_L": [
-            (1, z, z),
-            (8, (0.0, -0.014, 0.004), (rad(12.0), 0.0, 0.0)),
-            (13, (0.0, -0.022, 0.008), (rad(24.0), 0.0, 0.0)),
-            (19, (0.0, -0.010, 0.004), (rad(10.0), 0.0, 0.0)),
-            (25, z, z),
-        ],
-        "leg_R": [
-            (1, z, z),
-            (8, (0.0, 0.014, 0.004), (rad(-14.0), 0.0, 0.0)),
-            (13, (0.0, 0.022, 0.008), (rad(-24.0), 0.0, 0.0)),
-            (19, (0.0, 0.010, 0.004), (rad(-10.0), 0.0, 0.0)),
-            (25, z, z),
-        ],
+        "leg_L": [(1, z, z), (8, z, (rad(12.0), 0.0, 0.0)), (13, z, (rad(22.0), 0.0, 0.0)), (25, z, z)],
+        "leg_R": [(1, z, z), (8, z, (rad(-14.0), 0.0, 0.0)), (13, z, (rad(-22.0), 0.0, 0.0)), (25, z, z)],
     }
 
-    for clip_name, end_frame, table in (
-        ("idle", 49, idle_data),
-        ("walk", 25, walk_data),
-        ("attack", 25, attack_data),
-    ):
+    for clip_name, end_frame, table in (("idle", 49, idle_data), ("walk", 25, walk_data), ("attack", 25, attack_data)):
         for key, obj in nodes.items():
             rest_loc, rest_rot = rest[key]
-            _key_clip_for_object(
-                obj=obj,
-                clip_name=clip_name,
-                end_frame=end_frame,
-                rest_loc=rest_loc,
-                rest_rot=rest_rot,
-                keyframes=table[key],
-            )
+            _key_clip_for_object(obj, clip_name, end_frame, rest_loc, rest_rot, table[key])
 
 
 def _join_anim_children_by_material(nodes: dict[str, bpy.types.Object]) -> None:
-    """Batch direct mesh children per ANIM_* node by material to slash draw calls & GLB size."""
+    """Join single-material children per ANIM_* node (skip multi-material RaccoonTail!)."""
     bpy.context.view_layer.update()
     for key, parent in nodes.items():
         groups: dict[str, list[bpy.types.Object]] = defaultdict(list)
         for child in list(parent.children):
-            if child.type != "MESH":
+            if child.type != "MESH" or len(child.data.materials) > 1:
                 continue
             mat = child.data.materials[0] if child.data.materials and child.data.materials[0] else None
-            mat_name = mat.name if mat is not None else "Default"
-            groups[mat_name].append(child)
-
+            groups[mat.name if mat is not None else "Default"].append(child)
         for mat_name in sorted(groups.keys()):
             objs = groups[mat_name]
             if len(objs) <= 1:
@@ -1243,7 +841,6 @@ def _join_anim_children_by_material(nodes: dict[str, bpy.types.Object]) -> None:
             joined.name = f"Part_{key}_{mat_name}"
             joined.data.name = f"Part_{key}_{mat_name}"
             joined.data.update()
-
     bpy.ops.object.select_all(action="DESELECT")
 
 
@@ -1256,17 +853,10 @@ def main() -> None:
 
     bpy.context.scene.frame_set(1)
     bpy.context.view_layer.update()
+    ruffle_organic_meshes(bpy.context.scene, amp_ratio=0.016, max_amp=0.0045)
 
-    export_asset(
-        asset_id=ASSET_ID,
-        asset_class=ASSET_CLASS,
-        root=root,
-        variant=args.variant,
-    )
-    render_asset_preview(
-        asset_id=ASSET_ID,
-        skip_preview=args.skip_preview,
-    )
+    export_asset(asset_id=ASSET_ID, asset_class=ASSET_CLASS, root=root, variant=args.variant)
+    render_asset_preview(asset_id=ASSET_ID, skip_preview=args.skip_preview)
 
 
 if __name__ == "__main__":

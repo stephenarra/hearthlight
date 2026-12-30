@@ -3255,7 +3255,6 @@ export function buildDioramaBase(shared: PainterlyUniforms, grid: TileNode[][]):
   // through them without separate low-poly dome meshes clipping trees or water.
 
   // 3. Place the 3 distinct storybook tree archetypes across the glades (GLB variants + procedural fallback)
-  const useOldFoliage = useProceduralFallback('foliage');
   const foliageHolders: THREE.Group[] = [];
   const foliagePromises: Promise<unknown>[] = [];
   const treeVariantIds: Record<'oak' | 'pine' | 'birch', string[]> = {
@@ -3277,23 +3276,21 @@ export function buildDioramaBase(shared: PainterlyUniforms, grid: TileNode[][]):
           : buildOakTree(shared, rng, sc, rng() > 0.5 ? '#877057' : '#735E49');
     holder.add(fallback);
 
-    if (!useOldFoliage) {
-      foliageHolders.push(holder);
-      const pool = treeVariantIds[archetype];
-      const variantId = pool[(idx + Math.floor(rng() * pool.length)) % pool.length];
-      foliagePromises.push(
-        attachGlbAsset(variantId, holder, shared, {
-          fallbackGroup: fallback,
-          scale: sc,
-          shareMaterials: true,
-          onAttached: ({ root: glbRoot }) => {
-            glbRoot.traverse((o) => {
-              o.raycast = () => {};
-            });
-          },
-        })
-      );
-    }
+    foliageHolders.push(holder);
+    const pool = treeVariantIds[archetype];
+    const variantId = pool[(idx + Math.floor(rng() * pool.length)) % pool.length];
+    foliagePromises.push(
+      attachGlbAsset(variantId, holder, shared, {
+        fallbackGroup: fallback,
+        scale: sc,
+        shareMaterials: true,
+        onAttached: ({ root: glbRoot }) => {
+          glbRoot.traverse((o) => {
+            o.raycast = () => {};
+          });
+        },
+      })
+    );
   });
 
   // 4. Grounded Storytelling Vignettes: mossy boulders, hollow logs + toadstools, crooked fences
@@ -3319,23 +3316,21 @@ export function buildDioramaBase(shared: PainterlyUniforms, grid: TileNode[][]):
     const fallback = buildMossyBoulderCluster(shared, rng, bs);
     holder.add(fallback);
 
-    if (!useOldFoliage) {
-      foliageHolders.push(holder);
-      const variantId = boulderVariants[(idx + Math.floor(rng() * boulderVariants.length)) % boulderVariants.length];
-      foliagePromises.push(
-        attachGlbAsset(variantId, holder, shared, {
-          fallbackGroup: fallback,
-          scale: bs,
-          shareMaterials: true,
-          castShadow: false,
-          onAttached: ({ root: glbRoot }) => {
-            glbRoot.traverse((o) => {
-              o.raycast = () => {};
-            });
-          },
-        })
-      );
-    }
+    foliageHolders.push(holder);
+    const variantId = boulderVariants[(idx + Math.floor(rng() * boulderVariants.length)) % boulderVariants.length];
+    foliagePromises.push(
+      attachGlbAsset(variantId, holder, shared, {
+        fallbackGroup: fallback,
+        scale: bs,
+        shareMaterials: true,
+        castShadow: false,
+        onAttached: ({ root: glbRoot }) => {
+          glbRoot.traverse((o) => {
+            o.raycast = () => {};
+          });
+        },
+      })
+    );
   });
 
   const logSpots: Array<[number, number, number, number]> = [
@@ -3358,23 +3353,21 @@ export function buildDioramaBase(shared: PainterlyUniforms, grid: TileNode[][]):
     const fallback = buildFallenMossyLog(shared, rng, ls);
     holder.add(fallback);
 
-    if (!useOldFoliage) {
-      foliageHolders.push(holder);
-      const variantId = logVariants[(idx + Math.floor(rng() * logVariants.length)) % logVariants.length];
-      foliagePromises.push(
-        attachGlbAsset(variantId, holder, shared, {
-          fallbackGroup: fallback,
-          scale: ls,
-          shareMaterials: true,
-          castShadow: false,
-          onAttached: ({ root: glbRoot }) => {
-            glbRoot.traverse((o) => {
-              o.raycast = () => {};
-            });
-          },
-        })
-      );
-    }
+    foliageHolders.push(holder);
+    const variantId = logVariants[(idx + Math.floor(rng() * logVariants.length)) % logVariants.length];
+    foliagePromises.push(
+      attachGlbAsset(variantId, holder, shared, {
+        fallbackGroup: fallback,
+        scale: ls,
+        shareMaterials: true,
+        castShadow: false,
+        onAttached: ({ root: glbRoot }) => {
+          glbRoot.traverse((o) => {
+            o.raycast = () => {};
+          });
+        },
+      })
+    );
   });
 
   // Crooked split-rail wooden fences flanking two meandering path exits
@@ -3397,23 +3390,21 @@ export function buildDioramaBase(shared: PainterlyUniforms, grid: TileNode[][]):
     const fallback = buildCrookedFenceRun(shared, rng, 4);
     holder.add(fallback);
 
-    if (!useOldFoliage) {
-      foliageHolders.push(holder);
-      const variantId = fenceVariants[i % fenceVariants.length];
-      foliagePromises.push(
-        attachGlbAsset(variantId, holder, shared, {
-          fallbackGroup: fallback,
-          scale: 1.0,
-          shareMaterials: true,
-          castShadow: false,
-          onAttached: ({ root: glbRoot }) => {
-            glbRoot.traverse((o) => {
-              o.raycast = () => {};
-            });
-          },
-        })
-      );
-    }
+    foliageHolders.push(holder);
+    const variantId = fenceVariants[i % fenceVariants.length];
+    foliagePromises.push(
+      attachGlbAsset(variantId, holder, shared, {
+        fallbackGroup: fallback,
+        scale: 1.0,
+        shareMaterials: true,
+        castShadow: false,
+        onAttached: ({ root: glbRoot }) => {
+          glbRoot.traverse((o) => {
+            o.raycast = () => {};
+          });
+        },
+      })
+    );
   }
 
   // 5. Low fern & berry-bramble glade clumps grounding tree bases, clearings & hill ridges
@@ -3444,23 +3435,21 @@ export function buildDioramaBase(shared: PainterlyUniforms, grid: TileNode[][]):
     const fallback = buildFernBrambleClump(shared, rng, s);
     holder.add(fallback);
 
-    if (!useOldFoliage) {
-      foliageHolders.push(holder);
-      const variantId = fernVariants[(idx + Math.floor(rng() * fernVariants.length)) % fernVariants.length];
-      foliagePromises.push(
-        attachGlbAsset(variantId, holder, shared, {
-          fallbackGroup: fallback,
-          scale: s,
-          shareMaterials: true,
-          castShadow: false,
-          onAttached: ({ root: glbRoot }) => {
-            glbRoot.traverse((o) => {
-              o.raycast = () => {};
-            });
-          },
-        })
-      );
-    }
+    foliageHolders.push(holder);
+    const variantId = fernVariants[(idx + Math.floor(rng() * fernVariants.length)) % fernVariants.length];
+    foliagePromises.push(
+      attachGlbAsset(variantId, holder, shared, {
+        fallbackGroup: fallback,
+        scale: s,
+        shareMaterials: true,
+        castShadow: false,
+        onAttached: ({ root: glbRoot }) => {
+          glbRoot.traverse((o) => {
+            o.raycast = () => {};
+          });
+        },
+      })
+    );
   });
 
   if (foliagePromises.length > 0) {
@@ -4603,7 +4592,6 @@ function buildCottageProp(
   animRefs: BuiltTileAnimRefs
 ): THREE.Group {
   const g = new THREE.Group();
-  const useOldProcedural = useProceduralFallback('cottage');
 
   const fallbackGroup = new THREE.Group();
   g.add(fallbackGroup);
@@ -4711,10 +4699,9 @@ function buildCottageProp(
   chimRim.position.set(0.205, 0.775, -0.095);
   chimRim.rotation.z = -0.11;
   fallbackGroup.add(chimRim);
-  const cachedSockets = useOldProcedural ? null : getCachedSockets('cottage');
-  animRefs.smokeAnchor = useOldProcedural
-    ? new THREE.Vector3(0.21, 0.82, -0.095)
-    : cachedSockets?.smoke?.clone() ?? new THREE.Vector3(0.2186, 0.9744, 0.0218);
+  const cachedSockets = getCachedSockets('cottage');
+  animRefs.smokeAnchor =
+    cachedSockets?.smoke?.clone() ?? new THREE.Vector3(0.2186, 0.9744, 0.0218);
   animRefs.cottageSmokeAnchor = animRefs.smokeAnchor;
 
   // Arched wooden front door + brass knob + rounded stepping stone
@@ -4755,26 +4742,19 @@ function buildCottageProp(
     fallbackGroup.add(wGlass);
 
     const wHalo = makeGlowHaloSprite(0.42, 0.14, '#FFB14F');
-    if (useOldProcedural) {
-      wHalo.position.set(Math.sin(winAng) * 0.34, 0.26, Math.cos(winAng) * 0.34);
-    } else {
-      const sock = side < 0 ? cachedSockets?.halo_win_L : cachedSockets?.halo_win_R;
-      wHalo.position.copy(sock ?? new THREE.Vector3(side * 0.1898, 0.2444, 0.2392));
-    }
+    const sock = side < 0 ? cachedSockets?.halo_win_L : cachedSockets?.halo_win_R;
+    wHalo.position.copy(sock ?? new THREE.Vector3(side * 0.1898, 0.2444, 0.2392));
     g.add(wHalo);
     winHalos.push(wHalo);
     if (side < 0) winLeftHalo = wHalo;
     else winRightHalo = wHalo;
   }
-  let porchHalo: THREE.Sprite | null = null;
-  if (!useOldProcedural) {
-    porchHalo = makeGlowHaloSprite(0.42, 0.18, '#FFB85C');
-    porchHalo.position.copy(
-      cachedSockets?.halo_porch ?? new THREE.Vector3(0.1144, 0.234, 0.2873)
-    );
-    g.add(porchHalo);
-    winHalos.push(porchHalo);
-  }
+  const porchHalo = makeGlowHaloSprite(0.42, 0.18, '#FFB85C');
+  porchHalo.position.copy(
+    cachedSockets?.halo_porch ?? new THREE.Vector3(0.1144, 0.234, 0.2873)
+  );
+  g.add(porchHalo);
+  winHalos.push(porchHalo);
   animRefs.lanternGlowMat = windowGlowMat;
   animRefs.glowHalos = winHalos;
 
@@ -4785,22 +4765,20 @@ function buildCottageProp(
   fallbackGroup.add(garden);
 
   // Swap in the Blender-sculpted storybook cottage driven by manifest.json & palette.json
-  if (!useOldProcedural) {
-    attachGlbAsset('cottage', g, shared, {
-      fallbackGroup,
-      emissiveMat: windowGlowMat,
-      scale: 1.0,
-      shareMaterials: true,
-      onAttached: ({ sockets }) => {
-        if (sockets.smoke) {
-          animRefs.smokeAnchor?.copy(sockets.smoke);
-        }
-        if (sockets.halo_win_L && winLeftHalo) winLeftHalo.position.copy(sockets.halo_win_L);
-        if (sockets.halo_win_R && winRightHalo) winRightHalo.position.copy(sockets.halo_win_R);
-        if (sockets.halo_porch && porchHalo) porchHalo.position.copy(sockets.halo_porch);
-      },
-    });
-  }
+  attachGlbAsset('cottage', g, shared, {
+    fallbackGroup,
+    emissiveMat: windowGlowMat,
+    scale: 1.0,
+    shareMaterials: true,
+    onAttached: ({ sockets }) => {
+      if (sockets.smoke) {
+        animRefs.smokeAnchor?.copy(sockets.smoke);
+      }
+      if (sockets.halo_win_L && winLeftHalo) winLeftHalo.position.copy(sockets.halo_win_L);
+      if (sockets.halo_win_R && winRightHalo) winRightHalo.position.copy(sockets.halo_win_R);
+      if (sockets.halo_porch) porchHalo.position.copy(sockets.halo_porch);
+    },
+  });
 
   return g;
 }
@@ -6065,14 +6043,6 @@ export function buildTileMesh(
   return { group, animRefs };
 }
 
-function useProceduralFallback(assetId?: string): boolean {
-  if (typeof window === 'undefined') return false;
-  const params = new URLSearchParams(window.location.search);
-  if (params.get('glb') === 'old') return true;
-  if (assetId === 'cottage' && params.get('cottage') === 'old') return true;
-  return false;
-}
-
 function attachHeroGlb(
   assetId:
     | 'fire'
@@ -6089,7 +6059,6 @@ function attachHeroGlb(
   shared: PainterlyUniforms,
   animRefs: BuiltTileAnimRefs
 ): THREE.Group {
-  if (useProceduralFallback(assetId)) return fallback;
   const holder = new THREE.Group();
   holder.add(fallback);
   for (const halo of animRefs.glowHalos ?? []) holder.add(halo);

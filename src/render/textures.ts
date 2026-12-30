@@ -21,6 +21,7 @@ type TextureKey =
   | 'thatch'
   | 'bark'
   | 'parchmentGrain'
+  | 'unitWashMap'
   | 'softShadow'
   | 'glowHalo'
   | 'berry_leaf_wash';
@@ -1569,21 +1570,123 @@ export function getParchmentGrainTexture(): THREE.Texture {
   });
 }
 
-/** Soft warm-walnut watercolor wash shadow fading cleanly to transparent. */
+/**
+ * Shared seamless 256x256 RGBA watercolor brush & ink-hatch map for 3D units.
+ *   R = broad wet-on-wet pigment blotch (survives tabletop camera distance)
+ *   G = directional dry-brush / fur-feather stroke grain with paper-white skips
+ *   B = organic hand-drawn diagonal dip-pen hatch lines
+ *   A = opposing cross-hatch lines for deep shadows
+ */
+export function getUnitWashTexture(): THREE.Texture {
+  return getOrCreate('unitWashMap', '#FFFFFF', () => {
+    const size = 256;
+    const { canvas, ctx } = makeCanvas(size, size);
+    const img = ctx.createImageData(size, size);
+    const d = img.data;
+
+    const hash2 = (x: number, y: number): number => {
+      const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
+      return n - Math.floor(n);
+    };
+
+    const periodicNoise = (u: number, v: number, period: number, seed: number): number => {
+      const px = u * period;
+      const py = v * period;
+      const x0 = Math.floor(px) % period;
+      const y0 = Math.floor(py) % period;
+      const x1 = (x0 + 1) % period;
+      const y1 = (y0 + 1) % period;
+      const fx = px - Math.floor(px);
+      const fy = py - Math.floor(py);
+      const sx = fx * fx * (3 - 2 * fx);
+      const sy = fy * fy * (3 - 2 * fy);
+      const a = hash2(x0 + seed, y0 + seed * 1.7);
+      const b = hash2(x1 + seed, y0 + seed * 1.7);
+      const c = hash2(x0 + seed, y1 + seed * 1.7);
+      const e = hash2(x1 + seed, y1 + seed * 1.7);
+      return (a * (1 - sx) + b * sx) * (1 - sy) + (c * (1 - sx) + e * sx) * sy;
+    };
+
+    for (let y = 0; y < size; y++) {
+      const v = y / size;
+      for (let x = 0; x < size; x++) {
+        const u = x / size;
+        // R: broad cloudy wet-on-wet pigment blotch + subtle capillary ring
+        const b1 = periodicNoise(u, v, 3, 1.3);
+        const b2 = periodicNoise(u, v, 6, 7.1);
+        const b3 = periodicNoise(u, v, 12, 13.7);
+        const blotch = b1 * 0.56 + b2 * 0.30 + b3 * 0.14;
+        const ring = Math.exp(-Math.pow((blotch - 0.52) / 0.11, 2)) * 0.22;
+        const rVal = Math.max(0, Math.min(1, blotch * 0.92 + ring));
+
+        // G: directional dry-brush / fur-feather stroke grain (stretched vertically)
+        const f1 = periodicNoise(u, v * 0.5, 16, 23.4);
+        const f2 = periodicNoise(u + (b1 - 0.5) * 0.08, v, 8, 37.9);
+        const f3 = periodicNoise(u * 2, v, 24, 51.2);
+        const brush = Math.max(0, Math.min(1, f1 * 0.48 + f2 * 0.32 + f3 * 0.20));
+
+        // B: fine delicate sketchy graphite strokes (sparse, wispy, organic pen-lifts — NO thick stripes!)
+        const wob = (b2 - 0.5) * 0.55 + (b3 - 0.5) * 0.28;
+        const p0 = (u * 0.9 + v * 1.1) * 26.0 + wob;
+        const d0 = Math.abs((p0 - Math.floor(p0)) - 0.5);
+        const clump0 = Math.max(0, Math.min(1, (periodicNoise(u, v, 4, 71.1) - 0.44) * 3.4));
+        const h0 = (1.0 - Math.max(0, Math.min(1, (d0 - 0.045) / 0.055))) * clump0;
+
+        // A: sparse delicate opposing cross-ticks only inside deep shadow pockets
+        const p1 = (u * 1.05 - v * 0.95 + 4.0) * 26.0 - wob * 0.9;
+        const d1 = Math.abs((p1 - Math.floor(p1)) - 0.5);
+        const clump1 = Math.max(0, Math.min(1, (periodicNoise(u, v, 5, 89.3) - 0.56) * 3.2));
+        const h1 = (1.0 - Math.max(0, Math.min(1, (d1 - 0.04) / 0.05))) * clump1;
+
+        const idx = (y * size + x) * 4;
+        d[idx] = Math.round(rVal * 255);
+        d[idx + 1] = Math.round(brush * 255);
+        d[idx + 2] = Math.round(Math.max(0, Math.min(1, h0)) * 255);
+        d[idx + 3] = Math.round(Math.max(0, Math.min(1, h1)) * 255);
+      }
+    }
+
+    ctx.putImageData(img, 0, 0);
+    return finalizeTexture(canvas);
+  });
+}
+
+/** Irregular feathered watercolor paint-puddle contact shadow with subtle capillary drying rim. */
 export function getSoftShadowTexture(): THREE.Texture {
   return getOrCreate('softShadow', '#34241B', () => {
     const size = 128;
     const { canvas, ctx } = makeCanvas(size, size);
+    const img = ctx.createImageData(size, size);
+    const data = img.data;
     const half = size * 0.5;
-    const grad = ctx.createRadialGradient(half, half, 0, half, half, half);
-    grad.addColorStop(0.0, 'rgba(52, 36, 27, 0.62)');
-    grad.addColorStop(0.38, 'rgba(52, 36, 27, 0.42)');
-    grad.addColorStop(0.68, 'rgba(66, 48, 38, 0.16)');
-    grad.addColorStop(0.88, 'rgba(82, 62, 50, 0.05)');
-    grad.addColorStop(1.0, 'rgba(52, 36, 27, 0.0)');
-    ctx.clearRect(0, 0, size, size);
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, size, size);
+
+    for (let y = 0; y < size; y++) {
+      const ny = (y + 0.5 - half) / half;
+      for (let x = 0; x < size; x++) {
+        const nx = (x + 0.5 - half) / half;
+        const r = Math.hypot(nx, ny);
+        const ang = Math.atan2(ny, nx);
+        // Organic irregular scalloped puddle edge (no sterile digital oval!)
+        const wobble =
+          Math.sin(ang * 3.0 + 0.8) * 0.08 +
+          Math.cos(ang * 5.0 - 1.4) * 0.05 +
+          Math.sin(ang * 7.0 + 2.2) * 0.025;
+        const d = r + wobble;
+        const core = Math.max(0, Math.min(1, 1.0 - Math.max(0, (d - 0.10) / 0.72)));
+        const soft = core * core * (3 - 2 * core);
+        // Subtle darker capillary drying edge right around the outer wash lip
+        const rim = Math.exp(-Math.pow((d - 0.64) / 0.11, 2)) * 0.13;
+        const alpha = Math.max(0, Math.min(1, soft * 0.38 + rim));
+        const idx = (y * size + x) * 4;
+        // Soft airy sepia-ash shadow wash matching the cream paper map
+        data[idx] = Math.round(92 - rim * 60);
+        data[idx + 1] = Math.round(78 - rim * 52);
+        data[idx + 2] = Math.round(68 - rim * 44);
+        data[idx + 3] = Math.round(alpha * 255);
+      }
+    }
+
+    ctx.putImageData(img, 0, 0);
     return finalizeTexture(canvas, THREE.ClampToEdgeWrapping, THREE.ClampToEdgeWrapping);
   });
 }
