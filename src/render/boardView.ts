@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { GRID_SIZE, TILE_SIZE, gridToWorld } from '../game/constants';
-import type { GridPos, TileNode, WavePlan } from '../game/types';
+import { ENEMY_SPECS, GRID_SIZE, TILE_SIZE, gridToWorld } from '../game/constants';
+import type { EnemyKind, GridPos, TileNode, WavePlan } from '../game/types';
 
 /** How far past the path tip a wave badge may travel, in tiles.
  * Far enough to clear the arch, short enough that every path reads the same. */
@@ -176,28 +176,44 @@ export function getBoardViewport(width: number, height: number, root?: ParentNod
   };
 }
 
-/** Keep the whole playable clearing, approaching groups and their labels in view.
- * The painted page outside this footprint is still reachable by zooming out. */
-export function getBoardBounds(grid: TileNode[][], wave: WavePlan, canBuild: (pos: GridPos) => boolean) {
-  const points: THREE.Vector3[] = [];
-  function include(pos: GridPos, radius: number, height: number) {
-    const { x, z } = gridToWorld(pos.x, pos.y);
-    for (const dx of [-radius, radius]) {
-      for (const dz of [-radius, radius]) {
-        points.push(new THREE.Vector3(x + dx, 0, z + dz), new THREE.Vector3(x + dx, height, z + dz));
-      }
+function addFootprint(points: THREE.Vector3[], pos: GridPos, radius: number, height: number) {
+  const { x, z } = gridToWorld(pos.x, pos.y);
+  for (const dx of [-radius, radius]) {
+    for (const dz of [-radius, radius]) {
+      points.push(new THREE.Vector3(x + dx, 0, z + dz), new THREE.Vector3(x + dx, height, z + dz));
     }
   }
+}
+
+/** What the default framing must show: the lit clearing, legal spots, and the
+ * entrances ground raiders use. Flying raiders and unopened paths are left out
+ * (screen-edge arrows point to the former). */
+export function getBoardBounds(
+  grid: TileNode[][],
+  wave: WavePlan,
+  canBuild: (pos: GridPos) => boolean,
+  pathheads: readonly { active: boolean; tiles: GridPos[] }[] = [],
+) {
+  const points: THREE.Vector3[] = [];
+  const key = (p: GridPos) => `${p.x},${p.y}`;
+  const open = new Set(pathheads.filter(h => h.active).flatMap(h => h.tiles.map(key)));
+  const dormant = new Set(pathheads.filter(h => !h.active).flatMap(h => h.tiles.map(key)).filter(k => !open.has(k)));
   for (const row of grid) for (const tile of row) {
-    if (tile.placed && !tile.landmarkId || tile.isConnectedToFire) {
-      include(tile.gridPos, TILE_SIZE * 0.92, 1.55);
+    if (tile.isConnectedToFire || (tile.placed && !tile.landmarkId && !dormant.has(key(tile.gridPos)))) {
+      addFootprint(points, tile.gridPos, TILE_SIZE * 0.92, 1.55);
     } else if (!tile.isCliff && canBuild(tile.gridPos)) {
-      include(tile.gridPos, TILE_SIZE * 0.76, 0.55);
+      addFootprint(points, tile.gridPos, TILE_SIZE * 0.76, 0.55);
     }
+  }
+  for (const head of pathheads) {
+    if (head.active && head.tiles[0]) addFootprint(points, head.tiles[0], TILE_SIZE * 0.92, 1.55);
   }
   for (const group of wave.groups) {
-    const kinds = Object.values(group.enemyCounts).filter(count => count > 0).length;
-    include(group.spawnTile, TILE_SIZE * (1.02 + 0.36 * kinds), 1.58);
+    if (group.dormantUntilDay !== undefined) continue;
+    const kinds = (Object.entries(group.enemyCounts) as [EnemyKind, number][])
+      .filter(([kind, count]) => count > 0 && !ENEMY_SPECS[kind].isFlying).length;
+    if (!kinds) continue;
+    addFootprint(points, group.spawnTile, TILE_SIZE * (0.8 + 0.2 * kinds), 1.58);
     // Keep edge-projected ground-wave badges in frame too.
     const refPath = Object.entries(group.previewPaths).find(([k, pts]) => k !== 'crow' && pts && pts.length >= 2)?.[1];
     if (refPath) {
@@ -207,12 +223,22 @@ export function getBoardBounds(grid: TileNode[][], wave: WavePlan, canBuild: (po
         refPath[0].y - refPath[1].y,
         grid,
       );
-      include(
+      addFootprint(
+        points,
         { x: anchor.pos.x + anchor.normal.x * anchor.offset, y: anchor.pos.y + anchor.normal.z * anchor.offset },
-        TILE_SIZE * (0.88 + 0.32 * kinds),
+        TILE_SIZE * (0.6 + 0.3 * kinds),
         1.58,
       );
     }
+  }
+  return points;
+}
+
+/** Every tile plus the badges that stand just outside the border. */
+export function getMapBounds() {
+  const points: THREE.Vector3[] = [];
+  for (const x of [0, GRID_SIZE - 1]) {
+    for (const y of [0, GRID_SIZE - 1]) addFootprint(points, { x, y }, TILE_SIZE * 1.6, 1.6);
   }
   return points;
 }
@@ -248,3 +274,186 @@ export function fitBoard(
   }
   return { distance, target, viewShiftX: (viewport.right - viewport.left) * 0.5, viewShiftY: (viewport.bottom - viewport.top) * 0.5 };
 }
+
+/** Height of the plane the camera target slides on. */
+export const GROUND_Y = 0.12;
+/** Closest zoom: a tile is about this wide on screen. */
+export const MAX_TILE_PX = 120;
+/** Default framing never shows tiles smaller than this. */
+export const DESKTOP_MIN_TILE_PX = 52;
+export const PHONE_MIN_TILE_PX = 38;
+
+export interface BoardCamera { x: number; z: number; distance: number }
+
+/** Screen width of a tile's x edge at the camera target. */
+export function getTilePixels(distance: number, direction: THREE.Vector3, fov: number, height: number) {
+  const across = Math.sqrt(Math.max(0, 1 - direction.x * direction.x));
+  return TILE_SIZE * across * height / (2 * distance * Math.tan(THREE.MathUtils.degToRad(fov * 0.5)));
+}
+
+export function getDistanceForTilePixels(pixels: number, direction: THREE.Vector3, fov: number, height: number) {
+  return getTilePixels(1, direction, fov, height) / pixels;
+}
+
+/** Restate a fit as a target on the ground; the picture is unchanged. */
+export function toGroundCamera(fit: { target: THREE.Vector3; distance: number }, direction: THREE.Vector3): BoardCamera {
+  const slide = (fit.target.y - GROUND_Y) / direction.y;
+  return {
+    x: fit.target.x - direction.x * slide,
+    z: fit.target.z - direction.z * slide,
+    distance: fit.distance + slide,
+  };
+}
+
+/** The opening view: everything that matters, but never too small to play.
+ * Phones that have to crop centre on the Fire. */
+export function getDefaultCamera(
+  fit: BoardCamera,
+  direction: THREE.Vector3,
+  fov: number,
+  width: number,
+  height: number,
+  fire: GridPos,
+): BoardCamera {
+  const phone = Math.min(width, height) <= 520;
+  const closest = getDistanceForTilePixels(phone ? PHONE_MIN_TILE_PX : DESKTOP_MIN_TILE_PX, direction, fov, height);
+  if (fit.distance <= closest) return fit;
+  if (!phone) return { x: fit.x, z: fit.z, distance: closest };
+  return { ...gridToWorld(fire.x, fire.y), distance: closest };
+}
+
+/** Keep the zoom in range and the target on the map, so every edge is reachable. */
+export function clampCamera(camera: BoardCamera, minDistance: number, maxDistance: number): BoardCamera {
+  const reach = GRID_SIZE * TILE_SIZE / 2 + 1.5;
+  const clamp = THREE.MathUtils.clamp;
+  return {
+    x: clamp(camera.x, -reach, reach),
+    z: clamp(camera.z, -reach, reach),
+    distance: clamp(camera.distance, minDistance, maxDistance),
+  };
+}
+
+/** Multiplier on camera distance. Proportional to the scroll, so trackpads are
+ * smooth; a trackpad pinch arrives as a small ctrl+wheel. */
+export function getWheelZoomFactor(deltaY: number, deltaMode = 0, ctrlKey = false) {
+  const pixels = deltaY * (deltaMode === 1 ? 16 : deltaMode === 2 ? 400 : 1);
+  return Math.exp(THREE.MathUtils.clamp(pixels, -200, 200) * (ctrlKey ? 0.01 : 0.0016));
+}
+
+export interface EdgeArrow {
+  x: number;
+  y: number;
+  /** Degrees clockwise from pointing right. */
+  angle: number;
+  enemies: { kind: EnemyKind; count: number }[];
+  /** World spot to centre on when pressed. */
+  worldX: number;
+  worldZ: number;
+}
+
+export interface ScreenFigure { kind: EnemyKind; count: number; x: number; y: number; worldX: number; worldZ: number }
+
+export interface Box { left: number; top: number; right: number; bottom: number }
+
+const ARROW_HEIGHT = 40;
+const MAX_ARROWS = 4;
+
+/** Rough drawn size of a marker; matches .board-arrow in GameHud.css. */
+export function getArrowWidth(kinds: number, compact: boolean) {
+  return compact ? 24 + 38 * kinds : 36 + 52 * kinds;
+}
+
+/** Arrows on the border of the free area for raiders whose badge is outside it.
+ * Markers that would collide are merged, and none sits on the zoom buttons. */
+export function getEdgeArrows(figures: ScreenFigure[], area: Box, compact = false, blocked?: Box): EdgeArrow[] {
+  const cx = (area.left + area.right) / 2;
+  const cy = (area.top + area.bottom) / 2;
+  const clamp = THREE.MathUtils.clamp;
+  function place(arrow: EdgeArrow, screenX: number, screenY: number) {
+    const width = getArrowWidth(arrow.enemies.length, compact);
+    const dx = screenX - cx;
+    const dy = screenY - cy;
+    const halfW = Math.max(1, (area.right - area.left - width) / 2);
+    const halfH = Math.max(1, (area.bottom - area.top - ARROW_HEIGHT) / 2);
+    const scale = Math.min(halfW / Math.max(1e-6, Math.abs(dx)), halfH / Math.max(1e-6, Math.abs(dy)));
+    let x = cx + dx * scale;
+    const y = cy + dy * scale;
+    if (blocked && x + width / 2 > blocked.left && x - width / 2 < blocked.right &&
+      y + ARROW_HEIGHT / 2 > blocked.top && y - ARROW_HEIGHT / 2 < blocked.bottom) {
+      x = blocked.left > cx ? blocked.left - width / 2 - 4 : blocked.right + width / 2 + 4;
+    }
+    arrow.x = Math.round(clamp(x, area.left, area.right));
+    arrow.y = Math.round(y);
+    arrow.angle = Math.round(Math.atan2(dy, dx) * 180 / Math.PI);
+  }
+  const marks = figures
+    .filter(f => f.x < area.left || f.x > area.right || f.y < area.top || f.y > area.bottom)
+    .map(f => {
+      const arrow: EdgeArrow = { x: 0, y: 0, angle: 0, enemies: [{ kind: f.kind, count: f.count }], worldX: f.worldX, worldZ: f.worldZ };
+      place(arrow, f.x, f.y);
+      return { arrow, x: f.x, y: f.y };
+    });
+  function merge(i: number, j: number) {
+    const a = marks[i].arrow;
+    for (const enemy of marks[j].arrow.enemies) {
+      const same = a.enemies.find(e => e.kind === enemy.kind);
+      if (same) same.count += enemy.count;
+      else a.enemies.push({ ...enemy });
+    }
+    marks.splice(j, 1);
+    place(a, marks[i].x, marks[i].y);
+  }
+  function mergeColliding() {
+    for (let i = 0; i < marks.length; i++) {
+      for (let j = i + 1; j < marks.length; j++) {
+        const a = marks[i].arrow, b = marks[j].arrow;
+        const reach = (getArrowWidth(a.enemies.length, compact) + getArrowWidth(b.enemies.length, compact)) / 2;
+        if (Math.abs(a.x - b.x) >= reach + 4 || Math.abs(a.y - b.y) >= ARROW_HEIGHT + 4) continue;
+        merge(i, j);
+        // The wider marker may now touch an earlier one, so start over.
+        i = -1;
+        break;
+      }
+    }
+  }
+  mergeColliding();
+  // Too many to read: join the two that point most nearly the same way.
+  while (marks.length > MAX_ARROWS) {
+    let best = [0, 1], closest = Infinity;
+    for (let i = 0; i < marks.length; i++) {
+      for (let j = i + 1; j < marks.length; j++) {
+        const gap = Math.abs((marks[i].arrow.angle - marks[j].arrow.angle + 540) % 360 - 180);
+        if (gap < closest) { closest = gap; best = [i, j]; }
+      }
+    }
+    merge(best[0], best[1]);
+    mergeColliding();
+  }
+  return marks.map(m => m.arrow);
+}
+
+export interface BoardControls {
+  zoomIn(): void;
+  zoomOut(): void;
+  focus(worldX: number, worldZ: number): void;
+}
+
+/** Link between the 3D board and the map buttons drawn by the HUD. */
+let arrows: EdgeArrow[] = [];
+let arrowKey = '[]';
+const listeners = new Set<() => void>();
+export const boardUi = {
+  controls: null as BoardControls | null,
+  subscribe(listener: () => void) {
+    listeners.add(listener);
+    return () => { listeners.delete(listener); };
+  },
+  getArrows: () => arrows,
+  setArrows(next: EdgeArrow[]) {
+    const key = JSON.stringify(next);
+    if (key === arrowKey) return;
+    arrowKey = key;
+    arrows = next;
+    listeners.forEach(listener => listener());
+  },
+};

@@ -22,7 +22,7 @@ export function bumpGlbAttachVersion(): void {
 
 export interface ModelManifestEntry {
   file: string;
-  class: 'prop' | 'landmark' | 'unit' | 'foliage';
+  class: 'prop' | 'landmark' | 'unit' | 'boss' | 'foliage';
   variant?: number;
   tris: number;
   drawCalls: number;
@@ -78,6 +78,7 @@ interface PaletteMaterialSpec {
   isEnemy?: boolean;
   alwaysLit?: boolean;
   emissive?: boolean;
+  vertexPaint?: boolean;
   emissionLinear?: number[];
   emissionStrength?: number;
 }
@@ -127,15 +128,175 @@ export async function waitForPendingGlbLoads(): Promise<void> {
   }
 }
 
+const staticMergedMatCache = new WeakMap<object, Map<string, THREE.ShaderMaterial>>();
+interface CachedMergedStaticEntry {
+  geometry: THREE.BufferGeometry;
+  featKey: string;
+  sampleMat: THREE.ShaderMaterial;
+  castShadow: boolean;
+  receiveShadow: boolean;
+  outline?: { thickness: number; color: string; isFoliage: boolean; keepInk: boolean };
+}
+const mergedStaticGeoCache = new Map<string, CachedMergedStaticEntry[]>();
+
+function getStaticMergedMaterial(
+  shared: PainterlyUniforms,
+  sampleMat: THREE.ShaderMaterial,
+  keySuffix: string,
+): THREE.ShaderMaterial {
+  let cache = staticMergedMatCache.get(shared.uTime);
+  if (!cache) {
+    cache = new Map<string, THREE.ShaderMaterial>();
+    staticMergedMatCache.set(shared.uTime, cache);
+  }
+  const existing = cache.get(keySuffix);
+  if (existing) return existing;
+
+  const mat = createPainterlyMaterial(shared, {
+    color: '#FFFFFF',
+    roughness: sampleMat.uniforms?.uRoughness?.value ?? 0.9,
+    metalness: sampleMat.uniforms?.uMetalness?.value ?? 0.0,
+    inkBias: sampleMat.uniforms?.uInkBias?.value ?? 0.05,
+    isFoliage: (sampleMat.uniforms?.uIsFoliage?.value ?? 0) > 0.5,
+    doubleSided: sampleMat.side === THREE.DoubleSide,
+    isEnemy: (sampleMat.uniforms?.uIsEnemy?.value ?? 0) > 0.5,
+    isUnit: (sampleMat.uniforms?.uIsUnit?.value ?? 0) > 0.5,
+    alwaysLit: (sampleMat.uniforms?.uAlwaysLit?.value ?? 0) > 0.5,
+    staticVertexColor: true,
+  });
+  mat.userData.sharedMaterial = true;
+  mat.userData.isStaticMerged = true;
+  cache.set(keySuffix, mat);
+  return mat;
+}
+
+/**
+ * Indexed geometry merge that preserves index buffers (3x smaller than toNonIndexed!)
+ * and bakes each mesh's sRGB base color into `aStaticColor`.
+ */
+export function mergeStaticColorMeshes(
+  meshes: THREE.Mesh[],
+  invRoot: THREE.Matrix4,
+): THREE.BufferGeometry | null {
+  if (meshes.length === 0) return null;
+  let totalVerts = 0;
+  let totalIndices = 0;
+  for (let i = 0; i < meshes.length; i++) {
+    const g = meshes[i].geometry;
+    const pos = g.attributes.position;
+    if (!pos) return null;
+    totalVerts += pos.count;
+    totalIndices += g.index ? g.index.count : pos.count;
+  }
+
+  const positions = new Float32Array(totalVerts * 3);
+  const normals = new Float32Array(totalVerts * 3);
+  const uvs = new Float32Array(totalVerts * 2);
+  const colors = new Float32Array(totalVerts * 3);
+  const useUint32 = totalVerts > 65535;
+  const indices = useUint32 ? new Uint32Array(totalIndices) : new Uint16Array(totalIndices);
+
+  const worldMat = new THREE.Matrix4();
+  const normalMat = new THREE.Matrix3();
+  const vPos = new THREE.Vector3();
+  const vNorm = new THREE.Vector3();
+
+  let vOffset = 0;
+  let iOffset = 0;
+
+  for (let mIdx = 0; mIdx < meshes.length; mIdx++) {
+    const mesh = meshes[mIdx];
+    const g = mesh.geometry;
+    const posAttr = g.attributes.position;
+    const normAttr = g.attributes.normal;
+    const uvAttr = g.attributes.uv;
+    const mat = mesh.material as THREE.ShaderMaterial;
+    const existingCol = g.attributes.aStaticColor;
+    const baseCol = (mat.uniforms?.uBaseColor?.value as THREE.Color | undefined);
+    const cr = baseCol ? baseCol.r : 1;
+    const cg = baseCol ? baseCol.g : 1;
+    const cb = baseCol ? baseCol.b : 1;
+
+    worldMat.multiplyMatrices(invRoot, mesh.matrixWorld);
+    normalMat.getNormalMatrix(worldMat);
+
+    const vCount = posAttr.count;
+    for (let i = 0; i < vCount; i++) {
+      const p3 = (vOffset + i) * 3;
+      const p2 = (vOffset + i) * 2;
+      vPos.fromBufferAttribute(posAttr, i).applyMatrix4(worldMat);
+      positions[p3] = vPos.x;
+      positions[p3 + 1] = vPos.y;
+      positions[p3 + 2] = vPos.z;
+
+      if (normAttr) {
+        vNorm.fromBufferAttribute(normAttr, i).applyMatrix3(normalMat).normalize();
+        normals[p3] = vNorm.x;
+        normals[p3 + 1] = vNorm.y;
+        normals[p3 + 2] = vNorm.z;
+      } else {
+        normals[p3 + 1] = 1;
+      }
+
+      if (uvAttr) {
+        uvs[p2] = uvAttr.getX(i);
+        uvs[p2 + 1] = uvAttr.getY(i);
+      }
+
+      if (existingCol) {
+        colors[p3] = existingCol.getX(i) * cr;
+        colors[p3 + 1] = existingCol.getY(i) * cg;
+        colors[p3 + 2] = existingCol.getZ(i) * cb;
+      } else {
+        colors[p3] = cr;
+        colors[p3 + 1] = cg;
+        colors[p3 + 2] = cb;
+      }
+    }
+
+    if (g.index) {
+      const idxArr = g.index.array;
+      for (let i = 0; i < idxArr.length; i++) {
+        indices[iOffset + i] = idxArr[i] + vOffset;
+      }
+      iOffset += idxArr.length;
+    } else {
+      for (let i = 0; i < vCount; i++) {
+        indices[iOffset + i] = vOffset + i;
+      }
+      iOffset += vCount;
+    }
+    vOffset += vCount;
+  }
+
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  out.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  out.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  out.setAttribute('aStaticColor', new THREE.BufferAttribute(colors, 3));
+  out.setIndex(new THREE.BufferAttribute(indices, 1));
+  out.computeBoundingSphere();
+  return out;
+}
+
 /** Dispose all cached shared GLB materials for a given shared uniform bundle. */
 export function clearSharedGlbMaterials(shared: PainterlyUniforms): void {
   const cache = sharedGlbMatCache.get(shared.uTime);
-  if (!cache) return;
-  for (const mat of cache.values()) {
-    mat.dispose();
+  if (cache) {
+    for (const mat of cache.values()) {
+      mat.dispose();
+    }
+    cache.clear();
+    sharedGlbMatCache.delete(shared.uTime);
   }
-  cache.clear();
-  sharedGlbMatCache.delete(shared.uTime);
+  const mergedCache = staticMergedMatCache.get(shared.uTime);
+  if (mergedCache) {
+    for (const mat of mergedCache.values()) {
+      mat.dispose();
+    }
+    mergedCache.clear();
+    staticMergedMatCache.delete(shared.uTime);
+  }
 }
 
 function getLoader(): GLTFLoader {
@@ -303,7 +464,7 @@ function finalizeGlbAttachment(
 ): AttachedGlbHandle {
   const root = opts?.skipCacheClone ? template.scene : template.scene.clone(true);
   const scale = opts?.scale ?? 1.0;
-  const isUnitAsset = entry.class === 'unit';
+  const isUnitAsset = entry.class === 'unit' || entry.class === 'boss';
   root.scale.setScalar(scale);
 
   // Cache one painterly ShaderMaterial per resolved material key (globally shared if opts.shareMaterials)
@@ -360,6 +521,7 @@ function finalizeGlbAttachment(
       doubleSided: spec?.doubleSided ?? spec?.isFoliage ?? false,
       isEnemy: spec?.isEnemy ?? false,
       isUnit: isUnitAsset,
+      vertexPaint: spec?.vertexPaint ?? false,
       alwaysLit: spec?.alwaysLit ?? false,
       ...(spec?.emissive
         ? {
@@ -417,9 +579,180 @@ function finalizeGlbAttachment(
     }
   });
 
-  // Attach sepia ink outlines after traversal so we don't traverse newly added outline children
-  for (const { mesh, thickness, color, isFoliage, keepInk } of toOutline) {
-    addInkOutline(mesh, thickness, color, { isFoliage, keepInk, isUnit: isUnitAsset, shared });
+  // Merge static (non-ANIM, non-roof, non-emissive, non-vertexPaint) GLB primitives
+  // sharing the same shader-feature signature into ONE indexed BufferGeometry with baked
+  // `aStaticColor`! Collapses 21-prim buildings (42 draw calls) down to 2-4 draw calls!
+  const animSet = new Set<THREE.Object3D>(Object.values(animNodes));
+  const isInsideAnim = (obj: THREE.Object3D): boolean => {
+    let cur: THREE.Object3D | null = obj;
+    while (cur && cur !== root) {
+      if (animSet.has(cur) || cur.name.startsWith('ANIM_')) return true;
+      cur = cur.parent;
+    }
+    return false;
+  };
+  const outlineByMesh = new Map<
+    THREE.Mesh,
+    { thickness: number; color: string; isFoliage: boolean; keepInk: boolean }
+  >();
+  for (const item of toOutline) {
+    outlineByMesh.set(item.mesh, item);
+  }
+
+  root.updateMatrixWorld(true);
+  const invRoot = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const staticBuckets = new Map<
+    string,
+    {
+      sampleMat: THREE.ShaderMaterial;
+      outline?: { thickness: number; color: string; isFoliage: boolean; keepInk: boolean };
+      meshes: THREE.Mesh[];
+      castShadow: boolean;
+      receiveShadow: boolean;
+    }
+  >();
+
+  root.traverse((obj) => {
+    if (!(obj as THREE.Mesh).isMesh) return;
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.geometry || Array.isArray(mesh.material)) return;
+    if (isInsideAnim(mesh)) return;
+    if (mesh.name.toLowerCase().includes('roof')) return;
+    const mat = mesh.material as THREE.ShaderMaterial;
+    if (!mat.uniforms?.uBaseColor) return;
+    if (mat === opts?.emissiveMat) return;
+    if ((mat.uniforms.uEmissiveStrength?.value ?? 0) > 0.001) return;
+    if ((mat.uniforms.uIsBloomCrown?.value ?? 0) > 0.5) return;
+    if ((mat.uniforms.uHasMap?.value ?? 0) > 0.5) return;
+    if (mat.transparent) return;
+    // Skip creature vertex-paint meshes (USE_COLOR already groups critters by 3 mats)
+    if (mat.vertexColors || mesh.geometry.attributes.color) return;
+    if (!mesh.geometry.attributes.position) return;
+
+    const ol = outlineByMesh.get(mesh);
+    const olKey = ol ? `${ol.thickness.toFixed(4)}|${ol.color}|${ol.isFoliage ? 1 : 0}|${ol.keepInk ? 1 : 0}` : 'none';
+    const isFoliage = (mat.uniforms.uIsFoliage?.value ?? 0) > 0.5 ? 1 : 0;
+    const isEnemy = (mat.uniforms.uIsEnemy?.value ?? 0) > 0.5 ? 1 : 0;
+    const isUnit = (mat.uniforms.uIsUnit?.value ?? 0) > 0.5 ? 1 : 0;
+    const alwaysLit = (mat.uniforms.uAlwaysLit?.value ?? 0) > 0.5 ? 1 : 0;
+    const isMetal = (mat.uniforms.uMetalness?.value ?? 0) > 0.15 ? 1 : 0;
+    const dbl = mat.side === THREE.DoubleSide ? 1 : 0;
+    const featKey = `${isFoliage}|${isEnemy}|${isUnit}|${alwaysLit}|${isMetal}|${dbl}|${olKey}|${mesh.castShadow ? 1 : 0}|${mesh.receiveShadow ? 1 : 0}`;
+    let b = staticBuckets.get(featKey);
+    if (!b) {
+      b = {
+        sampleMat: mat,
+        outline: ol,
+        meshes: [],
+        castShadow: mesh.castShadow,
+        receiveShadow: mesh.receiveShadow,
+      };
+      staticBuckets.set(featKey, b);
+    }
+    b.meshes.push(mesh);
+  });
+
+  const mergedOutlines: {
+    mesh: THREE.Mesh;
+    thickness: number;
+    color: string;
+    isFoliage: boolean;
+    keepInk: boolean;
+  }[] = [];
+  const mergedMeshes = new Set<THREE.Mesh>();
+
+  // `invRoot` transforms vertices into unscaled template-local space, so all scales share one cached geometry!
+  const mergeCacheKey = `${entry.file}|${castShadow ? 1 : 0}|${opts?.skipOutline ? 1 : 0}|${opts?.emissiveMat ? 'E' : 'N'}`;
+  const cachedMerged = mergedStaticGeoCache.get(mergeCacheKey);
+
+  if (cachedMerged) {
+    // Fast path: reuse cached indexed merged geometries (zero CPU merge, zero GPU buffer dupes!)
+    for (const [, b] of staticBuckets.entries()) {
+      if (b.meshes.length < 2) continue;
+      for (const m of b.meshes) {
+        mergedMeshes.add(m);
+        m.parent?.remove(m);
+      }
+    }
+    for (const item of cachedMerged) {
+      const mergedMat = getStaticMergedMaterial(shared, item.sampleMat, item.featKey);
+      const mergedMesh = new THREE.Mesh(item.geometry, mergedMat);
+      mergedMesh.name = `merged_${entry.file}`;
+      mergedMesh.castShadow = item.castShadow;
+      mergedMesh.receiveShadow = item.receiveShadow;
+      mergedMesh.userData.sharedGeometry = true;
+      mergedMesh.userData.sharedMaterial = true;
+      if (!item.castShadow) mergedMesh.userData.noShadowCaster = true;
+      root.add(mergedMesh);
+      if (item.outline) {
+        mergedOutlines.push({
+          mesh: mergedMesh,
+          thickness: item.outline.thickness,
+          color: item.outline.color,
+          isFoliage: item.outline.isFoliage,
+          keepInk: item.outline.keepInk,
+        });
+      }
+    }
+  } else {
+    const newCacheEntries: CachedMergedStaticEntry[] = [];
+    for (const [featKey, b] of staticBuckets.entries()) {
+      if (b.meshes.length < 2) continue;
+      const mergedGeo = mergeStaticColorMeshes(b.meshes, invRoot);
+      if (!mergedGeo) continue;
+
+      const mergedMat = getStaticMergedMaterial(shared, b.sampleMat, featKey);
+      const mergedMesh = new THREE.Mesh(mergedGeo, mergedMat);
+      mergedMesh.name = `merged_${entry.file}`;
+      mergedMesh.castShadow = b.castShadow;
+      mergedMesh.receiveShadow = b.receiveShadow;
+      mergedMesh.userData.sharedGeometry = true;
+      mergedMesh.userData.sharedMaterial = true;
+      if (!b.castShadow) mergedMesh.userData.noShadowCaster = true;
+      root.add(mergedMesh);
+
+      newCacheEntries.push({
+        geometry: mergedGeo,
+        featKey,
+        sampleMat: b.sampleMat,
+        castShadow: b.castShadow,
+        receiveShadow: b.receiveShadow,
+        outline: b.outline,
+      });
+
+      if (b.outline) {
+        mergedOutlines.push({
+          mesh: mergedMesh,
+          thickness: b.outline.thickness,
+          color: b.outline.color,
+          isFoliage: b.outline.isFoliage,
+          keepInk: b.outline.keepInk,
+        });
+      }
+      for (const m of b.meshes) {
+        mergedMeshes.add(m);
+        m.parent?.remove(m);
+      }
+    }
+    mergedStaticGeoCache.set(mergeCacheKey, newCacheEntries);
+  }
+
+  for (const item of toOutline) {
+    if (mergedMeshes.has(item.mesh)) continue;
+    addInkOutline(item.mesh, item.thickness, item.color, {
+      isFoliage: item.isFoliage,
+      keepInk: item.keepInk,
+      isUnit: isUnitAsset,
+      shared,
+    });
+  }
+  for (const item of mergedOutlines) {
+    addInkOutline(item.mesh, item.thickness, item.color, {
+      isFoliage: item.isFoliage,
+      keepInk: item.keepInk,
+      isUnit: isUnitAsset,
+      shared,
+    });
   }
 
   const sockets: Record<string, THREE.Vector3> = {};

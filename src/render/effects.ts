@@ -1,3 +1,4 @@
+import { LABEL_LAYER } from './watercolorPass';
 import * as THREE from 'three';
 import {
   ACORN_VOLLEY_RANGE,
@@ -18,7 +19,6 @@ import {
   worldToGrid,
 } from '../game/constants';
 import { getTowerRange } from '../game/rules';
-import type { KeeperId } from '../game/runTypes';
 import { getClosedLoopEdgeIds, previewPlacementLinks } from '../game/network';
 import { resolvePathBadgeAnchor } from './boardView';
 import type {
@@ -260,7 +260,8 @@ function createPlacementMarkTexture(powered: boolean, useful: boolean, crossing 
   }
   if (useful && !crossing) {
     const x = powered ? 60 : 49;
-    ink(new Path2D(`M ${x - 9} 48 L ${x - 3} 55 L ${x + 10} 40`), '#B4ED84');
+    const k = powered ? 1.5 : 1;
+    ink(new Path2D(`M ${x - 9 * k} 48 L ${x - 3 * k} ${48 + 7 * k} L ${x + 10 * k} ${48 - 8 * k}`), powered ? '#7FE04A' : '#B4ED84');
   }
 
   const texture = new THREE.CanvasTexture(canvas);
@@ -1120,7 +1121,6 @@ export class EffectsManager {
   private linkLayer = new THREE.Group();
   private previewLayer = new THREE.Group();
   private waveLayer = new THREE.Group();
-  private dormantLayer = new THREE.Group();
   private projectileLayer = new THREE.Group();
   private particleLayer = new THREE.Group();
   private textLayer = new THREE.Group();
@@ -1138,7 +1138,6 @@ export class EffectsManager {
   private smokeSpawnAccum = 0;
   private embers: EmberItem[] = [];
   private emberSpawnAccum = 0;
-  private cottageSmokeAccum = 0;
   private fireflies: FireflyItem[] = [];
   private pollenMotes: PollenMote[] = [];
   private berryOrbs: BerryOrbItem[] = [];
@@ -1294,7 +1293,6 @@ export class EffectsManager {
   private spellPreviewRing: THREE.Mesh;
 
   private lastPreviewKey = '';
-  private lastDormantKey = '';
   private lastAbilityKey = '';
   private activeEdgeBadgeAnchors: Array<{ pos: THREE.Vector3; normal: THREE.Vector3 }> = [];
   private lastPatrolRangeKey = '';
@@ -1304,7 +1302,6 @@ export class EffectsManager {
     this.group.name = 'effects_manager';
     this.group.add(
       this.waveLayer,
-      this.dormantLayer,
       this.previewLayer,
       this.linkLayer,
       this.projectileLayer,
@@ -1874,6 +1871,7 @@ export class EffectsManager {
     }));
     marker.scale.set(1.42, 0.71, 1);
     marker.renderOrder = 20;
+    marker.layers.set(LABEL_LAYER);
     marker.userData.enemyKind = kind;
     return marker;
   }
@@ -1890,126 +1888,9 @@ export class EffectsManager {
     this.wavePreviewHitBoxes.push(hitBox);
   }
 
-  public updateDormantPathheads(
-    heads: { pos: GridPos; activatesOnDay: number }[],
-    grid: TileNode[][],
-    visible: boolean,
-    time: number
-  ): void {
-    this.dormantLayer.visible = visible && heads.length > 0;
-    if (!this.dormantLayer.visible) return;
-    const key = heads.map((h) => `${h.pos.x},${h.pos.y}:${h.activatesOnDay}`).join(';');
-    if (key !== this.lastDormantKey) {
-      this.lastDormantKey = key;
-      this.clearGroup(this.dormantLayer);
-      for (const h of heads) {
-        const isLate = h.activatesOnDay >= 7;
-        const canvas = document.createElement('canvas');
-        canvas.width = isLate ? 320 : 256;
-        canvas.height = isLate ? 104 : 96;
-        const ctx = canvas.getContext('2d')!;
-        const w = canvas.width;
-        const hh = canvas.height;
-        const drawRoundRect = (rx: number, ry: number, rw: number, rh: number, rad: number) => {
-          ctx.beginPath();
-          ctx.moveTo(rx + rad, ry);
-          ctx.lineTo(rx + rw - rad, ry);
-          ctx.quadraticCurveTo(rx + rw, ry, rx + rw, ry + rad);
-          ctx.lineTo(rx + rw, ry + rh - rad);
-          ctx.quadraticCurveTo(rx + rw, ry + rh, rx + rw - rad, ry + rh);
-          ctx.lineTo(rx + rad, ry + rh);
-          ctx.quadraticCurveTo(rx, ry + rh, rx, ry + rh - rad);
-          ctx.lineTo(rx, ry + rad);
-          ctx.quadraticCurveTo(rx, ry, rx + rad, ry);
-          ctx.closePath();
-        };
-
-        if (isLate) {
-          // Deep-ochre & slate double-dashed parchment tag for Day 7+ dormant pathheads (e.g. Third Path).
-          ctx.fillStyle = 'rgba(243, 233, 211, 0.96)';
-          drawRoundRect(14, 12, w - 28, hh - 24, 17);
-          ctx.fill();
-          ctx.strokeStyle = 'rgba(69, 76, 86, 0.92)';
-          ctx.lineWidth = 4;
-          ctx.setLineDash([12, 6]);
-          ctx.stroke();
-
-          ctx.strokeStyle = 'rgba(148, 101, 44, 0.88)';
-          ctx.lineWidth = 2.4;
-          ctx.setLineDash([7, 6]);
-          drawRoundRect(22, 20, w - 44, hh - 40, 12);
-          ctx.stroke();
-          ctx.setLineDash([]);
-
-          ctx.font = 'bold 31px Georgia, serif';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillStyle = '#3f454e';
-          ctx.fillText(`Day ${h.activatesOnDay} · Path 3`, 184, 53);
-
-          // Small slate-ochre sealed eye glyph matching Day 4 icon language
-          ctx.beginPath();
-          ctx.strokeStyle = '#7e5928';
-          ctx.lineWidth = 4.5;
-          ctx.moveTo(36, 43); ctx.quadraticCurveTo(54, 65, 72, 43);
-          ctx.moveTo(41, 49); ctx.lineTo(35, 55);
-          ctx.moveTo(54, 54); ctx.lineTo(54, 64);
-          ctx.moveTo(67, 49); ctx.lineTo(73, 55);
-          ctx.stroke();
-        } else {
-          // Rounded parchment tag with dashed sepia border so it reads clearly on unlit ink terrain.
-          ctx.fillStyle = 'rgba(246, 236, 214, 0.94)';
-          ctx.strokeStyle = 'rgba(104, 76, 52, 0.85)';
-          ctx.lineWidth = 4;
-          ctx.setLineDash([10, 7]);
-          drawRoundRect(20, 14, 216, 68, 16);
-          ctx.fill();
-          ctx.stroke();
-          ctx.setLineDash([]);
-          ctx.font = 'bold 38px Georgia, serif';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillStyle = '#4f3827';
-          ctx.fillText(`Day ${h.activatesOnDay}`, 154, 49);
-          ctx.beginPath();
-          ctx.strokeStyle = '#4f3827';
-          ctx.lineWidth = 5;
-          ctx.moveTo(39, 39); ctx.quadraticCurveTo(59, 62, 80, 39);
-          ctx.moveTo(44, 45); ctx.lineTo(38, 51);
-          ctx.moveTo(59, 50); ctx.lineTo(59, 60);
-          ctx.moveTo(74, 45); ctx.lineTo(80, 51);
-          ctx.stroke();
-        }
-
-        const tex = new THREE.CanvasTexture(canvas);
-        tex.colorSpace = THREE.SRGBColorSpace;
-        const mat = new THREE.SpriteMaterial({
-          map: tex,
-          transparent: true,
-          depthTest: false,
-          depthWrite: false,
-        });
-        const sprite = new THREE.Sprite(mat);
-        const tipW = gridToWorld(h.pos.x, h.pos.y);
-        // Hover cleanly right above the closed dormant arch—no speculative edge route yet.
-        const baseY = this.getTileTopY(grid, h.pos.x, h.pos.y) + 1.24;
-        sprite.position.set(tipW.x, baseY, tipW.z);
-        sprite.scale.set(isLate ? 1.82 : 1.42, isLate ? 0.59 : 0.53, 1);
-        sprite.userData.baseY = baseY;
-        sprite.renderOrder = 22;
-        this.dormantLayer.add(sprite);
-      }
-    }
-    // Gentle idle bob
-    this.dormantLayer.children.forEach((child, idx) => {
-      if (!(child instanceof THREE.Sprite)) return;
-      const baseY = (child.userData.baseY as number | undefined) ?? child.position.y;
-      child.position.y = baseY + Math.sin(time * 2.1 + idx) * 0.035;
-    });
-  }
-
   public hitWavePreview(raycaster: THREE.Raycaster): EnemyKind | null {
     if (!this.waveLayer.visible) return null;
+    raycaster.layers.enable(LABEL_LAYER); // the ×N counts are clickable too
     const hit = raycaster.intersectObjects(this.wavePreviewHitBoxes, false)[0];
     return (hit?.object.userData.enemyKind as EnemyKind | undefined) ?? null;
   }
@@ -2435,8 +2316,7 @@ export class EffectsManager {
     linkRange = LINK_RANGE,
     previewLinks?: { neighborPositions: GridPos[]; wouldLightLandmarks: string[]; loopEdges?: LightLink[] },
     landmarks?: LandmarkNode[],
-    lanternRadius = LANTERN_LIGHT_RADIUS,
-    keeper: KeeperId = 'badger'
+    lanternRadius = LANTERN_LIGHT_RADIUS
   ): void {
     if (!pos || !cardTileId || !isInBounds(pos.x, pos.y)) {
       this.ghostGroup.visible = false;
@@ -2498,7 +2378,7 @@ export class EffectsManager {
 
       const radius = cardTileId === 'lantern' ? lanternRadius
         : cardTileId === 'beehive' ? BEEHIVE_RANGE
-        : cardTileId === 'acorn_tower' ? getTowerRange(grid[pos.y][pos.x].elevation, keeper)
+        : cardTileId === 'acorn_tower' ? getTowerRange(grid[pos.y][pos.x].elevation)
         : 0;
       if (radius > 0) {
         this.addGroundPaint(this.placementRangeGroup, grid, pos, radius, valid ? selectionPaint : '#F68F84');
@@ -2643,7 +2523,7 @@ export class EffectsManager {
     parent.add(mark);
   }
 
-  public updateBuildingHover(pos: GridPos | null, grid: TileNode[][], keeper: KeeperId = 'badger'): void {
+  public updateBuildingHover(pos: GridPos | null, grid: TileNode[][]): void {
     const tile = pos ? grid[pos.y]?.[pos.x] : undefined;
     const clearance = structureClearance(tile);
     if (!pos || !tile || clearance === 0) {
@@ -2651,7 +2531,7 @@ export class EffectsManager {
       return;
     }
 
-    const radius = tile.tileId === 'acorn_tower' ? getTowerRange(tile.elevation, keeper)
+    const radius = tile.tileId === 'acorn_tower' ? getTowerRange(tile.elevation)
       : tile.tileId === 'beehive' ? BEEHIVE_RANGE
       : tile.landmarkId === 'hollow_oak' ? OAK_RANGE
       : tile.landmarkId === 'sunken_bell' ? SHRINE_STUN_RADIUS
@@ -3121,7 +3001,7 @@ export class EffectsManager {
     let usedCount = 0;
 
     for (const p of projectiles) {
-      // Hide staggered volley acorns before launch so they don't hover behind the squirrel
+      // Not launched yet.
       if (p.progress < 0) continue;
 
       const entry = this.acquireProjectilePoolEntry(usedCount++);
@@ -3139,7 +3019,7 @@ export class EffectsManager {
 
       entry.acorn.position.set(px, py, pz);
       entry.acorn.rotation.x = t * Math.PI * 3.5;
-      entry.acorn.scale.setScalar(p.kind === 'volley_acorn' ? 1.24 : 1.13);
+      entry.acorn.scale.setScalar(1.13);
 
       // 6 fading cream dotted beads along the arc
       for (let b = 0; b < ACORN_TRAIL_BEADS; b++) {
@@ -3173,8 +3053,7 @@ export class EffectsManager {
     time: number,
     nightFactor: number,
     fireSmokeAnchor: THREE.Vector3 | null,
-    lights: LightSource[],
-    cottageSmokeAnchors?: THREE.Vector3[]
+    lights: LightSource[]
   ): void {
     // 1. Fire chimney smoke puffs (soft cotton watercolor dabs)
     if (fireSmokeAnchor) {
@@ -3201,36 +3080,6 @@ export class EffectsManager {
           life: 2.6 + Math.random() * 0.7,
           driftX: 0.14 + Math.random() * 0.12,
           driftZ: -0.06 + (Math.random() - 0.5) * 0.12,
-        });
-      }
-    }
-
-    // 1a. Secondary cottage chimney smoke puffs
-    if (cottageSmokeAnchors && cottageSmokeAnchors.length > 0) {
-      this.cottageSmokeAccum += realDt;
-      if (this.cottageSmokeAccum >= 0.95 && this.smokePuffs.length < MAX_SMOKE) {
-        this.cottageSmokeAccum = 0;
-        const anchor = cottageSmokeAnchors[Math.floor(Math.random() * cottageSmokeAnchors.length)];
-        const mat = new THREE.SpriteMaterial({
-          map: this.smokeDabTex,
-          color: new THREE.Color(nightFactor > 0.5 ? '#B6AEC4' : '#F5EDE0'),
-          transparent: true,
-          opacity: 0.34,
-          depthWrite: false,
-        });
-        mat.userData.sharedTexture = true;
-        const puff = new THREE.Sprite(mat);
-        puff.position.copy(anchor);
-        puff.scale.setScalar(0.18);
-        puff.userData.sharedTexture = true;
-        puff.raycast = () => {};
-        this.ambientLayer.add(puff);
-        this.smokePuffs.push({
-          sprite: puff,
-          age: 0,
-          life: 2.2 + Math.random() * 0.6,
-          driftX: 0.11 + Math.random() * 0.08,
-          driftZ: -0.04 + (Math.random() - 0.5) * 0.08,
         });
       }
     }
@@ -3701,18 +3550,18 @@ export class EffectsManager {
     });
   }
 
-  public spawnAcornImpact(pos: { x: number; y: number; z: number }, isVolley: boolean): void {
-    const color = isVolley ? '#FFD166' : '#E5C69A';
-    this.spawnHitSparks({ x: pos.x, y: pos.y + 0.08, z: pos.z }, color, isVolley ? 10 : 7, [
+  public spawnAcornImpact(pos: { x: number; y: number; z: number }): void {
+    const color = '#E5C69A';
+    this.spawnHitSparks({ x: pos.x, y: pos.y + 0.08, z: pos.z }, color, 7, [
       color,
       '#A67B4E',
       '#704C2B',
     ]);
     const mat = new THREE.MeshBasicMaterial({
       map: this.bloomTex,
-      color: new THREE.Color(isVolley ? '#F2C14E' : '#C9A26E'),
+      color: new THREE.Color('#C9A26E'),
       transparent: true,
-      opacity: isVolley ? 0.72 : 0.48,
+      opacity: 0.48,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
@@ -3727,10 +3576,10 @@ export class EffectsManager {
     this.rings.push({
       mesh,
       age: 0,
-      life: isVolley ? 0.42 : 0.28,
+      life: 0.28,
       startScale: 0.16,
-      endScale: isVolley ? 1.15 : 0.68,
-      opacity: isVolley ? 0.72 : 0.48,
+      endScale: 0.68,
+      opacity: 0.48,
     });
   }
 
@@ -3914,13 +3763,11 @@ export class EffectsManager {
     this.darkStrongholdMat.dispose();
     this.clearGroup(this.previewLayer);
     this.clearGroup(this.waveLayer);
-    this.clearGroup(this.dormantLayer);
     this.clearGroup(this.projectileLayer);
     this.clearGroup(this.particleLayer);
     this.clearGroup(this.ambientLayer);
     this.clearGroup(this.textLayer);
     this.lastPreviewKey = '';
-    this.lastDormantKey = '';
     this.lastAbilityKey = '';
     this.lastPatrolRangeKey = '';
     this.projectilePool = [];

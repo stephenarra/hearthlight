@@ -1,15 +1,17 @@
-import { isCheckpoint, type Checkpoint } from './game/journal';
+import { isCheckpoint, isRunRecord, type Checkpoint, type RunRecord } from './game/journal';
 
 const prefix = 'game.';
 const legacyPrefix = 'hearthlight.trailcraft.';
 export type SoundSettings = { muted: boolean; effects: number; ambience: number };
+/** Wins per map, keyed by seed. */
 export type WinBook = Record<string, number>;
 export type BestRuns = {
   bestDay: number;
   bestFireHp: number;
   totalWins: number;
   dailyBestDay: Record<string, number>;
-  bestByKeeper: Partial<Record<string, number>>;
+  /** Furthest night reached per map, keyed by seed. */
+  mapBestDay: Record<string, number>;
 };
 
 function readRaw(key: string): string | null {
@@ -22,8 +24,8 @@ function read(key: string): unknown {
 }
 
 export function writeLocal(
-  key: 'run' | 'sound' | 'wins' | 'best',
-  value: Checkpoint | SoundSettings | WinBook | BestRuns | null,
+  key: 'run' | 'sound' | 'wins' | 'best' | 'tips',
+  value: Checkpoint | SoundSettings | WinBook | BestRuns | string[] | null,
 ): boolean {
   try {
     if (value === null) {
@@ -51,11 +53,28 @@ export function readSound(): SoundSettings {
   return { muted: values?.muted === true, effects: level(values?.effects), ambience: level(values?.ambience) };
 }
 
-export function readWins(): WinBook {
+// Stored wins are keyed by seed. Older saves split each map by animal
+// ("12:hare"); those entries stay where they are and are added up on reading.
+function storedWins(): WinBook {
   const wins = read('wins');
   if (!wins || typeof wins !== 'object') return {};
   return Object.fromEntries(Object.entries(wins).filter(([key, count]) =>
-    /^\d+:[a-z]+$/.test(key) && Number.isSafeInteger(count) && count > 0));
+    /^\d+(:[a-z]+)?$/.test(key) && Number.isSafeInteger(count) && count > 0));
+}
+
+export function readWins(): WinBook {
+  const totals: WinBook = {};
+  for (const [key, count] of Object.entries(storedWins())) {
+    const seed = key.split(':')[0];
+    totals[seed] = (totals[seed] ?? 0) + count;
+  }
+  return totals;
+}
+
+export function saveWin(seed: number): void {
+  const wins = storedWins();
+  wins[seed] = (wins[seed] ?? 0) + 1;
+  writeLocal('wins', wins);
 }
 
 export function readBestRuns(): BestRuns {
@@ -74,7 +93,7 @@ export function readBestRuns(): BestRuns {
     bestFireHp: num(raw?.bestFireHp),
     totalWins: num(raw?.totalWins),
     dailyBestDay: mapNums(raw?.dailyBestDay),
-    bestByKeeper: mapNums(raw?.bestByKeeper),
+    mapBestDay: mapNums(raw?.mapBestDay),
   };
 }
 
@@ -82,7 +101,7 @@ export function recordBestRun(opts: {
   day: number;
   fireHp: number;
   won: boolean;
-  keeperId: string;
+  seed: number;
   dailyKey?: string;
 }): BestRuns {
   const prev = readBestRuns();
@@ -91,14 +110,50 @@ export function recordBestRun(opts: {
     bestFireHp: opts.won ? Math.max(prev.bestFireHp, opts.fireHp) : prev.bestFireHp,
     totalWins: prev.totalWins + (opts.won ? 1 : 0),
     dailyBestDay: { ...prev.dailyBestDay },
-    bestByKeeper: { ...prev.bestByKeeper },
+    mapBestDay: { ...prev.mapBestDay, [opts.seed]: Math.max(prev.mapBestDay[opts.seed] ?? 0, opts.day) },
   };
-  const keeperBest = next.bestByKeeper[opts.keeperId] ?? 0;
-  if (opts.day > keeperBest) next.bestByKeeper[opts.keeperId] = opts.day;
   if (opts.dailyKey) {
     const prevDaily = next.dailyBestDay[opts.dailyKey] ?? 0;
     if (opts.day > prevDaily) next.dailyBestDay[opts.dailyKey] = opts.day;
   }
-  writeLocal('best', next);
+  // Keep any fields an older version stored.
+  writeLocal('best', { ...(read('best') as object | null), ...next });
   return next;
+}
+
+export function readSeenTips(): string[] {
+  const seen = read('tips');
+  return Array.isArray(seen) ? seen.filter((id): id is string => typeof id === 'string') : [];
+}
+
+export const MAX_STORED_RUNS = 20;
+// Keeps this session's finished runs exportable when the browser can't save.
+let unsavedRuns: RunRecord[] | null = null;
+
+/** Oldest first. Damaged entries are dropped. */
+export function readRuns(): RunRecord[] {
+  if (unsavedRuns) return unsavedRuns;
+  const runs = read('runs');
+  return Array.isArray(runs) ? runs.filter(isRunRecord).slice(-MAX_STORED_RUNS) : [];
+}
+
+export function saveFinishedRun(record: RunRecord): boolean {
+  const next = record.checkpoint;
+  const runs = readRuns().filter(({ checkpoint: old }) => {
+    // An Endless run replaces the nine-night win it continued from.
+    const continued = next.endless && !old.endless && old.version === next.version && old.seed === next.seed &&
+      JSON.stringify(next.entries.slice(0, old.entries.length)) === JSON.stringify(old.entries);
+    return !continued;
+  });
+  const all = [...runs, record].slice(-MAX_STORED_RUNS);
+  // When storage is full, give up the oldest runs first.
+  for (let kept = all; kept.length; kept = kept.slice(1)) {
+    try {
+      localStorage.setItem(prefix + 'runs', JSON.stringify(kept));
+      unsavedRuns = null;
+      return true;
+    } catch { /* try fewer */ }
+  }
+  unsavedRuns = all;
+  return false;
 }

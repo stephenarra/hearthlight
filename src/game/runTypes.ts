@@ -1,6 +1,7 @@
-import type { DamageSourceId, EnemyKind, GamePhase, GridPos, LandmarkNode, MapArchetype, LightLink, TileKind, WavePlan } from './types';
+import type { BossEnemyKind, DamageSourceId, EnemyKind, GamePhase, GridPos, LandmarkNode, MapArchetype, LightLink, RunRaiderKind, TileKind, WavePlan } from './types';
 
-export type KeeperId = 'badger' | 'hare' | 'otter' | 'squirrel';
+export type { RunRaiderKind };
+
 
 export type Rarity = 'common' | 'rare';
 
@@ -9,15 +10,7 @@ export type CardKind =
   | 'lantern'
   | 'acorn'
   | 'hive'
-  | 'patch'
-  | 'tactic'
-  | 'action';
-
-export type ActionId =
-  | 'harvest_patch'
-  | 'shift_fire'
-  | 'snuff_draw'
-  | 'echo_tactic';
+  | 'patch';
 
 export type BossArcId = 'classic' | 'sky' | 'siege';
 
@@ -47,13 +40,6 @@ export type RelicId =
   | 'loop_power'
   | 'tidebreaker';
 
-export type NightModifierId =
-  | 'fog_bank'
-  | 'heavy_rain'
-  | 'crow_flock'
-  | 'lantern_hunters'
-  | 'new_moon';
-
 export type RunRuleId =
   | 'empty_path'
   | 'crossfire'
@@ -62,44 +48,33 @@ export type RunRuleId =
   | 'thorn_garden'
   | 'great_swarm';
 
-export type TonightEffectKind =
-  | 'fireline'
-  | 'acorn_volley'
-  | 'berry_bait'
-  | 'loose_swarm'
-  | 'bell_stun';
-
-export interface TonightEffect {
-  id: string;
-  kind: TonightEffectKind;
-  name: string;
-  pos: GridPos;
-  tiles: GridPos[];
-  triggered: boolean;
-  cooldown: number;
-  chargesLeft?: number;
-}
-
 export interface Card {
   uid: string;
   kind: CardKind;
   specialId?: SpecialId;
-  tacticId?: TonightEffectKind;
-  actionId?: ActionId;
   rarity?: Rarity;
   name: string;
   shortDesc: string;
-  /** Berry cost to play this card (0 for Path, Tactic & free Action cards, RUN_BUILD_COST for permanent Buildings). */
+  /** Berry cost to play this card (0 for Path). */
   cost?: number;
   /** Underlying 3D diorama tile mesh used when placing this card. */
   tileId: Extract<TileKind, 'path' | 'lantern' | 'acorn_tower' | 'beehive' | 'berry_patch'>;
 }
 
-export type DraftOption =
-  | { kind: 'card'; specialId: SpecialId; rarity: Rarity; copies: number; name: string; shortDesc: string; cardKind: CardKind }
-  | { kind: 'tactic'; tacticId: TonightEffectKind; rarity: Rarity; copies: number; name: string; shortDesc: string }
-  | { kind: 'action'; actionId: ActionId; rarity: Rarity; copies: number; name: string; shortDesc: string }
-  | { kind: 'relic'; relicId: RelicId; rarity: Rarity; name: string; shortDesc: string };
+/** Why a draft option is offered: it fits this rule or board, answers tonight's raiders, or opens a new direction. */
+export type DraftRole = 'fits' | 'answers' | 'new';
+
+export type DraftOption = {
+  /** Left out when no offered item matched the reason this slot stands for. */
+  role?: DraftRole;
+  /** What a 'fits' option works with, in words. Left out when there is nothing true to say. */
+  worksWith?: string;
+  /** The plain deck building that taking it removes. */
+  replaces: string | null;
+} & (
+  | { kind: 'card'; specialId: SpecialId; rarity: Rarity; name: string; shortDesc: string; cardKind: CardKind }
+  | { kind: 'relic'; relicId: RelicId; rarity: Rarity; name: string; shortDesc: string }
+);
 
 export interface PathheadState {
   id: string;
@@ -127,7 +102,6 @@ export interface DawnReport {
   crowTitheBonus: number;
   royalJellyBonus?: number;
   emberTitheBonus?: number;
-  newMoonBonus?: number;
   patchesRaided: number;
   patchesUnlit: number;
   patchesPaid: number;
@@ -137,6 +111,8 @@ export interface DawnReport {
   lanternsLost: GridPos[];
   patchesLost: GridPos[];
   fireHealed?: number;
+  /** Fire health restored for surviving the mid-run boss. */
+  bossHealed?: number;
   totalEarned: number;
   lanternsPutOut: number;
   bridgesBuilt: number;
@@ -150,6 +126,8 @@ export interface Breach {
   damage: number;
   path: GridPos[];
   lastCovered: GridPos | null;
+  /** Share of health left when it reached the Fire, 0 to 1. */
+  healthLeft: number;
 }
 
 export interface NetworkPreview {
@@ -170,11 +148,23 @@ export interface HoverInfo {
   reason?: string;
   /** Short plain-English tags shown in the compact hover hint chip. */
   hints: string[];
-  /** True when moving a lantern here with the Hare Keeper perk. */
-  isLanternMove?: boolean;
-  isTowerMove?: boolean;
   blockedTips?: GridPos[];
   exits?: GridPos[];
+  /** Path tiles your towers could hit if this card is placed here. */
+  covered?: GridPos[];
+}
+
+export interface BossForecast {
+  day: number;
+  kind: BossEnemyKind;
+  title: string;
+  count: number;
+  /** 1-based path numbers. Empty for flying bosses. */
+  paths: number[];
+  /** Fire health each boss takes on arrival. */
+  fireDamage: number;
+  blurb: string;
+  heal: number;
 }
 
 export interface Snapshot {
@@ -183,18 +173,12 @@ export interface Snapshot {
   maxDays: number;
   seed: number;
   mapArchetype: MapArchetype;
-  keeperId: KeeperId;
   fireHp: number;
   fireMaxHp: number;
   berries: number;
   estimatedIncome: number;
   skipCost: number;
   pocketCost: number;
-  buyTileCost: number;
-  canBuyCard: boolean;
-  buyCard: Card | null;
-  canTrade: boolean;
-  tradeCard: Card | null;
   draftSkipBonus: number;
   /** Active card currently being placed (top of today's queue / selected hand card). */
   activeCard: Card | null;
@@ -216,14 +200,12 @@ export interface Snapshot {
   runRuleChoices: RunRuleId[];
   /** Rotating Day 5 / Day 9 boss arc rolled for this run. */
   bossArc: BossArcId;
+  /** This run's special raider. */
+  runRaider: RunRaiderKind;
+  /** Tiles where Moles come up, one per active ground path (empty unless the run raider is the Mole). */
+  moleSurfaceTiles: GridPos[];
   /** True after continuing past Night 9 Victory into Endless Nights. */
   isEndless: boolean;
-  /** First-click source tile while aiming a 2-step Action card (e.g., Shift & Fire). */
-  pendingActionFrom: GridPos | null;
-  /** Most recent Tactic played this run (used by Echo Tactic). */
-  lastTacticId: TonightEffectKind | null;
-  /** One-night path/board effects queued for tonight. */
-  tonightEffects: TonightEffect[];
   /** Armed lantern traps (used by Last Light rule). */
   armedLanterns: GridPos[];
   /** Remaining manual lantern arm uses today (Last Light rule). */
@@ -243,19 +225,9 @@ export interface Snapshot {
   discardCount: number;
   /** Free skip unlocked if the active card has zero legal tiles anywhere. */
   activeCardUnplaceable: boolean;
-  /** Hare Keeper free lantern move available this Day. */
-  freeLanternMovesLeft: number;
-  /** Currently picked-up lantern pos while using the Hare move perk. */
-  movingLanternFrom: GridPos | null;
   selectedPathIndex: number | null;
   redrawingPath: boolean;
   redrawPathIndices: number[];
-  towerMode: 'move' | 'priority' | null;
-  movingTowerFrom: GridPos | null;
-  priorityTower: GridPos | null;
-  canMoveTower: boolean;
-  towerMoveCost: number;
-  hasTowers: boolean;
   pathheads: PathheadState[];
   totalPathLength: number;
   bridgeCount: number;
@@ -263,14 +235,18 @@ export interface Snapshot {
   loopBeneficiaries: number;
   putOutLanternCount: number;
   relics: RelicId[];
-  nightModifier: NightModifierId | null;
-  nextNightModifier: NightModifierId | null;
   draftChoices: DraftOption[];
   dawnReport: DawnReport | null;
   defenseSummary: string;
-  bossPath: number | null;
+  bossForecast: BossForecast | null;
+  /** Connected light sources, including the Fire. */
+  lightCount: number;
   bossOutcome: string;
+  /** How close the player came to stopping the boss that was still up when the Fire went out. */
+  bossHealthLeft: string;
   nextNightTitle: string;
+  /** Enemies on the night after this one, by kind. */
+  nextNightEnemies: Partial<Record<EnemyKind, number>>;
   landmarks: LandmarkNode[];
   wavePlan: WavePlan;
   enemiesRemaining: number;

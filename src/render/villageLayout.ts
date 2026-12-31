@@ -20,35 +20,6 @@ function hasOpenGround(tile: TileNode | undefined): boolean {
     (tile.tileId === 'meadow' || tile.tileId === 'path'));
 }
 
-export function getCottagePlacement(tile: TileNode, grid: TileNode[][]) {
-  const { x, y } = tile.gridPos;
-  const hx = FIRE_POS.x - x;
-  const hz = FIRE_POS.y - y;
-  const distance = Math.hypot(hx, hz) || 1;
-  let bestScore = -Infinity;
-  let front = DIRECTIONS[0];
-  for (const dir of DIRECTIONS) {
-    const neighbor = grid[y + dir.y]?.[x + dir.x];
-    const hasFrontage = neighbor && neighbor.terrain !== 'creek' && !neighbor.landmarkId &&
-      neighbor.tileId !== 'cottage' && neighbor.tileId !== 'fire';
-    const score = (dir.x * hx + dir.y * hz) / distance + (hasFrontage ? 1 : 0);
-    if (score > bestScore) {
-      bestScore = score;
-      front = dir;
-    }
-  }
-
-  const variation = Math.sin(x * 6.13 + y * 2.31);
-  const setback = 0.1 + 0.045 * variation;
-  return {
-    front,
-    rotation: Math.atan2(front.x, front.y) + variation * 0.19,
-    x: -front.x * setback + front.y * variation * 0.075,
-    z: -front.y * setback - front.x * variation * 0.075,
-    scale: 0.94 + 0.045 * variation,
-  };
-}
-
 /** Trace painted footpaths through open ground on the starting board. */
 export function getVillageFootpaths(
   grid: TileNode[][],
@@ -86,13 +57,6 @@ export function getVillageFootpaths(
       if (!approach) continue;
       const side = Math.sign((approach.x - x) * dx + (approach.y - y) * dz);
       endpoint = { x: world.x + dx * side * 0.49, z: world.z + dz * side * 0.49 };
-    } else if (tile.tileId === 'cottage') {
-      const placement = getCottagePlacement(tile, grid);
-      approach = { x: x + placement.front.x, y: y + placement.front.y };
-      endpoint = {
-        x: world.x + placement.x + Math.sin(placement.rotation) * 0.37,
-        z: world.z + placement.z + Math.cos(placement.rotation) * 0.37,
-      };
     } else if (tile.tileId === 'berry_patch') {
       approach = DIRECTIONS.map((dir) => ({ x: x + dir.x, y: y + dir.y }))
         .find((pos) => previous.has(key(pos)));
@@ -118,7 +82,6 @@ export function structureClearance(tile: TileNode | undefined): number {
   if (tile.landmarkId) return 0.73;
   switch (tile.tileId) {
     case 'fire':
-    case 'cottage':
     case 'acorn_tower':
       return 0.76;
     case 'berry_patch':
@@ -153,11 +116,6 @@ export function getSquadStandingPoint(
       const radius = structureClearance(neighbor);
       if (radius === 0) continue;
       const point = gridToWorld(x, y);
-      if (neighbor?.tileId === 'cottage') {
-        const placement = getCottagePlacement(neighbor, grid);
-        point.x += placement.x;
-        point.z += placement.z;
-      }
       obstacles.push({ ...point, radius });
     }
   }
@@ -180,10 +138,8 @@ export function getSquadStandingPoint(
   let bestScore = penalty(origin);
   if (bestScore === 0) return best;
 
-  // Prefer the front of the scene and favor the porch when approaching a cottage.
-  const firstAngle = tile.tileId === 'cottage'
-    ? Math.PI / 2 - getCottagePlacement(tile, grid).rotation
-    : 0.88;
+  // Prefer the front of the scene.
+  const firstAngle = 0.88;
   for (const radius of [0.34, 0.55, 0.75, 0.94, 1.13]) {
     if (radius > bestScore) break;
     for (let i = 0; i < 12; i++) {
@@ -214,12 +170,10 @@ export function getStructureGathering(
 ): Gathering {
   const { x, y } = tile.gridPos;
   const center = gridToWorld(x, y);
-  const cottage = tile.tileId === 'cottage' ? getCottagePlacement(tile, grid) : undefined;
   const isFire = tile.tileId === 'fire';
-  const offset = isFire ? FIRE_PROP_OFFSET : cottage;
-  const prop = { x: center.x + (offset?.x ?? 0), z: center.z + (offset?.z ?? 0) };
+  const prop = isFire ? { x: center.x + FIRE_PROP_OFFSET.x, z: center.z + FIRE_PROP_OFFSET.z } : center;
   const isBerryPatch = tile.tileId === 'berry_patch';
-  const front = cottage ? Math.PI / 2 - cottage.rotation : isBerryPatch ? Math.PI / 2 : 0.88;
+  const front = isBerryPatch ? Math.PI / 2 : 0.88;
   const minRadius = structureClearance(tile) - 0.2;
 
   // The berry plot has a break in its stone border on local +Z. Keep feet to
@@ -238,12 +192,7 @@ export function getStructureGathering(
       const radius = structureClearance(neighbor);
       if (!radius) continue;
       const world = gridToWorld(gx, gy);
-      const placement = neighbor.tileId === 'cottage' ? getCottagePlacement(neighbor, grid) : undefined;
-      obstacles.push({
-        x: world.x + (placement?.x ?? 0),
-        z: world.z + (placement?.z ?? 0),
-        radius: radius - 0.19,
-      });
+      obstacles.push({ x: world.x, z: world.z, radius: radius - 0.19 });
     }
   }
 

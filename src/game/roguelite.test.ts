@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BEEHIVE_RANGE, CARDINAL_DIRS, GRID_SIZE, isInBounds, tileKey } from './constants';
 import {
+  RUN_DEFAULT_SEEDS,
   RUN_BRIDGE_SPEED_MULT,
   RUN_BUILD_COST,
   RUN_BURNING_ROAD_BASE_DPS,
@@ -12,12 +13,9 @@ import {
   RUN_LAST_LIGHT_BLAST_BERRIES,
   RUN_LAST_LIGHT_BLAST_DAMAGE,
   RUN_MAX_DAYS,
-  RUN_OTTER_BRIDGE_DPS,
-  RUN_OTTER_BRIDGE_EXTRA_SLOW,
   RUN_PATCH_BASE_YIELD,
   RUN_PLAYS_PER_DAY,
   RUN_RULE_IDS,
-  RUN_SHIFT_FIRE_RATE_BONUS,
   RUN_THORN_GARDEN_DAMAGE,
   RUN_THORN_GARDEN_YIELD_PENALTY,
   formatDamageBreakdown,
@@ -27,12 +25,7 @@ import {
   rollRunRuleChoices,
 } from './rules';
 import { Sim } from './sim';
-import type { ActionId } from './runTypes';
 import type { EnemyState, GridPos } from './types';
-
-function makeActionCard(uid: string, actionId: ActionId) {
-  return { uid, kind: 'action' as const, actionId, name: actionId, shortDesc: '', cost: 0, tileId: 'lantern' as const };
-}
 
 function findValidPos(sim: Sim): GridPos | null {
   const card = sim.activeCard;
@@ -74,10 +67,16 @@ function makeDummyEnemy(id: string, kind: EnemyState['kind'], pos: GridPos, hp =
   };
 }
 
-describe('Roguelite redesign: opening rules, hand, dual-use cards & early drafts', () => {
-  it('requires choosing an opening rule before placing cards or ringing the bell', () => {
-    const sim = new Sim(1, 'badger');
+describe('Roguelite redesign: opening rules, hand & early drafts', () => {
+  it('plays Day 1 without a rule, then requires choosing one before placing cards or ringing the bell', () => {
+    const sim = new Sim(1);
     expect(sim.runRule).toBeNull();
+    expect(sim.runRuleChoices).toEqual([]);
+    expect(sim.handCards.some((c) => c.kind === 'acorn')).toBe(true);
+    expect(sim.ringBell()).toBe(true);
+    while (sim.phase === 'NIGHT_PHASE') sim.step(0.05);
+    expect(sim.draftChoices).toHaveLength(0);
+    expect(sim.continueFromDawn()).toBe(true);
     const expectedChoices = rollRunRuleChoices(1, 3);
     expect(sim.runRuleChoices).toEqual(expectedChoices);
     expect(sim.runRuleChoices).toHaveLength(3);
@@ -96,7 +95,7 @@ describe('Roguelite redesign: opening rules, hand, dual-use cards & early drafts
   });
 
   it('gives a separate free Path card plus a 4-card hand with 2 plays and +1 extra play sink', () => {
-    const sim = new Sim(1, 'badger');
+    const sim = new Sim(1);
     sim.pickRunRule('empty_path');
     expect(sim.pathCard?.kind).toBe('path');
     expect(sim.handCards).toHaveLength(RUN_HAND_SIZE);
@@ -138,10 +137,9 @@ describe('Roguelite redesign: opening rules, hand, dual-use cards & early drafts
     expect(sim.buyExtraPlay()).toBe(false);
   });
 
-  it('separates paid Buildings from free one-night Tactic cards', () => {
-    const sim = new Sim(1, 'badger');
+  it('cannot build a paid Building without the berries', () => {
+    const sim = new Sim(1);
     sim.pickRunRule('empty_path');
-    const pathTile = sim.pathheads[0].tiles[0];
 
     // Building card costs RUN_BUILD_COST berries and cannot be built when broke
     const patchCard = { uid: 't_patch', kind: 'patch' as const, name: 'Berry Patch', shortDesc: '', cost: RUN_BUILD_COST, tileId: 'berry_patch' as const };
@@ -150,29 +148,10 @@ describe('Roguelite redesign: opening rules, hand, dual-use cards & early drafts
     sim.handCards[0] = patchCard;
     sim.selectCard(patchCard.uid);
     expect(findValidPos(sim)).toBeNull();
-
-    // Free Tactic card costs 0 berries and plays directly onto an active path tile!
-    const baitCard = { uid: 't_bait', kind: 'tactic' as const, tacticId: 'berry_bait' as const, name: 'Berry Bait', shortDesc: '', cost: 0, tileId: 'berry_patch' as const };
-    expect(getCardBerryCost(baitCard)).toBe(0);
-    sim.handCards[0] = baitCard;
-    sim.selectCard(baitCard.uid);
-    expect(sim.canPlaceCard(pathTile, baitCard).valid).toBe(true);
-    expect(sim.placeActiveCardAt(pathTile)).toBe(true);
-    expect(sim.berries).toBe(0);
-    expect(sim.tonightEffects).toHaveLength(1);
-    expect(sim.tonightEffects[0].kind).toBe('berry_bait');
-    expect(sim.grid[pathTile.y][pathTile.x].tileId).toBe('path');
-
-    // Dormant Path #2 tiles reject Tactic effects until active (Day 4).
-    const dormantTile = sim.pathheads[1].tiles[0];
-    const firelineCard = { uid: 't_fire', kind: 'tactic' as const, tacticId: 'fireline' as const, name: 'Fireline', shortDesc: '', cost: 0, tileId: 'lantern' as const };
-    const dormantCheck = sim.canPlaceCard(dormantTile, firelineCard);
-    expect(dormantCheck.valid).toBe(false);
-    expect(dormantCheck.reason).toContain('Day 4');
   });
 
   it('deals bramble DPS on empty dry tiles beside paths under The Empty Path and drops when built over', () => {
-    const sim = new Sim(1, 'badger');
+    const sim = new Sim(1);
     sim.pickRunRule('empty_path');
     const brambles = sim.getEmptyPathBrambleTiles();
     expect(brambles.length).toBeGreaterThan(0);
@@ -203,7 +182,7 @@ describe('Roguelite redesign: opening rules, hand, dual-use cards & early drafts
   });
 
   it('fires piercing cardinal shots hitting multiple lit raiders under The Crossfire', () => {
-    const sim = new Sim(9003, 'squirrel');
+    const sim = new Sim(9003);
     sim.pickRunRule('crossfire');
     const towerPos = { x: 6, y: 5 };
     const t = sim.grid[towerPos.y][towerPos.x];
@@ -230,7 +209,7 @@ describe('Roguelite redesign: opening rules, hand, dual-use cards & early drafts
   });
 
   it('lets players arm and detonate Lantern traps under The Last Light', () => {
-    const sim = new Sim(9003, 'hare');
+    const sim = new Sim(9003);
     sim.pickRunRule('last_light');
     expect(sim.armLanternsLeft).toBe(1);
 
@@ -270,9 +249,9 @@ describe('Roguelite redesign: opening rules, hand, dual-use cards & early drafts
     expect(sim.armLanternsLeft).toBe(2);
   });
 
-  it('offers the first draft after Night 1 and introduces Crows on Night 2 and Stoats on Night 3', () => {
-    expect(RUN_DRAFT_DAYS).toEqual([1, 3, 5, 7]);
-    const sim = new Sim(9003, 'badger');
+  it('offers the first draft after Night 2 and introduces Crows on Night 2 and Stoats on Night 3', () => {
+    expect(RUN_DRAFT_DAYS).toEqual([2, 3, 5, 7]);
+    const sim = new Sim(9003);
     sim.pickRunRule('empty_path');
 
     // Night 2 has Crows; Night 3 has Stoat
@@ -281,6 +260,7 @@ describe('Roguelite redesign: opening rules, hand, dual-use cards & early drafts
     expect(w2.crows).toBeGreaterThan(0);
     expect(w3.stoats).toBeGreaterThan(0);
 
+    sim.day = 2;
     expect(sim.ringBell()).toBe(true);
     for (let i = 0; i < 600 && sim.phase === 'NIGHT_PHASE'; i++) sim.step(0.05);
     expect(sim.phase).toBe('DAWN_PHASE');
@@ -288,7 +268,7 @@ describe('Roguelite redesign: opening rules, hand, dual-use cards & early drafts
   });
 
   it('burns ground raiders along straight path runs under The Burning Road and stops at corners', () => {
-    const sim = new Sim(1, 'badger');
+    const sim = new Sim(1);
     sim.pickRunRule('burning_road');
     // Set up path with a 3-tile straight run, a 90° corner, and a 2-tile straight run.
     // (2,6)->(3,6)->(4,6) [length 3, wait (4,6) is corner], so straight run is (2,6),(3,6) [len 2]
@@ -336,7 +316,7 @@ describe('Roguelite redesign: opening rules, hand, dual-use cards & early drafts
   });
 
   it('fires thorns from lit Berry Patches under The Thorn Garden and deducts yield penalty at Dawn', () => {
-    const sim = new Sim(9003, 'badger');
+    const sim = new Sim(9003);
     sim.pickRunRule('thorn_garden');
     // Isolate a single lit dry Berry Patch adjacent to Fire.
     for (let y = 0; y < GRID_SIZE; y++) {
@@ -355,7 +335,6 @@ describe('Roguelite redesign: opening rules, hand, dual-use cards & early drafts
     pt.placed = true;
     pt.isPutOut = false;
     pt.wasDamagedThisNight = false;
-    pt.exhaustedThisNight = false;
     pt.fireCooldown = 0;
     // Ensure it isn't beside water so expected base yield is clean.
     for (const d of CARDINAL_DIRS) {
@@ -380,7 +359,7 @@ describe('Roguelite redesign: opening rules, hand, dual-use cards & early drafts
   });
 
   it('lets a lit Beehive strike a lit raider across the connected light network under The Great Swarm', () => {
-    const sim = new Sim(9003, 'badger');
+    const sim = new Sim(9003);
     sim.pickRunRule('great_swarm');
     // Place beehive on west side, relay lanterns eastward, target far outside BEEHIVE_RANGE.
     const hivePos = { x: sim.firePos.x - 1, y: sim.firePos.y };
@@ -422,137 +401,6 @@ describe('Roguelite redesign: opening rules, hand, dual-use cards & early drafts
     expect(200 - e.hp).toBeCloseTo(24 * RUN_GREAT_SWARM_DAMAGE_MULT, 1);
   });
 
-  it('supports all 4 Action cards deterministically', () => {
-    const sim = new Sim(9003, 'badger');
-    sim.pickRunRule('empty_path');
-    sim.playsLeft = 10;
-    sim.playsMax = 10;
-
-    // 1. harvest_patch: pays at least 2 berries and marks exhaustedThisNight
-    const patchPos = { x: sim.firePos.x - 1, y: sim.firePos.y };
-    const patchTile = sim.grid[patchPos.y][patchPos.x];
-    patchTile.tileId = 'berry_patch';
-    patchTile.placed = true;
-    patchTile.isPutOut = false;
-    patchTile.exhaustedThisNight = false;
-    (sim as any).recomputePathNetwork(true);
-    const berriesBeforeHarvest = sim.berries;
-    const harvestCard = makeActionCard('a_harvest', 'harvest_patch');
-    sim.handCards[0] = harvestCard;
-    sim.selectCard(harvestCard.uid);
-    expect(sim.placeActiveCardAt(patchPos)).toBe(true);
-    expect(sim.berries).toBeGreaterThanOrEqual(berriesBeforeHarvest + 2);
-    expect(sim.grid[patchPos.y][patchPos.x].exhaustedThisNight).toBe(true);
-
-    // 2. shift_fire: 2-click move + cancel + isOverchargedTonight + fire-rate boost
-    const towerFrom = { x: sim.firePos.x, y: sim.firePos.y - 1 };
-    const towerTo = { x: sim.firePos.x + 1, y: sim.firePos.y - 1 };
-    const tf = sim.grid[towerFrom.y][towerFrom.x];
-    tf.tileId = 'acorn_tower';
-    tf.placed = true;
-    tf.isPutOut = false;
-    sim.grid[towerTo.y][towerTo.x].tileId = 'meadow';
-    sim.grid[towerTo.y][towerTo.x].terrain = 'village';
-    sim.grid[towerTo.y][towerTo.x].isCliff = false;
-    (sim as any).recomputePathNetwork(true);
-    const shiftCard = makeActionCard('a_shift', 'shift_fire');
-    sim.handCards[0] = shiftCard;
-    sim.selectCard(shiftCard.uid);
-    // First click selects source; clicking same tile cancels.
-    expect(sim.placeActiveCardAt(towerFrom)).toBe(true);
-    expect(sim.pendingActionFrom).toEqual(towerFrom);
-    expect(sim.placeActiveCardAt(towerFrom)).toBe(true);
-    expect(sim.pendingActionFrom).toBeNull();
-    // Complete 2-click move.
-    expect(sim.placeActiveCardAt(towerFrom)).toBe(true);
-    expect(sim.placeActiveCardAt(towerTo)).toBe(true);
-    expect(sim.grid[towerFrom.y][towerFrom.x].tileId).toBe('meadow');
-    expect(sim.grid[towerTo.y][towerTo.x].tileId).toBe('acorn_tower');
-    expect(sim.grid[towerTo.y][towerTo.x].isOverchargedTonight).toBe(true);
-    expect((sim as any).getFireRateMultiplier(towerTo)).toBeGreaterThanOrEqual(1 + RUN_SHIFT_FIRE_RATE_BONUS - 0.01);
-
-    // 3. snuff_draw: extinguishes lit Lantern, draws up to 2 cards, grants +1 play
-    const lanternPos = { x: sim.firePos.x, y: sim.firePos.y + 1 };
-    const lt = sim.grid[lanternPos.y][lanternPos.x];
-    lt.tileId = 'lantern';
-    lt.placed = true;
-    lt.isPutOut = false;
-    lt.baseLightRadius = 2.5;
-    (sim as any).recomputePathNetwork(true);
-    const playsBeforeSnuff = sim.playsLeft;
-    const handBeforeSnuff = sim.handCards.length;
-    const snuffCard = makeActionCard('a_snuff', 'snuff_draw');
-    sim.handCards[0] = snuffCard;
-    sim.selectCard(snuffCard.uid);
-    expect(sim.placeActiveCardAt(lanternPos)).toBe(true);
-    expect(sim.grid[lanternPos.y][lanternPos.x].isPutOut).toBe(true);
-    // Consumes 1 play and refunds +1 => net 0 change; removes 1 card and draws 2 => net +1 hand card.
-    expect(sim.playsLeft).toBe(playsBeforeSnuff);
-    expect(sim.handCards.length).toBe(handBeforeSnuff + 1);
-
-    // 4. echo_tactic: requires lastTacticId, then replays it onto an active path tile
-    const pathTile = sim.pathheads[0].tiles[0];
-    const echoCard = makeActionCard('a_echo', 'echo_tactic');
-    sim.handCards[0] = echoCard;
-    sim.selectCard(echoCard.uid);
-    expect(sim.lastTacticId).toBeNull();
-    expect(sim.canPlaceCard(pathTile, echoCard).valid).toBe(false);
-    // Play a tactic first on tile 1 (so tile 0 is free for echo).
-    const baitTile = sim.pathheads[0].tiles[1];
-    const baitCard = { uid: 't_bait_echo', kind: 'tactic' as const, tacticId: 'berry_bait' as const, name: 'Berry Bait', shortDesc: '', cost: 0, tileId: 'berry_patch' as const };
-    sim.handCards[1] = baitCard;
-    sim.selectCard(baitCard.uid);
-    expect(sim.placeActiveCardAt(baitTile)).toBe(true);
-    expect(sim.lastTacticId).toBe('berry_bait');
-    sim.selectCard(echoCard.uid);
-    expect(sim.placeActiveCardAt(pathTile)).toBe(true);
-    expect(sim.tonightEffects.filter((ef) => ef.kind === 'berry_bait')).toHaveLength(2);
-  });
-
-  it('applies Keeper parity for Hare put-out Lantern relight and Otter bridge DPS/slow', () => {
-    // Hare free move relights a put-out Lantern.
-    const hare = new Sim(9003, 'hare');
-    hare.pickRunRule('empty_path');
-    const from = { x: hare.firePos.x + 1, y: hare.firePos.y };
-    const to = { x: hare.firePos.x - 1, y: hare.firePos.y };
-    hare.grid[from.y][from.x].tileId = 'lantern';
-    hare.grid[from.y][from.x].placed = true;
-    hare.grid[from.y][from.x].isPutOut = true;
-    hare.grid[from.y][from.x].hp = 0;
-    hare.grid[from.y][from.x].maxHp = 80;
-    hare.grid[from.y][from.x].baseLightRadius = 2.5;
-    hare.grid[to.y][to.x].tileId = 'meadow';
-    hare.grid[to.y][to.x].terrain = 'village';
-    hare.grid[to.y][to.x].isCliff = false;
-    expect(hare.freeLanternMovesLeft).toBe(1);
-    expect(hare.moveLantern(from, to)).toBe(true);
-    expect(hare.freeLanternMovesLeft).toBe(0);
-    expect(hare.grid[to.y][to.x].tileId).toBe('lantern');
-    expect(hare.grid[to.y][to.x].isPutOut).toBe(false);
-    expect(hare.grid[to.y][to.x].hp).toBe(80);
-    expect(hare.grid[to.y][to.x].isConnectedToFire).toBe(true);
-
-    // Otter bridge deals RUN_OTTER_BRIDGE_DPS and slows more than base bridge slow.
-    const otter = new Sim(9003, 'otter');
-    otter.pickRunRule('crossfire');
-    const badger = new Sim(9003, 'badger');
-    badger.pickRunRule('crossfire');
-    const bPos = { x: 4, y: 6 };
-    otter.grid[bPos.y][bPos.x].tileId = 'bridge';
-    badger.grid[bPos.y][bPos.x].tileId = 'bridge';
-    const eOtter = makeDummyEnemy('eo', 'weasel', bPos, 200);
-    eOtter.path = [{ x: 4, y: 6 }, { x: 5, y: 6 }];
-    const eBadger = makeDummyEnemy('eb', 'weasel', bPos, 200);
-    eBadger.path = [{ x: 4, y: 6 }, { x: 5, y: 6 }];
-    otter.enemies = [eOtter];
-    badger.enemies = [eBadger];
-    (otter as any).updateEnemies(0.5);
-    (badger as any).updateEnemies(0.5);
-    expect(200 - eOtter.hp).toBeCloseTo(RUN_OTTER_BRIDGE_DPS * 0.5, 2);
-    expect(eOtter.pos.x).toBeLessThan(eBadger.pos.x);
-    expect(RUN_BRIDGE_SPEED_MULT - RUN_OTTER_BRIDGE_EXTRA_SLOW).toBeLessThan(RUN_BRIDGE_SPEED_MULT);
-  });
-
   it('spawns classic, sky, and siege boss arcs and makes flying bosses damage Fire instead of retreating', () => {
     const classicSeed = 7;
     const skySeed = 3;
@@ -561,13 +409,13 @@ describe('Roguelite redesign: opening rules, hand, dual-use cards & early drafts
     expect(rollBossArc(skySeed)).toBe('sky');
     expect(rollBossArc(siegeSeed)).toBe('siege');
 
-    const classic = new Sim(classicSeed, 'badger');
+    const classic = new Sim(classicSeed);
     classic.pickRunRule('empty_path');
     expect((classic as any).getWaveComposition(5).boss).toBe('stoat_boss');
     expect((classic as any).getWaveComposition(5).bossCount).toBe(1);
     expect((classic as any).getWaveComposition(9).boss).toBe('briarback_boss');
 
-    const sky = new Sim(skySeed, 'badger');
+    const sky = new Sim(skySeed);
     sky.pickRunRule('empty_path');
     expect((sky as any).getWaveComposition(5).boss).toBe('crow_boss');
     expect((sky as any).getWaveComposition(9).boss).toBe('gale_boss');
@@ -591,7 +439,7 @@ describe('Roguelite redesign: opening rules, hand, dual-use cards & early drafts
       expect(sky.fireHp).toBeLessThan(10);
     }
 
-    const siege = new Sim(siegeSeed, 'badger');
+    const siege = new Sim(siegeSeed);
     siege.pickRunRule('empty_path');
     expect((siege as any).getWaveComposition(5).boss).toBe('stoat_boss');
     expect((siege as any).getWaveComposition(5).bossCount).toBe(2);
@@ -599,7 +447,7 @@ describe('Roguelite redesign: opening rules, hand, dual-use cards & early drafts
   });
 
   it('wakes th_3 on Day 7 on the third_path map (seed 705) and spawns raiders on it', () => {
-    const sim = new Sim(705, 'badger');
+    const sim = new Sim(705);
     sim.pickRunRule('empty_path');
     expect(sim.mapArchetype).toBe('third_path');
     expect(sim.pathheads).toHaveLength(3);
@@ -618,7 +466,7 @@ describe('Roguelite redesign: opening rules, hand, dual-use cards & early drafts
   });
 
   it('advances past Day 9 Victory into Endless Nights with scaled HP', () => {
-    const sim = new Sim(9003, 'badger');
+    const sim = new Sim(9003);
     sim.pickRunRule('empty_path');
     sim.day = RUN_MAX_DAYS;
     sim.phase = 'NIGHT_PHASE';
@@ -665,7 +513,7 @@ describe('Roguelite redesign: opening rules, hand, dual-use cards & early drafts
   });
 
   it('blocks Buildings on Ancient Causeway tiles and grants a bonus free Path card on unused causeway steps', () => {
-    const sim = new Sim(703, 'badger');
+    const sim = new Sim(703);
     sim.pickRunRule('empty_path');
     expect(sim.mapArchetype).toBe('ancient_causeway');
 
@@ -714,7 +562,7 @@ describe('Roguelite redesign: opening rules, hand, dual-use cards & early drafts
   });
 
   it('excludes thorn_orchard from draft choices under The Thorn Garden rule', () => {
-    const sim = new Sim(9003, 'badger');
+    const sim = new Sim(9003);
     sim.pickRunRule('thorn_garden');
     for (const day of [1, 3, 4, 5, 7]) {
       sim.day = day;
@@ -730,7 +578,7 @@ describe('Roguelite redesign: opening rules, hand, dual-use cards & early drafts
   });
 
   it('tracks non-overkill damage by source per night and formats rule buckets', () => {
-    const sim = new Sim(9003, 'badger');
+    const sim = new Sim(9003);
     sim.pickRunRule('last_light');
     const e = makeDummyEnemy('dm1', 'weasel', { x: sim.firePos.x, y: sim.firePos.y }, 10);
     sim.enemies = [e];
@@ -741,15 +589,17 @@ describe('Roguelite redesign: opening rules, hand, dual-use cards & early drafts
     sim.enemies = [e2];
     (sim as any).damageEnemy(e2, 40, 'towers');
     (sim as any).damageEnemy(e2, 20, 'hives');
-    (sim as any).damageEnemy(e2, 15, 'tactics');
+    (sim as any).damageEnemy(e2, 15, 'traps');
 
-    // Split blast: Badger + Last Light attribute separately and clamp overkill to remaining hp.
+    (sim as any).damageEnemy(e2, 5, 'other');
+
+    // The Last Light blast counts as the rule's damage, clamped to the health left.
     const pos = { x: sim.firePos.x + 1, y: sim.firePos.y };
     const tile = sim.grid[pos.y][pos.x];
     tile.tileId = 'lantern';
     tile.isPutOut = false;
     tile.hp = 10;
-    const e3 = makeDummyEnemy('dm3', 'weasel', pos, RUN_LAST_LIGHT_BLAST_DAMAGE + 5);
+    const e3 = makeDummyEnemy('dm3', 'weasel', pos, RUN_LAST_LIGHT_BLAST_DAMAGE - 5);
     sim.enemies = [e3];
     (sim as any).putOutLanternAt(pos);
 
@@ -757,25 +607,25 @@ describe('Roguelite redesign: opening rules, hand, dual-use cards & early drafts
     (sim as any).pendingSpawns = [];
     (sim as any).resolveDawn();
     const bySource = sim.dawnReport?.damageBySource;
-    expect(bySource?.rule).toBe(10 + RUN_LAST_LIGHT_BLAST_DAMAGE);
+    expect(bySource?.rule).toBe(10 + RUN_LAST_LIGHT_BLAST_DAMAGE - 5);
     expect(bySource?.towers).toBe(40);
     expect(bySource?.hives).toBe(20);
-    expect(bySource?.tactics).toBe(15);
+    expect(bySource?.traps).toBe(15);
     expect(bySource?.other).toBe(5);
 
     expect(formatDamageBreakdown(bySource, 'last_light', 3)).toEqual([
-      { label: 'Last Light', amount: 10 + RUN_LAST_LIGHT_BLAST_DAMAGE },
+      { label: 'Last Light', amount: 10 + RUN_LAST_LIGHT_BLAST_DAMAGE - 5 },
       { label: 'Towers', amount: 60 },
-      { label: 'Tactics', amount: 15 },
+      { label: 'Traps', amount: 15 },
     ]);
-    expect(formatDamageBreakdown({ towers: 80, hives: 30, tactics: 50 }, 'crossfire', 3)).toEqual([
+    expect(formatDamageBreakdown({ towers: 80, hives: 30, traps: 50 }, 'crossfire', 3)).toEqual([
       { label: 'Crossfire', amount: 80 },
-      { label: 'Tactics', amount: 50 },
+      { label: 'Traps', amount: 50 },
       { label: 'Beehives', amount: 30 },
     ]);
-    expect(formatDamageBreakdown({ towers: 40, hives: 90, tactics: 50 }, 'great_swarm', 3)).toEqual([
+    expect(formatDamageBreakdown({ towers: 40, hives: 90, traps: 50 }, 'great_swarm', 3)).toEqual([
       { label: 'Great Swarm', amount: 90 },
-      { label: 'Tactics', amount: 50 },
+      { label: 'Traps', amount: 50 },
       { label: 'Towers', amount: 40 },
     ]);
 
@@ -784,5 +634,18 @@ describe('Roguelite redesign: opening rules, hand, dual-use cards & early drafts
     expect(sim.continueFromDawn()).toBe(true);
     expect(sim.ringBell()).toBe(true);
     expect((sim as any).damageBySourceTonight).toEqual({});
+  });
+});
+
+describe('starting map', () => {
+  it('has a starting Berry Patch beside the Fire on every named map', () => {
+    for (const { seed, label } of RUN_DEFAULT_SEEDS) {
+      const sim = new Sim(seed);
+      const tiles = sim.grid.flat();
+      const patches = tiles.filter((t) => t.tileId === 'berry_patch');
+      expect(patches.length, label).toBe(1);
+      const { x, y } = patches[0].gridPos;
+      expect(Math.max(Math.abs(x - sim.firePos.x), Math.abs(y - sim.firePos.y)), label).toBe(1);
+    }
   });
 });

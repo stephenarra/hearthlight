@@ -3,3 +3,4 @@ dist
 balance-reports/
 .DS_Store
 *.log
+public/models/.manifest.lock

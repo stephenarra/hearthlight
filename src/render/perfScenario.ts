@@ -17,7 +17,7 @@ function playCard(sim: Sim): boolean {
     const dist = gridDist(p, sim.firePos);
     let score = -dist;
     if (card.kind === 'acorn' || card.kind === 'hive') {
-      const range = getTowerRange(tile.elevation, sim.keeperId);
+      const range = getTowerRange(tile.elevation);
       score += 4 * route.filter(t => isWithinTowerRange(p, t, range)).length;
     } else if (card.kind === 'lantern') {
       score += 2 * dist + route.filter(t => gridDist(p, t) < 2).length;
@@ -34,9 +34,12 @@ function playCard(sim: Sim): boolean {
 
 export function playPerfNight(sim: Sim, target = 1): boolean {
   if (!Number.isInteger(target) || target < 1 || target > RUN_MAX_DAYS) return false;
-  sim.startGame(9003, 'squirrel');
+  sim.startGame(9003);
   for (let day = 1; day <= target; day++) {
-    while (sim.activeCard || sim.buyExtraCard()) {
+    if (sim.runRuleChoices.length) sim.pickRunRule(sim.runRuleChoices[0]);
+    // Play the whole hand, buying extra plays while the berries last.
+    while (sim.activeCard) {
+      if (!sim.pathCard && sim.playsLeft === 0 && !sim.buyExtraPlay()) break;
       if (!playCard(sim)) return false;
     }
     if (!sim.ringBell()) return false;

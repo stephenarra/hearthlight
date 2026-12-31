@@ -280,7 +280,6 @@ export function recomputeNetwork(
   prevLinks: LightLink[],
   nowTime: number,
   linkRange: number = LINK_RANGE,
-  lightRadiusMultiplier: number = 1.0,
   detectLoops: boolean = false,
 ): NetworkUpdateResult {
   // 1. Reset network flags and gather active relay nodes.
@@ -393,7 +392,7 @@ export function recomputeNetwork(
     const relay = connectedRelayTiles[i];
     relayX[i] = relay.gridPos.x;
     relayY[i] = relay.gridPos.y;
-    const r = relay.baseLightRadius * lightRadiusMultiplier + TILE_LIGHT_EPS;
+    const r = relay.baseLightRadius + TILE_LIGHT_EPS;
     relayRadSq[i] = r * r;
   }
 
@@ -423,7 +422,7 @@ export function recomputeNetwork(
     const nowLit = connectedRelayTiles.some(
       (relay) =>
         gridDist(landmark.gridPos, relay.gridPos) <=
-        relay.baseLightRadius * lightRadiusMultiplier + LANDMARK_LIGHT_EPS,
+        relay.baseLightRadius + LANDMARK_LIGHT_EPS,
     );
     landmark.isLit = nowLit;
     if (!wasLit && nowLit) {
@@ -518,8 +517,6 @@ function tileLightHeightAndIntensity(tile: TileNode): { y: number; intensity: nu
       return { y: tile.elevation + 0.85, intensity: 0.78 };
     case 'beehive':
       return { y: tile.elevation + 0.65, intensity: 0.68 };
-    case 'cottage':
-      return { y: tile.elevation + 0.45, intensity: 0.72 };
     default:
       return { y: tile.elevation + 0.4, intensity: 0.8 };
   }
@@ -534,7 +531,6 @@ export function computeLightSources(
   grid: TileNode[][],
   squads: SquadState[],
   landmarks?: LandmarkNode[],
-  lightRadiusMultiplier: number = 1.0,
   tempLights?: TemporaryLight[],
 ): LightSource[] {
   const sources: LightSource[] = [];
@@ -549,7 +545,7 @@ export function computeLightSources(
           x: world.x,
           y: heightY,
           z: world.z,
-          radius: tile.currentLightRadius * lightRadiusMultiplier,
+          radius: tile.currentLightRadius,
           intensity,
         });
       } else if (!landmarks && tile.landmarkId !== undefined && tile.isConnectedToFire) {
@@ -558,7 +554,7 @@ export function computeLightSources(
           x: world.x,
           y: tile.elevation + 0.7,
           z: world.z,
-          radius: LANDMARK_LIT_RADIUS * lightRadiusMultiplier,
+          radius: LANDMARK_LIT_RADIUS,
           intensity: 0.92,
         });
       }
@@ -575,7 +571,7 @@ export function computeLightSources(
         x: world.x,
         y: tile.elevation + 0.7,
         z: world.z,
-        radius: LANDMARK_LIT_RADIUS * lightRadiusMultiplier,
+        radius: LANDMARK_LIT_RADIUS,
         intensity: 0.92,
       });
     }
@@ -642,7 +638,7 @@ export function isTileLitByPosition(
 /**
  * Deterministic check for whether continuous grid point (x, y) lies inside active light
  * from the Fire network, lit landmarks, or living squads with a personal lantern.
- * Uses baseLightRadius * lightRadiusMultiplier (not animated currentLightRadius) so
+ * Uses baseLightRadius (not animated currentLightRadius) so
  * combat outcomes are independent of frame rate and game speed.
  */
 export function isPointLit(
@@ -651,7 +647,6 @@ export function isPointLit(
   squads: SquadState[] | undefined,
   x: number,
   y: number,
-  lightRadiusMultiplier = 1,
   tempLights?: TemporaryLight[],
 ): boolean {
   for (let gy = 0; gy < GRID_SIZE; gy++) {
@@ -659,7 +654,7 @@ export function isPointLit(
     for (let gx = 0; gx < GRID_SIZE; gx++) {
       const tile = row[gx];
       if (!tile.isConnectedToFire || tile.isPutOut || tile.baseLightRadius <= 0.01) continue;
-      const radius = tile.baseLightRadius * lightRadiusMultiplier;
+      const radius = tile.baseLightRadius;
       const dx = x - gx;
       const dy = y - gy;
       if (dx * dx + dy * dy <= radius * radius) return true;
@@ -667,7 +662,7 @@ export function isPointLit(
   }
 
   if (landmarks) {
-    const lmRadius = LANDMARK_LIT_RADIUS * lightRadiusMultiplier;
+    const lmRadius = LANDMARK_LIT_RADIUS;
     const lmRadiusSq = lmRadius * lmRadius;
     for (const lm of landmarks) {
       if (!lm.isLit) continue;

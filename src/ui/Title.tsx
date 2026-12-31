@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { GAME_TAGLINE, GAME_TITLE, RUN_DEFAULT_SEEDS, RUN_KEEPERS, RUN_KEEPER_IDS, RUN_MAX_DAYS } from '../game/rules';
+import { GAME_TAGLINE, GAME_TITLE, RUN_DEFAULT_SEEDS, RUN_MAX_DAYS } from '../game/rules';
 import type { GameHudProps } from './GameHud';
 import { Guide, Sheet } from './GameSheets';
-import { JournalIcon, KeeperPortrait, PlayIcon, SoundOffIcon, SoundOnIcon } from './icons';
+import { JournalIcon, PlayIcon, SoundOffIcon, SoundOnIcon } from './icons';
 
 export function SoundButton({ snap, onToggleMute }: GameHudProps) {
   const label = snap.muted ? 'Unmute audio' : 'Mute audio';
@@ -12,7 +12,7 @@ export function SoundButton({ snap, onToggleMute }: GameHudProps) {
 }
 
 export function Title(props: GameHudProps) {
-  const { selectedSeed, selectedKeeper, onSelectSeed, onSelectKeeper, dailySeed, dailyLabel, bestRuns, canResume } = props;
+  const { selectedSeed, onSelectSeed, dailySeed, dailyLabel, bestRuns, canResume } = props;
   const [page, setPage] = useState<'guide' | 'book' | 'seed' | 'replace' | null>(null);
   const maps = RUN_DEFAULT_SEEDS;
   const index = maps.findIndex(entry => entry.seed === selectedSeed);
@@ -25,7 +25,6 @@ export function Title(props: GameHudProps) {
   const label = daily ? 'Daily map' : selectedSeed === null ? 'Random map' : maps[index]?.label ?? 'Shared map';
   const note = daily ? dailyLabel + (dailyBest ? ' · Best day ' + dailyBest : '') :
     maps[index]?.note ?? (selectedSeed === null ? 'A surprise woodland.' : 'Seed ' + selectedSeed);
-  const keeper = RUN_KEEPERS[selectedKeeper];
   const close = () => setPage(null);
 
   return (
@@ -35,19 +34,6 @@ export function Title(props: GameHudProps) {
         <p>{GAME_TAGLINE}</p>
       </header>
       <div className="hud-title-bar paper">
-        <section className="title-keepers" aria-label="Choose a Keeper">
-          <h2 className="section-label">Keeper</h2>
-          <div className="keeper-list">
-            {RUN_KEEPER_IDS.map(id => (
-              <button key={id} aria-pressed={id === selectedKeeper} title={RUN_KEEPERS[id].shortDesc}
-                onClick={() => onSelectKeeper(id)}>
-                <KeeperPortrait species={id} active={id === selectedKeeper} size={68} />
-                <span>{RUN_KEEPERS[id].name}</span>
-              </button>
-            ))}
-          </div>
-          <p aria-live="polite">{keeper.titleHint}</p>
-        </section>
         <section className="title-maps" aria-label="Choose a map">
           <h2 className="section-label">Woodland</h2>
           <div className="map-picker">
@@ -95,18 +81,14 @@ export function Title(props: GameHudProps) {
             {bestRuns.totalWins > 0 && ' · Best finish ' + bestRuns.bestFireHp + ' Fire health'}</p>}
           <p>Survive {RUN_MAX_DAYS} nights to earn a stamp. Pick a map to preview it.</p>
           <table className="hud-stamps">
-            <thead><tr><th scope="col">Map</th>{RUN_KEEPER_IDS.map(id => (
-              <th key={id} scope="col" title={RUN_KEEPERS[id].name}><KeeperPortrait species={id} size={32} /><span className="sr-only">{RUN_KEEPERS[id].name}</span></th>
-            ))}</tr></thead>
-            <tbody>{maps.map(map => <tr key={map.seed}>
-              <th scope="row"><button aria-pressed={selectedSeed === map.seed} onClick={() => { onSelectSeed(map.seed); close(); }}>{map.label}</button></th>
-              {RUN_KEEPER_IDS.map(id => {
-                const count = props.wins[map.seed + ':' + id] ?? 0;
-                return <td key={id} title={RUN_KEEPERS[id].name + ' · ' + count + (count === 1 ? ' win' : ' wins')}>
-                  {count ? <span className="hud-win-mark">{count}</span> : '–'}
-                </td>;
-              })}
-            </tr>)}</tbody>
+            <thead><tr><th scope="col">Map</th><th scope="col">Wins</th></tr></thead>
+            <tbody>{maps.map(map => {
+              const count = props.wins[map.seed] ?? 0;
+              return <tr key={map.seed}>
+                <th scope="row"><button aria-pressed={selectedSeed === map.seed} onClick={() => { onSelectSeed(map.seed); close(); }}>{map.label}</button></th>
+                <td>{count ? <span className="hud-win-mark">{count}</span> : '–'}</td>
+              </tr>;
+            })}</tbody>
           </table>
           <div className="hud-sheet-actions"><button className="storybook-btn" onClick={close}>Back</button></div>
         </Sheet>

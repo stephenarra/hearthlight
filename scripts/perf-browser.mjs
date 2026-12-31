@@ -88,6 +88,16 @@ async function collectScenario(cdp, name, warmup, frames) {
     const motionMs = [];
     const taaMs = [];
     const compositeMs = [];
+    const watercolorMs = [];
+    const fxaaMs = [];
+    const gpuSceneMs = [];
+    const gpuSsaoMs = [];
+    const gpuBloomMs = [];
+    const gpuCompositeMs = [];
+    const gpuWatercolorMs = [];
+    const gpuFxaaMs = [];
+    const gpuLabelsMs = [];
+    const gpuTotalMs = [];
     let lastPass = null;
 
     const waitRaf = () => new Promise(r => requestAnimationFrame(r));
@@ -117,6 +127,16 @@ async function collectScenario(cdp, name, warmup, frames) {
         motionMs.push(ps.motionMs || 0);
         taaMs.push(ps.taaMs || 0);
         compositeMs.push(ps.compositeMs || 0);
+        watercolorMs.push(ps.watercolorMs || 0);
+        fxaaMs.push(ps.fxaaMs || 0);
+        gpuSceneMs.push(ps.gpuSceneMs || 0);
+        gpuSsaoMs.push(ps.gpuSsaoMs || 0);
+        gpuBloomMs.push(ps.gpuBloomMs || 0);
+        gpuCompositeMs.push(ps.gpuCompositeMs || 0);
+        gpuWatercolorMs.push(ps.gpuWatercolorMs || 0);
+        gpuFxaaMs.push(ps.gpuFxaaMs || 0);
+        gpuLabelsMs.push(ps.gpuLabelsMs || 0);
+        gpuTotalMs.push(ps.gpuTotalMs || 0);
       }
     }
 
@@ -144,6 +164,16 @@ async function collectScenario(cdp, name, warmup, frames) {
       motion: stats(motionMs),
       taa: stats(taaMs),
       composite: stats(compositeMs),
+      watercolor: stats(watercolorMs),
+      fxaa: stats(fxaaMs),
+      gpuScene: stats(gpuSceneMs),
+      gpuSsao: stats(gpuSsaoMs),
+      gpuBloom: stats(gpuBloomMs),
+      gpuComposite: stats(gpuCompositeMs),
+      gpuWatercolor: stats(gpuWatercolorMs),
+      gpuFxaa: stats(gpuFxaaMs),
+      gpuLabels: stats(gpuLabelsMs),
+      gpuTotal: stats(gpuTotalMs),
       totalCpu: stats(totalCpuMs),
       sceneCalls: lastPass?.sceneCalls ?? 0,
       sceneTriangles: lastPass?.sceneTriangles ?? 0,
@@ -188,6 +218,16 @@ function printScenario(r) {
     ['    motion', r.motion],
     ['    taa', r.taa],
     ['    composite', r.composite],
+    ['    watercol', r.watercolor],
+    ['    fxaa', r.fxaa],
+    ['  GPU total', r.gpuTotal],
+    ['    g:scene3D', r.gpuScene],
+    ['    g:ssao', r.gpuSsao],
+    ['    g:bloom', r.gpuBloom],
+    ['    g:comp', r.gpuComposite],
+    ['    g:watercol', r.gpuWatercolor],
+    ['    g:fxaa', r.gpuFxaa],
+    ['    g:labels', r.gpuLabels],
   ]) {
     console.log(`  ${label.padEnd(14)} |${fmt(s.mean)} |${fmt(s.p50)} |${fmt(s.p95)} |${fmt(s.max)}`);
   }
@@ -202,6 +242,7 @@ async function main() {
 
   const userDataDir = mkdtempSync(join(tmpdir(), 'game-cdp-'));
   const useSwiftShader = process.env.PERF_SWIFTSHADER === '1';
+  const dpr = process.env.PERF_DPR || '';
   const glArgs = useSwiftShader
     ? ['--use-gl=angle', '--use-angle=swiftshader-webgl', '--enable-unsafe-swiftshader']
     : ['--use-gl=angle', '--use-angle=metal', '--enable-unsafe-swiftshader'];
@@ -212,6 +253,7 @@ async function main() {
       `--user-data-dir=${userDataDir}`,
       `--remote-debugging-port=${CDP_PORT}`,
       '--window-size=1280,720',
+      ...(dpr ? [`--force-device-scale-factor=${dpr}`] : []),
       '--disable-gpu-sandbox',
       '--ignore-gpu-blocklist',
       ...glArgs,
@@ -268,7 +310,7 @@ async function main() {
     if (breakdown) {
       console.log('\n[Scene Breakdown (Day)]');
       for (const [k, v] of Object.entries(breakdown)) {
-        console.log(`  ${k.padEnd(8)}: meshes=${v.meshes} (outlines=${v.outlines}) sprites=${v.sprites} hidden=${v.hidden} tris=${v.tris}`);
+        console.log(`  ${k.padEnd(8)}: meshes=${v.meshes} (outlines=${v.outlines}, inst=${v.instanced ?? 0}) sprites=${v.sprites} hidden=${v.hidden} tris=${v.tris}`);
       }
     }
     const dayRes = await collectScenario(cdp, 'Day (card selected)', WARMUP, FRAMES);

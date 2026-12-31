@@ -1,8 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import { GRID_SIZE } from '../game/constants';
 import { Sim } from '../game/sim';
-import type { TileNode } from '../game/types';
+import type { TileNode, WavePlan } from '../game/types';
+import * as THREE from 'three';
 import {
+  clampCamera,
+  fitBoard,
+  getArrowWidth,
+  getBoardBounds,
+  getDefaultCamera,
+  getDistanceForTilePixels,
+  getEdgeArrows,
+  getTilePixels,
+  getWheelZoomFactor,
+  toGroundCamera,
+  MAX_TILE_PX,
+  PHONE_MIN_TILE_PX,
+  DESKTOP_MIN_TILE_PX,
   getBoardViewport,
   getPathBadgeOffset,
   projectPathToMapEdge,
@@ -141,4 +155,76 @@ describe('board space around the HUD', () => {
     expect(390 - night.bottom).toBeLessThan(310);
     expect(night.left).toBe(night.right);
   });
+});
+
+describe('camera framing', () => {
+  const direction = new THREE.Vector3(0.34, 0.56, 0.42).normalize();
+
+  it('leaves flying raiders and unopened paths out of the default frame', () => {
+    const grid = makeDryGrid();
+    grid[6][6].isConnectedToFire = true;
+    const group = (enemyCounts: object, x: number) => ({ enemyCounts, spawnTile: { x, y: 0 }, previewPaths: {} });
+    const wave = (groups: object[]) => ({ groups }) as unknown as WavePlan;
+    const base = getBoardBounds(grid, wave([]), () => false);
+    grid[0][0].placed = true;
+    const framed = getBoardBounds(grid, wave([group({ crow: 3 }, 11), group({ crow_boss: 1 }, 0)]), () => false,
+      [{ active: false, tiles: [{ x: 0, y: 0 }] }]);
+    expect(framed).toEqual(base);
+    expect(getBoardBounds(grid, wave([group({ weasel: 3 }, 11)]), () => false).length).toBeGreaterThan(base.length);
+  });
+
+  it('holds the same picture when the fit is restated on the ground', () => {
+    const viewport = { top: 80, bottom: 150, left: 20, right: 20 };
+    const points = [new THREE.Vector3(-3, 0, -2), new THREE.Vector3(3, 1.5, 4)];
+    const fit = fitBoard(points, direction, 26, 1280, 800, viewport);
+    const ground = toGroundCamera(fit, direction);
+    const eye = fit.target.clone().addScaledVector(direction, fit.distance);
+    const moved = new THREE.Vector3(ground.x, 0.12, ground.z).addScaledVector(direction, ground.distance);
+    expect(moved.distanceTo(eye)).toBeLessThan(1e-6);
+  });
+
+  it('limits zoom by tile size and keeps crowded boards playable', () => {
+    const closest = getDistanceForTilePixels(MAX_TILE_PX, direction, 26, 800);
+    expect(getTilePixels(closest, direction, 26, 800)).toBeCloseTo(MAX_TILE_PX);
+    const far = { x: 2, z: 1, distance: 60 };
+    const desktop = getDefaultCamera(far, direction, 26, 1280, 800, { x: 6, y: 6 });
+    expect(getTilePixels(desktop.distance, direction, 26, 800)).toBeCloseTo(DESKTOP_MIN_TILE_PX);
+    expect(desktop.x).toBe(2);
+    const phone = getDefaultCamera(far, direction, 26, 390, 844, { x: 6, y: 6 });
+    expect(getTilePixels(phone.distance, direction, 26, 844)).toBeCloseTo(PHONE_MIN_TILE_PX);
+    expect([phone.x, phone.z]).toEqual([0.5, 0.5]);
+    const near = { x: 2, z: 1, distance: 12 };
+    expect(getDefaultCamera(near, direction, 26, 1280, 800, { x: 6, y: 6 })).toBe(near);
+    expect(clampCamera({ x: 40, z: -40, distance: 1 }, 10, 60)).toEqual({ x: 7.5, z: -7.5, distance: 10 });
+  });
+
+  it('scales wheel zoom with the scroll distance', () => {
+    expect(getWheelZoomFactor(4)).toBeGreaterThan(1);
+    expect(getWheelZoomFactor(4)).toBeLessThan(getWheelZoomFactor(100));
+    expect(getWheelZoomFactor(-100)).toBeCloseTo(1 / getWheelZoomFactor(100));
+    expect(getWheelZoomFactor(3, 1)).toBeCloseTo(getWheelZoomFactor(48));
+    expect(getWheelZoomFactor(10, 0, true)).toBeGreaterThan(getWheelZoomFactor(10));
+  });
+
+  it('points at off-screen raiders without stacking markers on each other or the buttons', () => {
+    const area = { left: 10, top: 100, right: 390, bottom: 600 };
+    const figure = (kind: 'crow' | 'weasel', x: number, y: number) => ({ kind, count: 2, x, y, worldX: 0, worldZ: 0 });
+    expect(getEdgeArrows([figure('crow', 200, 300)], area)).toEqual([]);
+    const merged = getEdgeArrows([figure('crow', -200, 350), figure('crow', -210, 355), figure('weasel', -220, 360)], area, true);
+    expect(merged).toHaveLength(1);
+    expect(merged[0].enemies).toEqual([{ kind: 'crow', count: 4 }, { kind: 'weasel', count: 2 }]);
+    expect(merged[0].x - getArrowWidth(2, true) / 2).toBeGreaterThanOrEqual(area.left);
+    const buttons = { left: 330, top: 280, right: 380, bottom: 420 };
+    const [beside] = getEdgeArrows([figure('crow', 900, 350)], area, true, buttons);
+    expect(beside.x + getArrowWidth(1, true) / 2).toBeLessThanOrEqual(buttons.left);
+  });
+});
+
+it('never shows more than four edge arrows', () => {
+  const area = { left: 0, top: 0, right: 1200, bottom: 800 };
+  const figures = [[-100, 100], [-100, 700], [1300, 100], [1300, 700], [600, -100], [600, 900]]
+    .map(([x, y]) => ({ kind: 'weasel' as const, count: 1, x, y, worldX: 0, worldZ: 0 }));
+  const arrows = getEdgeArrows(figures, area);
+  expect(arrows.length).toBeLessThanOrEqual(4);
+  expect(arrows.flatMap(a => a.enemies).reduce((n, e) => n + e.count, 0)).toBe(6);
 });

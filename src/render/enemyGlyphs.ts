@@ -18,7 +18,7 @@ export interface EnemyGlyphSpec {
  * Built for instant silhouette readability from afar — distinct from
  * the muted full-bust portraits in public/art/enemies/portraits/.
  */
-export const ENEMY_GLYPHS: Record<EnemyKind, EnemyGlyphSpec> = {
+const BASE_GLYPHS: Record<Exclude<EnemyKind, 'boar' | 'mole'>, EnemyGlyphSpec> = {
   // Cunning weasel head in 3/4 profile (tall sharp ears, long tapered snout, sly amber eye).
   weasel: {
     viewBox: '0 0 64 64',
@@ -431,6 +431,13 @@ export const ENEMY_GLYPHS: Record<EnemyKind, EnemyGlyphSpec> = {
       },
     ],
   },
+};
+
+/** Boar and Mole reuse the Raccoon and Weasel emblems until they get their own. */
+export const ENEMY_GLYPHS: Record<EnemyKind, EnemyGlyphSpec> = {
+  ...BASE_GLYPHS,
+  boar: BASE_GLYPHS.stoat,
+  mole: BASE_GLYPHS.weasel,
 };
 
 let grainPatternCanvas: HTMLCanvasElement | null = null;

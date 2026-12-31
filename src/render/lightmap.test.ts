@@ -21,11 +21,13 @@ describe('watercolor placement preview', () => {
     field.texture.dispose();
   });
 
-  it('shows the Otter’s bridge wash only after a Lantern brings the path within reach', () => {
-    const sim = new Sim(RUN_DEFAULT_SEEDS[0].seed, 'otter');
+  it('shows the Lantern Bridge wash only after a Lantern brings the path within reach', () => {
+    // A map whose opening Bridge is out of reach.
+    const sim = new Sim(RUN_DEFAULT_SEEDS[6].seed);
     sim.pickRunRule(sim.runRuleChoices[0]);
-    const bridge = sim.pathCard!;
-    expect(bridge.specialId).toBe('lantern_bridge');
+    const bridge = (sim as any).makeCard('path', 'lantern_bridge');
+    sim.pathCard = bridge;
+    sim.selectCard(bridge.uid);
     const tiles = sim.grid.flat();
     expect(tiles.some(t => sim.getPreviewLinks(t.gridPos, 'path').relayRadius)).toBe(false);
 

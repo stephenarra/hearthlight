@@ -1,3 +1,4 @@
+import { LABEL_LAYER } from '../watercolorPass';
 import * as THREE from 'three';
 import { FIRE_POS, PALETTE } from '../../game/constants';
 import type { EnemyKind, EnemyState, SquadSpecies, SquadState, TerrainKind } from '../../game/types';
@@ -93,7 +94,7 @@ function makeHpBar(yOffset: number, isSquad: boolean): HpBarRefs {
   canvas.height = 18;
   const ctx = canvas.getContext('2d')!;
   const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.NoColorSpace;
+  texture.colorSpace = THREE.SRGBColorSpace;
   texture.minFilter = THREE.LinearFilter;
   texture.magFilter = THREE.LinearFilter;
 
@@ -107,6 +108,7 @@ function makeHpBar(yOffset: number, isSquad: boolean): HpBarRefs {
   sprite.position.y = yOffset;
   sprite.scale.set(isSquad ? 0.74 : 0.64, isSquad ? 0.145 : 0.125, 1);
   sprite.renderOrder = 25;
+  sprite.layers.set(LABEL_LAYER);
   sprite.visible = false;
   sprite.raycast = () => {};
 
@@ -205,6 +207,7 @@ function buildRallyMark(): THREE.Sprite {
   mark.position.y = 0.66;
   mark.scale.set(0.22, 0.22, 1);
   mark.renderOrder = 24;
+  mark.layers.set(LABEL_LAYER);
   mark.visible = false;
   mark.raycast = () => {};
   return mark;
@@ -399,7 +402,7 @@ function attachSquadUnitGlb(
       if (species === 'hare' && sockets.halo_lantern) {
         const haloMat = new THREE.SpriteMaterial({
           map: getGlowHaloTexture(),
-          color: new THREE.Color('#FFCA6B'),
+          color: new THREE.Color('#FFC81E'),
           transparent: true,
           opacity: 0.28,
           blending: THREE.AdditiveBlending,
@@ -439,7 +442,6 @@ function attachEnemyUnitGlb(
   shared: PainterlyUniforms,
   flashMats: THREE.ShaderMaterial[],
   eyeMats: THREE.ShaderMaterial[],
-  scale: number,
   phase: number
 ): void {
   // Hide procedural enemy meshes while the GLB loads so old models never flash.
@@ -448,7 +450,6 @@ function attachEnemyUnitGlb(
   }
 
   attachGlbAsset(kind, holder, shared, {
-    scale,
     onFailed: () => {
       for (const fn of fallbackNodes) {
         fn.visible = true;
@@ -462,6 +463,7 @@ function attachEnemyUnitGlb(
       for (const m of materials) {
         const key = String(m.userData.paletteKey ?? '');
         if (
+          key === 'RaiderEye' ||
           key === 'EnemyEyeRed' ||
           key === 'EnemyEyeGold' ||
           key === 'EnemyEyeAmber' ||
@@ -472,6 +474,7 @@ function attachEnemyUnitGlb(
         } else {
           flashMats.push(m);
           if (
+            key === 'RaiderPainted' ||
             key === 'EnemyCharcoal' ||
             key === 'WeaselFur' ||
             key === 'StoatFur' ||
@@ -483,12 +486,13 @@ function attachEnemyUnitGlb(
         }
       }
       holder.userData.chillTargets = chillTargets;
+      holder.userData.mound = animNodes.ANIM_mound;
 
       // Attach stolen lantern halo on stoat_boss
       if (kind === 'stoat_boss' && sockets.halo_lantern) {
         const haloMat = new THREE.SpriteMaterial({
           map: getGlowHaloTexture(),
-          color: new THREE.Color('#FFB14F'),
+          color: new THREE.Color('#FFC81E'),
           transparent: true,
           opacity: 0.28,
           blending: THREE.AdditiveBlending,
@@ -496,14 +500,14 @@ function attachEnemyUnitGlb(
         });
         haloMat.userData.sharedTexture = true;
         const cageHalo = new THREE.Sprite(haloMat);
-        cageHalo.scale.set(0.68 / scale, 0.68 / scale, 1);
+        cageHalo.scale.set(0.68, 0.68, 1);
         cageHalo.raycast = () => {};
         cageHalo.userData.sharedTexture = true;
 
         const lanternNode = animNodes.ANIM_lantern;
         if (lanternNode) {
           root.updateMatrixWorld(true);
-          const localWorld = sockets.halo_lantern.clone().divideScalar(scale);
+          const localWorld = sockets.halo_lantern.clone();
           root.localToWorld(localWorld);
           lanternNode.worldToLocal(localWorld);
           cageHalo.position.copy(localWorld);
@@ -762,7 +766,7 @@ function buildHareCritter(
 
     const haloMat = new THREE.SpriteMaterial({
       map: getGlowHaloTexture(),
-      color: new THREE.Color('#FFB14F'),
+      color: new THREE.Color('#FFC81E'),
       transparent: true,
       opacity: 0.22,
       blending: THREE.AdditiveBlending,
@@ -955,7 +959,7 @@ function buildSquirrelCritter(
 }
 
 // ---------------------------------------------------------------------------
-// Public Single Critter Builder (reused by diorama Keepers & neighbors)
+// Public Single Critter Builder (reused by the diorama neighbors)
 // ---------------------------------------------------------------------------
 
 export interface CritterFigure {
@@ -1248,7 +1252,7 @@ export function buildSquadVisual(shared: PainterlyUniforms, squad: SquadState): 
   group.add(rallyMark);
 
   // World-space HP bar
-  const hpBar = makeHpBar(0.7, true);
+  const hpBar = makeHpBar(0.84, true);
   group.add(hpBar.sprite);
   group.userData.hpBar = hpBar;
   group.userData.species = squad.species;
@@ -1278,7 +1282,26 @@ export function buildSquadVisual(shared: PainterlyUniforms, squad: SquadState): 
 // Public Enemy Builder (crisp charcoal/violet silhouettes + walnut-plum ink)
 // ---------------------------------------------------------------------------
 
-export function buildEnemyVisual(shared: PainterlyUniforms, enemy: EnemyState): CritterVisual {
+/** Where the health bar floats and how big the click target is, in tiles, for each raider model. */
+const ENEMY_SIZE: Record<EnemyKind, { bar: number; radius: number; height: number }> = {
+  weasel: { bar: 0.74, radius: 0.34, height: 0.65 },
+  stoat: { bar: 0.92, radius: 0.42, height: 0.8 },
+  boar: { bar: 0.82, radius: 0.44, height: 0.75 },
+  mole: { bar: 0.7, radius: 0.34, height: 0.6 },
+  crow: { bar: 1.4, radius: 0.42, height: 1.4 },
+  stoat_boss: { bar: 1.45, radius: 0.58, height: 1.35 },
+  briarback_boss: { bar: 2.0, radius: 0.72, height: 1.9 },
+  crow_boss: { bar: 2.05, radius: 0.7, height: 1.85 },
+  gale_boss: { bar: 1.8, radius: 0.7, height: 1.8 },
+  brute_boss: { bar: 1.8, radius: 0.72, height: 1.85 },
+};
+
+export function buildEnemyVisual(shared: PainterlyUniforms, source: EnemyState): CritterVisual {
+  // Stand-in shapes while a model loads: Boar borrows the Raccoon, Mole borrows the Weasel.
+  const enemy: EnemyState =
+    source.kind === 'boar' ? { ...source, kind: 'stoat' }
+      : source.kind === 'mole' ? { ...source, kind: 'weasel' }
+        : source;
   const group = new THREE.Group();
   group.name = `enemy_${enemy.id}_${enemy.kind}`;
 
@@ -1499,7 +1522,7 @@ export function buildEnemyVisual(shared: PainterlyUniforms, enemy: EnemyState): 
     const cageHalo = new THREE.Sprite(
       new THREE.SpriteMaterial({
         map: getGlowHaloTexture(),
-        color: new THREE.Color('#FFB14F'),
+        color: new THREE.Color('#FFC81E'),
         transparent: true,
         opacity: 0.28,
         blending: THREE.AdditiveBlending,
@@ -1975,54 +1998,15 @@ export function buildEnemyVisual(shared: PainterlyUniforms, enemy: EnemyState): 
     group.add(buildGroundShadowDisc(0.26, 0.24));
   }
 
-  const hpBarY =
-    enemy.kind === 'briarback_boss'
-      ? 2.25
-      : enemy.kind === 'brute_boss'
-        ? 2.08
-        : enemy.kind === 'crow_boss'
-          ? 1.72
-          : enemy.kind === 'gale_boss'
-            ? 1.66
-            : enemy.kind === 'stoat_boss'
-              ? 1.25
-              : enemy.kind === 'stoat'
-                ? 0.78
-                : enemy.kind === 'crow'
-                  ? 1.38
-                  : 0.58;
-  const hpBar = makeHpBar(hpBarY, false);
+  const size = ENEMY_SIZE[source.kind];
+  const hpBar = makeHpBar(size.bar, false);
   group.add(hpBar.sprite);
   group.userData.hpBar = hpBar;
   group.userData.kind = enemy.kind;
   group.userData.phase = (enemy.id.charCodeAt(0) * 1.37 + enemy.id.length * 0.83) % (Math.PI * 2);
   group.userData.slowTinted = false;
 
-  const hitR =
-    enemy.kind === 'briarback_boss'
-      ? 0.72
-      : enemy.kind === 'brute_boss'
-        ? 0.68
-        : enemy.kind === 'stoat_boss'
-          ? 0.58
-          : enemy.kind === 'crow_boss' || enemy.kind === 'gale_boss'
-            ? 0.54
-            : enemy.kind === 'stoat'
-              ? 0.42
-              : 0.34;
-  const hitH =
-    enemy.kind === 'briarback_boss'
-      ? 2.1
-      : enemy.kind === 'brute_boss'
-        ? 1.98
-        : enemy.kind === 'crow_boss' || enemy.kind === 'gale_boss'
-          ? 1.62
-          : enemy.kind === 'stoat_boss'
-            ? 1.25
-            : enemy.kind === 'crow'
-              ? 1.35
-              : 0.65;
-  const hitBox = makeHitBox(hitR, hitH, {
+  const hitBox = makeHitBox(size.radius, size.height, {
     enemyId: enemy.id,
   });
   group.add(hitBox);
@@ -2032,34 +2016,16 @@ export function buildEnemyVisual(shared: PainterlyUniforms, enemy: EnemyState): 
   group.add(glbHolder);
   group.userData.glbHolder = glbHolder;
 
-  const hasGlb =
-    enemy.kind !== 'crow_boss' &&
-    enemy.kind !== 'gale_boss' &&
-    enemy.kind !== 'brute_boss';
-  if (hasGlb) {
-    const fallbackNodes: THREE.Object3D[] =
-      enemy.kind === 'crow' && group.userData.crowBody
-        ? [group.userData.crowBody as THREE.Object3D]
-        : critterNodes;
-    const enemyScale =
-      enemy.kind === 'stoat_boss'
-        ? 1.32
-        : enemy.kind === 'briarback_boss'
-          ? 1.22
-          : enemy.kind === 'crow'
-            ? 1.22
-            : 1.0;
-    attachEnemyUnitGlb(
-      enemy.kind,
-      glbHolder,
-      fallbackNodes,
-      shared,
-      flashMats,
-      eyeMats,
-      enemyScale,
-      group.userData.phase as number
-    );
-  }
+  const flyer = group.userData.crowBody as THREE.Object3D | undefined;
+  attachEnemyUnitGlb(
+    source.kind,
+    glbHolder,
+    flyer ? [flyer] : critterNodes,
+    shared,
+    flashMats,
+    eyeMats,
+    group.userData.phase as number
+  );
 
   return {
     group,
@@ -2076,6 +2042,8 @@ export function buildEnemyVisual(shared: PainterlyUniforms, enemy: EnemyState): 
 
 const NORMAL_ENEMY_COLOR = toSrgbColor(PALETTE.enemyCharcoal);
 const CHILLED_ENEMY_COLOR = toSrgbColor('#5E748C');
+/** Painted raiders keep their markings, so slowing washes them blue instead of replacing the colour. */
+const CHILLED_PAINT_TINT = toSrgbColor('#8FB4E0');
 const CLOAKED_ENEMY_DARKEN = 0.92;
 
 const WATCH_SECTORS = [0, -0.62, 0.70];
@@ -2359,9 +2327,13 @@ export function updateEnemyVisual(
       }
       const baseCopy = (cm.userData.baseColorCopy as THREE.Color) ?? NORMAL_ENEMY_COLOR;
       if (isSlowed) {
-        cm.uniforms.uBaseColor.value.copy(CHILLED_ENEMY_COLOR);
+        cm.uniforms.uBaseColor.value.copy(
+          cm.userData.paletteKey === 'RaiderPainted' ? CHILLED_PAINT_TINT : CHILLED_ENEMY_COLOR
+        );
       } else {
-        cm.uniforms.uBaseColor.value.copy(baseCopy).multiplyScalar(isCloaked ? CLOAKED_ENEMY_DARKEN : 1.0);
+        cm.uniforms.uBaseColor.value
+          .copy(baseCopy)
+          .multiplyScalar(isCloaked && cm.userData.paletteKey !== 'RaiderPainted' ? CLOAKED_ENEMY_DARKEN : 1.0);
       }
     }
   }
@@ -2380,6 +2352,15 @@ export function updateEnemyVisual(
   }
 
   const rig = glbHolder?.userData.glbRig as UnitRigState | undefined;
+  const mound = glbHolder?.userData.mound as THREE.Object3D | undefined;
+  if (mound && glbHolder) {
+    // Underground, only the travelling mound shows; the digger rises out of it at the surface.
+    const diving = enemy.burrowed ? 1 : 0;
+    const dive = THREE.MathUtils.damp((glbHolder.userData.dive as number) ?? diving, diving, 7, dt);
+    glbHolder.userData.dive = dive;
+    mound.scale.setScalar(Math.max(0.001, dive));
+    for (const part of mound.parent?.children ?? []) if (part !== mound) part.visible = dive < 0.6;
+  }
   if (rig && glbHolder) {
     const clampedDt = Math.min(0.05, Math.max(0.0, dt));
     const dizzyZ = isStunned ? Math.sin(time * 11.0 + phase) * 0.24 : 0;

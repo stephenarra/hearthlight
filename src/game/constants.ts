@@ -47,7 +47,7 @@ export const FOG_LIGHT_MULTIPLIER = 0.8;
 
 export const PATROL_LEASH_RADIUS = 1.4;
 export const HIGH_GROUND_ELEVATION = 0.26;
-export const HIGH_GROUND_SQUIRREL_RANGE_BONUS = 1.0;
+export const HIGH_GROUND_RANGE_BONUS = 1.0;
 export const HIGH_GROUND_SQUIRREL_DAMAGE_MULT = 1.2;
 export const GUARD_CREW_RADIUS = 1.5;
 export const SQUAD_CREW_SPEED_MULT = 1.3;
@@ -107,7 +107,7 @@ export const SPECIAL_CARD_SPECS: Record<SpecialCardId, { name: string; tileId: C
   riverside_patch: { name: 'Riverside Patch', tileId: 'berry_patch', cost: 6, shortDesc: '+2 extra berries at Dawn when lit, undamaged, and beside a Creek or Bridge.', theme: 'Harvest village' },
   bramble_patch: { name: 'Bramble Patch', tileId: 'berry_patch', cost: 5, shortDesc: 'Shoots thorns at Crows while lit and boosts nearby Beehives.', theme: 'Spiked orchard' },
   lookout_tower: { name: 'Lookout Tower', tileId: 'acorn_tower', cost: 4, shortDesc: '+50% damage while an awake animal is within 1.5 tiles.', theme: 'Animal specialists' },
-  briar_hive: { name: 'Briar Hive', tileId: 'beehive', cost: 5, shortDesc: 'Stings ground and air raiders, slowing them 30%.', theme: 'Crowd control' },
+  briar_hive: { name: 'Briar Hive', tileId: 'beehive', cost: 5, shortDesc: 'Stings ground and air raiders, slowing them.', theme: 'Crowd control' },
   prism_post: { name: 'Prism Post', tileId: 'lantern', cost: 4, shortDesc: 'Its lit link wires burn raiders crossing them.', theme: 'Burning light web' },
 };
 export const SPECIAL_CARD_PILLAR: Record<SpecialCardId, SpecialCardPillar> = {
@@ -389,15 +389,6 @@ export const TILE_SPECS: Record<TileKind, TileSpec> = {
     baseLightRadius: BEEHIVE_LIGHT_RADIUS,
     placeable: true,
   },
-  cottage: {
-    id: 'cottage',
-    name: 'Cottage',
-    category: 'decor',
-    shortDesc: 'Cozy village home with a glowing window.',
-    maxHp: 60,
-    baseLightRadius: 1.1,
-    placeable: false,
-  },
 };
 
 export const DECK_WEIGHTS: Record<CardTileKind, number> = {
@@ -410,38 +401,43 @@ export const DECK_WEIGHTS: Record<CardTileKind, number> = {
 
 export const LANDMARK_SPECS: Record<
   LandmarkKind,
-  { name: string; description: string; darkEffect: string; berryYield: number; lightRange?: number }
+  { name: string; description: string; /** Exact effect, for hints. */ benefit: string; /** A few words, for the map. */ reward: string; berryYield: number; lightRange?: number }
 > = {
   old_watermill: {
     name: 'Old Watermill',
     description: '+2 Berries at Dawn while Lit.',
-    darkEffect: 'Raiders move +20% faster while dark.',
+    benefit: '+2 berries at Dawn',
+    reward: '+2 berries at Dawn',
     berryYield: 2,
   },
   hollow_oak: {
     name: 'Hollow Oak',
     description: 'Fires acorns up to 3.5 tiles while Lit.',
-    darkEffect: 'Raiders spawn with +15% HP while dark.',
+    benefit: 'shoots acorns',
+    reward: 'shoots acorns',
     berryYield: 0,
     lightRange: OAK_RANGE,
   },
   blackberry_bush: {
     name: 'Blackberry Bush',
     description: 'Restores +1 Fire HP on even Dawns (Days 2, 4, 6, 8) while Lit.',
-    darkEffect: 'Raiders near it heal 4 HP/s while dark.',
+    benefit: '+1 Fire health on even Dawns',
+    reward: 'heals the Fire',
     berryYield: 0,
   },
   sunken_bell: {
     name: 'Sunken Bell',
     description: 'Rings every 10s while Lit, stunning nearby raiders.',
-    darkEffect: '+1 Raccoon targets lanterns each night while dark.',
+    benefit: 'stuns raiders',
+    reward: 'stuns raiders',
     berryYield: 0,
     lightRange: SHRINE_STUN_RADIUS,
   },
   old_bee_house: {
     name: 'Old Bee House',
     description: 'Animals deal +20% damage & attack 15% faster while Lit.',
-    darkEffect: '+1 Crow raids Berry Patches each night while dark.',
+    benefit: 'towers +20% damage, 15% faster',
+    reward: 'stronger towers',
     berryYield: 0,
   },
 };
@@ -751,6 +747,26 @@ export interface EnemySpec {
   priority: 'fire' | 'lantern' | 'berry';
 }
 
+/** Day the run raider first appears (exactly one that night). */
+export const RUN_RAIDER_FROM_DAY = 3;
+/** Raiders that night. The day they are introduced is deliberately small. */
+export const RUN_RAIDER_INTRO_COUNT = 1;
+/**
+ * From the next day on, raiders take this share of the night's Weasel budget.
+ * Raiders = round(budget × share / the raider's Weasel equivalent), and that many
+ * Weasels' worth leave the budget. Applies to boss nights and Endless too.
+ */
+export const RUN_RAIDER_THREAT_SHARE = 0.5;
+/** How many Weasels one raider is worth. */
+export const RUN_BOAR_WEASEL_EQUIVALENT = 2;
+export const RUN_MOLE_WEASEL_EQUIVALENT = 2;
+/** Boar speed multiplier: just after a corner, plus a step for each straight tile, up to the max. */
+export const RUN_BOAR_CORNER_SPEED_MULT = 0.7;
+export const RUN_BOAR_SPEED_PER_STRAIGHT_TILE = 0.22;
+export const RUN_BOAR_MAX_SPEED_MULT = 2.2;
+/** Moles come up this many path tiles from the Fire. */
+export const RUN_MOLE_SURFACE_TILES = 4;
+
 export const ENEMY_SPECS: Record<EnemyKind, EnemySpec> = {
   weasel: {
     kind: 'weasel',
@@ -784,6 +800,28 @@ export const ENEMY_SPECS: Record<EnemyKind, EnemySpec> = {
     fireDamage: 1,
     isFlying: true,
     priority: 'berry',
+  },
+  boar: {
+    kind: 'boar',
+    name: 'Bristle Boar',
+    hp: 110,
+    damage: 18,
+    attackInterval: 1.1,
+    moveSpeed: 0.8,
+    fireDamage: 2,
+    isFlying: false,
+    priority: 'fire',
+  },
+  mole: {
+    kind: 'mole',
+    name: 'Tunnel Mole',
+    hp: 80,
+    damage: 14,
+    attackInterval: 1.05,
+    moveSpeed: 0.8,
+    fireDamage: 2,
+    isFlying: false,
+    priority: 'fire',
   },
   stoat_boss: {
     kind: 'stoat_boss',

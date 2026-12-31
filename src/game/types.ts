@@ -13,15 +13,6 @@ export type CharterId = 'fire_guards' | 'river_friends' | 'berry_pickers' | 'lam
 
 export type PactId = 'deep_fog' | 'night_swarm';
 
-export type WaveArchetype =
-  | 'runner_pack'
-  | 'lantern_raiders'
-  | 'creek_flank'
-  | 'fog_bank'
-  | 'crow_flock'
-  | 'siege'
-  | 'boss_night';
-
 export type TerrainKind = 'wilderness' | 'village' | 'creek';
 
 export type TileKind =
@@ -32,8 +23,7 @@ export type TileKind =
   | 'lantern'
   | 'acorn_tower'
   | 'berry_patch'
-  | 'beehive'
-  | 'cottage'; // decorative village cottage (also optional light anchor visual)
+  | 'beehive';
 
 export type CardTileKind =
   | 'path'
@@ -87,7 +77,10 @@ export type SquadUpgrade = 'armor' | 'attack';
 
 export type BossEnemyKind = 'stoat_boss' | 'briarback_boss' | 'crow_boss' | 'gale_boss' | 'brute_boss';
 
-export type EnemyKind = 'weasel' | 'stoat' | 'crow' | BossEnemyKind;
+/** One of these is rolled per run and replaces part of the Weasels from day 3. */
+export type RunRaiderKind = 'boar' | 'mole';
+
+export type EnemyKind = 'weasel' | 'stoat' | 'crow' | RunRaiderKind | BossEnemyKind;
 
 export type BoonId =
   | 'sturdy_flame'
@@ -101,8 +94,6 @@ export type BoonId =
   | 'easy_fixes'
   | 'quick_bell'
   | 'star_bonus';
-
-export type NightWeather = 'clear' | 'fog' | 'crow_flock' | 'boss_night';
 
 export type SeasonTheme = 'autumn' | 'frost' | 'spring';
 
@@ -183,8 +174,6 @@ export interface TileNode {
   isInLightLoop?: boolean; // enclosed or bordered by a closed lantern link loop
   growthStacks?: number; // permanent +10% dmg stacks from surviving adjacent Berry Patches
   isCauseway?: boolean; // pre-built neutral stone road tile (Ancient Causeway map)
-  isOverchargedTonight?: boolean; // Shift & Fire boosted tower for tonight
-  exhaustedThisNight?: boolean; // Early Harvest rested patch for tonight
 }
 
 export interface LandmarkNode {
@@ -192,7 +181,6 @@ export interface LandmarkNode {
   landmarkId: LandmarkKind;
   name: string;
   description: string;
-  darkEffect?: string; // active enemy bonus while dark/unclaimed
   isLit: boolean;
   berryYield: number;
   fireCooldown: number; // Ancient Hollow Oak acts as 3.5-tile Squirrel Belfry while lit
@@ -277,7 +265,7 @@ export interface EnemyState {
   targetTile: GridPos | null;
   targetSquadId: string | null;
   slowTimer: number;
-  slowFactor: number; // 0.35 bramble, 0.5 acorn volley
+  slowFactor: number;
   facingAngle: number;
   attackAnimTimer: number;
   hitFlashTimer: number;
@@ -289,13 +277,19 @@ export interface EnemyState {
   summonTimer?: number;
   raidExit?: GridPos;
   isRetreating?: boolean;
+  /** Mole only: true while tunnelling (cannot be targeted, hurt, slowed or trapped). */
+  burrowed?: boolean;
+  /** Mole only: index into `path` of the tile where it comes up. */
+  surfaceIndex?: number;
+  /** Boar only: straight path tiles in a row behind it; a corner resets it to 0. */
+  straightTiles?: number;
 }
 
-export type DamageSourceId = 'towers' | 'hives' | 'rule' | 'tactics' | 'traps' | 'other';
+export type DamageSourceId = 'towers' | 'hives' | 'rule' | 'traps' | 'other';
 
 export interface Projectile {
   id: string;
-  kind: 'acorn' | 'volley_acorn';
+  kind: 'acorn';
   from: { x: number; y: number };
   to: { x: number; y: number };
   progress: number; // 0..1
@@ -320,20 +314,15 @@ export interface SpawnGroupPlan {
   previewTargets: Partial<Record<EnemyKind, GridPos>>;
 }
 
-export type WaveObjective = 'fire' | 'lantern' | 'harvest';
-
 export interface WavePlan {
-  objective?: WaveObjective;
   day: number;
   groups: SpawnGroupPlan[];
   totalEnemies: number;
   flavorText: string;
-  weather: NightWeather;
   nightTitle?: string;
   bossKind?: BossEnemyKind;
   bossCount?: number;
   crowTargets?: GridPos[];
-  archetype?: WaveArchetype;
   forecastTag?: string;
 }
 
@@ -384,8 +373,8 @@ export type SimEvent =
   | { type: 'ABILITY_KINDLE_DASH'; from: GridPos; to: GridPos; relit: boolean }
   | { type: 'ABILITY_RIVER_AMBUSH'; from: GridPos; to: GridPos; hitCount: number }
   | { type: 'ABILITY_ACORN_VOLLEY'; to: GridPos; count: number }
-  | { type: 'PROJECTILE_FIRED'; kind: 'acorn' | 'volley_acorn'; from: GridPos; to: GridPos }
-  | { type: 'PROJECTILE_HIT'; pos: { x: number; y: number }; isVolley: boolean }
+  | { type: 'PROJECTILE_FIRED'; kind: 'acorn'; from: GridPos; to: GridPos }
+  | { type: 'PROJECTILE_HIT'; pos: { x: number; y: number } }
   | { type: 'ENEMY_HIT'; pos: { x: number; y: number }; damage: number; killed: boolean }
   | { type: 'ENEMY_BLOCKED'; pos: { x: number; y: number } }
   | { type: 'FIRE_DAMAGED'; hp: number; maxHp: number; pos: { x: number; y: number }; breach?: NightBreach }

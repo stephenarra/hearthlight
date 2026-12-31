@@ -1,0 +1,4 @@
+.hud-loss-advice { margin: 0.5rem 0; font-weight: 600; }
+.hud-loss-hits { margin: 0.5rem 0; }
+.hud-loss-hits span { display: block; }
+.hud-export { align-self: center; }

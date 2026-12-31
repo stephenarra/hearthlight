@@ -1,15 +1,16 @@
 import './GameMode.css';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AudioEngine } from './game/audio';
 import { getDailyLabel, getDailySeed } from './game/constants';
-import { leaveDawn, newCheckpoint, playAction, replayCheckpoint, undoIndex, type Checkpoint, type PlanAction } from './game/journal';
-import { GAME_TITLE, RUN_DEFAULT_SEEDS, RUN_KEEPERS } from './game/rules';
+import { addTime, leaveDawn, newCheckpoint, nightEntry, playAction, replayCheckpoint, runRecord, undoIndex, type Checkpoint, type PlanAction, type RunRecord } from './game/journal';
+import { GAME_TITLE, RUN_DEFAULT_SEEDS, getEnemyBlurb } from './game/rules';
 import { Sim } from './game/sim';
-import type { KeeperId } from './game/runTypes';
 import { DioramaEngine } from './render/DioramaEngine';
-import { readBestRuns, readRun, readSound, readWins, recordBestRun, writeLocal, type SoundSettings } from './storage';
+import { readSeenTips, readBestRuns, readRun, readSound, readWins, readRuns, recordBestRun, saveFinishedRun, saveWin, writeLocal, type SoundSettings } from './storage';
 import { downloadPostcard, mapName } from './ui/postcard';
-import { ENEMY_NAMES, GameHud } from './ui/GameHud';
+import { GameHud } from './ui/GameHud';
+import { getLossAdvice } from './game/lossAdvice';
+import { RunReportContext, describeMapBest, downloadRuns } from './ui/runExport';
 
 export interface GameModeProps {
   onExit?: () => void;
@@ -29,15 +30,19 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
   const [saved, setSaved] = useState(readRun);
   const journal = useRef(saved);
   const completedJournal = useRef<Checkpoint | null>(null);
+  const finishedRun = useRef<RunRecord | null>(null);
+  // Times how long each day takes. Stopped while the tab is hidden.
+  const clock = useRef<{ at: number | null; day: number; screen: 'plan' | 'night' | 'dawn' }>({ at: null, day: 1, screen: 'plan' });
   const [wins, setWins] = useState(readWins);
   const winBook = useRef(wins);
   const [bestRuns, setBestRuns] = useState(readBestRuns);
+  const [mapBest, setMapBest] = useState<string | null>(null);
+  const [seenTips, setSeenTips] = useState(readSeenTips);
   const dailySeed = getDailySeed();
   const dailyLabel = getDailyLabel();
   const [selectedSeed, setSelectedSeed] = useState<number | null>(DEFAULT_SEED);
-  const [selectedKeeper, setSelectedKeeper] = useState<KeeperId>('badger');
   const [sim] = useState(() => {
-    const initial = new Sim(DEFAULT_SEED, 'badger');
+    const initial = new Sim(DEFAULT_SEED);
     initial.returnToTitle();
     initial.setMuted(sound.muted);
     audio.setVolumes(sound.effects, sound.ambience);
@@ -49,9 +54,8 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
   const [announcement, setAnnouncement] = useState('');
   const [notice, setNotice] = useState('');
   const [enemyInfo, setEnemyInfo] = useState('');
-  const [network, setNetwork] = useState(false);
-  const [held, setHeld] = useState(false);
-  const networkVisible = runSnap.phase === 'DAY_PHASE' && (network || held);
+  // Light links are highlighted while a Lantern is being placed.
+  const networkVisible = runSnap.phase === 'DAY_PHASE' && runSnap.activeCard?.kind === 'lantern';
   const menuPaused = useRef(false);
   const inspecting = useRef(false);
   const activeRun = useRef(false);
@@ -63,21 +67,43 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
     return () => window.clearTimeout(timer);
   }, [enemyInfo, notice]);
 
+  const tick = useCallback(() => {
+    const now = Date.now();
+    const last = clock.current;
+    if (activeRun.current && journal.current && last.at !== null) addTime(journal.current, last.day, last.screen, now - last.at);
+    clock.current = {
+      at: activeRun.current && !document.hidden ? now : null,
+      day: sim.day,
+      screen: sim.phase === 'NIGHT_PHASE' ? 'night' : sim.phase === 'DAWN_PHASE' ? 'dawn' : 'plan',
+    };
+  }, [sim]);
+
   const save = useCallback(() => {
+    tick();
     setSaved(journal.current);
     if (!writeLocal('run', journal.current)) setNotice('Your browser can’t save right now. Keep this tab open to keep playing.');
-  }, []);
+  }, [tick]);
+
+  useEffect(() => {
+    const visibility = () => {
+      tick();
+      if (document.hidden && activeRun.current && journal.current) save();
+    };
+    document.addEventListener('visibilitychange', visibility);
+    return () => document.removeEventListener('visibilitychange', visibility);
+  }, [tick, save]);
 
   const sync = useCallback(() => {
+    tick();
     if (activeRun.current && pendingNight.current && sim.phase === 'DAWN_PHASE') {
       pendingNight.current = false;
-      journal.current!.entries.push({ type: 'night' });
+      journal.current!.entries.push(nightEntry(sim));
       if (sim.isEndless) {
         const nextBest = recordBestRun({
+          seed: sim.seed,
           day: sim.day,
           fireHp: sim.fireHp,
           won: false,
-          keeperId: sim.keeperId,
           dailyKey: sim.seed === dailySeed ? dailyLabel : undefined,
         });
         setBestRuns(nextBest);
@@ -87,27 +113,33 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
     if (activeRun.current && (sim.phase === 'GAME_OVER' || sim.phase === 'VICTORY')) {
       const wasPendingNight = pendingNight.current;
       activeRun.current = pendingNight.current = false;
+      clock.current.at = null;
       const won = sim.phase === 'VICTORY';
+      completedJournal.current = journal.current && {
+        ...journal.current,
+        day: sim.day,
+        entries: wasPendingNight ? [...journal.current.entries, nightEntry(sim)] : [...journal.current.entries],
+      };
+      if (completedJournal.current) {
+        // Endless only starts after a win, so an Endless defeat is still a won run.
+        finishedRun.current = runRecord(completedJournal.current, sim,
+          { won: won || !!completedJournal.current.endless, day: sim.day, fireHp: sim.fireHp });
+        saveFinishedRun(finishedRun.current);
+      }
       if (won) {
-        const entries = journal.current
-          ? (wasPendingNight ? [...journal.current.entries, { type: 'night' as const }] : [...journal.current.entries])
-          : [];
-        completedJournal.current = journal.current
-          ? { ...journal.current, entries }
-          : null;
-        const key = `${sim.seed}:${sim.keeperId}`;
-        const book = { ...winBook.current, [key]: (winBook.current[key] ?? 0) + 1 };
+        const book = { ...winBook.current, [sim.seed]: (winBook.current[sim.seed] ?? 0) + 1 };
         winBook.current = book;
         setWins(book);
-        writeLocal('wins', book);
-      } else {
-        completedJournal.current = null;
+        saveWin(sim.seed);
+      }
+      if (!won) {
+        setMapBest(describeMapBest(sim.day, readBestRuns().mapBestDay[sim.seed] ?? 0, !!winBook.current[sim.seed]));
       }
       const nextBest = recordBestRun({
+        seed: sim.seed,
         day: sim.day,
         fireHp: sim.fireHp,
         won,
-        keeperId: sim.keeperId,
         dailyKey: sim.seed === dailySeed ? dailyLabel : undefined,
       });
       setBestRuns(nextBest);
@@ -116,18 +148,18 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
     }
     setRunSnap(sim.getRunSnapshot());
     audio.setState({ phase: sim.phase, isPaused: sim.isPaused, isSlowMo: false });
-  }, [audio, dailyLabel, dailySeed, sim, save]);
+  }, [audio, dailyLabel, dailySeed, sim, save, tick]);
 
   const plan = useCallback((action: PlanAction) => {
     if (!activeRun.current || !journal.current || sim.phase !== 'DAY_PHASE') return false;
-    if (action.type === 'cancel' && !(sim.movingLanternFrom || sim.towerMode || sim.armingLantern || sim.pendingActionFrom || sim.redrawingPath || sim.selectedPathIndex !== null)) return false;
+    if (action.type === 'cancel' && !(sim.armingLantern || sim.redrawingPath || sim.selectedPathIndex !== null)) return false;
     const before = action.type === 'tile' ? sim.getLoopBeneficiaries().length : 0;
     const ok = playAction(sim, action);
     if (ok) {
       journal.current.entries.push(action);
       save();
       setEnemyInfo('');
-      if (action.type !== 'tile') audio.playUi(action.type === 'draw' || action.type === 'extra_play' ? 'extra_tile' : 'select');
+      if (action.type !== 'tile') audio.playUi(action.type === 'extra_play' ? 'extra_tile' : 'select');
       else if (sim.getLoopBeneficiaries().length > before) audio.playProductiveLoop();
     } else audio.playUi('invalid');
     sync();
@@ -142,7 +174,7 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
       engine = new DioramaEngine(container, sim, {
         onSnapshot: sync,
         onAudioEvent: ev => audio.playEvent(ev),
-        onPreviewEnemy: kind => setEnemyInfo(ENEMY_NAMES[kind]),
+        onPreviewEnemy: kind => setEnemyInfo(getEnemyBlurb(kind, sim.wavePlan.bossCount)),
         onAnnounce: setAnnouncement,
         onBoardAction: pos => plan({ type: 'tile', pos }),
         onBoardCancel: () => plan({ type: 'cancel' }),
@@ -206,21 +238,19 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
   };
 
   const resetControls = () => {
-    setNetwork(false);
-    setHeld(false);
     setEnemyInfo('');
     setAnnouncement('');
     inspecting.current = menuPaused.current = pendingNight.current = false;
+    clock.current.at = null;
     engineRef.current?.setInteractionBlocked(false);
     engineRef.current?.resetCamera();
   };
 
-  const start = (seed: number, keeper = selectedKeeper) => {
+  const start = (seed: number) => {
     resetControls();
     completedJournal.current = null;
     audio.playUi('click');
-    sim.startGame(seed, keeper);
-    setSelectedKeeper(keeper);
+    sim.startGame(seed);
     setSelectedSeed(seed);
     journal.current = newCheckpoint(sim);
     activeRun.current = true;
@@ -229,11 +259,12 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
   };
 
   const title = () => {
+    if (activeRun.current && journal.current) save();
     activeRun.current = false;
     completedJournal.current = null;
     resetControls();
     audio.playUi('click');
-    sim.startNewRun(selectedSeed ?? DEFAULT_SEED, selectedKeeper);
+    sim.startNewRun(selectedSeed ?? DEFAULT_SEED);
     sim.returnToTitle();
     sync();
   };
@@ -245,7 +276,6 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
       if (!replayCheckpoint(sim, saved)) throw new Error('Incompatible saved decisions');
       activeRun.current = true;
       journal.current = saved;
-      setSelectedKeeper(saved.keeper);
       setSelectedSeed(saved.seed);
       audio.playUi('click');
       sync();
@@ -278,7 +308,6 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
   const bell = useCallback(() => {
     if (!activeRun.current || !sim.ringBell()) return;
     pendingNight.current = true;
-    setNetwork(false);
     setEnemyInfo('');
     audio.playUi('click');
     sync();
@@ -299,7 +328,8 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
     inspecting.current = false;
     activeRun.current = true;
     pendingNight.current = false;
-    const base = completedJournal.current ?? newCheckpoint(sim);
+    // A copy, so the stored nine-night record stays as it was.
+    const base = completedJournal.current ? structuredClone(completedJournal.current) : newCheckpoint(sim);
     completedJournal.current = null;
     base.entries.push({ type: 'dawn', reward: null, endless: true });
     base.day = sim.day;
@@ -336,11 +366,10 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
       if (key === ' ' && el instanceof HTMLElement && el.closest('button, a')) return;
       if (sim.phase === 'DAY_PHASE') {
         if (sim.runRuleChoices.length) return;
-        if (sim.pendingActionFrom || sim.movingLanternFrom || sim.armingLantern) {
-          if (key !== 'escape' && key !== 'z' && key !== 'n') return;
+        if (sim.armingLantern) {
+          if (key !== 'escape' && key !== 'z') return;
         }
         if (key === 'z') undo();
-        else if (key === 'n') setHeld(true);
         else if (key === 'escape') plan({ type: 'cancel' });
         else if (key === ' ') bell();
         else if (key === 'p') plan({ type: 'pocket' });
@@ -355,15 +384,9 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
       } else return;
       event.preventDefault();
     };
-    const release = () => setHeld(false);
-    const keyUp = (e: KeyboardEvent) => { if (e.key.toLowerCase() === 'n') release(); };
     window.addEventListener('keydown', keyDown);
-    window.addEventListener('keyup', keyUp);
-    window.addEventListener('blur', release);
     return () => {
       window.removeEventListener('keydown', keyDown);
-      window.removeEventListener('keyup', keyUp);
-      window.removeEventListener('blur', release);
     };
   }, [sim, plan, pause, bell, speed, status, undo]);
 
@@ -372,6 +395,22 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
       if (engineRef.current) await downloadPostcard(engineRef.current.captureBoard(), runSnap);
     } catch { setNotice('Couldn’t save the postcard. Please try again.'); }
   };
+
+  const exportRun = useCallback((scope: 'finished' | 'all') => {
+    if (scope === 'finished') {
+      if (finishedRun.current) downloadRuns([finishedRun.current]);
+      return;
+    }
+    const runs = [...readRuns()];
+    if (activeRun.current && journal.current) {
+      save();
+      runs.push(runRecord(journal.current, sim, null));
+    }
+    downloadRuns(runs);
+  }, [save, sim]);
+  // The board only changes between these screens, so this is safe to cache.
+  const lossAdvice = useMemo(() => getLossAdvice(sim), [sim, runSnap.phase, runSnap.day]);
+  const runReport = useMemo(() => ({ lossAdvice, exportRun, mapBest }), [lossAdvice, exportRun, mapBest]);
 
   const isNight = runSnap.phase === 'NIGHT_PHASE';
 
@@ -496,9 +535,6 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
       />
       <div className={`paper-grain-overlay${isNight ? ' is-night' : ''}`} aria-hidden="true" />
       <div className={`vignette-overlay${isNight ? ' is-night' : ''}`} aria-hidden="true" />
-      {status === 'ready' && runSnap.phase === 'TITLE' && (
-        <div className="cover-margin" aria-hidden="true"><div /><div /></div>
-      )}
       <div className="sr-only" role="status" aria-live="polite">{announcement}</div>
       {notice && <div role="alert" className="hud-save-notice">{notice}</div>}
       {status !== 'ready' ? (
@@ -509,27 +545,20 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
             : 'This browser can’t show the 3D map. Turn on graphics acceleration or try another browser.'}</p>
           {status !== 'loading' && <button className="storybook-btn" onClick={() => location.reload()}>Try again</button>}
         </div>
-      ) : <GameHud
+      ) : <RunReportContext.Provider value={runReport}><GameHud
         snap={runSnap}
         selectedSeed={selectedSeed}
-        selectedKeeper={selectedKeeper}
         onSelectSeed={seed => {
           setSelectedSeed(seed);
           if (seed !== null) {
-            sim.startNewRun(seed, selectedKeeper);
+            sim.startNewRun(seed);
             sim.returnToTitle();
           }
           audio.playUi('select');
           sync();
         }}
-        onSelectKeeper={keeper => {
-          setSelectedKeeper(keeper);
-          sim.setKeeper(keeper);
-          audio.playUi('select');
-          sync();
-        }}
         canResume={!!saved}
-        resumeLabel={saved ? `${RUN_KEEPERS[saved.keeper].name} · ${mapName(saved.seed)} · Day ${saved.day}` : ''}
+        resumeLabel={saved ? `${mapName(saved.seed)} · Day ${saved.day}` : ''}
         onResume={resume}
         canUndo={!!journal.current && undoIndex(journal.current.entries) >= 0}
         onUndo={undo}
@@ -560,16 +589,21 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
         ambienceVolume={sound.ambience}
         onMenuChange={menuChange}
         onViewBoard={viewing => { inspecting.current = viewing; }}
-        onToggleNetwork={() => setNetwork(v => !v)}
-        networkVisible={networkVisible}
         enemyInfo={enemyInfo}
         onPostcard={postcard}
+        tips={bestRuns.totalWins === 0}
+        seenTips={seenTips}
+        onDismissTip={id => {
+          const next = [...seenTips, id];
+          setSeenTips(next);
+          writeLocal('tips', next);
+        }}
         onResetCamera={() => { engineRef.current?.resetCamera(); audio.playUi('click'); }}
-        onRestart={() => start(sim.seed, sim.keeperId)}
-        onReplayMap={() => start(sim.seed, sim.keeperId)}
-        onNewRun={() => start(randomSeed(), sim.keeperId)}
+        onRestart={() => start(sim.seed)}
+        onReplayMap={() => start(sim.seed)}
+        onNewRun={() => start(randomSeed())}
         onBackToTitle={title}
-      />}
+      /></RunReportContext.Provider>}
     </div>
   );
 };

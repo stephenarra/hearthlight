@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { getParchmentGrainTexture } from './textures';
+import { LABEL_LAYER, WATERCOLOR_FRAG } from './watercolorPass';
 
 export type QualityTier = 'high' | 'balanced' | 'low';
 
@@ -268,15 +269,11 @@ const COMPOSITE_FRAG = /* glsl */ `
 uniform sampler2D uScene;
 uniform sampler2D uBloom1;
 uniform sampler2D uBloom2;
-uniform sampler2D uBloom3;
 uniform sampler2D uAo;
-uniform sampler2D uParchmentGrain;
-uniform vec2 uTexelSize;
 uniform float uNightFactor;
 uniform float uExposure;
 uniform float uBloomStrength;
 uniform float uAoStrength;
-uniform float uTime;
 
 varying vec2 vUv;
 
@@ -301,64 +298,14 @@ float hash12(vec2 p) {
   return fract((p3.x + p3.y) * p3.z);
 }
 
-float vNoise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(hash12(i), hash12(i + vec2(1.0, 0.0)), u.x),
-    mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), u.x),
-    u.y
-  );
-}
-
-// Subtle cold-press paper tooth (no cloudy blotch layer over the world-space canvas grain)
-float coldPressTooth(vec2 px) {
-  vec4 p = texture2D(uParchmentGrain, px * (1.0 / 512.0));
-  return (p.r - 0.84) * 0.72;
-}
-
 void main() {
-  // Subtle damp-paper edge wobble (~0.65 px) so straight low-poly silhouettes soften
-  // like watercolor & ink soaking gently into cold-press cotton paper.
+  // Single scene fetch here; the watercolor pass owns hand-drawn edge wobble and pigment pooling
+  // (avoids 5 redundant full-res HalfFloat fetches + double pooling every frame).
   vec2 centered = vUv - 0.5;
-  vec2 paperN = texture2D(uParchmentGrain, vUv * 5.2).rb - 0.5;
-  vec2 bleedUv = clamp(vUv + paperN * uTexelSize * 1.15, vec2(0.0), vec2(1.0));
-  vec3 baseCol = texture2D(uScene, bleedUv).rgb;
-
-  // Cross-neighborhood samples for gentle capillary pigment edge-pooling
-  vec3 n = texture2D(uScene, bleedUv + vec2(0.0,  uTexelSize.y)).rgb;
-  vec3 s = texture2D(uScene, bleedUv + vec2(0.0, -uTexelSize.y)).rgb;
-  vec3 e = texture2D(uScene, bleedUv + vec2( uTexelSize.x, 0.0)).rgb;
-  vec3 w = texture2D(uScene, bleedUv + vec2(-uTexelSize.x, 0.0)).rgb;
-
-  // Subtle pigment edge-pooling restricted to colored washes (keeps neutral ink lines razor-sharp)
-  float cLum = dot(baseCol, vec3(0.2126, 0.7152, 0.0722));
-  float nLum = dot(n, vec3(0.2126, 0.7152, 0.0722));
-  float sLum = dot(s, vec3(0.2126, 0.7152, 0.0722));
-  float eLum = dot(e, vec3(0.2126, 0.7152, 0.0722));
-  float wLum = dot(w, vec3(0.2126, 0.7152, 0.0722));
-  float avgLum = (nLum + sLum + eLum + wLum) * 0.25;
-  float edgeDrop = clamp((avgLum - cLum) * 4.2, 0.0, 1.0);
-  float edgeSpread = clamp(
-    (abs(nLum - sLum) + abs(eLum - wLum)) * 1.8,
-    0.0,
-    1.0
-  );
-  float midtoneMask = smoothstep(0.05, 0.22, cLum) * (1.0 - smoothstep(0.75, 1.35, cLum));
-  float maxC = max(baseCol.r, max(baseCol.g, baseCol.b));
-  float minC = min(baseCol.r, min(baseCol.g, baseCol.b));
-  float chromaMask = smoothstep(0.08, 0.30, maxC - minC);
-  // Allow both colored watercolor washes AND neutral sumi/ash enemy washes to pool gently at edges
-  float inkWashMask = smoothstep(0.06, 0.16, cLum) * (1.0 - smoothstep(0.55, 0.78, cLum)) * 0.58;
-  float poolAmt = (edgeDrop * 0.65 + edgeSpread * 0.35) * midtoneMask * max(chromaMask, inkWashMask);
-  poolAmt *= mix(0.18, 0.12, uNightFactor);
-  vec3 pooled = baseCol * baseCol;
-  float poolMix = clamp(poolAmt, 0.0, 0.20);
-  baseCol = mix(baseCol, max(pooled * 1.15, baseCol * 0.70), poolMix);
+  vec3 baseCol = texture2D(uScene, vUv).rgb;
 
   // Warm grounded SSAO contact shadows (protected off bright lantern flames)
-  float ao = texture2D(uAo, vUv).r;
+  float ao = uAoStrength > 0.001 ? texture2D(uAo, vUv).r : 1.0;
   float luma = dot(baseCol, vec3(0.2126, 0.7152, 0.0722));
   float emissiveProtect = smoothstep(0.85, 1.55, luma);
   float aoFactor = mix(1.0, ao, uAoStrength * (1.0 - emissiveProtect));
@@ -368,8 +315,7 @@ void main() {
   // Tight, delicate HDR bloom concentrated on flames & lantern glass
   vec3 b1 = texture2D(uBloom1, vUv).rgb;
   vec3 b2 = texture2D(uBloom2, vUv).rgb;
-  vec3 b3 = texture2D(uBloom3, vUv).rgb;
-  vec3 bloom = b1 * 0.65 + b2 * 0.24 + b3 * 0.08;
+  vec3 bloom = b1 * 0.68 + b2 * 0.30;
   vec3 bloomTint = mix(vec3(1.04, 0.96, 0.85), vec3(1.02, 0.95, 0.86), uNightFactor);
   baseCol += bloom * bloomTint * uBloomStrength;
 
@@ -412,7 +358,7 @@ void main() {
 
   // Gentle parchment/storybook edge vignette framing the diorama clearing
   float vig = smoothstep(1.16, 0.36, length(centered * vec2(1.14, 1.04)));
-  float vigStrength = mix(0.10, 0.26, uNightFactor);
+  float vigStrength = mix(0.03, 0.26, uNightFactor);
   mapped *= mix(1.0 - vigStrength, 1.0, vig);
 
   // Encode Linear HDR -> sRGB
@@ -512,6 +458,7 @@ export class PostProcessPipeline {
   private sceneRT: THREE.WebGLRenderTarget;
   // Lightweight RGBA8 target for post-sRGB composite -> FXAA handoff (half the bandwidth of HalfFloat)
   private fxaaInputRT: THREE.WebGLRenderTarget;
+  private gradedRT: THREE.WebGLRenderTarget;
   private hasHistory = false;
   private frameIndex = 0;
 
@@ -527,8 +474,10 @@ export class PostProcessPipeline {
   private motionBlurMat: THREE.ShaderMaterial;
   private taaMat: THREE.ShaderMaterial;
   private compositeMat: THREE.ShaderMaterial;
+  private watercolorMat: THREE.ShaderMaterial;
   private fxaaMat: THREE.ShaderMaterial;
 
+  private paperPoint = new THREE.Vector3();
   private prevVP = new THREE.Matrix4();
   private currVP = new THREE.Matrix4();
   private invCurrVP = new THREE.Matrix4();
@@ -573,16 +522,31 @@ export class PostProcessPipeline {
       stencilBuffer: false,
     });
 
+    this.gradedRT = this.fxaaInputRT.clone();
+
+    const byteRtOpts: THREE.RenderTargetOptions = {
+      type: THREE.UnsignedByteType,
+      format: THREE.RGBAFormat,
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      depthBuffer: false,
+      stencilBuffer: false,
+    };
+
     const halfW = Math.max(1, Math.floor(this.width * 0.5));
     const halfH = Math.max(1, Math.floor(this.height * 0.5));
-    this.aoRT = new THREE.WebGLRenderTarget(halfW, halfH, rtOpts);
-    this.aoBlurRT = new THREE.WebGLRenderTarget(halfW, halfH, rtOpts);
+    // Scalar AO only needs 8-bit precision (half the memory bandwidth of HalfFloat)
+    this.aoRT = new THREE.WebGLRenderTarget(halfW, halfH, byteRtOpts);
+    this.aoBlurRT = new THREE.WebGLRenderTarget(halfW, halfH, byteRtOpts);
 
-    this.bloomBrightRT = new THREE.WebGLRenderTarget(halfW, halfH, rtOpts);
+    // Quarter-res bloom entry & 1/4, 1/8 separable pyramid (4x less fillrate, silkier glow)
+    const bloomW = Math.max(1, Math.floor(this.width * 0.25));
+    const bloomH = Math.max(1, Math.floor(this.height * 0.25));
+    this.bloomBrightRT = new THREE.WebGLRenderTarget(bloomW, bloomH, rtOpts);
     this.bloomBlurA = [];
     this.bloomBlurB = [];
-    for (let i = 0; i < 3; i++) {
-      const div = Math.pow(2, i + 1);
+    for (let i = 0; i < 2; i++) {
+      const div = Math.pow(2, i + 2);
       const bw = Math.max(1, Math.floor(this.width / div));
       const bh = Math.max(1, Math.floor(this.height / div));
       this.bloomBlurA.push(new THREE.WebGLRenderTarget(bw, bh, rtOpts));
@@ -665,18 +629,34 @@ export class PostProcessPipeline {
         uScene: { value: this.sceneRT.texture },
         uBloom1: { value: this.bloomBlurB[0].texture },
         uBloom2: { value: this.bloomBlurB[1].texture },
-        uBloom3: { value: this.bloomBlurB[2].texture },
         uAo: { value: this.aoBlurRT.texture },
-        uParchmentGrain: { value: getParchmentGrainTexture() },
-        uTexelSize: { value: new THREE.Vector2(1 / this.width, 1 / this.height) },
         uNightFactor: { value: 0.0 },
         uExposure: { value: 1.04 },
         uBloomStrength: { value: 0.42 },
         uAoStrength: { value: 0.58 },
-        uTime: { value: 0.0 },
       },
       vertexShader: FULLSCREEN_VERT,
       fragmentShader: COMPOSITE_FRAG,
+      depthTest: false,
+      depthWrite: false,
+    });
+
+    this.watercolorMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uInput: { value: this.gradedRT.texture },
+        uDepth: { value: depthTex },
+        uParchmentGrain: { value: getParchmentGrainTexture() },
+        uTexelSize: { value: new THREE.Vector2(1 / this.width, 1 / this.height) },
+        uPaperOrigin: { value: new THREE.Vector2() },
+        uPxPerTile: { value: 60 },
+        uPxScale: { value: 1 },
+        uNear: { value: 0.5 },
+        uFar: { value: 140 },
+        uNightFactor: { value: 0 },
+        uDetail: { value: 1 },
+      },
+      vertexShader: FULLSCREEN_VERT,
+      fragmentShader: WATERCOLOR_FRAG,
       depthTest: false,
       depthWrite: false,
     });
@@ -705,14 +685,15 @@ export class PostProcessPipeline {
 
     this.sceneRT.setSize(w, h);
     this.fxaaInputRT.setSize(w, h);
+    this.gradedRT.setSize(w, h);
 
     const halfW = Math.max(1, Math.floor(w * 0.5));
     const halfH = Math.max(1, Math.floor(h * 0.5));
     this.aoRT.setSize(halfW, halfH);
     this.aoBlurRT.setSize(halfW, halfH);
-    this.bloomBrightRT.setSize(halfW, halfH);
-    for (let i = 0; i < 3; i++) {
-      const div = Math.pow(2, i + 1);
+    this.bloomBrightRT.setSize(Math.max(1, Math.floor(w * 0.25)), Math.max(1, Math.floor(h * 0.25)));
+    for (let i = 0; i < this.bloomBlurA.length; i++) {
+      const div = Math.pow(2, i + 2);
       this.bloomBlurA[i].setSize(Math.max(1, Math.floor(w / div)), Math.max(1, Math.floor(h / div)));
       this.bloomBlurB[i].setSize(Math.max(1, Math.floor(w / div)), Math.max(1, Math.floor(h / div)));
     }
@@ -720,7 +701,7 @@ export class PostProcessPipeline {
     this.ssaoMat.uniforms.uTexelSize.value.set(1 / halfW, 1 / halfH);
     this.bloomBrightMat.uniforms.uTexelSize.value.set(1 / w, 1 / h);
     this.taaMat.uniforms.uTexelSize.value.set(1 / w, 1 / h);
-    this.compositeMat.uniforms.uTexelSize.value.set(1 / w, 1 / h);
+    this.watercolorMat.uniforms.uTexelSize.value.set(1 / w, 1 / h);
     this.fxaaMat.uniforms.uTexelSize.value.set(1 / w, 1 / h);
     this.hasHistory = false;
     this.hasPrevVP = false;
@@ -736,10 +717,91 @@ export class PostProcessPipeline {
     motionMs: 0,
     taaMs: 0,
     compositeMs: 0,
+    watercolorMs: 0,
+    fxaaMs: 0,
+    labelsMs: 0,
     motionSkipped: false,
+    // Asynchronous WebGL2 hardware GPU timings (ms), 0 if unavailable
+    gpuSceneMs: 0,
+    gpuSsaoMs: 0,
+    gpuBloomMs: 0,
+    gpuCompositeMs: 0,
+    gpuWatercolorMs: 0,
+    gpuFxaaMs: 0,
+    gpuLabelsMs: 0,
+    gpuTotalMs: 0,
   };
   private motionSkippedCount = 0;
   private totalFramesCount = 0;
+  private gpuTimerExt: {
+    TIME_ELAPSED_EXT: number;
+    GPU_DISJOINT_EXT: number;
+  } | null = null;
+  private gpuTimerChecked = false;
+  private gpuPendingFrames: Array<Record<string, WebGLQuery>> = [];
+
+  private ensureGpuTimerExt(): { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number } | null {
+    if (!this.gpuTimerChecked) {
+      this.gpuTimerChecked = true;
+      const gl = this.renderer.getContext();
+      if (typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext) {
+        this.gpuTimerExt = gl.getExtension('EXT_disjoint_timer_query_webgl2');
+      }
+    }
+    return this.gpuTimerExt;
+  }
+
+  private pollGpuTimers(): void {
+    const ext = this.ensureGpuTimerExt();
+    if (!ext || this.gpuPendingFrames.length === 0) return;
+    const gl = this.renderer.getContext() as WebGL2RenderingContext;
+    if (gl.getParameter(ext.GPU_DISJOINT_EXT)) {
+      while (this.gpuPendingFrames.length > 0) {
+        const frame = this.gpuPendingFrames.shift()!;
+        for (const q of Object.values(frame)) gl.deleteQuery(q);
+      }
+      return;
+    }
+    while (this.gpuPendingFrames.length > 0) {
+      const oldest = this.gpuPendingFrames[0];
+      const queries = Object.values(oldest);
+      const ready = queries.every((q) => gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE));
+      if (!ready) break;
+      this.gpuPendingFrames.shift();
+      const s = this.lastPassStats;
+      let total = 0;
+      for (const [k, q] of Object.entries(oldest)) {
+        const ns = gl.getQueryParameter(q, gl.QUERY_RESULT) as number;
+        const ms = ns / 1e6;
+        total += ms;
+        if (k === 'scene') s.gpuSceneMs = ms;
+        else if (k === 'ssao') s.gpuSsaoMs = ms;
+        else if (k === 'bloom') s.gpuBloomMs = ms;
+        else if (k === 'composite') s.gpuCompositeMs = ms;
+        else if (k === 'watercolor') s.gpuWatercolorMs = ms;
+        else if (k === 'fxaa') s.gpuFxaaMs = ms;
+        else if (k === 'labels') s.gpuLabelsMs = ms;
+        gl.deleteQuery(q);
+      }
+      s.gpuTotalMs = total;
+    }
+  }
+
+  private beginGpuPass(bag: Record<string, WebGLQuery> | null, name: string): WebGLQuery | null {
+    if (!bag || !this.gpuTimerExt) return null;
+    const gl = this.renderer.getContext() as WebGL2RenderingContext;
+    const q = gl.createQuery();
+    if (!q) return null;
+    gl.beginQuery(this.gpuTimerExt.TIME_ELAPSED_EXT, q);
+    bag[name] = q;
+    return q;
+  }
+
+  private endGpuPass(q: WebGLQuery | null): void {
+    if (!q || !this.gpuTimerExt) return;
+    const gl = this.renderer.getContext() as WebGL2RenderingContext;
+    gl.endQuery(this.gpuTimerExt.TIME_ELAPSED_EXT);
+  }
 
   public getQuality(): QualityTier {
     return this.quality;
@@ -763,11 +825,39 @@ export class PostProcessPipeline {
     this.renderer.render(this.quadScene, this.quadCam);
   }
 
+  /** Text and health bars go on top of the finished page, so ink and pigment never blur them. */
+  private drawLabels(scene: THREE.Scene, camera: THREE.PerspectiveCamera): void {
+    const layers = camera.layers.mask;
+    const { background } = scene;
+    const { autoClear } = this.renderer;
+    camera.layers.set(LABEL_LAYER);
+    scene.background = null;
+    this.renderer.autoClear = false;
+    this.renderer.render(scene, camera);
+    this.renderer.autoClear = autoClear;
+    scene.background = background;
+    camera.layers.mask = layers;
+  }
+
+  /** Tell the watercolour pass where the ground sits on screen, so its paper grain travels with it. */
+  private pinPaperToGround(camera: THREE.PerspectiveCamera): void {
+    const u = this.watercolorMat.uniforms;
+    const at = this.paperPoint.set(0, 0, 0).project(camera);
+    const x = (at.x * 0.5 + 0.5) * this.width;
+    const y = (at.y * 0.5 + 0.5) * this.height;
+    u.uPaperOrigin.value.set(x, y);
+    const viewHeight = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * this.paperPoint.copy(camera.position).length();
+    u.uPxPerTile.value = this.height / viewHeight;
+    u.uPxScale.value = Math.max(0.75, this.height / 900);
+    u.uNear.value = camera.near;
+    u.uFar.value = camera.far;
+  }
+
   public render(
     scene: THREE.Scene,
     camera: THREE.PerspectiveCamera,
     nightFactor: number,
-    time: number
+    _time: number
   ): void {
     const q = this.quality;
     // Keep hand-inked linework and creamy canvas crisp without TAA jitter blur or motion smear
@@ -801,12 +891,19 @@ export class PostProcessPipeline {
     }
 
     const stats = this.lastPassStats;
+    const gpuBag: Record<string, WebGLQuery> | null =
+      stats.enabled && this.ensureGpuTimerExt() && this.gpuPendingFrames.length < 4
+        ? {}
+        : null;
+    if (stats.enabled) this.pollGpuTimers();
     const t0 = stats.enabled ? performance.now() : 0;
 
     // 1. Render main scene into HDR HalfFloat target + DepthTexture
+    let gq = this.beginGpuPass(gpuBag, 'scene');
     this.renderer.setRenderTarget(this.sceneRT);
     this.renderer.clear();
     this.renderer.render(scene, camera);
+    this.endGpuPass(gq);
 
     if (stats.enabled) {
       stats.sceneCalls = this.renderer.info.render.calls;
@@ -821,6 +918,7 @@ export class PostProcessPipeline {
     }
 
     // 2. Half-res SSAO contact shadow pass + bilateral-style soft blur
+    gq = useSsao ? this.beginGpuPass(gpuBag, 'ssao') : null;
     if (useSsao) {
       this.ssaoMat.uniforms.uNear.value = camera.near;
       this.ssaoMat.uniforms.uFar.value = camera.far;
@@ -834,9 +932,11 @@ export class PostProcessPipeline {
       this.blurMat.uniforms.uDirection.value.set(0, 1);
       this.renderPass(this.blurMat, this.aoRT);
     }
+    this.endGpuPass(gq);
     const t2 = stats.enabled ? performance.now() : 0;
 
     // 3. Multi-level HDR Bloom pyramid (tight soft-knee hugs only flames & lantern glass)
+    gq = this.beginGpuPass(gpuBag, 'bloom');
     this.bloomBrightMat.uniforms.uThreshold.value = THREE.MathUtils.lerp(1.08, 1.00, nightFactor);
     this.renderPass(this.bloomBrightMat, this.bloomBrightRT);
 
@@ -854,6 +954,7 @@ export class PostProcessPipeline {
       this.renderPass(this.blurMat, rtB);
       prevTex = rtB.texture;
     }
+    this.endGpuPass(gq);
     const t3 = stats.enabled ? performance.now() : 0;
 
     // 4. Composite -> FXAA (TAA & motion blur stay disabled to preserve crisp inkwork)
@@ -862,19 +963,41 @@ export class PostProcessPipeline {
     const t5 = t4;
 
     // 5. Final Watercolor-Cinematic Composite -> RGBA8 -> Single-pass FXAA -> Screen
+    gq = this.beginGpuPass(gpuBag, 'composite');
     this.compositeMat.uniforms.uScene.value = compositeSceneTex;
+    this.compositeMat.uniforms.uBloom1.value = this.bloomBlurB[0].texture;
     this.compositeMat.uniforms.uBloom2.value = bloomLevels >= 2 ? this.bloomBlurB[1].texture : this.bloomBlurB[0].texture;
-    this.compositeMat.uniforms.uBloom3.value = bloomLevels >= 3 ? this.bloomBlurB[2].texture : this.bloomBlurB[Math.max(0, bloomLevels - 1)].texture;
     this.compositeMat.uniforms.uAo.value = this.aoRT.texture;
     this.compositeMat.uniforms.uNightFactor.value = nightFactor;
     this.compositeMat.uniforms.uExposure.value = THREE.MathUtils.lerp(0.95, 1.00, nightFactor);
     this.compositeMat.uniforms.uBloomStrength.value = THREE.MathUtils.lerp(0.16, 0.28, nightFactor);
     this.compositeMat.uniforms.uAoStrength.value = useSsao ? THREE.MathUtils.lerp(0.56, 0.40, nightFactor) : 0.0;
-    this.compositeMat.uniforms.uTime.value = time;
-    this.renderPass(this.compositeMat, this.fxaaInputRT);
+    this.renderPass(this.compositeMat, this.gradedRT);
+    this.endGpuPass(gq);
+    const t5b = stats.enabled ? performance.now() : 0;
+
+    gq = this.beginGpuPass(gpuBag, 'watercolor');
+    this.pinPaperToGround(camera);
+    this.watercolorMat.uniforms.uNightFactor.value = nightFactor;
+    this.watercolorMat.uniforms.uDetail.value = q === 'high' ? 1 : 0;
+    this.renderPass(this.watercolorMat, this.fxaaInputRT);
+    this.endGpuPass(gq);
+    const t5c = stats.enabled ? performance.now() : 0;
+
+    gq = this.beginGpuPass(gpuBag, 'fxaa');
     this.fxaaMat.uniforms.uInput.value = this.fxaaInputRT.texture;
     this.renderPass(this.fxaaMat, null);
+    this.endGpuPass(gq);
+    const t5d = stats.enabled ? performance.now() : 0;
+
+    gq = this.beginGpuPass(gpuBag, 'labels');
+    this.drawLabels(scene, camera);
+    this.endGpuPass(gq);
     const t6 = stats.enabled ? performance.now() : 0;
+
+    if (gpuBag && Object.keys(gpuBag).length > 0) {
+      this.gpuPendingFrames.push(gpuBag);
+    }
 
     if (stats.enabled) {
       stats.sceneMs = t1 - t0;
@@ -883,6 +1006,9 @@ export class PostProcessPipeline {
       stats.motionMs = t4 - t3;
       stats.taaMs = t5 - t4;
       stats.compositeMs = t6 - t5;
+      stats.watercolorMs = t5c - t5b;
+      stats.fxaaMs = t5d - t5c;
+      stats.labelsMs = t6 - t5d;
       stats.motionSkipped = !useMotion;
     }
 
@@ -896,10 +1022,11 @@ export class PostProcessPipeline {
     this.sceneRT.depthTexture?.dispose();
     this.sceneRT.dispose();
     this.fxaaInputRT.dispose();
+    this.gradedRT.dispose();
     this.aoRT.dispose();
     this.aoBlurRT.dispose();
     this.bloomBrightRT.dispose();
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < this.bloomBlurA.length; i++) {
       this.bloomBlurA[i].dispose();
       this.bloomBlurB[i].dispose();
     }
@@ -909,6 +1036,7 @@ export class PostProcessPipeline {
     this.motionBlurMat.dispose();
     this.taaMat.dispose();
     this.compositeMat.dispose();
+    this.watercolorMat.dispose();
     this.fxaaMat.dispose();
     this.quadGeo.dispose();
   }

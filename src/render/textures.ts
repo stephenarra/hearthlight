@@ -316,10 +316,23 @@ function finalizeTexture(
   return tex;
 }
 
+/** Tiling texture from raw bytes. Four-channel data must skip the canvas, which wipes colour wherever alpha is low. */
+function finalizeBytes(bytes: Uint8Array, size: number): THREE.DataTexture {
+  const tex = new THREE.DataTexture(bytes, size, size, THREE.RGBAFormat);
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 function getOrCreate(
   key: TextureKey,
   fallbackHex: string,
-  builder: () => THREE.CanvasTexture
+  builder: () => THREE.Texture
 ): THREE.Texture {
   const cached = textureCache.get(key);
   if (cached) return cached;
@@ -1465,7 +1478,7 @@ export function getBarkTexture(): THREE.Texture {
 export function getParchmentGrainTexture(): THREE.Texture {
   return getOrCreate('parchmentGrain', '#F5EBD6', () => {
     const size = 512;
-    const { canvas, ctx } = makeCanvas(size, size);
+    const { ctx } = makeCanvas(size, size);
     const rand = mulberry32(9091);
 
     // Bright rag-paper base (source for G channel: cotton fibers & sepia foxing)
@@ -1565,8 +1578,7 @@ export function getParchmentGrainTexture(): THREE.Texture {
       }
     }
 
-    ctx.putImageData(img, 0, 0);
-    return finalizeTexture(canvas);
+    return finalizeBytes(new Uint8Array(data.buffer), size);
   });
 }
 
@@ -1580,9 +1592,7 @@ export function getParchmentGrainTexture(): THREE.Texture {
 export function getUnitWashTexture(): THREE.Texture {
   return getOrCreate('unitWashMap', '#FFFFFF', () => {
     const size = 256;
-    const { canvas, ctx } = makeCanvas(size, size);
-    const img = ctx.createImageData(size, size);
-    const d = img.data;
+    const d = new Uint8Array(size * size * 4);
 
     const hash2 = (x: number, y: number): number => {
       const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
@@ -1632,11 +1642,17 @@ export function getUnitWashTexture(): THREE.Texture {
         const clump0 = Math.max(0, Math.min(1, (periodicNoise(u, v, 4, 71.1) - 0.44) * 3.4));
         const h0 = (1.0 - Math.max(0, Math.min(1, (d0 - 0.045) / 0.055))) * clump0;
 
-        // A: sparse delicate opposing cross-ticks only inside deep shadow pockets
-        const p1 = (u * 1.05 - v * 0.95 + 4.0) * 26.0 - wob * 0.9;
-        const d1 = Math.abs((p1 - Math.floor(p1)) - 0.5);
-        const clump1 = Math.max(0, Math.min(1, (periodicNoise(u, v, 5, 89.3) - 0.56) * 3.2));
-        const h1 = (1.0 - Math.max(0, Math.min(1, (d1 - 0.04) / 0.05))) * clump1;
+        // A: short pen ticks laid down the body like fur, staggered so no two rows line up
+        const col = u * 34 + (b2 - 0.5) * 0.9;
+        const lane = Math.floor(col);
+        const row = v * 11 + hash2(((lane % 34) + 34) % 34, 5.3);
+        const tick = ((Math.floor(row) % 11) + 11) % 11;
+        const along = row - Math.floor(row);
+        const roll = hash2((((lane % 34) + 34) % 34) + 3.1, tick + 9.7);
+        const lean = (roll - 0.5) * 0.5 * along;
+        const across = Math.abs(col - lane - 0.5 - lean);
+        const nib = 0.23 * Math.sin(Math.PI * Math.min(1, along / 0.72)) * (along < 0.72 ? 1 : 0);
+        const h1 = roll > 0.34 ? Math.max(0, Math.min(1, (nib - across) / 0.09)) * (0.55 + 0.45 * roll) : 0;
 
         const idx = (y * size + x) * 4;
         d[idx] = Math.round(rVal * 255);
@@ -1646,8 +1662,7 @@ export function getUnitWashTexture(): THREE.Texture {
       }
     }
 
-    ctx.putImageData(img, 0, 0);
-    return finalizeTexture(canvas);
+    return finalizeBytes(d, size);
   });
 }
 

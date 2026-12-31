@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CARDINAL_DIRS, GRID_SIZE, sameTile, tileKey } from './constants';
-import { isCheckpoint, newCheckpoint, playAction, replayCheckpoint, undoIndex } from './journal';
+import { isCheckpoint, isRunRecord, newCheckpoint, playAction, replayCheckpoint, undoIndex } from './journal';
 import { Sim } from './sim';
 import type { GridPos } from './types';
 
@@ -17,7 +17,7 @@ function findValidPos(sim: Sim): GridPos | null {
 
 describe('journal & regression checks', () => {
   it('replays planning actions and supports undo deterministically', () => {
-    const sim = new Sim(1, 'badger');
+    const sim = new Sim(1);
     const cp = newCheckpoint(sim);
     expect(isCheckpoint(cp)).toBe(true);
     expect(undoIndex(cp.entries)).toBe(-1);
@@ -38,37 +38,15 @@ describe('journal & regression checks', () => {
     const idx = undoIndex(cp.entries);
     expect(idx).toBe(2);
     const undone = { ...cp, entries: cp.entries.slice(0, idx) };
-    const restored = new Sim(1, 'badger');
+    const restored = new Sim(1);
     expect(replayCheckpoint(restored, undone)).toBe(true);
     expect(restored.getRunSnapshot().playsLeft).toBe(snapAfter1.playsLeft);
     expect(restored.getRunSnapshot().runRule).toBe('empty_path');
     expect(restored.getRunSnapshot().handCards.length).toBe(snapAfter1.handCards.length);
   });
 
-  it('prevents Hare from building onto an invalid lantern-move target or linking to a removed relay', () => {
-    const sim = new Sim(13, 'hare');
-    // Force a lantern move mode with a valid lantern.
-    sim.freeLanternMovesLeft = 1;
-    const lanternPos = { x: sim.firePos.x, y: sim.firePos.y + 1 };
-    const t = sim.grid[lanternPos.y][lanternPos.x];
-    t.tileId = 'lantern';
-    t.placed = true;
-    t.isPutOut = false;
-    t.baseLightRadius = 2.4;
-    (sim as any).recomputePathNetwork(true);
-
-    sim.movingLanternFrom = { ...lanternPos };
-    const queueBefore = sim.dayQueue.length;
-    // Out-of-range dry tile cannot be moved to AND must not place the active card.
-    const far = { x: 0, y: 0 };
-    expect(sim.canMoveLanternTo(lanternPos, far)).toBe(false);
-    expect(sim.handleTileLeftClick(far)).toBe(false);
-    expect(sim.dayQueue.length).toBe(queueBefore);
-    expect(sim.movingLanternFrom).toEqual(lanternPos);
-  });
-
   it('exposes Lantern Bridge as a light relay in previewPlacementLinks and getPreviewLinks', () => {
-    const sim = new Sim(1, 'otter');
+    const sim = new Sim(1);
     sim.pickRunRule('empty_path');
     const head = sim.pathheads[0].tiles[0];
     const adj = CARDINAL_DIRS.map((d) => ({ x: head.x + d.x, y: head.y + d.y })).find((p) => {
@@ -76,23 +54,57 @@ describe('journal & regression checks', () => {
       return tile && !tile.isCliff && !tile.landmarkId && tile.tileId === 'meadow' && !sameTile(p, sim.firePos);
     });
     expect(adj).toBeDefined();
-    sim.dayQueue.unshift({
-      uid: 'lb_test',
-      kind: 'path',
-      specialId: 'lantern_bridge',
-      name: 'Lantern Bridge',
-      shortDesc: '',
-      tileId: 'path',
-    });
-    (sim as any).syncHandAndSelection();
+    sim.pathCard = (sim as any).makeCard('path', 'lantern_bridge');
+    sim.selectCard(sim.pathCard!.uid);
     if (sim.canPlaceCard(adj!, sim.activeCard!).valid) {
       const preview = sim.getPreviewLinks(adj!, 'path');
       expect(preview.neighborPositions.length).toBeGreaterThan(0);
     }
   });
 
+  it('gives the same run for the same seed', () => {
+    const play = () => {
+      const sim = new Sim(12);
+      const cp = newCheckpoint(sim);
+      for (let i = 0; i < 2; i++) {
+        const pos = findValidPos(sim)!;
+        expect(playAction(sim, { type: 'tile', pos })).toBe(true);
+        cp.entries.push({ type: 'tile', pos });
+      }
+      sim.ringBell();
+      while ((sim.phase as string) === 'NIGHT_PHASE') sim.step(0.05);
+      cp.entries.push({ type: 'night' });
+      return { sim, cp };
+    };
+    const a = play();
+    const b = play();
+    expect(b.cp).toEqual(a.cp);
+    expect(b.sim.getRunSnapshot()).toEqual(a.sim.getRunSnapshot());
+    expect(b.sim.deck).toEqual(a.sim.deck);
+    const replayed = new Sim(99);
+    expect(replayCheckpoint(replayed, a.cp)).toBe(true);
+    expect([replayed.seed, replayed.fireHp, replayed.berries]).toEqual([12, a.sim.fireHp, a.sim.berries]);
+  });
+
+  it('turns down saves from older versions and removed moves without crashing', () => {
+    const fresh = newCheckpoint(new Sim(1));
+    // An old save still loads as a record, but no longer replays. Those named an animal.
+    for (const version of [1, 2] as const) {
+      const old = { ...fresh, version, keeper: 'hare' };
+      expect(isCheckpoint(old)).toBe(true);
+      expect(replayCheckpoint(new Sim(1), old)).toBe(false);
+      expect(isRunRecord({ rules: 'r2-old', checkpoint: old, result: null, seed: 1, keeper: 'hare', rule: null, finishedAt: null })).toBe(true);
+    }
+
+    const removed = [{ type: 'trade' }, { type: 'draw' }, { type: 'tower', mode: 'move' }];
+    for (const entry of removed) {
+      const cp = { ...fresh, entries: [entry as never] };
+      expect(replayCheckpoint(new Sim(1), cp), entry.type).toBe(false);
+    }
+  });
+
   it('ends night once only retreating crows remain and keeps progress bounded', () => {
-    const sim = new Sim(1, 'badger');
+    const sim = new Sim(1);
     sim.pickRunRule('empty_path');
     sim.day = 3;
     expect(sim.ringBell()).toBe(true);
@@ -135,65 +147,63 @@ describe('journal & regression checks', () => {
     expect(tileKey(0, 0)).toBe('0,0');
   });
 
-  it('replays a drafted Action card and an Endless Day 10 checkpoint transition', () => {
-    // 1. Find a deterministic seed where Day 1 draft offers a playable Action card (e.g. harvest_patch / snuff_draw) and verify replay.
-    let actionSeed = -1;
-    let actionChoiceIdx = -1;
+  it('replays a picked draft and an Endless Day 10 checkpoint transition', () => {
+    // 1. Draft a building on Day 2, play it on Day 3, and verify replay.
+    let draftSeed = -1;
+    let choiceIdx = -1;
     for (let seed = 1; seed <= 80; seed++) {
-      const probe = new Sim(seed, 'badger');
-      probe.pickRunRule('empty_path');
-      expect(probe.ringBell()).toBe(true);
+      const probe = new Sim(seed);
+      probe.ringBell();
       while (probe.phase === 'NIGHT_PHASE') probe.step(0.05);
-      const idx = probe.draftChoices.findIndex((c) => c.kind === 'action');
-      if (idx === -1) continue;
-      probe.pickDraft(idx);
       probe.continueFromDawn();
-      const card = probe.handCards.find((c) => c.kind === 'action');
-      if (!card) continue;
-      probe.selectCard(card.uid);
-      if (findValidPos(probe)) {
-        actionSeed = seed;
-        actionChoiceIdx = idx;
+      probe.pickRunRule('empty_path');
+      probe.ringBell();
+      while ((probe.phase as string) === 'NIGHT_PHASE') probe.step(0.05);
+      const idx = probe.draftChoices.findIndex((c) => c.kind === 'card');
+      if (idx !== -1) {
+        draftSeed = seed;
+        choiceIdx = idx;
         break;
       }
     }
-    expect(actionSeed).toBeGreaterThan(0);
+    expect(draftSeed).toBeGreaterThan(0);
 
-    const live = new Sim(actionSeed, 'badger');
+    const live = new Sim(draftSeed);
     const cp = newCheckpoint(live);
-    expect(playAction(live, { type: 'rule', ruleId: 'empty_path' })).toBe(true);
-    cp.entries.push({ type: 'rule', ruleId: 'empty_path' });
     expect(live.ringBell()).toBe(true);
     while (live.phase === 'NIGHT_PHASE') live.step(0.05);
     cp.entries.push({ type: 'night' });
-
-    expect(live.draftChoices[actionChoiceIdx].kind).toBe('action');
-    expect(live.pickDraft(actionChoiceIdx)).toBe(true);
     expect(live.continueFromDawn()).toBe(true);
-    cp.entries.push({ type: 'dawn', reward: actionChoiceIdx });
-    cp.day = live.day;
+    cp.entries.push({ type: 'dawn', reward: null });
+    expect(playAction(live, { type: 'rule', ruleId: 'empty_path' })).toBe(true);
+    cp.entries.push({ type: 'rule', ruleId: 'empty_path' });
+    expect(live.ringBell()).toBe(true);
+    while ((live.phase as string) === 'NIGHT_PHASE') live.step(0.05);
+    cp.entries.push({ type: 'night' });
 
-    const actionCard = live.handCards.find((c) => c.kind === 'action')!;
-    expect(actionCard).toBeDefined();
-    expect(playAction(live, { type: 'card', uid: actionCard.uid })).toBe(true);
-    cp.entries.push({ type: 'card', uid: actionCard.uid });
+    const choice = live.draftChoices[choiceIdx];
+    expect(choice.kind).toBe('card');
+    expect(live.pickDraft(choiceIdx)).toBe(true);
+    expect(live.continueFromDawn()).toBe(true);
+    cp.entries.push({ type: 'dawn', reward: choiceIdx });
+    cp.day = live.day;
 
     const validPos = findValidPos(live);
     expect(validPos).not.toBeNull();
     expect(playAction(live, { type: 'tile', pos: validPos! })).toBe(true);
     cp.entries.push({ type: 'tile', pos: validPos! });
 
-    const replayed = new Sim(actionSeed, 'badger');
+    const replayed = new Sim(draftSeed);
     expect(replayCheckpoint(replayed, cp)).toBe(true);
     expect(replayed.day).toBe(live.day);
     expect(replayed.berries).toBe(live.berries);
     expect(replayed.playsLeft).toBe(live.playsLeft);
-    expect(replayed.handCards.length).toBe(live.handCards.length);
+    expect(replayed.handCards).toEqual(live.handCards);
+    expect(replayed.deck).toEqual(live.deck);
     expect(replayed.grid[validPos!.y][validPos!.x].tileId).toBe(live.grid[validPos!.y][validPos!.x].tileId);
-    expect(replayed.grid[validPos!.y][validPos!.x].exhaustedThisNight).toBe(live.grid[validPos!.y][validPos!.x].exhaustedThisNight);
 
     // 2. Verify Endless Day 10 checkpoint entry `{ type: 'dawn', reward: null, endless: true }` and transition.
-    const endlessSim = new Sim(9003, 'badger');
+    const endlessSim = new Sim(9003);
     const endlessCp = newCheckpoint(endlessSim);
     expect(playAction(endlessSim, { type: 'rule', ruleId: 'empty_path' })).toBe(true);
     endlessCp.entries.push({ type: 'rule', ruleId: 'empty_path' });

@@ -4,23 +4,20 @@ import { join, resolve } from 'node:path';
 import { GRID_SIZE, HIGH_GROUND_ELEVATION } from '../src/game/constants';
 import { isTileLitByPosition } from '../src/game/network';
 import {
-  RUN_ACTION_SPECS,
   RUN_BOSS_ARCS,
   RUN_BUILD_COST,
-  RUN_KEEPERS,
-  RUN_KEEPER_IDS,
   RUN_LANTERN_BUILD_COST,
   RUN_RELIC_SPECS,
   RUN_RULE_IDS,
   RUN_RULE_SPECS,
-  RUN_TONIGHT_EFFECT_SPECS,
   formatDamageBreakdown,
   getCardBerryCost,
-  getTonightEffectForCard,
+  getCardShortDesc,
+  getEnemyName,
 } from '../src/game/rules';
 import { Sim } from '../src/game/sim';
-import type { GridPos } from '../src/game/types';
-import type { Card, DraftOption, KeeperId, RunRuleId } from '../src/game/runTypes';
+import type { EnemyKind, GridPos } from '../src/game/types';
+import type { Card, DraftOption, RunRuleId } from '../src/game/runTypes';
 
 type PersonaId = 'first_timer' | 'greed' | 'combo' | 'vanilla_td';
 
@@ -35,7 +32,7 @@ const PERSONAS: Record<PersonaId, { name: string; prompt: string }> = {
   },
   combo: {
     name: 'Combo Hunter',
-    prompt: 'You chase bold rule + Action + Tactic synergies (e.g., Last Light + Snuff & Draw, Crossfire + Shift & Charge, Echo Tactic). Build around the run rule.',
+    prompt: 'You chase bold synergies between the run rule, special buildings and relics. Build around the run rule.',
   },
   vanilla_td: {
     name: 'Vanilla TD',
@@ -47,7 +44,6 @@ const PERSONA_IDS: PersonaId[] = ['first_timer', 'greed', 'combo', 'vanilla_td']
 
 interface Args {
   seed: number;
-  keeper: KeeperId;
   rule?: RunRuleId;
   persona: PersonaId;
   model: string;
@@ -61,8 +57,6 @@ function parseArgs(argv: string[]): Args {
     return idx >= 0 ? argv[idx + 1] : undefined;
   };
   const seed = Number(get('--seed') ?? '1');
-  const rawKeeper = (get('--keeper') ?? 'badger') as KeeperId;
-  const keeper = RUN_KEEPER_IDS.includes(rawKeeper) ? rawKeeper : 'badger';
   const rawRule = get('--rule') as RunRuleId | undefined;
   if (rawRule && !RUN_RULE_IDS.includes(rawRule)) {
     console.warn(`Unknown --rule "${rawRule}". Valid rules: ${RUN_RULE_IDS.join(', ')}. Falling back to opening choice.`);
@@ -74,7 +68,6 @@ function parseArgs(argv: string[]): Args {
   const maxCalls = Number(get('--max-calls') ?? '60');
   return {
     seed: Number.isFinite(seed) ? seed : 1,
-    keeper,
     rule,
     persona,
     model,
@@ -86,13 +79,11 @@ function parseArgs(argv: string[]): Args {
 interface ActionOption {
   id: number;
   label: string;
-  kind: 'rule' | 'place' | 'action_cancel' | 'arm_lantern' | 'pocket' | 'extra_play' | 'skip' | 'bell' | 'draft' | 'draft_skip';
+  kind: 'rule' | 'place' | 'arm_lantern' | 'pocket' | 'extra_play' | 'skip' | 'bell' | 'draft' | 'draft_skip';
   ruleId?: RunRuleId;
   cardUid?: string;
-  isTactic?: boolean;
   pos?: GridPos;
   draftIndex?: number;
-  isActionCard?: boolean;
 }
 
 interface LlmReply {
@@ -107,30 +98,14 @@ interface LlmReply {
 }
 
 function formatCardBadge(card: Card): string {
-  if (card.kind === 'path') return '[PATH · Bonus]';
-  if (card.kind === 'tactic' && card.tacticId) {
-    const spec = RUN_TONIGHT_EFFECT_SPECS[card.tacticId];
-    return `[TACTIC · Free · ${spec.badge} · ${spec.targetTag}]`;
-  }
-  if (card.kind === 'action' && card.actionId) {
-    const spec = RUN_ACTION_SPECS[card.actionId];
-    return `[ACTION · Free · ${spec.badge} · ${spec.targetTag}]`;
-  }
+  if (card.kind === 'path') return '[PATH · Free]';
   const cost = getCardBerryCost(card);
   return `[BUILDING · ${cost} ${cost === 1 ? 'berry' : 'berries'}]`;
 }
 
 function formatDraftBadge(choice: DraftOption): string {
   if (choice.kind === 'relic') return '[RELIC · All run]';
-  if (choice.kind === 'tactic') {
-    const spec = RUN_TONIGHT_EFFECT_SPECS[choice.tacticId];
-    return `[TACTIC · Free · ${spec.badge} · ${spec.targetTag}]`;
-  }
-  if (choice.kind === 'action') {
-    const spec = RUN_ACTION_SPECS[choice.actionId];
-    return `[ACTION · Free · ${spec.badge} · ${spec.targetTag}]`;
-  }
-  if (choice.cardKind === 'path') return '[PATH · Bonus]';
+  if (choice.cardKind === 'path') return '[PATH · Free]';
   const cost = choice.cardKind === 'lantern' ? RUN_LANTERN_BUILD_COST : RUN_BUILD_COST;
   return `[BUILDING · ${cost} ${cost === 1 ? 'berry' : 'berries'}]`;
 }
@@ -164,7 +139,6 @@ function renderAsciiMap(sim: Sim): string {
       } else if (t.tileId === 'acorn_tower') cells.push('A');
       else if (t.tileId === 'beehive') cells.push('B');
       else if (t.tileId === 'berry_patch') cells.push('P');
-      else if (t.tileId === 'cottage') cells.push('c');
       else if (t.landmarkId) {
         const lm = sim.landmarks.find((l) => l.gridPos.x === x && l.gridPos.y === y);
         cells.push(lm?.isLit ? '*' : 'M');
@@ -187,7 +161,7 @@ function describeWave(sim: Sim): string {
     }
   }
   const list = Object.entries(counts)
-    .map(([k, v]) => `${k}×${v}`)
+    .map(([k, v]) => `${getEnemyName(k as EnemyKind, sim.wavePlan.bossCount)}×${v}`)
     .join(', ');
   const title = sim.wavePlan.nightTitle ? ` (${sim.wavePlan.nightTitle})` : '';
   return `Night ${sim.day}${title}: ${list || 'none'}`;
@@ -197,20 +171,14 @@ function bestPlacementsFor(
   sim: Sim,
   card: Card,
   maxCount: number,
-  preservePending = false,
 ): { pos: GridPos; hints: string[]; score: number }[] {
   const prevUid = sim.selectedCardUid;
-  if (!preservePending) {
-    sim.selectCard(card.uid);
-  }
+  sim.selectCard(card.uid);
   const usedCauseway = (sim as any).usedCausewayTiles as Set<string> | undefined;
   const out: { pos: GridPos; hints: string[]; score: number }[] = [];
   for (let y = 0; y < GRID_SIZE; y++) {
     for (let x = 0; x < GRID_SIZE; x++) {
       const pos = { x, y };
-      if (preservePending && sim.pendingActionFrom && pos.x === sim.pendingActionFrom.x && pos.y === sim.pendingActionFrom.y) {
-        continue;
-      }
       if (!sim.canPlaceCard(pos, card).valid) continue;
       sim.setHoveredTile(pos);
       const hints = [...(sim.hoverInfo?.hints ?? [])];
@@ -227,7 +195,9 @@ function bestPlacementsFor(
         (hints.some((h) => h.includes('Burning road:')) ? 4 : 0) +
         (hints.some((h) => h.includes('hits raiders for')) ? 5 : 0) +
         (hints.some((h) => h.includes('Replaces 1 bramble')) ? -3 : 0) +
-        (hints.some((h) => h.includes('Crossfire hits ')) ? 4 : 0) +
+        (hints.some((h) => h.startsWith('Covers no')) ? -4 : 0) +
+        hints.reduce((n, h) => n + Number(/^(?:Covers|Towers cover|In range of) (\d+)/.exec(h)?.[1] ?? 0), 0) +
+        hints.reduce((n, h) => n + Number(/^Crossfire hits (\d+)/.exec(h)?.[1] ?? 0), 0) +
         (hints.some((h) => h.includes('creek')) ? 3 : 0) +
         (hints.some((h) => h.includes('High ground') || h.includes('twice')) ? 3 : 0) +
         hints.length * 0.4;
@@ -235,7 +205,7 @@ function bestPlacementsFor(
     }
   }
   sim.setHoveredTile(null);
-  if (!preservePending && prevUid) {
+  if (prevUid) {
     sim.selectCard(prevUid);
   }
   out.sort((a, b) => b.score - a.score || a.pos.y - b.pos.y || a.pos.x - b.pos.x);
@@ -264,31 +234,6 @@ function buildDayOptions(sim: Sim): ActionOption[] {
   const options: ActionOption[] = [];
   let nextId = 1;
 
-  // 0. If a 2-step Action (shift_fire) already picked its source tower, show step-2 destination options or cancel!
-  if (sim.pendingActionFrom && sim.activeCard?.kind === 'action' && sim.activeCard.actionId === 'shift_fire') {
-    const from = sim.pendingActionFrom;
-    const card = sim.activeCard;
-    const spots = bestPlacementsFor(sim, card, 6, true);
-    const badge = formatCardBadge(card);
-    for (const s of spots) {
-      const hintStr = s.hints.length > 0 ? ` — ${s.hints.join('; ')}` : '';
-      options.push({
-        id: nextId++,
-        kind: 'place',
-        cardUid: card.uid,
-        pos: s.pos,
-        isActionCard: true,
-        label: `${badge} Step 2: Move tower from (${from.x},${from.y}) to (${s.pos.x},${s.pos.y})${hintStr}`,
-      });
-    }
-    options.push({
-      id: nextId++,
-      kind: 'action_cancel',
-      label: `Cancel Shift & Charge (keep tower at (${from.x},${from.y}))`,
-    });
-    return options;
-  }
-
   // 1. Separate free Path card (if unplayed)
   if (sim.pathCard) {
     const badge = formatCardBadge(sim.pathCard);
@@ -305,95 +250,37 @@ function buildDayOptions(sim: Sim): ActionOption[] {
     }
   }
 
-  // 2. Hand cards: Buildings, Tactics, and Actions (dedupe identical cards).
+  // 2. Hand cards: buildings (dedupe identical cards).
   if (sim.playsLeft > 0) {
     const seenCards = new Set<string>();
     for (const card of sim.handCards) {
-      const dedupeKey = `${card.kind}:${card.specialId ?? card.tacticId ?? card.actionId ?? ''}`;
+      const dedupeKey = `${card.kind}:${card.specialId ?? ''}`;
       if (seenCards.has(dedupeKey)) continue;
       seenCards.add(dedupeKey);
       const badge = formatCardBadge(card);
-      if (card.kind === 'tactic') {
-        const tacticId = getTonightEffectForCard(card);
-        if (!tacticId) continue;
-        const spec = RUN_TONIGHT_EFFECT_SPECS[tacticId];
-        const spots = bestPlacementsFor(sim, card, 3);
-        for (const s of spots) {
+      const spots = bestPlacementsFor(sim, card, 4);
+      for (const s of spots) {
+        const hintStr = s.hints.length > 0 ? ` — ${s.hints.join('; ')}` : '';
+        options.push({
+          id: nextId++,
+          kind: 'place',
+          cardUid: card.uid,
+          pos: s.pos,
+          label: `${badge} ${card.name} at (${s.pos.x},${s.pos.y})${hintStr || ` — ${getCardShortDesc(card)}`}`,
+        });
+      }
+      if (spots.length === 0) {
+        const prevUid = sim.selectedCardUid;
+        sim.selectCard(card.uid);
+        if (sim.isActiveCardUnplaceable()) {
           options.push({
             id: nextId++,
-            kind: 'place',
+            kind: 'skip',
             cardUid: card.uid,
-            isTactic: true,
-            pos: s.pos,
-            label: `${badge} ${spec.name} on (${s.pos.x},${s.pos.y}) — ${spec.shortDesc}`,
+            label: `${badge} Skip unplaceable ${card.name} (free)`,
           });
         }
-        if (spots.length === 0) {
-          const prevUid = sim.selectedCardUid;
-          sim.selectCard(card.uid);
-          if (sim.isActiveCardUnplaceable()) {
-            options.push({
-              id: nextId++,
-              kind: 'skip',
-              cardUid: card.uid,
-              label: `${badge} Skip unplaceable ${spec.name} (free)`,
-            });
-          }
-          if (prevUid) sim.selectCard(prevUid);
-        }
-      } else if (card.kind === 'action' && card.actionId) {
-        const spec = RUN_ACTION_SPECS[card.actionId];
-        const spots = bestPlacementsFor(sim, card, 4);
-        for (const s of spots) {
-          const hintStr = s.hints.length > 0 ? ` — ${s.hints.join('; ')}` : ` — ${spec.shortDesc}`;
-          const stepNote = card.actionId === 'shift_fire' ? ' (step 1 of 2: pick tower)' : '';
-          options.push({
-            id: nextId++,
-            kind: 'place',
-            cardUid: card.uid,
-            pos: s.pos,
-            isActionCard: true,
-            label: `${badge} ${spec.name}${stepNote} at (${s.pos.x},${s.pos.y})${hintStr}`,
-          });
-        }
-        if (spots.length === 0) {
-          const prevUid = sim.selectedCardUid;
-          sim.selectCard(card.uid);
-          if (sim.isActiveCardUnplaceable()) {
-            options.push({
-              id: nextId++,
-              kind: 'skip',
-              cardUid: card.uid,
-              label: `${badge} Skip unplaceable ${spec.name} (free)`,
-            });
-          }
-          if (prevUid) sim.selectCard(prevUid);
-        }
-      } else {
-        const spots = bestPlacementsFor(sim, card, 4);
-        for (const s of spots) {
-          const hintStr = s.hints.length > 0 ? ` — ${s.hints.join('; ')}` : '';
-          options.push({
-            id: nextId++,
-            kind: 'place',
-            cardUid: card.uid,
-            pos: s.pos,
-            label: `${badge} ${card.name} at (${s.pos.x},${s.pos.y})${hintStr}`,
-          });
-        }
-        if (spots.length === 0) {
-          const prevUid = sim.selectedCardUid;
-          sim.selectCard(card.uid);
-          if (sim.isActiveCardUnplaceable()) {
-            options.push({
-              id: nextId++,
-              kind: 'skip',
-              cardUid: card.uid,
-              label: `${badge} Skip unplaceable ${card.name} (free)`,
-            });
-          }
-          if (prevUid) sim.selectCard(prevUid);
-        }
+        if (prevUid) sim.selectCard(prevUid);
       }
     }
   }
@@ -449,18 +336,17 @@ function buildDayOptions(sim: Sim): ActionOption[] {
 }
 
 function buildRulePrompt(sim: Sim, options: ActionOption[], persona: PersonaId): string {
-  const keeper = RUN_KEEPERS[sim.keeperId];
   const bossArc = RUN_BOSS_ARCS[sim.bossArc];
   const p = PERSONAS[persona];
   return [
     'You are playing Unfaded Wood (a 9-night tile-defense deckbuilder roguelite).',
     `PERSONA (${p.name}): ${p.prompt}`,
-    'Before Day 1 starts, choose ONE run-defining rule. Do NOT use any tools.',
+    `On Day ${sim.day}, choose ONE run-defining rule. Do NOT use any tools.`,
     'Reply with ONE JSON object ONLY: {"choice":<id>,"reason":"<max 18 words>","confused":null|"<only if a real rule is unclear>"}',
     '',
-    `MAP: ${sim.mapArchetype} (seed ${sim.seed}) | Keeper: ${keeper.name} (${keeper.shortDesc}) | Boss Arc: ${bossArc.name} (${bossArc.tagline})`,
-    `STARTING HAND: [PATH · Bonus] + ${sim.handCards.map((c) => `${formatCardBadge(c)} ${c.name}`).join(', ')} | Play 2 per day.`,
-    'MAP (F=Fire 1/2=Path tip a/b=path ~=creek #=cliff ^=high ground G=lit high ground L=lantern P=Patch M=dark landmark c=cottage :=lit .=unlit):',
+    `MAP: ${sim.mapArchetype} (seed ${sim.seed}) | Boss Arc: ${bossArc.name} (${bossArc.tagline})`,
+    `HAND: [PATH · Free] + ${sim.handCards.map((c) => `${formatCardBadge(c)} ${c.name}`).join(', ')} | Play ${sim.playsMax} per day.`,
+    'MAP (F=Fire 1/2=Path tip a/b=path ~=creek #=cliff ^=high ground G=lit high ground L=lantern P=Patch M=dark landmark :=lit .=unlit):',
     renderAsciiMap(sim),
     '',
     'OPENING RULE OPTIONS:',
@@ -472,7 +358,6 @@ function buildRulePrompt(sim: Sim, options: ActionOption[], persona: PersonaId):
 
 function buildDayPrompt(sim: Sim, options: ActionOption[], persona: PersonaId, recentMemory: string[]): string {
   const snap = sim.getRunSnapshot();
-  const keeper = RUN_KEEPERS[sim.keeperId];
   const ruleSpec = snap.runRule ? RUN_RULE_SPECS[snap.runRule] : null;
   const bossArc = RUN_BOSS_ARCS[snap.bossArc];
   const p = PERSONAS[persona];
@@ -488,32 +373,24 @@ function buildDayPrompt(sim: Sim, options: ActionOption[], persona: PersonaId, r
     .map((l) => `${l.name}@(${l.gridPos.x},${l.gridPos.y})[${l.isLit ? 'LIT' : 'dark'}: ${l.description}]`)
     .join(' | ');
   const handList = snap.handCards.map((c) => `${formatCardBadge(c)} ${c.name}`).join(', ') || '(empty)';
-  const tonightList = snap.tonightEffects.length
-    ? snap.tonightEffects.map((e) => `${e.name}@(${e.pos.x},${e.pos.y})`).join(', ')
-    : 'none';
-  const lastTacticLine = snap.lastTacticId ? RUN_TONIGHT_EFFECT_SPECS[snap.lastTacticId].name : 'none yet';
-  const pendingLine = snap.pendingActionFrom
-    ? `2-STEP ACTION IN PROGRESS: Shift & Charge picked tower at (${snap.pendingActionFrom.x},${snap.pendingActionFrom.y}). Pick a valid lit empty tile destination to move & overcharge it (+60% fire rate tonight), or cancel.`
-    : null;
-
   return [
     'You are playing Unfaded Wood (a 9-night tile-defense deckbuilder roguelite). Play to win.',
     `PERSONA (${p.name}): ${p.prompt}`,
     'Do NOT use any tools. Reply with ONE JSON object ONLY: {"choice":<id>,"reason":"<max 18 words>","confused":null|"<only genuine rule ambiguity, else null>"}',
     '',
-    `STATE: Day ${snap.day}/${snap.maxDays} | Map: ${snap.mapArchetype} | Keeper: ${keeper.name} | Boss Arc: ${bossArc.name} (${bossArc.tagline})`,
+    `STATE: Day ${snap.day}/${snap.maxDays} | Map: ${snap.mapArchetype} | Boss Arc: ${bossArc.name} (${bossArc.tagline})`,
     ruleSpec ? `RULE: ${ruleSpec.name} — ${ruleSpec.shortDesc}` : 'RULE: none',
-    `ECONOMY: Buildings are permanent (${RUN_BUILD_COST}b towers/hives/patches, ${RUN_LANTERN_BUILD_COST}b lantern, 1 play). Tactics are Free (0b, 1 play, tonight only). Actions are Free (0b, 1 play, instant/reshape). Path cards (Bonus) & rule traps are free and do not consume a hand play. Unused plays expire at dusk.`,
+    `ECONOMY: Buildings are permanent (${RUN_BUILD_COST}b towers/hives/patches, ${RUN_LANTERN_BUILD_COST}b lantern, 1 play). Path cards (Free) & rule traps are free and do not consume a hand play. Unused plays expire at dusk.`,
     `HP: ${snap.fireHp}/${snap.fireMaxHp} | Berries: ${snap.berries} (+${snap.estimatedIncome} est. at Dawn) | Plays left: ${snap.playsLeft}/${snap.playsMax} | Loops: ${snap.loopCount} | Bridges: ${snap.bridgeCount} | Relics: ${relicList}`,
     `WAVE: ${describeWave(sim)}`,
+    ...(snap.bossForecast ? [`NEXT BOSS: Night ${snap.bossForecast.day}, ${snap.bossForecast.title}. ${snap.bossForecast.blurb} Paths: ${snap.bossForecast.paths.join(', ') || 'air'}. Takes ${snap.bossForecast.fireDamage} HP each.`] : []),
     thLines.join(' | '),
     `Landmarks: ${lmList}`,
-    `Path card: ${snap.pathCard ? `${formatCardBadge(snap.pathCard)} ${snap.pathCard.name}` : 'played'} | Saved: ${snap.pocketCard ? snap.pocketCard.name : 'none'} | Last tactic (for Echo): ${lastTacticLine} | Tonight effects armed: ${tonightList}`,
+    `Path card: ${snap.pathCard ? `${formatCardBadge(snap.pathCard)} ${snap.pathCard.name}` : 'played'} | Saved: ${snap.pocketCard ? snap.pocketCard.name : 'none'}`,
     `Hand: ${handList}`,
     ...memoryLines,
-    ...(pendingLine ? ['', pendingLine] : []),
     '',
-    'MAP (cols=x 0..9+, rows=y; F=Fire 1/2=Path tip a/b=path ==bridge ~=creek #=cliff ^=high ground G=lit high ground L=lantern !=armed trap x=out A=Acorn B=Hive P=Patch M=dark landmark *=lit landmark c=cottage :=lit .=unlit):',
+    'MAP (cols=x 0..9+, rows=y; F=Fire 1/2=Path tip a/b=path ==bridge ~=creek #=cliff ^=high ground G=lit high ground L=lantern !=armed trap x=out A=Acorn B=Hive P=Patch M=dark landmark *=lit landmark :=lit .=unlit):',
     renderAsciiMap(sim),
     '',
     'LEGAL ACTIONS:',
@@ -681,7 +558,7 @@ function callDebrief(model: string, sim: Sim, persona: PersonaId, diary: string[
 
 function main() {
   const args = parseArgs(process.argv.slice(2));
-  const sim = new Sim(args.seed, args.keeper);
+  const sim = new Sim(args.seed);
   const diary: string[] = [];
   const recentMemory: string[] = [];
   const remember = (entry: string) => {
@@ -697,8 +574,6 @@ function main() {
   let parseErrors = 0;
   let pockets = 0;
   let extraPlays = 0;
-  let tonightPlays = 0;
-  let actionPlays = 0;
   let armedCount = 0;
   let stoppedReason = '';
 
@@ -707,7 +582,7 @@ function main() {
   }
 
   const bossArcSpec = RUN_BOSS_ARCS[sim.bossArc];
-  console.log(`Unfaded Wood LLM playtest: seed=${args.seed} (${sim.mapArchetype}), keeper=${args.keeper}, persona=${args.persona}, rule=${sim.runRule ?? 'LLM-picks'}, bossArc=${sim.bossArc} (${bossArcSpec.tagline}), model=${args.model}, maxCalls=${args.maxCalls}`);
+  console.log(`Unfaded Wood LLM playtest: seed=${args.seed} (${sim.mapArchetype}), persona=${args.persona}, rule=${sim.runRule ?? 'LLM-picks'}, bossArc=${sim.bossArc} (${bossArcSpec.tagline}), model=${args.model}, maxCalls=${args.maxCalls}`);
 
   let guard = 0;
   while (sim.phase !== 'VICTORY' && sim.phase !== 'GAME_OVER' && guard++ < 140) {
@@ -777,21 +652,8 @@ function main() {
 
       const picked = options.find((o) => o.id === reply.choice) ?? options[0];
       if (picked.kind === 'place' && picked.pos && picked.cardUid) {
-        const hadPending = !!sim.pendingActionFrom;
-        if (!hadPending) {
-          sim.selectCard(picked.cardUid);
-        }
-        const ok = sim.placeActiveCardAt(picked.pos);
-        if (ok) {
-          if (picked.isActionCard) {
-            // Only count completed Action card when pendingActionFrom clears.
-            if (!sim.pendingActionFrom) actionPlays++;
-          } else if (picked.isTactic) {
-            tonightPlays++;
-          }
-        }
-      } else if (picked.kind === 'action_cancel') {
-        sim.handleEscape();
+        sim.selectCard(picked.cardUid);
+        sim.placeActiveCardAt(picked.pos);
       } else if (picked.kind === 'arm_lantern' && picked.pos) {
         if (sim.armLanternAt(picked.pos)) armedCount++;
       } else if (picked.kind === 'extra_play') {
@@ -826,7 +688,7 @@ function main() {
           id: idx + 1,
           kind: 'draft',
           draftIndex: idx,
-          label: `${formatDraftBadge(c)} ${c.name}${c.kind === 'tactic' && c.copies > 1 ? ` (×${c.copies})` : ''} — ${c.shortDesc}`,
+          label: `${formatDraftBadge(c)} ${c.name} — ${c.shortDesc}`,
         }));
         options.push({
           id: options.length + 1,
@@ -862,17 +724,17 @@ function main() {
   const snap = sim.getRunSnapshot();
   mkdirSync(args.saveDir, { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-  const outPath = join(args.saveDir, `llm-playtest-s${args.seed}-${args.keeper}-${args.persona}-${sim.runRule ?? 'norule'}-${stamp}.md`);
+  const outPath = join(args.saveDir, `llm-playtest-s${args.seed}-${args.persona}-${sim.runRule ?? 'norule'}-${stamp}.md`);
 
   const report = [
-    `# Unfaded Wood LLM Playtest — Seed ${args.seed} (${sim.mapArchetype}) · ${RUN_KEEPERS[args.keeper].name} · ${PERSONAS[args.persona].name} · ${sim.runRule ? RUN_RULE_SPECS[sim.runRule].name : 'No Rule'} · ${RUN_BOSS_ARCS[snap.bossArc].name}`,
+    `# Unfaded Wood LLM Playtest — Seed ${args.seed} (${sim.mapArchetype}) · ${PERSONAS[args.persona].name} · ${sim.runRule ? RUN_RULE_SPECS[sim.runRule].name : 'No Rule'} · ${RUN_BOSS_ARCS[snap.bossArc].name}`,
     '',
     `- **Model:** \`${args.model}\``,
     `- **Persona:** ${PERSONAS[args.persona].name}`,
     `- **Boss Arc:** ${RUN_BOSS_ARCS[snap.bossArc].name} (${RUN_BOSS_ARCS[snap.bossArc].tagline})`,
     `- **Outcome:** **${sim.phase}** on Day ${snap.day}/${snap.maxDays} (HP ${snap.fireHp}/${snap.fireMaxHp})${stoppedReason ? ` — ${stoppedReason}` : ''}`,
     `- **Stats:** Path ${snap.totalPathLength} · Bridges ${snap.stats.bridgesBuilt} · Loops ${snap.stats.loopsBuilt} · Landmarks ${snap.landmarks.filter((l) => l.isLit).length}/3 · PutOut ${snap.stats.lanternsPutOut} · End berries ${snap.berries}`,
-    `- **Roguelite Actions:** Tactics ${tonightPlays} · Actions ${actionPlays} · +1 plays ${extraPlays} · Saved ${pockets} · Traps armed ${armedCount}`,
+    `- **Extras:** +1 plays ${extraPlays} · Saved ${pockets} · Traps armed ${armedCount}`,
     `- **Relics:** ${snap.relics.map((id) => RUN_RELIC_SPECS[id].name).join(', ') || 'none'}`,
     `- **Calls / Tokens:** ${calls} calls (+1 debrief, ${parseErrors} parse fallbacks) · ${(totalMs / 1000).toFixed(1)}s total · in=${totalIn} (cache=${totalCache}) · out=${totalOut}`,
     '',
@@ -890,7 +752,7 @@ function main() {
   writeFileSync(outPath, report);
   console.log(`\n${debriefMd}`);
   console.log(`\nSaved report -> ${outPath}`);
-  console.log(`Outcome: ${sim.phase} D${snap.day} HP=${snap.fireHp}/${snap.fireMaxHp} | Persona=${args.persona} | Rule=${sim.runRule} | BossArc=${snap.bossArc} | Tactics=${tonightPlays} Actions=${actionPlays} +Plays=${extraPlays} Traps=${armedCount} | Path=${snap.totalPathLength} Loops=${snap.stats.loopsBuilt} | Calls=${calls} ParseErr=${parseErrors} Time=${(totalMs / 1000).toFixed(1)}s`);
+  console.log(`Outcome: ${sim.phase} D${snap.day} HP=${snap.fireHp}/${snap.fireMaxHp} | Persona=${args.persona} | Rule=${sim.runRule} | BossArc=${snap.bossArc} | +Plays=${extraPlays} Traps=${armedCount} | Path=${snap.totalPathLength} Loops=${snap.stats.loopsBuilt} | Calls=${calls} ParseErr=${parseErrors} Time=${(totalMs / 1000).toFixed(1)}s`);
 }
 
 main();

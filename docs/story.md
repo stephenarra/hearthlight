@@ -1,6 +1,6 @@
 # Unfaded Wood · Story
 
-*Unfaded Wood* is a quiet woodland folktale. No lore walls or cutscenes—the story lives in the contrast between ink and watercolor, the animals who move back into the clearing, and a short line from your Keeper when the night turns.
+*Unfaded Wood* is a quiet woodland folktale. No lore walls or cutscenes—the story lives in the contrast between ink and watercolor, the animals who move back into the clearing, and a short line at dawn from one of your neighbors.
 
 ## The Premise
 
@@ -8,16 +8,16 @@ Once, the valley stayed warm through a shared network of hearths and landmarks: 
 
 Your clearing holds the **last Fire**. Wherever its light reaches, green grass, blue creeks, and color come back—and old landmarks remember what they were. Hold the Fire for nine nights until morning breaks and the color stays for good.
 
-## Keepers & Neighbors
+## The Neighbors
 
-The four woodland species share the clearing. Whichever **Keeper** you pick leads the watch beside the Fire and reacts directly to your choices on the board; the other three return as **neighbors** once you paint matching spots back into color.
+Badger, Hare, Otter and Squirrel share the clearing. None of them leads, and none is chosen: they are neighbors who came back with the color. They stroll the lit ground, stop for a while, and wander on.
 
-- **Badger** *(Iron Wick)* — Steady and practical. Patrols near the Fire and barricades. Speaks in short, solid warnings.
-- **Hare** *(Long Reach)* — Restless lantern-runner. Paces lit paths and dashes out to carry, move, or relight Lanterns.
-- **Otter** *(River Warden)* — Watches the crossings. Swims and lingers by lit Bridges, Creeks, and the Old Watermill.
-- **Squirrel** *(High Watch)* — Perches high on Lookout Towers, Acorn Towers, and the Hollow Oak to spot trouble early.
+- **Badger** — Steady and practical. Stays close to the Fire.
+- **Hare** — Restless lantern-runner. Likes to be by a lit Lantern and hurries over when one lights.
+- **Otter** — Watches the water. Lingers by Creeks, Bridges and the Old Watermill.
+- **Squirrel** — Keeps an eye out. Likes to be near Acorn Towers and the Hollow Oak.
 
-When a Lantern goes out and a tile slips back into the grey, nearby neighbors duck into cover. When you relight it—or when dawn arrives—they step back out. On Victory, all four species gather around the Fire as watercolor washes across the whole valley.
+They hop when a landmark wakes, duck when the Fire is hurt, and keep off the raiders' paths at night. On Victory, all four gather around the Fire as watercolor washes across the whole valley. At dawn they take turns saying a line.
 
 ## Raiders & Boss Arcs
 
@@ -41,7 +41,7 @@ Regular raiders are mischievous woodland pests thriving in the dimness; the **bo
 
 ## Landmarks & Light Loops
 
-- **In the grey**, landmarks fall wild and forget who they belonged to—hurting your watch or helping raiders.
+- **In the grey**, landmarks sleep and forget who they belonged to.
 - **In the light**, they wake up and work for the village again.
 - **Light Loops** hold warmth inside a ring of lanterns, giving neighbors a safe painted pocket to settle in.
 

@@ -226,15 +226,12 @@ float sampleShadowPCF(vec3 N, vec3 L) {
   }
   float ndotl = max(dot(N, L), 0.0);
   float bias = max(0.0024 * (1.0 - ndotl), 0.0010);
-  const float ang = 0.52;
-  mat2 rot = mat2(cos(ang), -sin(ang), sin(ang), cos(ang));
   vec2 stepSz = uShadowTexelSize * 1.95;
-  float shadow = (sc.z - bias > texture2D(uShadowMap, sc.xy).r) ? 0.0 : 1.0;
-  shadow += (sc.z - bias > texture2D(uShadowMap, sc.xy + rot * vec2(-0.85, -0.55) * stepSz).r) ? 0.0 : 1.0;
-  shadow += (sc.z - bias > texture2D(uShadowMap, sc.xy + rot * vec2( 0.85, -0.55) * stepSz).r) ? 0.0 : 1.0;
-  shadow += (sc.z - bias > texture2D(uShadowMap, sc.xy + rot * vec2(-0.55,  0.85) * stepSz).r) ? 0.0 : 1.0;
-  shadow += (sc.z - bias > texture2D(uShadowMap, sc.xy + rot * vec2( 0.55,  0.85) * stepSz).r) ? 0.0 : 1.0;
-  return shadow * 0.2;
+  float shadow = (sc.z - bias > texture2D(uShadowMap, sc.xy + vec2(-0.96, -0.28) * stepSz).r) ? 0.0 : 1.0;
+  shadow += (sc.z - bias > texture2D(uShadowMap, sc.xy + vec2( 0.28, -0.96) * stepSz).r) ? 0.0 : 1.0;
+  shadow += (sc.z - bias > texture2D(uShadowMap, sc.xy + vec2( 0.96,  0.28) * stepSz).r) ? 0.0 : 1.0;
+  shadow += (sc.z - bias > texture2D(uShadowMap, sc.xy + vec2(-0.28,  0.96) * stepSz).r) ? 0.0 : 1.0;
+  return shadow * 0.25;
 }
 
 void main() {
@@ -342,14 +339,15 @@ void main() {
   float wetRipple = 0.0;
 
   vec2 warpShift = vec2(backrunCloud - 0.5, blotchMask - 0.5) * 1.75;
-  float lobeLow  = valueNoise((vWorldPos.xz + warpShift) * vec2(0.50, 0.64) + vec2(1.9, -2.3));
-  float lobeBroad = valueNoise((vWorldPos.xz - warpShift * 0.48) * vec2(0.32, 0.26) + vec2(-4.1, 2.7));
-  float lobeMid  = valueNoise((vWorldPos.xz - warpShift * 0.72) * 1.55 + vec2(-3.1, 4.2));
+  vec4 lobeTex = texture2D(uParchmentGrain, (vWorldPos.xz + warpShift) * 0.078 + vec2(0.19, 0.37));
+  float lobeLow  = lobeTex.b;
+  float lobeBroad = lobeTex.a;
+  float lobeMid  = clamp(lobeTex.g * 1.8 - 0.65, 0.0, 1.0);
   float edgeNoise = (lobeMid - 0.5) * 0.92 + (blotchMask - 0.5) * 0.80 + (backrunCloud - 0.5) * 0.52;
   float puddleLobe = (lobeLow - 0.5) * 1.38 + (lobeBroad - 0.5) * 0.95 + (backrunCloud - 0.5) * 0.58;
   float paintFadeWidth = mix(0.82, 1.12, lobeBroad);
   float tealLobeField = clamp(
-    0.52 + (valueNoise((vWorldPos.xz + vec2(1.6, -0.9)) * 0.46 + warpShift * 0.62) - 0.5) * 1.56
+    0.52 + (lobeTex.r - 0.84) * 4.4
     + (blotchMask - 0.5) * 0.62 - (vWorldPos.x * 0.045),
     0.0,
     1.0
@@ -472,7 +470,7 @@ void main() {
 
   unlitDay = mix(unlitDay, mix(formInk, vec3(0.48, 0.42, 0.37), 0.4), clamp(hSet0 * 0.46, 0.0, 0.46));
   unlitDay = mix(unlitDay, mix(crossInk, vec3(0.46, 0.46, 0.51), 0.36), clamp(hSet1 * 0.36, 0.0, 0.36));
-  unlitDay = mix(unlitDay, mix(edgeInk, vec3(0.44, 0.38, 0.33), 0.32), clamp(browLine * 0.46 + strataContourInk * 0.32, 0.0, 0.50));
+  unlitDay = mix(unlitDay, mix(edgeInk, vec3(0.58, 0.52, 0.46), 0.52), clamp(browLine * 0.34 + strataContourInk * 0.24, 0.0, 0.38));
 
   // -------------------------------------------------------------------------
   // LIT WATERCOLOR STATE (rich layered limestone, moss brow & cool shadows)
@@ -794,7 +792,7 @@ export function buildPainterlyCliffGroup(
       }
     }
 
-    // Collect neighboring non-cliff tiles to keep paths, creeks & cottages cleanly unobstructed
+    // Collect neighboring non-cliff tiles to keep paths & creeks cleanly unobstructed
     const guards: NonCliffGuard[] = [];
     const seenGuards = new Set<string>();
     for (const ti of tileInfos) {
@@ -1040,6 +1038,7 @@ export function buildPainterlyCliffGroup(
       void attachGlbAsset(pineVariant, pineHolder, shared, {
         scale: pineScale,
         shareMaterials: true,
+        skipOutline: true,
         onAttached: ({ root: glbRoot }) => {
           if (!alive) {
             pineHolder.remove(glbRoot);
@@ -1065,6 +1064,7 @@ export function buildPainterlyCliffGroup(
         void attachGlbAsset(fernVariant, fernHolder, shared, {
           scale: 0.34 + rng() * 0.14,
           shareMaterials: true,
+          skipOutline: true,
           castShadow: false,
           onAttached: ({ root: glbRoot }) => {
             if (!alive) {
@@ -1100,6 +1100,7 @@ export function buildPainterlyCliffGroup(
       void attachGlbAsset(fernVariant, fernHolder, shared, {
         scale: 0.38 + rng() * 0.16,
         shareMaterials: true,
+        skipOutline: true,
         castShadow: false,
         onAttached: ({ root: glbRoot }) => {
           if (!alive) {

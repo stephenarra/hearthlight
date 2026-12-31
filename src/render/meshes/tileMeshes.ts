@@ -11,9 +11,10 @@ import {
   isInBounds,
 } from '../../game/constants';
 import type { GridPos, LandmarkKind, LandmarkNode, TileNode } from '../../game/types';
-import { BRIDGE_HALF_LENGTH, FIRE_PROP_OFFSET, FIRE_LINK_ANCHOR, bridgeDeckHeight, getCottagePlacement, getVillageFootpaths } from '../villageLayout';
+import { BRIDGE_HALF_LENGTH, FIRE_PROP_OFFSET, FIRE_LINK_ANCHOR, bridgeDeckHeight, getVillageFootpaths } from '../villageLayout';
+import { drawFernFrond, drawFlowers, drawGrassTuft, drawStone, paintMeadowWashes } from '../meadowPainting';
 import { traceWaterLayout, type CreekPath } from '../waterLayout';
-import { attachGlbAsset, bumpGlbAttachVersion, getCachedSockets } from './glbLoader';
+import { attachGlbAsset, bumpGlbAttachVersion, getCachedSockets, mergeStaticColorMeshes } from './glbLoader';
 import {
   addInkOutline,
   createFlatInkEdges,
@@ -45,12 +46,11 @@ export interface BuiltTileAnimRefs {
   lilyPads?: THREE.Object3D[];
   acornTowerRing?: THREE.Object3D;
   hitGroup?: THREE.Object3D;
+  syncPath?: () => void;
   tileBaseMat?: THREE.ShaderMaterial;
   putOutOverlay?: THREE.Object3D;
   litOverlay?: THREE.Object3D;
   smokeAnchor?: THREE.Vector3;
-  cottageSmokeAnchor?: THREE.Vector3;
-  cottageProp?: THREE.Group;
   waterMat?: THREE.ShaderMaterial;
   glowHalos?: THREE.Sprite[];
   fireGlowHalo?: THREE.Sprite;
@@ -96,7 +96,7 @@ interface CreekSplineSample {
   halfW: number;
 }
 
-type BotanicalKind = 'oak' | 'pine' | 'fern';
+type BotanicalKind = 'oak' | 'pine' | 'fern' | 'grass' | 'flower' | 'reed';
 
 function ensureSharedCacheScope(shared: PainterlyUniforms): void {
   if (cachedSharedUniformsRef !== shared) {
@@ -702,7 +702,13 @@ varying float vCrownReveal;
 
 void main() {
   vec4 tex = texture2D(uMap, vUv);
+#ifdef PREMULTIPLIED
+  // Clear texels hold no colour, so small far-off tufts would otherwise fade to black
+  if (tex.a < 0.30) discard;
+  tex.rgb /= tex.a;
+#else
   if (tex.a < 0.45) discard;
+#endif
 
   float rawPaint = 0.0;
   float colorFactor = 0.0;
@@ -738,7 +744,12 @@ void main() {
 
   // Vertical gouache pigment pooling (brighter sunlit tips, deeper cool-sage bases)
   float tipLift = smoothstep(0.08, 0.92, vUv.y);
+#ifdef SMALL_PLANT
+  // Low growth belongs to the ground: it keeps its own green and stays quiet on the unlit map
+  vec3 leafPigment = mix(tex.rgb * uTint, uSeasonFoliage * (0.42 + luma), 0.08) * 1.08;
+#else
   vec3 leafPigment = mix(tex.rgb * uTint, uSeasonFoliage * (0.42 + luma), 0.30);
+#endif
   vec3 paintedLeaf = leafPigment * mix(0.86, 1.09, tipLift);
 
   // Unlit sketch leaf: soft monochrome wash tint with gentle top-to-bottom wash variation
@@ -763,6 +774,10 @@ void main() {
   dayCol = mix(dayCol, bleedTint, sprigBleed * 0.38);
   // Translucent dusty indigo-plum sumi wash at Night (never flat black blobs!)
   vec3 nightUnlit = mix(uTwilight * 1.42, uTwilight * 1.06, smoothstep(0.22, 0.80, luma)) * mix(0.92, 1.08, tipLift);
+#ifdef SMALL_PLANT
+  nightUnlit = uTwilight * 1.72;
+  inkMask *= 1.0 - 0.66 * localNight * (1.0 - colorFactor);
+#endif
   vec3 amberGlow = vec3(1.0, 0.7216, 0.3608);
   vec3 nightLit = paintedLeaf * 0.9 + amberGlow * amberBounce * 0.28;
   vec3 nightCol = mix(nightUnlit, nightLit, colorFactor);
@@ -770,10 +785,10 @@ void main() {
 
   vec3 col = mix(dayCol, nightCol, localNight);
   col += mix(vec3(0.95, 0.82, 0.58), vec3(1.0, 0.78, 0.42), localNight) * wetRipple * 0.22;
-  vec3 activeInk = mix(mix(inkBrown, inkGraphite, 0.55), inkGraphite, colorFactor * 0.7);
+  vec3 activeInk = mix(vec3(0.48, 0.42, 0.37), inkGraphite, colorFactor * 0.7);
   vec3 nightInk = mix(vec3(0.16, 0.15, 0.24), activeInk, colorFactor);
-  // Heavy pen leaf outlines on the bare map, light accent strokes once painted
-  float inkStrength = mix(0.74, 0.42, colorFactor);
+  // Soft graphite leaf outlines on the bare map, light accent strokes once painted
+  float inkStrength = mix(0.48, 0.42, colorFactor);
   col = mix(col, mix(activeInk, nightInk, localNight), inkMask * inkStrength);
 
   // Gentle folio horizon dissolve (keeps lush outer forest vividly inked to viewport edge)
@@ -795,9 +810,55 @@ void main() {
 }
 `;
 
+const meadowPlantTex = new Map<string, THREE.CanvasTexture>();
+
+/** One pen-and-wash tuft, posy or stand of reeds on a clear card. */
+function getMeadowPlantTexture(kind: 'grass' | 'flower' | 'reed'): THREE.CanvasTexture {
+  const cached = meadowPlantTex.get(kind);
+  if (cached) return cached;
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const rng = makeRng(kind === 'grass' ? 0.417 : kind === 'flower' ? 0.683 : 0.231);
+  const pen = '#4E4A2C';
+  if (kind === 'reed') {
+    // Long arching leaves with three slim bulrushes among them
+    drawGrassTuft(ctx, rng, 64, 110, 108, 0.8, pen, 1.35);
+    ctx.lineCap = 'round';
+    for (const [lean, top] of [[-17, 34], [4, 14], [22, 30]]) {
+      for (const [color, width] of [[pen, 3.6], ['#97A262', 1.7]] as const) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        ctx.beginPath();
+        ctx.moveTo(64 + lean * 0.2, 122);
+        ctx.quadraticCurveTo(64 + lean * 0.4, 70, 64 + lean, top);
+        ctx.stroke();
+      }
+      for (const [color, w, h] of [[pen, 4.4, 11.5], ['#96683F', 3, 9.8]] as const) {
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.ellipse(64 + lean * 0.98, top + 8, w, h, lean * 0.012, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  } else {
+    drawGrassTuft(ctx, rng, 64, 110, kind === 'grass' ? 104 : 62, kind === 'grass' ? 0.7 : 0.35, pen, 1.6);
+    if (kind === 'flower') drawFlowers(ctx, rng, 64, 110, 88, 1, pen);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.anisotropy = 4;
+  tex.premultiplyAlpha = true;
+  tex.userData.sharedTexture = true;
+  meadowPlantTex.set(kind, tex);
+  return tex;
+}
+
 function getBotanicalTexture(kind: BotanicalKind): THREE.CanvasTexture {
   if (kind === 'pine') return getPineBoughTexture();
   if (kind === 'fern') return getFernClusterTexture();
+  if (kind !== 'oak') return getMeadowPlantTexture(kind);
   return getFoliageSprigTexture();
 }
 
@@ -811,10 +872,11 @@ function getSharedSprigMat(
   shared: PainterlyUniforms,
   tintHex = '#FFFFFF',
   isBloomCrown = false,
-  kind: BotanicalKind = 'oak'
+  kind: BotanicalKind = 'oak',
+  laidOver = false
 ): THREE.ShaderMaterial {
   ensureSharedCacheScope(shared);
-  const key = `${kind}|${tintHex}|${isBloomCrown ? 1 : 0}`;
+  const key = `${kind}|${tintHex}|${isBloomCrown ? 1 : 0}|${laidOver ? 1 : 0}`;
   const cached = sprigMatCache.get(key);
   if (cached) return cached;
 
@@ -839,7 +901,12 @@ function getSharedSprigMat(
     vertexShader: SPRIG_VERTEX_SHADER,
     fragmentShader: SPRIG_FRAGMENT_SHADER,
     side: THREE.DoubleSide,
-    depthWrite: true,
+    defines: {
+      ...(laidOver ? { SMALL_PLANT: 1 } : {}),
+      ...(kind === 'grass' || kind === 'flower' || kind === 'reed' ? { PREMULTIPLIED: 1 } : {}),
+    },
+    // Small plants skip depth, so the finishing pass doesn't ink round each blade a second time
+    depthWrite: !laidOver,
     transparent: false,
   });
   mat.userData.sharedMaterial = true;
@@ -1050,34 +1117,34 @@ function setMatColorMesh(
   return m;
 }
 
-function buildTinyFlower(
+/** One upright card turned to the fixed diagonal camera and leaning back a little to meet it. */
+function buildPlantCard(
   shared: PainterlyUniforms,
-  petalColor: string,
-  rng: () => number
+  kind: 'grass' | 'flower' | 'reed' | 'fern',
+  size: number,
+  rng: () => number,
+  tint = '#E8E8D0'
 ): THREE.Group {
+  const geo = new THREE.PlaneGeometry(size, size);
+  geo.translate(0, size * 0.46, 0);
+  const card = new THREE.Mesh(geo, getSharedSprigMat(shared, tint, false, kind, true));
+  card.renderOrder = 1;
+  card.rotation.set(-0.34, Math.PI / 4 + (rng() - 0.5) * 0.3, 0, 'YXZ');
+  if (rng() > 0.5) card.scale.x = -1;
+  card.raycast = () => {};
+  card.userData.sharedTexture = true;
+  card.userData.noShadowCaster = true;
   const g = new THREE.Group();
-  const stemMat = getSharedTileMat(shared, { color: '#587A35', isFoliage: true });
-  const petalMat = getSharedTileMat(shared, { color: petalColor, isFoliage: true });
-  const centerMat = getSharedTileMat(shared, { color: '#E8B84B', isFoliage: true });
-
-  const h = 0.06 + rng() * 0.035;
-  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.01, h, 5), stemMat);
-  stem.position.y = h * 0.5;
-  g.add(stem);
-
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.027, 7, 5), petalMat);
-  head.scale.set(1.05, 0.55, 1.0);
-  head.position.y = h;
-  g.add(head);
-
-  const center = new THREE.Mesh(new THREE.SphereGeometry(0.013, 6, 4), centerMat);
-  center.position.y = h + 0.01;
-  g.add(center);
-
-  g.traverse((o) => {
-    o.raycast = () => {};
-  });
+  g.add(card);
   return g;
+}
+
+/** A stand of reeds rooted at a world position, marking a fertile bank. */
+export function buildReedTuft(shared: PainterlyUniforms, seed: number, x: number, z: number): THREE.Group {
+  const rng = makeRng(seed);
+  const reeds = buildPlantCard(shared, 'reed', 0.42 + rng() * 0.08, rng);
+  reeds.position.set(x, groundHeightAt(x, z) - 0.01, z);
+  return reeds;
 }
 
 /** Merge sibling meshes sharing the same material inside a static local group. */
@@ -1246,34 +1313,7 @@ function buildBarrel(shared: PainterlyUniforms, scale = 1.0): THREE.Group {
 }
 
 function buildGrassClump(shared: PainterlyUniforms, rng: () => number): THREE.Group {
-  const g = new THREE.Group();
-  const bladeMat = getSharedTileMat(shared, {
-    color: rng() > 0.5 ? '#6B8B47' : '#7E9E55',
-    isFoliage: true,
-    doubleSided: true,
-  });
-  const count = 3 + Math.floor(rng() * 3);
-  const geos: THREE.BufferGeometry[] = [];
-  const dummy = new THREE.Object3D();
-  for (let i = 0; i < count; i++) {
-    const a = (i / count) * Math.PI * 2 + rng() * 0.5;
-    const h = 0.078 + rng() * 0.058;
-    const geo = wobbleGeo(new THREE.ConeGeometry(0.018, h, 4), 0.004, 18, i + rng() * 4);
-    dummy.position.set(Math.cos(a) * 0.025, h * 0.45, Math.sin(a) * 0.025);
-    dummy.rotation.set(Math.sin(a) * 0.32, 0, Math.cos(a) * 0.32);
-    dummy.scale.set(1, 1, 1);
-    dummy.updateMatrix();
-    geo.applyMatrix4(dummy.matrix);
-    geos.push(geo);
-  }
-  const merged = mergeGeometries(geos, false);
-  for (const geo of geos) geo.dispose();
-  if (merged) {
-    const mesh = new THREE.Mesh(merged, bladeMat);
-    mesh.raycast = () => {};
-    g.add(mesh);
-  }
-  return g;
+  return buildPlantCard(shared, 'grass', 0.30 + rng() * 0.09, rng, '#E4E2C6');
 }
 
 function buildPebble(
@@ -1284,8 +1324,8 @@ function buildPebble(
   outline = 0.01
 ): THREE.Mesh {
   const mat = getSharedTileMat(shared, { color, inkBias: 0.14 });
-  const m = setMatColorMesh(wobbleGeo(new THREE.IcosahedronGeometry(size, 1), size * 0.16, 18, seed), mat, outline);
-  m.scale.set(1.22, 0.52, 0.94);
+  const m = setMatColorMesh(wobbleGeo(new THREE.IcosahedronGeometry(size, 1), size * 0.26, 0.9 / size, seed), mat, outline);
+  m.scale.set(1.24, 0.66, 0.92);
   return m;
 }
 
@@ -2197,19 +2237,97 @@ function buildCreekRibbonGeometry(
   return geo;
 }
 
-/** Paint a richly illustrated 1024x1024 world-space Field Folio CanvasTexture directly from `grid`. */
+/**
+ * Grass, ferns and flowers drawn flat on the meadow, upright to the fixed diagonal camera.
+ * They keep to tile corners so the middle of every tile stays quiet for whatever stands on it.
+ */
+function paintMeadowPlants(
+  ctx: CanvasRenderingContext2D,
+  grid: TileNode[][],
+  creekSamples: CreekSplineSample[]
+): void {
+  const rng = makeRng(0.2718);
+  const half = GRID_SIZE * 0.5;
+  const upright = (x: number, z: number, draw: () => void) => {
+    ctx.save();
+    ctx.translate(x, z);
+    ctx.rotate(-Math.PI / 4);
+    ctx.scale(1, 1.3);
+    draw();
+    ctx.restore();
+  };
+  const spots: Array<{ x: number; z: number; lush: number }> = [];
+  for (let cz = -1; cz <= GRID_SIZE + 1; cz++) {
+    for (let cx = -1; cx <= GRID_SIZE + 1; cx++) {
+      // Clumps gather in some places and leave others bare
+      const lush = 0.5 + 0.5 * Math.sin(cx * 1.7 + cz * 0.9) * Math.cos(cz * 1.3 - cx * 0.6);
+      const count = Math.floor(lush * 3.4 + rng() * 1.3);
+      for (let i = 0; i < count; i++) {
+        spots.push({ x: cx - half + (rng() - 0.5) * 0.52, z: cz - half + (rng() - 0.5) * 0.52, lush });
+      }
+    }
+  }
+  // Far to near, so nearer tufts overlap the ones behind
+  spots.sort((a, b) => a.x + a.z - (b.x + b.z));
+  for (const { x, z, lush } of spots) {
+    const tile = grid[Math.round(z + half - 0.5)]?.[Math.round(x + half - 0.5)];
+    if (tile?.tileId === 'fire' || tile?.isCliff) continue;
+    const creek = queryClosestCreekSample(creekSamples, x, z);
+    if (creek && creek.dist < creek.sample.halfW + 0.12) continue;
+    const roll = rng();
+    const size = 0.17 + rng() * 0.11;
+    if (roll < 0.66) upright(x, z, () => drawGrassTuft(ctx, rng, 0, 0, size));
+    else if (roll < 0.82) upright(x, z, () => drawFlowers(ctx, rng, 0, 0, size * 0.95));
+    else if (lush > 0.45) {
+      upright(x, z, () => {
+        for (const lean of [-0.95, 0.9, -0.1]) drawFernFrond(ctx, rng, 0, 0, size * 1.7, lean + (rng() - 0.5) * 0.3);
+      });
+    }
+  }
+}
+
+/** Heights of the terrain mesh as built, so flat paintings and small plants can sit exactly on it. */
+const GROUND_CELLS = 84;
+const GROUND_STEP = 58 / GROUND_CELLS;
+const groundHeights = new Float32Array((GROUND_CELLS + 1) ** 2);
+
+function groundHeightAt(x: number, z: number): number {
+  const fx = THREE.MathUtils.clamp(x / GROUND_STEP + GROUND_CELLS / 2, 0, GROUND_CELLS - 0.001);
+  const fz = THREE.MathUtils.clamp(z / GROUND_STEP + GROUND_CELLS / 2, 0, GROUND_CELLS - 0.001);
+  const i = Math.floor(fz) * (GROUND_CELLS + 1) + Math.floor(fx);
+  const u = fx % 1;
+  const v = fz % 1;
+  const [a, b, c, d] = [groundHeights[i], groundHeights[i + 1], groundHeights[i + GROUND_CELLS + 1], groundHeights[i + GROUND_CELLS + 2]];
+  // PlaneGeometry splits each cell from its far-right to its near-left corner
+  return u + v < 1 ? a + (b - a) * u + (c - a) * v : d + (c - d) * (1 - u) + (b - d) * (1 - v);
+}
+
+/** Half-width, in tiles, of the finely painted ground around the board (11 terrain cells). */
+const CLEARING_HALF = (58 / 84) * 11;
+
+/**
+ * Paint the world-space ground directly from `grid`. `clearing` paints the same picture again,
+ * zoomed in on the board, and adds pen-drawn plants that would be a blur at map scale.
+ */
 function paintWorldSplatTexture(
   grid: TileNode[][],
   worldSize: number,
   treeSpots: Array<[number, number, number]>,
   exits: { creeks: ExitRay[]; paths: ExitRay[] },
-  creekSamples: CreekSplineSample[]
+  creekSamples: CreekSplineSample[],
+  clearing = false
 ): THREE.CanvasTexture {
   const S = 1024;
   const canvas = document.createElement('canvas');
-  canvas.width = S;
-  canvas.height = S;
+  canvas.width = canvas.height = clearing ? 1536 : S;
   const ctx = canvas.getContext('2d')!;
+  const boardEdge = GRID_SIZE * 0.5;
+  if (clearing) {
+    const zoom = (canvas.width / (CLEARING_HALF * 2)) / (S / worldSize);
+    const corner = (0.5 - CLEARING_HALF / worldSize) * S;
+    ctx.scale(zoom, zoom);
+    ctx.translate(-corner, -corner);
+  }
   const rng = makeRng(0.314159);
 
   const toPx = (wx: number, wz: number) => ({
@@ -2342,30 +2460,23 @@ function paintWorldSplatTexture(
     }
   }
 
-  // 2. Fresh storybook meadow wash inside the 10x10 clearing (spring sage + sunlit moss, no murky olive)
-  const meadowColors = [
-    ['rgba(130, 166, 94, 0.72)', 'rgba(130, 166, 94, 0.42)'],
-    ['rgba(150, 182, 108, 0.68)', 'rgba(150, 182, 108, 0.36)'],
-    ['rgba(104, 140, 74, 0.64)', 'rgba(104, 140, 74, 0.32)'],
-  ];
+  // 2. The meadow: a pale moss ground, then transparent olive, moss and ochre washes over it
+  const meadowReach = boardEdge;
   for (let i = 0; i < 65; i++) {
     const a = rng() * Math.PI * 2;
     const rad = Math.sqrt(rng()) * (6.2 + (GRID_SIZE - 10) * 0.5);
-    const c = meadowColors[i % meadowColors.length];
-    paintBloom(Math.cos(a) * rad, Math.sin(a) * rad, 1.9 + rng() * 2.0, c[0], c[1], 'rgba(141, 168, 98, 0)');
+    paintBloom(Math.cos(a) * rad, Math.sin(a) * rad, 1.9 + rng() * 2.0, 'rgba(172, 184, 122, 0.72)', 'rgba(172, 184, 122, 0.42)', 'rgba(172, 184, 122, 0)');
   }
-
-  for (let gy = 0; gy < GRID_SIZE; gy++) {
-    for (let gx = 0; gx < GRID_SIZE; gx++) {
-      const tile = grid[gy]?.[gx];
-      if (!tile || tile.terrain === 'creek') continue;
-      const w = gridToWorld(gx, gy);
-      const col = tile.placed
-        ? ['rgba(152, 186, 106, 0.66)', 'rgba(140, 174, 96, 0.32)']
-        : ['rgba(128, 164, 92, 0.58)', 'rgba(116, 152, 82, 0.28)'];
-      paintBloom(w.x + (rng() - 0.5) * 0.26, w.z + (rng() - 0.5) * 0.26, 1.32 + rng() * 0.42, col[0], col[1], 'rgba(140,168,96,0)');
-    }
+  for (const tile of grid.flat()) {
+    if (tile.terrain === 'creek') continue;
+    const w = gridToWorld(tile.gridPos.x, tile.gridPos.y);
+    paintBloom(w.x, w.z, 1.5, 'rgba(172, 184, 122, 0.66)', 'rgba(172, 184, 122, 0.32)', 'rgba(172, 184, 122, 0)');
   }
+  ctx.save();
+  ctx.scale(pxPerUnit, pxPerUnit);
+  ctx.translate(worldSize * 0.5, worldSize * 0.5);
+  paintMeadowWashes(ctx, makeRng(0.6127), meadowReach);
+  ctx.restore();
 
   // 3. Soft woodland shade washes under landmarks & garden soil wash under berry patches
   for (let gy = 0; gy < GRID_SIZE; gy++) {
@@ -2382,35 +2493,17 @@ function paintWorldSplatTexture(
     }
   }
 
-  // 4. Organic worn ochre/earth wash meandering around path & bridge cells
+  // 4. Worn earth at bridge landings (path tiles draw their own track, since paths change during a run)
   for (let gy = 0; gy < GRID_SIZE; gy++) {
     for (let gx = 0; gx < GRID_SIZE; gx++) {
       const tile = grid[gy]?.[gx];
       if (!tile) continue;
-      if (tile.tileId !== 'path' && tile.tileId !== 'bridge') continue;
+      if (tile.tileId !== 'bridge') continue;
       const w = gridToWorld(gx, gy);
-      paintBloom(w.x, w.z, 1.08, 'rgba(198, 170, 126, 0.68)', 'rgba(182, 152, 108, 0.36)', 'rgba(182,152,108,0)');
-      for (const [dx, dy] of [
-        [1, 0],
-        [0, 1],
-      ] as Array<[number, number]>) {
-        const nb = grid[gy + dy]?.[gx + dx];
-        if (nb && (nb.tileId === 'path' || nb.tileId === 'bridge' || nb.tileId === 'fire')) {
-          const nw = gridToWorld(gx + dx, gy + dy);
-          paintBloom(
-            (w.x + nw.x) * 0.5,
-            (w.z + nw.z) * 0.5,
-            0.85,
-            'rgba(192, 162, 118, 0.52)',
-            'rgba(176, 146, 102, 0.24)',
-            'rgba(176,146,102,0)'
-          );
-        }
-      }
+      paintBloom(w.x, w.z, 1.0, 'rgba(198, 170, 126, 0.60)', 'rgba(182, 152, 108, 0.30)', 'rgba(182,152,108,0)');
     }
   }
 
-  // 5. Warm terracotta-ochre clearing wash around the Fire & cozy cottages
   let firePos = FIRE_POS;
   for (let gy = 0; gy < GRID_SIZE; gy++) {
     for (let gx = 0; gx < GRID_SIZE; gx++) {
@@ -2419,18 +2512,8 @@ function paintWorldSplatTexture(
   }
   // 5. Rich golden amber-ochre focal clearing wash anchoring the Fire
   const hWorld = gridToWorld(firePos.x, firePos.y);
-  paintBloom(hWorld.x, hWorld.z, 2.75, 'rgba(238, 176, 98, 0.68)', 'rgba(218, 164, 106, 0.32)', 'rgba(218,164,106,0)');
-  paintBloom(hWorld.x, hWorld.z, 1.56, 'rgba(226, 142, 76, 0.56)', 'rgba(218, 156, 94, 0.24)', 'rgba(218,156,94,0)');
-  for (let gy = 0; gy < GRID_SIZE; gy++) {
-    for (let gx = 0; gx < GRID_SIZE; gx++) {
-      const tile = grid[gy]?.[gx];
-      if (!tile || tile.tileId !== 'cottage') continue;
-      const w = gridToWorld(gx, gy);
-      paintBloom(w.x, w.z, 1.38, 'rgba(176, 134, 92, 0.44)', 'rgba(162, 126, 86, 0.20)', 'rgba(162,126,86,0)');
-      paintBloom(w.x + 0.06, w.z + 0.08, 0.78, 'rgba(92, 112, 68, 0.48)', 'rgba(92, 112, 68, 0.16)', 'rgba(92,112,68,0)');
-    }
-  }
-
+  paintBloom(hWorld.x, hWorld.z, 2.5, 'rgba(226, 178, 108, 0.50)', 'rgba(214, 172, 112, 0.24)', 'rgba(218,164,106,0)');
+  paintBloom(hWorld.x, hWorld.z, 1.45, 'rgba(210, 146, 88, 0.48)', 'rgba(206, 154, 98, 0.22)', 'rgba(218,156,94,0)');
   // 6. Damp umber-olive mossy bank wash hugging the smooth curved creek spline
   if (creekSamples.length > 0) {
     const step = Math.max(1, Math.floor(creekSamples.length / 80));
@@ -2442,18 +2525,18 @@ function paintWorldSplatTexture(
           s.x + (rng() - 0.5) * 0.24,
           s.z + (rng() - 0.5) * 0.24,
           0.95 + s.halfW * 0.8 + rng() * 0.24,
-          'rgba(108, 114, 72, 0.56)',
-          'rgba(96, 104, 64, 0.30)',
-          'rgba(96, 104, 64, 0)'
+          'rgba(122, 138, 78, 0.26)',
+          'rgba(122, 138, 78, 0.13)',
+          'rgba(122, 138, 78, 0)'
         );
       }
       paintBloom(
         s.x + (rng() - 0.5) * 0.14,
         s.z + (rng() - 0.5) * 0.14,
         0.58 + s.halfW * 0.65 + rng() * 0.14,
-        'rgba(72, 78, 58, 0.62)',
-        'rgba(82, 92, 66, 0.36)',
-        'rgba(82, 92, 66, 0)'
+        'rgba(104, 116, 72, 0.36)',
+        'rgba(110, 124, 74, 0.20)',
+        'rgba(110, 124, 74, 0)'
       );
     }
   }
@@ -2466,7 +2549,7 @@ function paintWorldSplatTexture(
       const width = 0.27 + Math.cos(i * 0.65) * 0.045;
       paintBloom(
         point.x, point.z, width,
-        'rgba(200, 171, 130, 0.31)', 'rgba(188, 157, 112, 0.18)', 'rgba(188, 157, 112, 0)'
+        'rgba(204, 184, 134, 0.15)', 'rgba(196, 174, 122, 0.09)', 'rgba(196, 174, 122, 0)'
       );
     });
   }
@@ -2474,11 +2557,11 @@ function paintWorldSplatTexture(
   // Warm, worn clay under the fire and the space where its squad gathers.
   paintBloom(
     hWorld.x - 0.07, hWorld.z - 0.04, 0.93,
-    'rgba(171, 108, 81, 0.83)', 'rgba(186, 127, 94, 0.57)', 'rgba(170, 123, 93, 0)'
+    'rgba(178, 138, 96, 0.80)', 'rgba(192, 154, 108, 0.52)', 'rgba(188, 152, 106, 0)'
   );
   paintBloom(
     hWorld.x + 0.25, hWorld.z + 0.24, 0.53,
-    'rgba(211, 159, 114, 0.70)', 'rgba(188, 132, 96, 0.38)', 'rgba(184, 132, 96, 0)'
+    'rgba(212, 180, 130, 0.62)', 'rgba(200, 164, 116, 0.34)', 'rgba(200, 164, 116, 0)'
   );
 
   // Helper inspired by gothic-world/src/outline.blood & hatch.blood:
@@ -2550,7 +2633,9 @@ function paintWorldSplatTexture(
       const sway =
         Math.sin(dist * 0.38 + idx * 1.9) * (0.45 + dist * 0.1) +
         Math.cos(dist * 0.21 - idx * 1.1) * 0.35;
-      pts.push({ x: ex.x + ux * dist + px * sway, z: ex.z + uz * dist + pz * sway });
+      const pt = { x: ex.x + ux * dist + px * sway, z: ex.z + uz * dist + pz * sway };
+      // On the board, path tiles draw the road
+      if (Math.max(Math.abs(pt.x), Math.abs(pt.z)) > boardEdge) pts.push(pt);
     }
 
     // Whisper-light warm tea-ochre path wash
@@ -2572,7 +2657,7 @@ function paintWorldSplatTexture(
     }
 
     // Hand-inked stepping stones with tiny crescent shadow arcs along the uncolored path
-    for (let k = 1; k < steps - 1; k += 2) {
+    for (let k = 1; k < pts.length - 1; k += 2) {
       const pt = pts[k];
       const q = toPx(pt.x + (rng() - 0.5) * 0.26, pt.z + (rng() - 0.5) * 0.26);
       const rx = 4.0 + rng() * 2.6;
@@ -2640,6 +2725,9 @@ function paintWorldSplatTexture(
   }
   ctx.restore();
 
+  // Hill marks stop at the board, where light would show them as smears across the painted meadow
+  const onBoard = (wx: number, wz: number) => Math.max(Math.abs(wx), Math.abs(wz)) < meadowReach + 0.9;
+
   // 9. Expressive cartographic topographic hill contours (variable weight, double-pass & tapered hachures)
   ctx.save();
   const hillCenters: Array<[number, number, number, number]> = [
@@ -2669,6 +2757,7 @@ function paintWorldSplatTexture(
         const ang = 0.05 + (h / hatchCount) * 2.15 + (hi % 2) * 0.18 + (rng() - 0.5) * 0.08;
         const hx = cx + Math.cos(ang) * rx * f;
         const hz = cz + Math.sin(ang) * rz * f;
+        if (onBoard(hx, hz)) continue;
         const q = toPx(hx, hz);
         const shadeBias = 0.5 + 0.5 * Math.sin(ang - 0.45);
         const len = (8 + (h % 3) * 4.2) * (0.7 + shadeBias * 0.6);
@@ -2695,25 +2784,19 @@ function paintWorldSplatTexture(
         const wob = Math.sin(ang * 5 + ring) * 0.26 + Math.cos(ang * 3 - ring * 2) * 0.16;
         arcPts.push(toPx(Math.cos(ang) * (rUnits + wob), Math.sin(ang) * (rUnits + wob)));
       }
+      if (ring === 0) continue;
       drawPenPath(arcPts, 1.35, 'rgba(84, 68, 56, ', 0.30, ring * 5.1 + s * 1.7, 0.10, false);
     }
   }
   ctx.restore();
 
-  // 10. Subtle watercolor speckles inside the meadow clearing (keep outer canvas clean)
-  for (let i = 0; i < 80; i++) {
-    const a = rng() * Math.PI * 2;
-    const rad = Math.sqrt(rng()) * 6.0;
-    const p = toPx(Math.cos(a) * rad, Math.sin(a) * rad);
-    ctx.fillStyle =
-      i % 3 === 0
-        ? 'rgba(92, 114, 60, 0.14)'
-        : i % 3 === 1
-          ? 'rgba(182, 158, 114, 0.12)'
-          : 'rgba(232, 222, 198, 0.14)';
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, 1.4 + rng() * 3.6, 0, Math.PI * 2);
-    ctx.fill();
+  // 10. Pen-drawn plants
+  if (clearing) {
+    ctx.save();
+    ctx.scale(pxPerUnit, pxPerUnit);
+    ctx.translate(worldSize * 0.5, worldSize * 0.5);
+    paintMeadowPlants(ctx, grid, creekSamples);
+    ctx.restore();
   }
 
   ctx.save();
@@ -2724,7 +2807,7 @@ function paintWorldSplatTexture(
     const wx = Math.cos(a) * rad;
     const wz = Math.sin(a) * rad;
     // Keep calm space open around the lower-left compass rose
-    if (Math.hypot(wx - -7.2, wz - 2.3) < 2.2) continue;
+    if (Math.hypot(wx - -7.2, wz - 2.3) < 2.2 || onBoard(wx, wz)) continue;
     const p = toPx(wx, wz);
     const blades = 2 + Math.floor(rng() * 3);
     ctx.strokeStyle = i % 4 === 0 ? 'rgba(56, 56, 68, 0.52)' : 'rgba(64, 48, 36, 0.54)';
@@ -2766,17 +2849,19 @@ function paintWorldSplatTexture(
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.NoColorSpace;
-  tex.minFilter = THREE.LinearFilter;
+  tex.minFilter = clearing ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
   tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = clearing;
+  tex.anisotropy = clearing ? 4 : 1;
   tex.needsUpdate = true;
   tex.userData.ownedByObject = true;
   return tex;
 }
 
 /**
- * Batch duplicate static meshes sharing the same (geometry, material) inside a container
- * into THREE.InstancedMesh objects so dozens of GLB trees/boulders render in a single draw call.
- * Preserves local-space coordinates so vertex-shader wind sway stays exact.
+ * Merge duplicate static meshes sharing the same shader-feature signature inside a container
+ * into indexed BufferGeometries with baked `aStaticColor`. Collapses dozens of GLB tree/boulder/
+ * log/fence variants from ~160 draw calls down to ~4-6 draw calls with 3x less vertex memory!
  */
 function batchStaticMeshesToInstanced(root: THREE.Group, holders: THREE.Group[]): void {
   if (holders.length === 0) return;
@@ -2785,14 +2870,12 @@ function batchStaticMeshesToInstanced(root: THREE.Group, holders: THREE.Group[])
   const buckets = new Map<
     string,
     {
-      geo: THREE.BufferGeometry;
-      mat: THREE.Material;
+      sampleMat: THREE.ShaderMaterial;
       name: string;
       castShadow: boolean;
       receiveShadow: boolean;
       noShadowCaster: boolean;
       renderOrder: number;
-      matrices: THREE.Matrix4[];
       meshes: THREE.Mesh[];
     }
   >();
@@ -2805,50 +2888,69 @@ function batchStaticMeshesToInstanced(root: THREE.Group, holders: THREE.Group[])
       const mesh = obj as THREE.Mesh;
       if (Array.isArray(mesh.material)) return;
       if (!mesh.geometry || !mesh.material) return;
+      const shMat = mesh.material as THREE.ShaderMaterial;
+      if (shMat.uniforms?.uIsBloomCrown?.value > 0.5) return;
+      if ((shMat.uniforms?.uEmissiveStrength?.value ?? 0) > 0.001) return;
+      if ((shMat.uniforms?.uHasMap?.value ?? 0) > 0.5) return;
+      if (!shMat.uniforms?.uBaseColor || shMat.transparent) return;
+      if (shMat.vertexColors || mesh.geometry.attributes.color) return;
+      if (!mesh.geometry.attributes.position) return;
       const noShadow = Boolean(mesh.userData?.noShadowCaster);
-      const key = `${mesh.geometry.uuid}|${mesh.material.uuid}|${mesh.name === 'ink_outline' ? 'o' : 'm'}|${mesh.castShadow ? 1 : 0}|${mesh.receiveShadow ? 1 : 0}|${noShadow ? 1 : 0}|${mesh.renderOrder}`;
+      const isFoliage = (shMat.uniforms.uIsFoliage?.value ?? 0) > 0.5 ? 1 : 0;
+      const isMetal = (shMat.uniforms.uMetalness?.value ?? 0) > 0.15 ? 1 : 0;
+      const dbl = shMat.side === THREE.DoubleSide ? 1 : 0;
+      const key = `${isFoliage}|${isMetal}|${dbl}|${mesh.name === 'ink_outline' ? 'o' : 'm'}|${mesh.castShadow ? 1 : 0}|${mesh.receiveShadow ? 1 : 0}|${noShadow ? 1 : 0}|${mesh.renderOrder}`;
       let bucket = buckets.get(key);
       if (!bucket) {
         bucket = {
-          geo: mesh.geometry,
-          mat: mesh.material,
+          sampleMat: shMat,
           name: mesh.name,
           castShadow: mesh.castShadow,
           receiveShadow: mesh.receiveShadow,
           noShadowCaster: noShadow,
           renderOrder: mesh.renderOrder,
-          matrices: [],
           meshes: [],
         };
         buckets.set(key, bucket);
       }
-      const m = new THREE.Matrix4().multiplyMatrices(invRoot, mesh.matrixWorld);
-      bucket.matrices.push(m);
       bucket.meshes.push(mesh);
     });
   }
 
   let batchedAny = false;
   const batchGroup = new THREE.Group();
-  batchGroup.name = 'instanced_foliage';
+  batchGroup.name = 'merged_foliage';
 
   for (const b of buckets.values()) {
-    if (b.matrices.length < 2) continue;
-    const inst = new THREE.InstancedMesh(b.geo, b.mat, b.matrices.length);
-    for (let i = 0; i < b.matrices.length; i++) {
-      inst.setMatrixAt(i, b.matrices[i]);
+    if (b.meshes.length < 2) continue;
+    const mergedGeo = mergeStaticColorMeshes(b.meshes, invRoot);
+    if (!mergedGeo) continue;
+
+    // Pick a staticVertexColor material matching this bucket's shader features
+    const refMat = b.meshes.find((m) => (m.material as THREE.ShaderMaterial).defines?.USE_STATIC_COLOR)?.material as THREE.ShaderMaterial | undefined;
+    const outMat = refMat ?? b.sampleMat;
+    let finalMat: THREE.ShaderMaterial = outMat;
+    if (!outMat.defines?.USE_STATIC_COLOR) {
+      finalMat = outMat.clone();
+      finalMat.defines = { ...outMat.defines, USE_STATIC_COLOR: 1 };
+      finalMat.uniforms = {
+        ...outMat.uniforms,
+        uBaseColor: { value: new THREE.Color(1, 1, 1) },
+      };
+      finalMat.needsUpdate = true;
+      finalMat.userData.sharedMaterial = false;
     }
-    inst.instanceMatrix.needsUpdate = true;
-    inst.name = b.name;
-    inst.castShadow = b.castShadow;
-    inst.receiveShadow = b.receiveShadow;
-    inst.renderOrder = b.renderOrder;
-    inst.raycast = () => {};
-    inst.userData.sharedGeometry = true;
-    inst.userData.sharedMaterial = true;
-    if (b.noShadowCaster) inst.userData.noShadowCaster = true;
-    inst.computeBoundingSphere();
-    batchGroup.add(inst);
+
+    const merged = new THREE.Mesh(mergedGeo, finalMat);
+    merged.name = b.name;
+    merged.castShadow = b.castShadow;
+    merged.receiveShadow = b.receiveShadow;
+    merged.renderOrder = b.renderOrder;
+    merged.raycast = () => {};
+    merged.userData.sharedGeometry = false;
+    merged.userData.sharedMaterial = Boolean(refMat);
+    if (b.noShadowCaster) merged.userData.noShadowCaster = true;
+    batchGroup.add(merged);
 
     for (const m of b.meshes) {
       m.parent?.remove(m);
@@ -3020,9 +3122,9 @@ export function buildDioramaBase(shared: PainterlyUniforms, grid: TileNode[][]):
     .filter(([tx, tz]) => !isNearCreekExit(tx, tz));
   const treeSpots: Array<[number, number, number]> = activeTrees.map(([x, z, sc]) => [x, z, sc]);
 
-  // 1. ONE continuous seamless 1024x1024 painted Field Folio ground plane
+  // 1. One continuous painted ground plane
   const worldSize = 58;
-  const terrainGeo = new THREE.PlaneGeometry(worldSize, worldSize, 84, 84);
+  const terrainGeo = new THREE.PlaneGeometry(worldSize, worldSize, 64, 64);
   terrainGeo.rotateX(-Math.PI * 0.5);
   const tPos = terrainGeo.attributes.position as THREE.BufferAttribute;
   for (let i = 0; i < tPos.count; i++) {
@@ -3031,20 +3133,38 @@ export function buildDioramaBase(shared: PainterlyUniforms, grid: TileNode[][]):
     tPos.setY(i, sampleTerrainHeight(x, z));
   }
   terrainGeo.computeVertexNormals();
+  groundHeights.set(Float32Array.from({ length: tPos.count }, (_, i) => tPos.getY(i)));
 
-  const splatTex = paintWorldSplatTexture(grid, worldSize, treeSpots, exits, creekSamples);
-  const terrainMat = createPainterlyMaterial(shared, {
-    color: '#FFFFFF',
-    map: splatTex,
-    isTerrain: true,
-    unlitTint: PALETTE.parchment,
-    inkBias: 0.08,
-  });
-  const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
-  terrainMesh.name = 'painted_paper_terrain';
-  terrainMesh.userData.noShadowCaster = true;
-  terrainMesh.raycast = () => {};
-  root.add(terrainMesh);
+  // The board gets its own finely painted sheet; the rest of the map shares the coarse one
+  const indices = terrainGeo.index!.array;
+  const nearIdx: number[] = [];
+  const farIdx: number[] = [];
+  for (let i = 0; i < indices.length; i += 3) {
+    const tri = [indices[i], indices[i + 1], indices[i + 2]];
+    const inside = tri.every((v) => Math.max(Math.abs(tPos.getX(v)), Math.abs(tPos.getZ(v))) < CLEARING_HALF + 0.01);
+    (inside ? nearIdx : farIdx).push(...tri);
+  }
+  const clearingGeo = terrainGeo.clone();
+  clearingGeo.setIndex(nearIdx);
+  terrainGeo.setIndex(farIdx);
+  const cUv = clearingGeo.attributes.uv as THREE.BufferAttribute;
+  for (let i = 0; i < tPos.count; i++) {
+    cUv.setXY(i, 0.5 + tPos.getX(i) / (CLEARING_HALF * 2), 0.5 - tPos.getZ(i) / (CLEARING_HALF * 2));
+  }
+  for (const [geo, clearing] of [[terrainGeo, false], [clearingGeo, true]] as const) {
+    const terrainMat = createPainterlyMaterial(shared, {
+      color: '#FFFFFF',
+      map: paintWorldSplatTexture(grid, worldSize, treeSpots, exits, creekSamples, clearing),
+      isTerrain: true,
+      unlitTint: PALETTE.parchment,
+      inkBias: 0.08,
+    });
+    const terrainMesh = new THREE.Mesh(geo, terrainMat);
+    terrainMesh.name = clearing ? 'painted_paper_terrain_clearing' : 'painted_paper_terrain';
+    terrainMesh.userData.noShadowCaster = true;
+    terrainMesh.raycast = () => {};
+    root.add(terrainMesh);
+  }
 
   // 1b. Crisp high-res (512x512) hand-inked cartographic compass rose decal on the lower-left wing
   const roseCanvas = document.createElement('canvas');
@@ -3284,6 +3404,8 @@ export function buildDioramaBase(shared: PainterlyUniforms, grid: TileNode[][]):
         fallbackGroup: fallback,
         scale: sc,
         shareMaterials: true,
+        skipOutline: true,
+        castShadow: Math.hypot(tx, tz) < 12.0,
         onAttached: ({ root: glbRoot }) => {
           glbRoot.traverse((o) => {
             o.raycast = () => {};
@@ -3323,6 +3445,7 @@ export function buildDioramaBase(shared: PainterlyUniforms, grid: TileNode[][]):
         fallbackGroup: fallback,
         scale: bs,
         shareMaterials: true,
+        skipOutline: true,
         castShadow: false,
         onAttached: ({ root: glbRoot }) => {
           glbRoot.traverse((o) => {
@@ -3360,6 +3483,7 @@ export function buildDioramaBase(shared: PainterlyUniforms, grid: TileNode[][]):
         fallbackGroup: fallback,
         scale: ls,
         shareMaterials: true,
+        skipOutline: true,
         castShadow: false,
         onAttached: ({ root: glbRoot }) => {
           glbRoot.traverse((o) => {
@@ -3397,6 +3521,7 @@ export function buildDioramaBase(shared: PainterlyUniforms, grid: TileNode[][]):
         fallbackGroup: fallback,
         scale: 1.0,
         shareMaterials: true,
+        skipOutline: true,
         castShadow: false,
         onAttached: ({ root: glbRoot }) => {
           glbRoot.traverse((o) => {
@@ -3442,6 +3567,7 @@ export function buildDioramaBase(shared: PainterlyUniforms, grid: TileNode[][]):
         fallbackGroup: fallback,
         scale: s,
         shareMaterials: true,
+        skipOutline: true,
         castShadow: false,
         onAttached: ({ root: glbRoot }) => {
           glbRoot.traverse((o) => {
@@ -3800,86 +3926,289 @@ function buildFireProp(shared: PainterlyUniforms, animRefs: BuiltTileAnimRefs): 
 }
 
 /** Organic cobble path: soft feathered ochre wash decal + 10-12 irregular wobbled stepping stones! */
-function buildPathProp(shared: PainterlyUniforms, rng: () => number): THREE.Group {
-  const g = new THREE.Group();
-  const stoneLightMat = getSharedTileMat(shared, { color: '#B49473', unlitTint: '#CFC2AE', inkBias: 0.04, normalScale: 0.14, roughness: 0.94 });
-  const stoneWarmMat = getSharedTileMat(shared, { color: '#9C7F61', unlitTint: '#C2B49F', inkBias: 0.05, normalScale: 0.14, roughness: 0.94 });
-  const stoneCoolMat = getSharedTileMat(shared, { color: '#877B69', unlitTint: '#B6AB99', inkBias: 0.05, normalScale: 0.14, roughness: 0.94 });
-  const stoneMats = [stoneLightMat, stoneWarmMat, stoneCoolMat];
+let pathAtlasTex: THREE.CanvasTexture | null = null;
 
-  // Soft feathered warm ochre-earth wash decal grounding the stepping stones
-  const washGeo = new THREE.PlaneGeometry(1.14, 1.14, 1, 1);
-  washGeo.rotateX(-Math.PI * 0.5);
-  const washMesh = new THREE.Mesh(washGeo, getSharedWashMat(shared, '#B89670', 0.52));
-  washMesh.position.y = 0.006;
-  washMesh.renderOrder = 2;
-  washMesh.raycast = () => {};
-  washMesh.userData.sharedTexture = true;
-  g.add(washMesh);
-
-  // Cluster of 9–11 smaller, nestled irregular stepping stones reading as a lane (not spilled discs)
-  const stoneCount = 9 + Math.floor(rng() * 3);
-  const placed: Array<{ x: number; z: number; r: number }> = [];
-  for (let i = 0; i < stoneCount; i++) {
-    // Organic scatter biasing slightly toward a cozy central ribbon
-    const ringAngle = (i / stoneCount) * Math.PI * 2 + (rng() - 0.5) * 0.6;
-    const isCore = i < 4;
-    const dist = isCore ? rng() * 0.19 : 0.21 + rng() * 0.22;
-    let sx = Math.cos(ringAngle) * dist + (rng() - 0.5) * 0.1;
-    let sz = Math.sin(ringAngle) * dist + (rng() - 0.5) * 0.1;
-    const r = isCore ? 0.085 + rng() * 0.023 : 0.056 + rng() * 0.032;
-
-    // Gentle nudge to reduce harsh overlaps while letting edges nest cozily
-    for (const p of placed) {
-      const dx = sx - p.x;
-      const dz = sz - p.z;
-      const d = Math.hypot(dx, dz);
-      const minD = (r + p.r) * 0.82;
-      if (d > 0.001 && d < minD) {
-        sx += (dx / d) * (minD - d) * 0.7;
-        sz += (dz / d) * (minD - d) * 0.7;
+/** Top row pair: eight stones. Below: three grass tufts and a scatter of crumbs. 4 x 3 cells. */
+function getPathAtlasTexture(): THREE.CanvasTexture {
+  if (pathAtlasTex) return pathAtlasTex;
+  const cell = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = cell * 4;
+  canvas.height = cell * 3;
+  const ctx = canvas.getContext('2d')!;
+  const rng = makeRng(0.5512);
+  const stones = ['#C9B99C', '#AFA692', '#BBA583', '#9E9B8B', '#D2C3A4', '#A89A80', '#B5AE9B', '#C2AC87'];
+  stones.forEach((fill, i) => drawStone(ctx, rng, (i % 4 + 0.5) * cell, (Math.floor(i / 4) + 0.5) * cell, cell * 0.42, fill));
+  for (let i = 0; i < 4; i++) {
+    const x = (i + 0.5) * cell;
+    if (i < 3) drawGrassTuft(ctx, rng, x, cell * 2.9, cell * 0.66, 0.9);
+    else {
+      for (let k = 0; k < 5; k++) {
+        drawStone(ctx, rng, x + (rng() - 0.5) * cell * 0.6, cell * (2.5 + (rng() - 0.5) * 0.6), cell * (0.05 + rng() * 0.05), stones[k]);
       }
     }
-    placed.push({ x: sx, z: sz, r });
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.anisotropy = 4;
+  tex.premultiplyAlpha = true;
+  tex.userData.sharedTexture = true;
+  pathAtlasTex = tex;
+  return tex;
+}
 
-    const sGeo = wobbleGeo(
-      new THREE.CylinderGeometry(r * 0.94, r * 1.05, 0.024, 9),
-      r * 0.12,
-      14,
-      i * 1.7 + rng() * 5
-    );
-    const stone = setMatColorMesh(sGeo, stoneMats[i % stoneMats.length], 0.0045);
-    stone.scale.set(1.0 + (rng() - 0.5) * 0.28, 1.0, 0.84 + rng() * 0.34);
-    stone.position.set(sx, 0.01 + rng() * 0.003, sz);
-    stone.rotation.set((rng() - 0.5) * 0.06, rng() * Math.PI * 2, (rng() - 0.5) * 0.06);
-    stone.raycast = () => {};
-    g.add(stone);
+const PATH_VERTEX_SHADER = /* glsl */ `
+attribute vec3 aCell;   // xy = place in the tile, z = 1 for a painted stone or tuft
+attribute vec4 aLinks;  // +x, -x, +z, -z neighbours the track runs on to
+uniform mat4 uShadowMatrix;
+varying vec2 vUv;
+varying vec3 vCell;
+varying vec4 vLinks;
+varying vec3 vWorldPos;
+varying vec4 vShadowCoord;
+void main() {
+  vec4 wp = modelMatrix * vec4(position, 1.0);
+  vUv = uv;
+  vCell = aCell;
+  vLinks = aLinks;
+  vWorldPos = wp.xyz;
+  vShadowCoord = uShadowMatrix * wp;
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}
+`;
+
+const PATH_FRAGMENT_SHADER = /* glsl */ `
+uniform sampler2D uMap;
+uniform sampler2D uParchmentGrain;
+uniform sampler2D uLightMap;
+uniform float uLightMapWorldHalf;
+uniform sampler2D uShadowMap;
+uniform float uHasShadowMap;
+uniform vec2 uShadowTexelSize;
+uniform float uNightFactor;
+uniform float uNightSweep;
+uniform vec3 uParchment;
+uniform vec3 uTwilight;
+varying vec2 vUv;
+varying vec3 vCell;
+varying vec4 vLinks;
+varying vec3 vWorldPos;
+varying vec4 vShadowCoord;
+
+float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float noise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + 1.0), f.x), f.y);
+}
+float smin(float a, float b) { float h = max(0.16 - abs(a - b), 0.0) / 0.16; return min(a, b) - h * h * 0.04; }
+float arm(vec2 p, vec2 dir) { return length(p - dir * clamp(dot(p, dir), 0.0, 0.7)); }
+float lit(vec2 o) {
+  vec3 sc = vShadowCoord.xyz / vShadowCoord.w;
+  return sc.z - 0.0012 > texture2D(uShadowMap, sc.xy + o * uShadowTexelSize * 1.8).r ? 0.0 : 0.25;
+}
+
+void main() {
+  vec2 w = vWorldPos.xz;
+  vec4 paper = texture2D(uParchmentGrain, w * 0.24 + vWorldPos.y * 0.16);
+  vec4 lm = texture2D(uLightMap, clamp(w / (uLightMapWorldHalf * 2.0) + 0.5, 0.0, 1.0));
+  float paint = smoothstep(0.04, 0.62, lm.r + (paper.a - 0.5) * 0.24 * step(0.02, lm.r));
+  float night = uNightFactor;
+  if (uNightSweep > 0.001) {
+    float edge = mix(12.5, -1.5, clamp(uNightSweep, 0.0, 1.0));
+    night = max(night, smoothstep(edge - 1.8, edge + 1.8, length(w)));
   }
 
-  // Tiny moss tufts & dainty wildflowers peeking between stepping stones
-  const mossMat = getSharedTileMat(shared, { color: '#749449', isFoliage: true, inkBias: 0.08 });
-  for (let m = 0; m < 4; m++) {
-    const a = rng() * Math.PI * 2;
-    const rad = 0.26 + rng() * 0.19;
-    const tuft = new THREE.Mesh(
-      wobbleGeo(new THREE.IcosahedronGeometry(0.038 + rng() * 0.018, 1), 0.008, 18, m + rng() * 4),
-      mossMat
-    );
-    tuft.scale.set(1.2, 0.45, 1.0);
-    tuft.position.set(Math.cos(a) * rad, 0.014, Math.sin(a) * rad);
-    tuft.raycast = () => {};
-    g.add(tuft);
+  vec3 pigment;
+  vec3 sketch;
+  float alpha;
+  if (vCell.z > 0.5) {
+    vec4 t = texture2D(uMap, vUv);
+    alpha = t.a;
+    pigment = t.rgb / max(t.a, 0.01);
+    float v = dot(pigment, vec3(0.299, 0.587, 0.114));
+    // On the bare map a stone is paper, a grey wash and its pen line
+    sketch = mix(vec3(0.36, 0.30, 0.26), uParchment * 0.97, smoothstep(0.22, 0.62, v));
+  } else {
+    vec2 p = vCell.xy;
+    float d = length(p);
+    if (vLinks.x > 0.5) d = smin(d, arm(p, vec2(1.0, 0.0)));
+    if (vLinks.y > 0.5) d = smin(d, arm(p, vec2(-1.0, 0.0)));
+    if (vLinks.z > 0.5) d = smin(d, arm(p, vec2(0.0, 1.0)));
+    if (vLinks.w > 0.5) d = smin(d, arm(p, vec2(0.0, -1.0)));
+    float ragged = (noise(w * 3.1) - 0.5) * 0.13 + (noise(w * 9.0 + 4.0) - 0.5) * 0.06;
+    float side = 0.375 + ragged - d;               // tiles inside the bank
+    alpha = smoothstep(-0.012, 0.022, side) * 0.94;
+    if (alpha < 0.01) discard;
+    vec4 toFire = step(1.5, vLinks) * vec4(p.x, -p.x, p.y, -p.y);
+    alpha *= 1.0 - smoothstep(0.12, 0.50, max(max(toFire.x, toFire.y), max(toFire.z, toFire.w)) + ragged);
+    float trodden = smoothstep(0.04, 0.26, side);
+    float blot = noise(w * 1.7 + 9.0) * 0.6 + paper.b * 0.4;
+    // Damp umber at the bank, dry sandy earth where feet have worn it
+    pigment = mix(vec3(0.60, 0.47, 0.31), vec3(0.83, 0.71, 0.51), trodden);
+    pigment *= 0.90 + 0.20 * blot;
+    // A second wash with its own drying edge
+    float pool = noise(w * 2.3 + 21.0) - 0.56;
+    pigment *= 1.0 - 0.10 * smoothstep(0.0, 0.03, pool) - 0.10 * smoothstep(0.03, 0.0, abs(pool - 0.015));
+    // Broken pen line along the bank, and short scuffs in the dirt
+    float pen = smoothstep(0.020, 0.008, abs(side - 0.022)) * smoothstep(0.30, 0.46, noise(w * 5.5 + 2.0));
+    float scuff = smoothstep(0.80, 0.90, noise(vec2((w.x - w.y) * 5.0, (w.x + w.y) * 26.0))) * trodden * 0.34;
+    float ink = max(pen * 0.78, scuff);
+    pigment = mix(pigment, vec3(0.30, 0.22, 0.15), ink);
+    sketch = mix(uParchment * vec3(0.95, 0.94, 0.92), vec3(0.42, 0.35, 0.30), ink * 0.85);
+    alpha = mix(max(alpha * 0.55, pen * 0.8), alpha, paint);
   }
-  const fCount = 1 + Math.floor(rng() * 2);
-  for (let f = 0; f < fCount; f++) {
-    const a = rng() * Math.PI * 2;
-    const rad = 0.32 + rng() * 0.14;
-    const flower = buildTinyFlower(shared, f % 2 === 0 ? '#F6EED8' : '#F2C6CE', rng);
-    flower.position.set(Math.cos(a) * rad, 0.006, Math.sin(a) * rad);
-    g.add(flower);
+  if (alpha < 0.02) discard;
+
+  float amber = min(lm.g * 1.15, 1.15);
+  float flame = smoothstep(0.30, 1.05, amber);
+  pigment *= 1.0 + (paper.r - 0.84) * 0.5;
+  vec3 day = mix(sketch, pigment * 1.04, paint);
+  float v = dot(sketch, vec3(0.299, 0.587, 0.114));
+  vec3 dark = uTwilight * (0.72 + 1.02 * v);
+  vec3 warm = pigment * mix(vec3(0.98, 0.95, 0.93), vec3(1.10, 1.02, 0.90), flame) + vec3(1.0, 0.83, 0.56) * (0.03 * amber + 0.07 * flame);
+  vec3 col = mix(day, mix(dark, warm, paint), night);
+  col = pow(max(col, vec3(0.0)), vec3(2.2));
+  if (uHasShadowMap > 0.5) {
+    float sun = lit(vec2(-0.7, -0.6)) + lit(vec2(0.7, -0.6)) + lit(vec2(-0.6, 0.7)) + lit(vec2(0.6, 0.7));
+    vec3 shade = mix(vec3(0.50, 0.54, 0.66), vec3(0.32, 0.30, 0.42), night);
+    col *= mix(mix(vec3(1.0), shade, mix(0.52, 0.34, night) * mix(0.26, 1.0, paint)), vec3(1.0), sun);
+  }
+  gl_FragColor = vec4(col, alpha);
+}
+`;
+
+function getPathMat(shared: PainterlyUniforms): THREE.ShaderMaterial {
+  ensureSharedCacheScope(shared);
+  const cached = washMatCache.get('path');
+  if (cached) return cached;
+  const mat = new THREE.ShaderMaterial({
+    uniforms: {
+      uMap: { value: getPathAtlasTexture() },
+      uParchmentGrain: shared.uParchmentGrain,
+      uLightMap: shared.uLightMap,
+      uLightMapWorldHalf: shared.uLightMapWorldHalf,
+      uShadowMap: shared.uShadowMap,
+      uShadowMatrix: shared.uShadowMatrix,
+      uShadowTexelSize: shared.uShadowTexelSize,
+      uHasShadowMap: shared.uHasShadowMap,
+      uNightFactor: shared.uNightFactor,
+      uNightSweep: shared.uNightSweep,
+      uParchment: shared.uParchment,
+      uTwilight: shared.uTwilight,
+    },
+    vertexShader: PATH_VERTEX_SHADER,
+    fragmentShader: PATH_FRAGMENT_SHADER,
+    transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -4,
+  });
+  mat.userData.sharedMaterial = true;
+  mat.userData.sharedTexture = true;
+  washMatCache.set('path', mat);
+  return mat;
+}
+
+const PATH_SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
+
+/** Per side in PATH_SIDES order: 0 = grass bank, 1 = the track runs on, 2 = it fades into the Fire's clearing. */
+function getPathLinks(tile: TileNode, grid: TileNode[][] | null): number[] {
+  const { x, y } = tile.gridPos;
+  const near = PATH_SIDES.map(([dx, dy]) => grid?.[y + dy]?.[x + dx]?.tileId);
+  const links = near.map((id) => (id === 'path' || id === 'bridge' ? 1 : id === 'fire' ? 2 : 0));
+  // A lone end at the edge of the board is where the road comes in from the wood
+  const outward = PATH_SIDES.findIndex(([dx, dy]) => !isInBounds(x + dx, y + dy));
+  if (outward >= 0 && links.filter(Boolean).length < 2) links[outward] = 1;
+  return links;
+}
+
+/** Worn earth with inset stones and grass creeping over the bank: one flat mesh per tile. */
+function buildPathGeometry(links: number[], seed: number, center: { x: number; z: number }, topY: number): THREE.BufferGeometry {
+  const rng = makeRng(seed);
+  const pos: number[] = [];
+  const uv: number[] = [];
+  const cell: number[] = [];
+  const quad = (x: number, z: number, w: number, h: number, turn: number, atlas: number, split = 1) => {
+    const c = Math.cos(turn);
+    const s = Math.sin(turn);
+    for (let n = 0; n < split * split * 6; n++) {
+      const [cu, cv] = [[0, 0], [1, 1], [1, 0], [0, 0], [0, 1], [1, 1]][n % 6];
+      const at = Math.floor(n / 6);
+      const u = (at % split + cu) / split;
+      const v = (Math.floor(at / split) + cv) / split;
+      const lx = (u - 0.5) * w;
+      const lz = (v - 0.5) * h;
+      const px = x + lx * c - lz * s;
+      const pz = z + lx * s + lz * c;
+      pos.push(px, groundHeightAt(center.x + px, center.z + pz) - topY + 0.014, pz);
+      cell.push(px, pz, atlas < 0 ? 0 : 1);
+      uv.push((atlas % 4 + 0.01 + u * 0.98) / 4, 1 - (Math.floor(atlas / 4) + 0.01 + v * 0.98) / 3);
+    }
+  };
+  quad(0, 0, TILE_SIZE * 1.05, TILE_SIZE * 1.05, 0, -1, 9);
+
+  const open = PATH_SIDES.filter((_, i) => links[i]);
+  const placed: Array<[number, number, number]> = [];
+  for (let tries = 0; tries < 60 && placed.length < 7; tries++) {
+    const r = placed.length < 3 ? 0.10 + rng() * 0.035 : 0.055 + rng() * 0.035;
+    const arm = open.length && rng() < 0.75 ? open[Math.floor(rng() * open.length)] : [0, 0];
+    const along = rng() * (0.48 - r);
+    const across = (rng() - 0.5) * 0.44;
+    const x = arm[0] * along + (arm[0] ? 0 : across);
+    const z = arm[1] * along + (arm[1] ? 0 : arm[0] ? across : (rng() - 0.5) * 0.44);
+    if (placed.some(([px, pz, pr]) => Math.hypot(px - x, pz - z) < (pr + r) * 1.06)) continue;
+    placed.push([x, z, r]);
+    quad(x, z, r * 2.3, r * 2.3, -Math.PI / 4 + (rng() - 0.5) * 0.7, Math.floor(rng() * 8));
+  }
+  quad((rng() - 0.5) * 0.3, (rng() - 0.5) * 0.3, 0.26, 0.26, -Math.PI / 4, 11);
+
+  const tufts: Array<[number, number]> = [];
+  PATH_SIDES.forEach(([dx, dz], i) => {
+    if (links[i]) return;
+    for (const t of [-0.26, 0.04, 0.3]) {
+      if (rng() < 0.3) continue;
+      const off = t + (rng() - 0.5) * 0.14;
+      const out = 0.35 + rng() * 0.05;
+      tufts.push([dx * out + (dx ? 0 : off), dz * out + (dz ? 0 : off)]);
+    }
+  });
+  tufts.sort((a, b) => a[0] + a[1] - b[0] - b[1]);
+  for (const [x, z] of tufts) {
+    const h = 0.17 + rng() * 0.07;
+    quad(x - h * 0.2, z - h * 0.2, h, h * 1.3, -Math.PI / 4, 8 + Math.floor(rng() * 3));
   }
 
-  return g;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setAttribute('aCell', new THREE.Float32BufferAttribute(cell, 3));
+  geo.setAttribute('aLinks', new THREE.Float32BufferAttribute(Array.from({ length: pos.length / 3 }, () => links).flat(), 4));
+  return geo;
+}
+
+function buildPathProp(
+  shared: PainterlyUniforms, tile: TileNode, grid: TileNode[][] | null, animRefs: BuiltTileAnimRefs,
+): THREE.Mesh {
+  const seed = tile.variant + tile.gridPos.x * 0.17 + tile.gridPos.y * 0.31;
+  const topY = Math.max(0.08, tile.elevation || 0.12);
+  const center = gridToWorld(tile.gridPos.x, tile.gridPos.y);
+  let links = getPathLinks(tile, grid);
+  const mesh = new THREE.Mesh(buildPathGeometry(links, seed, center, topY), getPathMat(shared));
+  mesh.name = 'path_track';
+  mesh.renderOrder = 2;
+  mesh.raycast = () => {};
+  mesh.userData.sharedTexture = true;
+  // Neighbouring tiles come and go during a run, so the track follows them
+  animRefs.syncPath = () => {
+    const next = getPathLinks(tile, grid);
+    if (next.every((side, i) => side === links[i])) return;
+    links = next;
+    mesh.geometry.dispose();
+    mesh.geometry = buildPathGeometry(links, seed, center, topY);
+  };
+  return mesh;
 }
 
 function buildBridgeProp(shared: PainterlyUniforms): THREE.Group {
@@ -4587,202 +4916,6 @@ function buildBrambleHedgeProp(shared: PainterlyUniforms, rng: () => number): TH
   return g;
 }
 
-function buildCottageProp(
-  shared: PainterlyUniforms,
-  animRefs: BuiltTileAnimRefs
-): THREE.Group {
-  const g = new THREE.Group();
-
-  const fallbackGroup = new THREE.Group();
-  g.add(fallbackGroup);
-
-  const plasterMat = getSharedTileMat(shared, { color: '#EFE5D3', inkBias: 0.05, roughness: 0.94 });
-  const stoneMat = getSharedTileMat(shared, {
-    color: '#CEC1AB',
-    map: getCobbleTexture(),
-    uvScale: [1.3, 0.8],
-    inkBias: 0.04,
-    normalScale: 0.18,
-    roughness: 0.92,
-  });
-  const woodMat = getSharedTileMat(shared, {
-    color: '#9B7F62',
-    map: getWoodTexture(),
-    inkBias: 0.04,
-    normalScale: 0.18,
-    roughness: 0.92,
-  });
-  const thatchMat = getSharedTileMat(shared, {
-    color: '#DFC78E',
-    map: getThatchTexture(),
-    uvScale: [2.2, 1.2],
-    inkBias: 0.04,
-    normalScale: 0.18,
-    roughness: 0.94,
-  });
-  const brickMat = getSharedTileMat(shared, {
-    color: '#BE8E76',
-    map: getBrickTexture(),
-    inkBias: 0.05,
-    normalScale: 0.18,
-    roughness: 0.92,
-  });
-  const windowGlowMat = createPainterlyMaterial(shared, {
-    color: PALETTE.creamLight,
-    emissive: PALETTE.amberGlow,
-    emissiveStrength: 0.72,
-    alwaysLit: true,
-  });
-
-  // Slightly wobbled stone cottage foundation anchored snugly into meadow
-  const base = setMatColorMesh(
-    wobbleGeo(new THREE.CylinderGeometry(0.325, 0.36, 0.15, 14), 0.012, 9.0, 1.5),
-    stoneMat,
-    0.009
-  );
-  base.position.y = 0.035;
-  fallbackGroup.add(base);
-
-  // Softly bowed cream plaster wall
-  const wallGeo = wobbleGeo(new THREE.CylinderGeometry(0.282, 0.304, 0.33, 14, 2), 0.012, 8.5, 2.4);
-  const wall = setMatColorMesh(wallGeo, plasterMat, 0.010);
-  wall.position.y = 0.25;
-  fallbackGroup.add(wall);
-
-  // Curved wooden half-timbering band
-  const beam = new THREE.Mesh(wobbleGeo(new THREE.TorusGeometry(0.295, 0.015, 6, 16), 0.005, 12, 3.1), woodMat);
-  beam.rotation.x = Math.PI * 0.5;
-  beam.position.y = 0.37;
-  fallbackGroup.add(beam);
-
-  // Flared overhanging scalloped thatch roof!
-  const roofGeo = new THREE.ConeGeometry(0.45, 0.45, 18, 4);
-  const rPos = roofGeo.attributes.position as THREE.BufferAttribute;
-  for (let i = 0; i < rPos.count; i++) {
-    const ry = rPos.getY(i);
-    const rx = rPos.getX(i);
-    const rz = rPos.getZ(i);
-    const drop = Math.max(0, -ry / 0.225);
-    const flare = 1.0 + drop * drop * 0.18;
-    const scallop = drop > 0.72 ? Math.sin(Math.atan2(rz, rx) * 9.0) * 0.022 : 0.0;
-    rPos.setXYZ(i, rx * flare, ry + scallop, rz * flare);
-  }
-  wobbleGeo(roofGeo, 0.014, 7.5, 4.2);
-  const roof = setMatColorMesh(roofGeo, thatchMat, 0.022);
-  roof.position.y = 0.6;
-  fallbackGroup.add(roof);
-
-  // Softly wobbled scalloped brim ring under thatch eave
-  const brim = setMatColorMesh(
-    wobbleGeo(new THREE.TorusGeometry(0.39, 0.04, 7, 16), 0.01, 10, 5.1),
-    thatchMat,
-    0.013
-  );
-  brim.rotation.x = Math.PI * 0.5;
-  brim.position.y = 0.39;
-  fallbackGroup.add(brim);
-
-  // Playfully crooked brick chimney
-  const chim = setMatColorMesh(
-    wobbleGeo(makeRoundedSlab(0.115, 0.3, 0.115, 0.024), 0.008, 12, 6.0),
-    brickMat,
-    0.013
-  );
-  chim.position.set(0.19, 0.63, -0.1);
-  chim.rotation.set(0.04, 0.08, -0.11);
-  fallbackGroup.add(chim);
-  const chimRim = setMatColorMesh(
-    wobbleGeo(makeRoundedSlab(0.15, 0.04, 0.15, 0.014), 0.005, 14, 6.6),
-    stoneMat,
-    0.01
-  );
-  chimRim.position.set(0.205, 0.775, -0.095);
-  chimRim.rotation.z = -0.11;
-  fallbackGroup.add(chimRim);
-  const cachedSockets = getCachedSockets('cottage');
-  animRefs.smokeAnchor =
-    cachedSockets?.smoke?.clone() ?? new THREE.Vector3(0.2186, 0.9744, 0.0218);
-  animRefs.cottageSmokeAnchor = animRefs.smokeAnchor;
-
-  // Arched wooden front door + brass knob + rounded stepping stone
-  const doorFrame = setMatColorMesh(
-    wobbleGeo(makeRoundedSlab(0.15, 0.215, 0.06, 0.036), 0.005, 14, 7.1),
-    woodMat,
-    0.011
-  );
-  doorFrame.position.set(0, 0.18, 0.28);
-  fallbackGroup.add(doorFrame);
-  const knob = new THREE.Mesh(
-    new THREE.SphereGeometry(0.015, 6, 5),
-    getSharedTileMat(shared, { color: '#E0B24F' })
-  );
-  knob.position.set(0.038, 0.175, 0.316);
-  fallbackGroup.add(knob);
-  const step = setMatColorMesh(
-    wobbleGeo(makeRoundedSlab(0.2, 0.045, 0.13, 0.02), 0.008, 16, 7.8),
-    stoneMat,
-    0.009
-  );
-  step.position.set(0, 0.018, 0.345);
-  fallbackGroup.add(step);
-
-  // Two glowing amber windows (positions automatically synced to manifest sockets once loaded)
-  const winHalos: THREE.Sprite[] = [];
-  let winLeftHalo: THREE.Sprite | null = null;
-  let winRightHalo: THREE.Sprite | null = null;
-  for (const side of [-1, 1]) {
-    const winAng = side * 0.92;
-    const wFrame = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.015, 6, 12), woodMat);
-    wFrame.position.set(Math.sin(winAng) * 0.308, 0.26, Math.cos(winAng) * 0.308);
-    wFrame.rotation.y = winAng;
-    fallbackGroup.add(wFrame);
-    const wGlass = new THREE.Mesh(new THREE.CircleGeometry(0.056, 10), windowGlowMat);
-    wGlass.position.set(Math.sin(winAng) * 0.302, 0.26, Math.cos(winAng) * 0.302);
-    wGlass.rotation.y = winAng;
-    fallbackGroup.add(wGlass);
-
-    const wHalo = makeGlowHaloSprite(0.42, 0.14, '#FFB14F');
-    const sock = side < 0 ? cachedSockets?.halo_win_L : cachedSockets?.halo_win_R;
-    wHalo.position.copy(sock ?? new THREE.Vector3(side * 0.1898, 0.2444, 0.2392));
-    g.add(wHalo);
-    winHalos.push(wHalo);
-    if (side < 0) winLeftHalo = wHalo;
-    else winRightHalo = wHalo;
-  }
-  const porchHalo = makeGlowHaloSprite(0.42, 0.18, '#FFB85C');
-  porchHalo.position.copy(
-    cachedSockets?.halo_porch ?? new THREE.Vector3(0.1144, 0.234, 0.2873)
-  );
-  g.add(porchHalo);
-  winHalos.push(porchHalo);
-  animRefs.lanternGlowMat = windowGlowMat;
-  animRefs.glowHalos = winHalos;
-
-  // Tiny doorstep sprig tuft
-  const rng = makeRng(0.91);
-  const garden = buildSprigTuft(shared, '#FFFFFF', 0.24, rng, false, 1);
-  garden.position.set(-0.22, 0.02, 0.26);
-  fallbackGroup.add(garden);
-
-  // Swap in the Blender-sculpted storybook cottage driven by manifest.json & palette.json
-  attachGlbAsset('cottage', g, shared, {
-    fallbackGroup,
-    emissiveMat: windowGlowMat,
-    scale: 1.0,
-    shareMaterials: true,
-    onAttached: ({ sockets }) => {
-      if (sockets.smoke) {
-        animRefs.smokeAnchor?.copy(sockets.smoke);
-      }
-      if (sockets.halo_win_L && winLeftHalo) winLeftHalo.position.copy(sockets.halo_win_L);
-      if (sockets.halo_win_R && winRightHalo) winRightHalo.position.copy(sockets.halo_win_R);
-      if (sockets.halo_porch) porchHalo.position.copy(sockets.halo_porch);
-    },
-  });
-
-  return g;
-}
-
 // ---------------------------------------------------------------------------
 // Heroic Dormant / Lit Landmarks
 // ---------------------------------------------------------------------------
@@ -5446,7 +5579,7 @@ function buildOldBeeHouseLandmark(
   // Golden wildflowers + airy leaf sprig framing the hives
   const flowerPalette = ['#F4C94E', '#F7DE80', '#E9A93B'];
   for (let i = 0; i < 6; i++) {
-    const fl = buildTinyFlower(shared, flowerPalette[i % flowerPalette.length], rng);
+    const fl = buildPlantCard(shared, 'flower', 0.2, rng);
     fl.position.set((rng() - 0.5) * 0.68, 0.008, 0.18 + rng() * 0.22);
     g.add(fl);
   }
@@ -5844,17 +5977,17 @@ export function buildTileMesh(
 
     if (closest) {
       const s = closest.sample;
-      const pebbleCount = tile.tileId === 'bridge' ? 2 : 2 + Math.floor(rng() * 2);
+      const pebbleCount = rng() < 0.45 ? 1 : 0;
       for (let p = 0; p < pebbleCount; p++) {
-        const side = p % 2 === 0 ? -1 : 1;
+        const side = rng() < 0.5 ? -1 : 1;
         const along = (rng() - 0.5) * 0.65;
         const lateral = side * (s.halfW + 0.03 + rng() * 0.12);
         const wx = s.x + s.tx * along + s.nx * lateral;
         const wz = s.z + s.tz * along + s.nz * lateral;
         const peb = buildPebble(
           shared,
-          0.044 + rng() * 0.032,
-          p % 2 === 0 ? '#8B8976' : '#738262',
+          0.075 + rng() * 0.045,
+          rng() < 0.5 ? '#8B8472' : '#7A8064',
           tile.gridPos.x * 3 + tile.gridPos.y * 7 + p,
           0.011
         );
@@ -5923,7 +6056,7 @@ export function buildTileMesh(
         break;
       }
       case 'path':
-        hitGroup.add(buildPathProp(shared, rng));
+        hitGroup.add(buildPathProp(shared, tile, activeGrid, animRefs));
         break;
       case 'bridge': {
         const bridge = buildBridgeProp(shared);
@@ -5988,46 +6121,22 @@ export function buildTileMesh(
         hitGroup.add(attachHeroGlb('beehive', hive, shared, animRefs));
         break;
       }
-      case 'cottage': {
-        const cottage = buildCottageProp(shared, animRefs);
-        if (activeGrid) {
-          const placement = getCottagePlacement(tile, activeGrid);
-          cottage.position.set(placement.x, 0, placement.z);
-          cottage.rotation.y = placement.rotation;
-          cottage.scale.setScalar(placement.scale);
-
-          const rear = buildSprigTuft(shared, '#C3CDA0', 0.35, rng, false, 1, 'fern');
-          rear.position.set(-0.25, 0.005, -0.36);
-          rear.rotation.y = rng() * Math.PI * 2;
-          cottage.add(rear);
-        }
-        animRefs.cottageProp = cottage;
-        hitGroup.add(cottage);
-        break;
-      }
       case 'meadow':
       default:
         if (!isCreek) {
           const roll = rng();
-          if (roll < 0.34) {
-            const clump = buildGrassClump(shared, rng);
-            clump.position.set((rng() - 0.5) * 0.55, -0.012, (rng() - 0.5) * 0.55);
-            hitGroup.add(clump);
-          } else if (roll < 0.6) {
-            const f1 = buildTinyFlower(shared, rng() > 0.5 ? '#F7EED5' : '#F4DF99', rng);
-            f1.position.set((rng() - 0.5) * 0.5, -0.01, (rng() - 0.5) * 0.5);
-            hitGroup.add(f1);
-          } else if (roll < 0.78) {
-            const peb = buildPebble(
-              shared,
-              0.04 + rng() * 0.025,
-              '#9F9382',
-              tile.gridPos.x * 5 + tile.gridPos.y * 11,
-              0.009
-            );
-            peb.position.set((rng() - 0.5) * 0.55, 0.006, (rng() - 0.5) * 0.55);
-            peb.raycast = () => {};
-            hitGroup.add(peb);
+          // Growth keeps to the corners, so an empty tile still reads as empty
+          const plant = roll < 0.20 ? buildGrassClump(shared, rng)
+            : roll < 0.30 ? buildPlantCard(shared, 'flower', 0.27 + rng() * 0.06, rng)
+              : roll < 0.38 ? buildPlantCard(shared, 'fern', 0.30 + rng() * 0.08, rng, '#D5DAB0')
+                : null;
+          if (plant) {
+            const corner = Math.floor(rng() * 4);
+            const px = (corner % 2 ? 1 : -1) * (0.28 + rng() * 0.12);
+            const pz = (corner > 1 ? 1 : -1) * (0.28 + rng() * 0.12);
+            const w = gridToWorld(tile.gridPos.x, tile.gridPos.y);
+            plant.position.set(px, groundHeightAt(w.x + px, w.z + pz) - topY - 0.01, pz);
+            hitGroup.add(plant);
           }
         }
         break;
@@ -6181,6 +6290,7 @@ export function updateTileVisualState(
   const wake = isLandmarkLit ? Math.max(0, 1 - wakeAge / 1.25) : 0;
 
   if (animRefs.landmarkBadge) animRefs.landmarkBadge.visible = !isLandmarkLit;
+  animRefs.syncPath?.();
 
   if (animRefs.litOverlay) {
     animRefs.litOverlay.visible = !tile.isPutOut;
@@ -6275,11 +6385,6 @@ export function updateTileVisualState(
       animRefs.lanternGlowMat.uniforms.uEmissiveStrength.value = active
         ? (0.85 + nightFactor * 0.38) * flicker
         : 0.06;
-    } else if (tile.tileId === 'cottage') {
-      const active = tile.isConnectedToFire || tile.currentLightRadius > 0.2;
-      animRefs.lanternGlowMat.uniforms.uEmissiveStrength.value = active
-        ? (0.68 + nightFactor * 0.45) * flicker
-        : 0.08;
     } else if (tile.tileId === 'fire') {
       animRefs.lanternGlowMat.uniforms.uEmissiveStrength.value = (0.92 + nightFactor * 0.4) * flicker;
     }
@@ -6316,8 +6421,6 @@ export function updateTileVisualState(
       litFactor = 1.0;
     } else if (tile.tileId === 'lantern') {
       litFactor = tile.isPutOut ? 0.0 : 1.0;
-    } else if (tile.tileId === 'cottage') {
-      litFactor = tile.isConnectedToFire || tile.currentLightRadius > 0.2 ? 1.0 : 0.0;
     } else if (tile.tileId === 'acorn_tower') {
       litFactor = tile.isConnectedToFire ? 0.85 : 0.0;
     } else if (

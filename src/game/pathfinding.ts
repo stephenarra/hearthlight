@@ -23,7 +23,7 @@ export interface FindPathOptions {
 
 /**
  * Generates a direct straight-line tile sequence from `start` to `goal` (inclusive)
- * for flying units (Crow Swoopers ignore water, bridges, hedges, and cottages).
+ * for flying units (Crow Swoopers ignore water, bridges, and hedges).
  */
 function buildFlyingPath(start: GridPos, goal: GridPos): GridPos[] {
   const path: GridPos[] = [{ x: start.x, y: start.y }];
@@ -69,9 +69,6 @@ function getStepCost(
   if (mode === 'enemy_ground') {
     if (!isGoal && tile.isCliff) return Infinity;
     if (!isGoal && tile.terrain === 'creek' && tile.tileId !== 'bridge') return Infinity;
-    if (!isGoal && tile.tileId === 'cottage') {
-      return Infinity;
-    }
     if (tile.landmarkId && tile.landmarkId !== 'blackberry_bush') {
       baseCost = 8.5; // steer ground routes around solid landmark buildings
     } else if (tile.tileId === 'path' || tile.tileId === 'bridge' || tile.tileId === 'fire') {
@@ -84,7 +81,7 @@ function getStepCost(
       baseCost = 3.0; // rough woodland
     }
   } else if (mode === 'otter') {
-    if (!isGoal && (tile.tileId === 'cottage' || tile.isCliff)) return Infinity;
+    if (!isGoal && tile.isCliff) return Infinity;
     if (tile.terrain === 'creek' && tile.tileId !== 'bridge') {
       baseCost = 0.65; // Otters swim creeks at 150% speed
     } else if (
@@ -100,7 +97,7 @@ function getStepCost(
     }
   } else {
     // 'squad'
-    if (!isGoal && (tile.tileId === 'cottage' || tile.isCliff)) return Infinity;
+    if (!isGoal && tile.isCliff) return Infinity;
     if (tile.terrain === 'creek' && tile.tileId !== 'bridge') {
       baseCost = 2.1; // non-otters strongly prefer bridges
     } else if (
@@ -459,9 +456,6 @@ export function canPlaceTile(
   }
   if (tile.tileId === 'fire') {
     return { valid: false, reason: "Can't cover the Fire" };
-  }
-  if (tile.tileId === 'cottage') {
-    return { valid: false, reason: 'A cottage is here' };
   }
   if (tile.tileId === 'bridge') {
     return { valid: false, reason: 'Bridge is already here' };

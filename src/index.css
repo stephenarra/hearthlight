@@ -503,35 +503,3 @@ button {
   box-shadow: none;
 }
 
-.ui-keeper-watercolor {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  overflow: hidden;
-  flex-shrink: 0;
-  background: radial-gradient(ellipse at 50% 45%, #fcf8ef 0%, #efe4cf 80%, #dfd1b6 100%);
-  border: 1px solid rgba(72, 54, 42, 0.34);
-  box-shadow:
-    inset 0 0 8px rgba(132, 96, 62, 0.14),
-    inset 0 0 3px rgba(74, 54, 38, 0.18),
-    0 2px 6px rgba(48, 32, 20, 0.14);
-  transition: border-color 0.14s ease, box-shadow 0.14s ease, filter 0.18s ease;
-}
-
-.ui-keeper-watercolor img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-  mix-blend-mode: multiply;
-  transform: scale(1.16);
-}
-
-.ui-keeper-watercolor.is-active {
-  border-color: rgba(186, 122, 36, 0.85);
-  box-shadow:
-    0 0 0 2px rgba(235, 190, 102, 0.55),
-    0 0 12px rgba(224, 168, 72, 0.36),
-    inset 0 0 6px rgba(212, 146, 48, 0.14);
-}

@@ -1,4 +1,4 @@
-import { GAME_TITLE, RUN_DEFAULT_SEEDS, RUN_KEEPERS } from '../game/rules';
+import { GAME_TITLE, RUN_DEFAULT_SEEDS } from '../game/rules';
 import type { Snapshot } from '../game/runTypes';
 
 export function mapName(seed: number): string {
@@ -35,7 +35,7 @@ export async function downloadPostcard(image: string, snap: Snapshot) {
   ctx.fillText(mapName(snap.seed), 62, height + 100);
   ctx.font = '600 36px "Crimson Pro", Georgia, serif';
   const memory = snap.bossOutcome || snap.defenseSummary || `Stayed lit for ${snap.day} ${snap.day === 1 ? 'night' : 'nights'}`;
-  ctx.fillText(`${RUN_KEEPERS[snap.keeperId].name} · ${memory}`, 62, height + 153, 1080);
+  ctx.fillText(memory, 62, height + 153, 1080);
   ctx.fillStyle = '#81452b';
   ctx.textAlign = 'right';
   ctx.font = '700 46px Caveat, Georgia, serif';
@@ -43,7 +43,7 @@ export async function downloadPostcard(image: string, snap: Snapshot) {
   ctx.font = '600 30px "Crimson Pro", Georgia, serif';
   ctx.fillText(`Seed ${snap.seed} · Night ${snap.day}`, width - 62, height + 153);
   const link = document.createElement('a');
-  link.download = `unfaded-wood-${snap.keeperId}-${snap.seed}.png`;
+  link.download = `unfaded-wood-${snap.seed}.png`;
   link.href = canvas.toDataURL();
   link.click();
 }

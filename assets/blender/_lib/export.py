@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 from collections import defaultdict
@@ -186,6 +187,9 @@ def _update_manifest(
     entry: dict[str, Any],
 ) -> None:
     manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    # Several models may be building at once; take turns so nobody's entry is lost.
+    lock = (manifest_path.parent / ".manifest.lock").open("w")
+    fcntl.flock(lock, fcntl.LOCK_EX)
     data: dict[str, Any] = {}
     if manifest_path.exists():
         with manifest_path.open("r", encoding="utf-8") as fh:
@@ -199,6 +203,7 @@ def _update_manifest(
         json.dump(data, fh, indent=2, sort_keys=True)
         fh.write("\n")
     os.replace(tmp_path, manifest_path)
+    lock.close()
 
 
 def export_asset(
@@ -252,6 +257,13 @@ def export_asset(
         "export_yup": True,
         "export_materials": "EXPORT",
     }
+    if any(obj.data.color_attributes for obj in export_meshes):
+        # Ship only the painted markings, as COLOR_0.
+        gltf_kwargs.update({
+            "export_vertex_color": "ACTIVE",
+            "export_all_vertex_colors": False,
+            "export_active_vertex_color_when_no_material": True,
+        })
     if has_armature or clip_names:
         gltf_kwargs.update({
             "export_animations": True,

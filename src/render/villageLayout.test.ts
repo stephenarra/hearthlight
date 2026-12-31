@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FIRE_POS, gridToWorld, worldToGrid } from '../game/constants';
 import { generateMap } from '../game/mapGen';
-import { FIRE_PROP_OFFSET, getCottagePlacement, getSquadStandingPoint, getStructureGathering, getVillageFootpaths, structureClearance } from './villageLayout';
+import { FIRE_PROP_OFFSET, getSquadStandingPoint, getStructureGathering, getVillageFootpaths, structureClearance } from './villageLayout';
 
 describe('village presentation', () => {
   it('places squads beside a lantern and separates squads sharing its tile', () => {
@@ -69,17 +69,12 @@ describe('village presentation', () => {
     expect(Math.abs(members[0].facing - members[2].facing)).toBeGreaterThan(0.45);
   });
 
-  it('brings a painted path from a cottage door to the Fire', () => {
+  it('brings a painted path from the Berry Patch to the Fire', () => {
     const { grid } = generateMap(1);
-    const cottage = grid.flat().find((tile) => tile.tileId === 'cottage')!;
-    const world = gridToWorld(cottage.gridPos.x, cottage.gridPos.y);
-    const layout = getCottagePlacement(cottage, grid);
-    const paths = getVillageFootpaths(grid, () => 0);
-    const doorstep = {
-      x: world.x + layout.x + Math.sin(layout.rotation) * 0.37,
-      z: world.z + layout.z + Math.cos(layout.rotation) * 0.37,
-    };
-    const path = paths.find(([start]) => start.x === doorstep.x && start.z === doorstep.z);
+    const patch = grid.flat().find((tile) => tile.tileId === 'berry_patch')!;
+    const center = gridToWorld(patch.gridPos.x, patch.gridPos.y);
+    const path = getVillageFootpaths(grid, () => 0)
+      .find(([start]) => Math.hypot(start.x - center.x, start.z - center.z) < 0.35);
 
     expect(path?.[path.length - 1]).toEqual(gridToWorld(FIRE_POS.x, FIRE_POS.y));
   });

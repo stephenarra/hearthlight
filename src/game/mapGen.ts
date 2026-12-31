@@ -46,10 +46,8 @@ interface CreekTemplate {
   starterLantern: GridPos;
   /** Dry tile in the 3x3 starter village for the initial Berry Patch. */
   starterBerry: GridPos;
-  /** Primary cozy cottage inside the 3x3 starter village. */
-  starterCottage: GridPos;
-  /** Optional second cottage just beside the village on dry ground. */
-  extraCottage: GridPos;
+  /** Optional dry plot just outside the 3x3 village that also starts as cleared village ground. */
+  villagePlot?: GridPos;
 }
 
 /**
@@ -60,7 +58,7 @@ interface CreekTemplate {
  *
  * Each template:
  * - never touches (5,5)
- * - preserves dry village tiles for starter lantern, berry patch, and cottages
+ * - preserves dry village tiles for starter lantern and berry patch
  * - leaves all non-creek outer edge midpoints connected to (5,5) via dry land or bridges
  */
 const BASE_GRID_SIZE = 10;
@@ -98,8 +96,7 @@ function scaleTemplateToGrid(t: CreekTemplate): CreekTemplate {
     cliffs: t.cliffs?.map(shift),
     starterLantern: shift(t.starterLantern),
     starterBerry: shift(t.starterBerry),
-    starterCottage: shift(t.starterCottage),
-    extraCottage: shift(t.extraCottage),
+    villagePlot: t.villagePlot && shift(t.villagePlot),
   };
 }
 
@@ -123,8 +120,7 @@ const CREEK_TEMPLATES: CreekTemplate[] = (
     ],
     starterLantern: { x: 4, y: 4 },
     starterBerry: { x: 4, y: 6 },
-    starterCottage: { x: 6, y: 4 },
-    extraCottage: { x: 3, y: 5 },
+    villagePlot: { x: 3, y: 5 },
   },
   {
     name: 'nw_to_south',
@@ -144,8 +140,7 @@ const CREEK_TEMPLATES: CreekTemplate[] = (
     ],
     starterLantern: { x: 6, y: 4 },
     starterBerry: { x: 4, y: 6 },
-    starterCottage: { x: 4, y: 4 },
-    extraCottage: { x: 7, y: 5 },
+    villagePlot: { x: 7, y: 5 },
   },
   {
     name: 'forked_river',
@@ -164,8 +159,6 @@ const CREEK_TEMPLATES: CreekTemplate[] = (
     cobbleStubs: [{ x: 4, y: 5 }, { x: 5, y: 6 }, { x: 6, y: 5 }],
     starterLantern: { x: 4, y: 4 },
     starterBerry: { x: 6, y: 4 },
-    starterCottage: { x: 4, y: 6 },
-    extraCottage: { x: 6, y: 6 },
   },
   {
     name: 'high_hill',
@@ -188,8 +181,7 @@ const CREEK_TEMPLATES: CreekTemplate[] = (
     ],
     starterLantern: { x: 4, y: 4 },
     starterBerry: { x: 6, y: 4 },
-    starterCottage: { x: 5, y: 4 },
-    extraCottage: { x: 7, y: 4 },
+    villagePlot: { x: 7, y: 4 },
   },
   {
     name: 'north_to_southeast',
@@ -205,8 +197,6 @@ const CREEK_TEMPLATES: CreekTemplate[] = (
     cobbleStubs: [{ x: 5, y: 6 }, { x: 5, y: 4 }],
     starterLantern: { x: 4, y: 4 },
     starterBerry: { x: 6, y: 4 },
-    starterCottage: { x: 4, y: 6 },
-    extraCottage: { x: 6, y: 6 },
   },
   {
     name: 'corner_refuge',
@@ -223,8 +213,6 @@ const CREEK_TEMPLATES: CreekTemplate[] = (
     cobbleStubs: [{ x: 3, y: 5 }, { x: 4, y: 6 }],
     starterLantern: { x: 2, y: 5 },
     starterBerry: { x: 2, y: 7 },
-    starterCottage: { x: 4, y: 7 },
-    extraCottage: { x: 2, y: 6 },
   },
   {
     name: 'twin_bridges',
@@ -241,8 +229,6 @@ const CREEK_TEMPLATES: CreekTemplate[] = (
     cobbleStubs: [{ x: 3, y: 5 }, { x: 3, y: 4 }],
     starterLantern: { x: 1, y: 4 },
     starterBerry: { x: 1, y: 6 },
-    starterCottage: { x: 3, y: 6 },
-    extraCottage: { x: 2, y: 6 },
   },
   {
     name: 'open_clearing',
@@ -257,8 +243,6 @@ const CREEK_TEMPLATES: CreekTemplate[] = (
     cobbleStubs: [{ x: 5, y: 6 }, { x: 6, y: 5 }],
     starterLantern: { x: 4, y: 4 },
     starterBerry: { x: 6, y: 4 },
-    starterCottage: { x: 4, y: 6 },
-    extraCottage: { x: 6, y: 6 },
   },
   {
     name: 'twin_isles',
@@ -278,8 +262,6 @@ const CREEK_TEMPLATES: CreekTemplate[] = (
     cobbleStubs: [{ x: 4, y: 4 }, { x: 6, y: 5 }],
     starterLantern: { x: 4, y: 3 },
     starterBerry: { x: 6, y: 3 },
-    starterCottage: { x: 4, y: 5 },
-    extraCottage: { x: 6, y: 4 },
   },
   {
     name: 'stone_gorge',
@@ -311,8 +293,6 @@ const CREEK_TEMPLATES: CreekTemplate[] = (
     ],
     starterLantern: { x: 4, y: 4 },
     starterBerry: { x: 6, y: 4 },
-    starterCottage: { x: 4, y: 6 },
-    extraCottage: { x: 6, y: 6 },
   },
   {
     name: 'ancient_causeway',
@@ -336,8 +316,6 @@ const CREEK_TEMPLATES: CreekTemplate[] = (
     ],
     starterLantern: { x: 4, y: 4 },
     starterBerry: { x: 6, y: 4 },
-    starterCottage: { x: 4, y: 6 },
-    extraCottage: { x: 6, y: 6 },
   },
   {
     name: 'mire_pools',
@@ -359,8 +337,6 @@ const CREEK_TEMPLATES: CreekTemplate[] = (
     cobbleStubs: [{ x: 4, y: 6 }, { x: 6, y: 6 }],
     starterLantern: { x: 5, y: 4 },
     starterBerry: { x: 5, y: 6 },
-    starterCottage: { x: 4, y: 4 },
-    extraCottage: { x: 6, y: 4 },
   },
   {
     name: 'third_path',
@@ -375,8 +351,6 @@ const CREEK_TEMPLATES: CreekTemplate[] = (
     cobbleStubs: [{ x: 5, y: 4 }, { x: 4, y: 5 }],
     starterLantern: { x: 4, y: 4 },
     starterBerry: { x: 6, y: 4 },
-    starterCottage: { x: 4, y: 6 },
-    extraCottage: { x: 6, y: 6 },
   },
 ] as CreekTemplate[]).map(scaleTemplateToGrid);
 
@@ -451,7 +425,7 @@ function isReachableByLandOrBridge(grid: TileNode[][], start: GridPos, goal: Gri
       const tile = grid[ny][nx];
       const isGoal = nx === goal.x && ny === goal.y;
       if (!isGoal && tile.terrain === 'creek' && tile.tileId !== 'bridge') continue;
-      if (!isGoal && (tile.tileId === 'cottage' || tile.isCliff)) continue;
+      if (!isGoal && tile.isCliff) continue;
 
       visited.add(key);
       queue.push({ x: nx, y: ny });
@@ -633,7 +607,7 @@ function applyStructure(tile: TileNode, tileId: TileNode['tileId']): void {
 /**
  * Generates a deterministic 10x10 woodland map (`grid[y][x]`) with:
  * - Fire at (5,5)
- * - Cleared 3x3 village around (5,5) with starter cottages, berry patch, and lantern post
+ * - Cleared 3x3 village around (5,5) with berry patch and lantern post
  * - Continuous orthogonally connected winding Creek with 2 starter Timber Bridges
  * - 3 Dormant Landmarks in distinct outer regions (all unlit at run start)
  * - Verified land/bridge connectivity from all 4 outer edge midpoints to (5,5)
@@ -754,7 +728,7 @@ export function generateMap(seed?: number): {
   }
 
   // Place starter village props: lantern post (creates glowing link on frame 1),
-  // berry patch (Day 1 economy), and cozy cottages.
+  // and berry patch (Day 1 economy).
   const lanternTile = grid[template.starterLantern.y][template.starterLantern.x];
   if (lanternTile.terrain !== 'creek') {
     lanternTile.terrain = 'village';
@@ -767,16 +741,12 @@ export function generateMap(seed?: number): {
     applyStructure(berryTile, 'berry_patch');
   }
 
-  const cottageTile = grid[template.starterCottage.y][template.starterCottage.x];
-  if (cottageTile.terrain !== 'creek') {
-    cottageTile.terrain = 'village';
-    applyStructure(cottageTile, 'cottage');
-  }
-
-  const extraCottage = grid[template.extraCottage.y][template.extraCottage.x];
-  if (extraCottage.terrain !== 'creek' && extraCottage.tileId === 'meadow') {
-    extraCottage.terrain = 'village';
-    applyStructure(extraCottage, 'cottage');
+  if (template.villagePlot) {
+    const plot = grid[template.villagePlot.y][template.villagePlot.x];
+    if (plot.terrain !== 'creek' && plot.tileId === 'meadow') {
+      plot.terrain = 'village';
+      plot.placed = true;
+    }
   }
 
   // Safety pass: verify every candidate edge spawn tile (3..6 on all 4 edges) has a
@@ -871,7 +841,6 @@ export function generateMap(seed?: number): {
       landmarkId,
       name: spec.name,
       description: spec.description,
-      darkEffect: spec.darkEffect,
       isLit: false,
       berryYield: spec.berryYield,
       fireCooldown: 0,
