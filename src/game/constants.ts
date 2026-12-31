@@ -169,15 +169,6 @@ export const TILE_SPECS: Record<TileKind, TileSpec> = {
     baseLightRadius: ACORN_TOWER_LIGHT_RADIUS,
     placeable: true,
   },
-  berry_patch: {
-    id: 'berry_patch',
-    name: 'Berry Patch',
-    category: 'economy',
-    shortDesc: 'Earns +2 in Light (+1 beside water). Dark or raided patches pay 0.',
-    maxHp: 35,
-    baseLightRadius: 0,
-    placeable: true,
-  },
   beehive: {
     id: 'beehive',
     name: 'Beehive',

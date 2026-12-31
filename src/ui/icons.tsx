@@ -83,7 +83,6 @@ const TILE_ART_CELLS: Partial<Record<CardTileKind, AtlasCell>> = {
 
 const TILE_WATERCOLOR_ART: Partial<Record<CardTileKind, string>> = {
   acorn_tower: '/art/tiles/acorn_house.jpg',
-  berry_patch: '/art/tiles/berry_patch.jpg',
 };
 
 export const TileCardArt: React.FC<TileCardArtProps> = ({ tileId, size = 54, className }) => {

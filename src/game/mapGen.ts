@@ -44,7 +44,7 @@ interface CreekTemplate {
   causewayTiles?: [number, number][];
   /** Dry tile in the 3x3 starter village for the initial lit Lantern. */
   starterLantern: GridPos;
-  /** Dry tile in the 3x3 starter village for the initial Berry Patch. */
+  /** A spare dry tile in the 3x3 starter village. */
   starterBerry: GridPos;
   /** Optional dry plot just outside the 3x3 village that also starts as cleared village ground. */
   villagePlot?: GridPos;
@@ -58,7 +58,7 @@ interface CreekTemplate {
  *
  * Each template:
  * - never touches (5,5)
- * - preserves dry village tiles for starter lantern and berry patch
+ * - preserves dry village tiles for starter lantern and spare plot
  * - leaves all non-creek outer edge midpoints connected to (5,5) via dry land or bridges
  */
 const BASE_GRID_SIZE = 10;
@@ -607,7 +607,7 @@ function applyStructure(tile: TileNode, tileId: TileNode['tileId']): void {
 /**
  * Generates a deterministic 10x10 woodland map (`grid[y][x]`) with:
  * - Fire at (5,5)
- * - Cleared 3x3 village around (5,5) with berry patch and lantern post
+ * - Cleared 3x3 village around (5,5) with a lantern post
  * - Continuous orthogonally connected winding Creek with 2 starter Timber Bridges
  * - 3 Dormant Landmarks in distinct outer regions (all unlit at run start)
  * - Verified land/bridge connectivity from all 4 outer edge midpoints to (5,5)
@@ -727,18 +727,18 @@ export function generateMap(seed?: number): {
     applyStructure(tile, 'bridge');
   }
 
-  // Place starter village props: lantern post (creates glowing link on frame 1),
-  // and berry patch (Day 1 economy).
+  // Place starter village props: lantern post (creates glowing link on frame 1).
   const lanternTile = grid[template.starterLantern.y][template.starterLantern.x];
   if (lanternTile.terrain !== 'creek') {
     lanternTile.terrain = 'village';
     applyStructure(lanternTile, 'lantern');
   }
 
-  const berryTile = grid[template.starterBerry.y][template.starterBerry.x];
-  if (berryTile.terrain !== 'creek') {
-    berryTile.terrain = 'village';
-    applyStructure(berryTile, 'berry_patch');
+  // The game once put a Berry Patch here. The spot stays village ground, so maps do not change.
+  const spare = grid[template.starterBerry.y][template.starterBerry.x];
+  if (spare.terrain !== 'creek') {
+    spare.terrain = 'village';
+    spare.placed = true;
   }
 
   if (template.villagePlot) {

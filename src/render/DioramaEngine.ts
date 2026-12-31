@@ -1256,13 +1256,11 @@ export class DioramaEngine {
 
         updateTileVisualState(entry.visual, tile, lm, time, this.sim.nightFactor);
 
-        // Gentle golden halo beneath manned/guarded tiles, or red/amber warning ring beneath broken patches & putOut lanterns during Day Phase
+        // Gentle golden halo beneath manned/guarded tiles, or red/amber warning ring beneath putOut lanterns during Day Phase
         const isBrokenWarning =
-          this.sim.phase === 'DAY_PHASE' &&
-          ((tile.tileId === 'berry_patch' && tile.wasDamagedThisNight) ||
-            (tile.tileId === 'lantern' && tile.isPutOut));
+          this.sim.phase === 'DAY_PHASE' && tile.tileId === 'lantern' && tile.isPutOut;
         const crewable =
-          (tile.tileId === 'acorn_tower' || tile.tileId === 'beehive' || tile.tileId === 'berry_patch') &&
+          (tile.tileId === 'acorn_tower' || tile.tileId === 'beehive') &&
           tile.isConnectedToFire && !tile.isPutOut;
         const isCrewed = crewable && this.sim.squads.some(
           (s) => !s.isKnockedOut && Math.hypot(s.pos.x - x, s.pos.y - y) <= GUARD_CREW_RADIUS,
@@ -1294,7 +1292,7 @@ export class DioramaEngine {
             : 0.96 + Math.sin(time * 3.8 + x + y) * 0.04;
           crewRing.scale.setScalar(this.reducedMotion ? 1 : pulse);
           (crewRing.material as THREE.MeshBasicMaterial).color.setHex(
-            isBrokenWarning ? 0xd94c3d : tile.tileId === 'berry_patch' ? 0x8bbf68 : 0xf4c25e,
+            isBrokenWarning ? 0xd94c3d : 0xf4c25e,
           );
           (crewRing.material as THREE.MeshBasicMaterial).opacity = this.reducedMotion ? 0.68 : isBrokenWarning
             ? 0.58 + Math.sin(time * 5.2 + x + y) * 0.24

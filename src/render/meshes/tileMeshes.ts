@@ -27,14 +27,7 @@ import {
   type PainterlyUniforms,
 } from '../shaders/painterlyShader';
 import {
-  getBarkTexture,
-  getBerryLeafWashTexture,
-  getBrickTexture,
-  getCobbleTexture,
-  getGlowHaloTexture,
-  getThatchTexture,
-  getWaterTexture,
-  getWoodTexture,
+  getBarkTexture, getBrickTexture, getCobbleTexture, getGlowHaloTexture, getThatchTexture, getWaterTexture, getWoodTexture,
 } from '../textures';
 
 export interface BuiltTileAnimRefs {
@@ -82,7 +75,6 @@ let cachedSharedUniformsRef: PainterlyUniforms | null = null;
 let cachedFoliageSprigTex: THREE.CanvasTexture | null = null;
 let cachedPineBoughTex: THREE.CanvasTexture | null = null;
 let cachedFernClusterTex: THREE.CanvasTexture | null = null;
-let cachedOchreWashTex: THREE.CanvasTexture | null = null;
 let lastBuildGrid: TileNode[][] | null = null;
 const creekSamplesByGrid = new WeakMap<TileNode[][], Map<TileNode, CreekSplineSample[]>>();
 
@@ -524,49 +516,6 @@ function getFernClusterTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-/** Cached feathered radial ochre earth-wash texture for organic stepping-stone paths. */
-function getOchreWashTexture(): THREE.CanvasTexture {
-  if (cachedOchreWashTex) return cachedOchreWashTex;
-
-  const size = 128;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d')!;
-  ctx.clearRect(0, 0, size, size);
-
-  const cx = size * 0.5;
-  const cy = size * 0.5;
-  const rng = makeRng(0.7171);
-
-  // Overlapping translucent radial watercolor lobes for a soft organic puddle edge
-  for (let i = 0; i < 10; i++) {
-    const a = (i / 10) * Math.PI * 2 + rng() * 0.35;
-    const dist = rng() * size * 0.16;
-    const r = size * (0.28 + rng() * 0.13);
-    const ox = cx + Math.cos(a) * dist;
-    const oy = cy + Math.sin(a) * dist;
-    const g = ctx.createRadialGradient(ox, oy, r * 0.1, ox, oy, r);
-    g.addColorStop(0, 'rgba(202, 174, 130, 0.72)');
-    g.addColorStop(0.62, 'rgba(190, 158, 114, 0.44)');
-    g.addColorStop(0.86, 'rgba(164, 132, 92, 0.14)');
-    g.addColorStop(1, 'rgba(164, 132, 92, 0.0)');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(ox, oy, r, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.NoColorSpace;
-  tex.minFilter = THREE.LinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  tex.needsUpdate = true;
-  tex.userData.sharedTexture = true;
-  cachedOchreWashTex = tex;
-  return tex;
-}
-
 // Light-reactive alpha-cutout shader for foliage sprigs (matches the wet-edge folio look)
 const SPRIG_VERTEX_SHADER = /* glsl */ `
 #define MAX_LIGHTS ${MAX_LIGHTS}
@@ -846,126 +795,6 @@ function getSharedSprigMat(
   mat.userData.sharedMaterial = true;
   mat.userData.sharedTexture = true;
   sprigMatCache.set(key, mat);
-  return mat;
-}
-
-// Soft transparent watercolor wash decal shader (zero hard square edge, reacts to light & night!)
-const WASH_VERTEX_SHADER = /* glsl */ `
-varying vec2 vUv;
-varying vec3 vWorldPos;
-void main() {
-  vec4 wp = modelMatrix * vec4(position, 1.0);
-  vWorldPos = wp.xyz;
-  vUv = uv;
-  gl_Position = projectionMatrix * viewMatrix * wp;
-}
-`;
-
-const WASH_FRAGMENT_SHADER = /* glsl */ `
-#define MAX_LIGHTS ${MAX_LIGHTS}
-uniform sampler2D uMap;
-uniform vec3 uTint;
-uniform float uAlpha;
-uniform sampler2D uLightMap;
-uniform float uHasLightMap;
-uniform float uLightMapWorldHalf;
-uniform vec4 uLights[MAX_LIGHTS];
-uniform int uLightCount;
-uniform float uNightFactor;
-uniform float uNightSweep;
-uniform vec3 uParchment;
-uniform vec3 uTwilight;
-
-varying vec2 vUv;
-varying vec3 vWorldPos;
-
-void main() {
-  vec4 tex = texture2D(uMap, vUv);
-  float a = tex.a * uAlpha;
-  if (a < 0.015) discard;
-
-  float rawPaint = 0.0;
-  float colorFactor = 0.0;
-  float amberBounce = 0.0;
-  if (uHasLightMap > 0.5) {
-    vec2 lmUv = clamp(vWorldPos.xz / (uLightMapWorldHalf * 2.0) + 0.5, 0.0, 1.0);
-    vec4 lm = texture2D(uLightMap, lmUv);
-    rawPaint = lm.r;
-    colorFactor = smoothstep(0.28, 0.82, rawPaint);
-    amberBounce = min(lm.g * 1.15, 1.0);
-  } else {
-    for (int i = 0; i < MAX_LIGHTS; i++) {
-      if (i >= uLightCount) break;
-      float rBase = uLights[i].w;
-      if (rBase <= 0.001) continue;
-      float dist = length(vWorldPos.xz - uLights[i].xz);
-      float f = 1.0 - smoothstep(max(0.0, rBase - 0.85), rBase + 0.72, dist);
-      rawPaint = max(rawPaint, f);
-      float inner = 1.0 - smoothstep(0.0, rBase * 1.04, dist);
-      amberBounce += inner * inner * 0.45;
-    }
-    colorFactor = smoothstep(0.28, 0.82, rawPaint);
-    amberBounce = min(amberBounce, 1.0);
-  }
-
-  float localNight = uNightFactor;
-  if (uNightSweep > 0.001) {
-    float rDist = length(vWorldPos.xz);
-    float sweepEdge = mix(12.5, -1.5, clamp(uNightSweep, 0.0, 1.0));
-    localNight = max(localNight, smoothstep(sweepEdge - 1.8, sweepEdge + 1.8, rDist));
-  }
-
-  vec3 base = tex.rgb * uTint;
-  // Subtle capillary drying rim around the wash decal silhouette
-  float decalRim = smoothstep(0.04, 0.24, tex.a) * (1.0 - smoothstep(0.32, 0.62, tex.a));
-  base = mix(base, base * vec3(0.72, 0.70, 0.62), decalRim * 0.42);
-  vec3 sketch = mix(uParchment * 0.94, vec3(0.89, 0.86, 0.85), 0.35);
-  vec3 dayCol = mix(sketch, base, max(colorFactor, smoothstep(0.06, 0.34, rawPaint) * 0.35));
-  vec3 amberGlow = vec3(1.0, 0.7216, 0.3608);
-  vec3 nightUnlit = uTwilight * 0.95;
-  vec3 nightLit = base * 0.88 + amberGlow * amberBounce * 0.25;
-  vec3 col = mix(dayCol, mix(nightUnlit, nightLit, colorFactor), localNight);
-
-  // Output Linear HDR space to match ACES Filmic post-processing pipeline
-  vec3 linCol = pow(max(col, vec3(0.0)), vec3(2.2));
-  gl_FragColor = vec4(linCol, a);
-}
-`;
-
-function getSharedWashMat(
-  shared: PainterlyUniforms,
-  tintHex = '#FFFFFF',
-  alpha = 0.88
-): THREE.ShaderMaterial {
-  ensureSharedCacheScope(shared);
-  const key = `${tintHex}|${alpha.toFixed(2)}`;
-  const cached = washMatCache.get(key);
-  if (cached) return cached;
-
-  const mat = new THREE.ShaderMaterial({
-    uniforms: {
-      uMap: { value: getOchreWashTexture() },
-      uTint: { value: toSrgbColor(tintHex) },
-      uAlpha: { value: alpha },
-      uLightMap: shared.uLightMap,
-      uHasLightMap: shared.uHasLightMap,
-      uLightMapWorldHalf: shared.uLightMapWorldHalf,
-      uLights: shared.uLights,
-      uLightCount: shared.uLightCount,
-      uNightFactor: shared.uNightFactor,
-      uNightSweep: shared.uNightSweep,
-      uParchment: shared.uParchment,
-      uTwilight: shared.uTwilight,
-    },
-    vertexShader: WASH_VERTEX_SHADER,
-    fragmentShader: WASH_FRAGMENT_SHADER,
-    transparent: true,
-    depthWrite: false,
-    side: THREE.FrontSide,
-  });
-  mat.userData.sharedMaterial = true;
-  mat.userData.sharedTexture = true;
-  washMatCache.set(key, mat);
   return mat;
 }
 
@@ -1928,7 +1757,7 @@ function paintWorldSplatTexture(
   paintMeadowWashes(ctx, makeRng(0.6127), meadowReach);
   ctx.restore();
 
-  // 3. Soft woodland shade washes under landmarks & garden soil wash under berry patches
+  // 3. Soft woodland shade washes under landmarks
   for (let gy = 0; gy < GRID_SIZE; gy++) {
     for (let gx = 0; gx < GRID_SIZE; gx++) {
       const tile = grid[gy]?.[gx];
@@ -1936,9 +1765,6 @@ function paintWorldSplatTexture(
       const w = gridToWorld(gx, gy);
       if (tile.landmarkId) {
         paintBloom(w.x, w.z, 1.45, 'rgba(98, 120, 72, 0.46)', 'rgba(110, 132, 82, 0.22)', 'rgba(110,132,82,0)');
-      }
-      if (tile.tileId === 'berry_patch') {
-        paintBloom(w.x, w.z, 1.05, 'rgba(138, 106, 72, 0.42)', 'rgba(138, 106, 72, 0.16)', 'rgba(138,106,72,0)');
       }
     }
   }
@@ -3958,163 +3784,6 @@ function buildLanternProp(
   return g;
 }
 
-function buildBerryPatchProp(shared: PainterlyUniforms, rng: () => number): THREE.Group {
-  const g = new THREE.Group();
-  const leafTex = getBerryLeafWashTexture();
-  // Soft wet-on-wet watercolor leaf wash + smooth normals (zero faceted low-poly triangles)
-  const leafDark = getSharedTileMat(shared, {
-    color: '#4E6B3C', map: leafTex, uvScale: [1.35, 1.35], normalScale: 0.08, inkBias: 0.01, roughness: 0.96,
-  });
-  const leafMid = getSharedTileMat(shared, {
-    color: '#67864E', map: leafTex, uvScale: [1.45, 1.45], normalScale: 0.08, inkBias: 0.01, roughness: 0.95,
-  });
-  const leafLight = getSharedTileMat(shared, {
-    color: '#82A062', map: leafTex, uvScale: [1.25, 1.25], normalScale: 0.06, inkBias: 0.0, roughness: 0.94,
-  });
-  const berryDeep = getSharedTileMat(shared, { color: '#942830', roughness: 0.56, inkBias: 0.01 });
-  const berryBright = getSharedTileMat(shared, { color: '#C64044', roughness: 0.36 });
-  const petalMat = getSharedTileMat(shared, { color: '#F6EFE0', roughness: 0.85 });
-  const pollenMat = getSharedTileMat(shared, { color: '#DFB65C', roughness: 0.8 });
-  const oakMat = getSharedTileMat(shared, { color: '#8F6B4A', inkBias: 0.02, roughness: 0.92 });
-  const basketMat = getSharedTileMat(shared, { color: '#C9A86C', map: getThatchTexture(), inkBias: 0.02, roughness: 0.92 });
-
-  // Compact wild-berry bush cluster with front-facing basket (never rotated out of sight)
-  const patch = new THREE.Group();
-  patch.rotation.y = (rng() - 0.5) * 0.28;
-  g.add(patch);
-
-  // Soft feathered warm-earth wash + tighter dark-olive grounding shadow right beneath the bush
-  const washGeo = new THREE.PlaneGeometry(0.86, 0.86, 1, 1);
-  washGeo.rotateX(-Math.PI * 0.5);
-  const washMesh = new THREE.Mesh(washGeo, getSharedWashMat(shared, '#9C8A62', 0.38));
-  washMesh.position.y = 0.005;
-  washMesh.renderOrder = 2;
-  washMesh.raycast = () => {};
-  washMesh.userData.sharedTexture = true;
-  patch.add(washMesh);
-
-  const shadowGeo = new THREE.PlaneGeometry(0.66, 0.58, 1, 1);
-  shadowGeo.rotateX(-Math.PI * 0.5);
-  const shadowMesh = new THREE.Mesh(shadowGeo, getSharedWashMat(shared, '#3B4B2A', 0.48));
-  shadowMesh.position.set(0.01, 0.007, 0.02);
-  shadowMesh.renderOrder = 2;
-  shadowMesh.raycast = () => {};
-  shadowMesh.userData.sharedTexture = true;
-  patch.add(shadowMesh);
-
-  // Layered smooth-shaded watercolor mounds (lower shaded skirt, mid scalloped lobes, sunlit crown)
-  // Indexed SphereGeometry keeps vertex normals silky-smooth after gentle wobble.
-  const bushSpecs: Array<{
-    x: number; y: number; z: number; r: number; sy: number;
-    mat: THREE.ShaderMaterial; outline: number; berries: number; blossom?: boolean;
-  }> = [
-    // Deep-moss lower skirt puffs grounding the bramble into the meadow shadow
-    { x: -0.15, y: 0.056, z: -0.05, r: 0.125, sy: 0.56, mat: leafDark, outline: 0.0038, berries: 1 },
-    { x: 0.13,  y: 0.062, z: -0.08, r: 0.122, sy: 0.58, mat: leafDark, outline: 0.0038, berries: 1 },
-    { x: -0.02, y: 0.052, z: 0.13,  r: 0.118, sy: 0.52, mat: leafDark, outline: 0.0035, berries: 1 },
-    { x: -0.19, y: 0.044, z: 0.09,  r: 0.092, sy: 0.50, mat: leafDark, outline: 0.0035, berries: 1 },
-    // Plush mid-canopy rounded lobes
-    { x: -0.08, y: 0.088, z: -0.05, r: 0.132, sy: 0.68, mat: leafMid,  outline: 0.003,  berries: 2, blossom: true },
-    { x: 0.09,  y: 0.094, z: -0.01, r: 0.136, sy: 0.72, mat: leafMid,  outline: 0.003,  berries: 2, blossom: true },
-    { x: 0.01,  y: 0.076, z: 0.08,  r: 0.112, sy: 0.62, mat: leafMid,  outline: 0.0,    berries: 1 },
-    { x: -0.12, y: 0.072, z: 0.06,  r: 0.098, sy: 0.60, mat: leafMid,  outline: 0.0,    berries: 1, blossom: true },
-    // Soft sunlit watercolor crown puffs (no outline so tops feel velvety & painted)
-    { x: -0.04, y: 0.124, z: -0.02, r: 0.098, sy: 0.66, mat: leafLight, outline: 0.0,   berries: 0, blossom: true },
-    { x: 0.06,  y: 0.128, z: 0.02,  r: 0.082, sy: 0.64, mat: leafLight, outline: 0.0,   berries: 0 },
-  ];
-
-  bushSpecs.forEach((spec, i) => {
-    const geo = wobbleGeo(
-      new THREE.SphereGeometry(spec.r, 16, 12),
-      spec.r * 0.09,
-      7.5,
-      i * 3.1 + rng() * 2
-    );
-    const bush = setMatColorMesh(geo, spec.mat, spec.outline);
-    bush.scale.set(1.06 + (rng() - 0.5) * 0.12, spec.sy, 1.02 + (rng() - 0.5) * 0.12);
-    bush.position.set(spec.x, spec.y, spec.z);
-    bush.rotation.y = rng() * Math.PI * 2;
-    patch.add(bush);
-
-    // Plump ruby berry triplets tucked along the rounded shoulders
-    for (let c = 0; c < spec.berries; c++) {
-      const ca = i * 1.2 + c * 2.15 + (rng() - 0.5) * 0.4;
-      const cx = spec.x + Math.cos(ca) * spec.r * 0.72;
-      const cz = spec.z + Math.sin(ca) * spec.r * 0.68;
-      const cy = spec.y + spec.r * spec.sy * 0.36;
-      for (let b = 0; b < 3; b++) {
-        const ba = ca + (b - 1) * 1.05;
-        const br = b === 1 ? 0.022 : 0.017;
-        const berry = new THREE.Mesh(
-          new THREE.SphereGeometry(br, 8, 7),
-          b === 1 ? berryBright : berryDeep
-        );
-        berry.position.set(
-          cx + Math.cos(ba) * 0.018,
-          cy + (b === 1 ? 0.011 : -0.005),
-          cz + Math.sin(ba) * 0.018
-        );
-        patch.add(berry);
-      }
-    }
-
-    // Dainty cream bramble blossoms echoing the creek lily-pad flowers
-    if (spec.blossom) {
-      const fa = 1.6 + i * 1.9;
-      const fx = spec.x + Math.cos(fa) * spec.r * 0.48;
-      const fz = spec.z + Math.sin(fa) * spec.r * 0.46;
-      const fy = spec.y + spec.r * spec.sy * 0.78;
-      const fl = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.014, 0.008, 6), petalMat);
-      fl.position.set(fx, fy, fz);
-      fl.rotation.x = 0.24;
-      patch.add(fl);
-      const center = new THREE.Mesh(new THREE.SphereGeometry(0.009, 6, 5), pollenMat);
-      center.position.set(fx, fy + 0.005, fz + 0.002);
-      patch.add(center);
-    }
-  });
-
-  // Two soft curved bramble leaf sprigs tucked beside the basket
-  for (const [lx, lz, rotY] of [[0.10, 0.22, 0.6], [0.24, 0.10, -0.7]] as Array<[number, number, number]>) {
-    const sprig = new THREE.Mesh(new THREE.SphereGeometry(0.042, 10, 7), leafMid);
-    sprig.scale.set(1.45, 0.22, 0.75);
-    sprig.position.set(lx, 0.014, lz);
-    sprig.rotation.set(0.14, rotY, -0.08);
-    patch.add(sprig);
-  }
-
-  // Smooth woven harvest basket pinned toward the camera-facing front-right
-  const bx = 0.175;
-  const bz = 0.165;
-  const basket = setMatColorMesh(
-    wobbleGeo(new THREE.CylinderGeometry(0.072, 0.052, 0.064, 14), 0.002, 10, 7.2),
-    basketMat,
-    0.0035
-  );
-  basket.position.set(bx, 0.035, bz);
-  patch.add(basket);
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.070, 0.009, 7, 16), oakMat);
-  rim.rotation.x = Math.PI * 0.5;
-  rim.position.set(bx, 0.065, bz);
-  patch.add(rim);
-  const handle = new THREE.Mesh(new THREE.TorusGeometry(0.058, 0.008, 6, 14, Math.PI), oakMat);
-  handle.position.set(bx, 0.066, bz);
-  handle.rotation.y = 0.45;
-  patch.add(handle);
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2;
-    const rad = i === 0 ? 0.0 : 0.028;
-    const b = new THREE.Mesh(
-      new THREE.SphereGeometry(0.019, 8, 7),
-      i % 2 === 0 ? berryBright : berryDeep
-    );
-    b.position.set(bx + Math.cos(a) * rad, 0.068 + (i === 0 ? 0.011 : 0.0), bz + Math.sin(a) * rad);
-    patch.add(b);
-  }
-
-  return mergeGroupMeshesByMaterial(g);
-}
-
 // ---------------------------------------------------------------------------
 // Heroic Dormant / Lit Landmarks
 // ---------------------------------------------------------------------------
@@ -5060,9 +4729,6 @@ export function buildTileMesh(
         break;
       case 'acorn_tower':
         hitGroup.add(createTree(shared, 'acorn_tower', 0, 0.84));
-        break;
-      case 'berry_patch':
-        hitGroup.add(attachHeroGlb('berry_patch', buildBerryPatchProp(shared, rng), shared, animRefs));
         break;
       case 'beehive':
         hitGroup.add(createTree(shared, 'beehive', 0, 0.90));

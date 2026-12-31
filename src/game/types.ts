@@ -20,14 +20,12 @@ export type TileKind =
   | 'bridge'
   | 'lantern'
   | 'acorn_tower'
-  | 'berry_patch'
   | 'beehive';
 
 export type CardTileKind =
   | 'path'
   | 'lantern'
   | 'acorn_tower'
-  | 'berry_patch'
   | 'beehive';
 
 export type SpecialCardId =

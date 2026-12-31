@@ -1,7 +1,7 @@
 import { LABEL_LAYER } from './watercolorPass';
 import * as THREE from 'three';
 import {
-  ACORN_VOLLEY_RANGE, CARDINAL_DIRS, GRID_SIZE, FIRE_POS, LANTERN_LIGHT_RADIUS, OAK_RANGE, PALETTE, PATROL_LEASH_RADIUS, SHRINE_STUN_RADIUS, LINK_RANGE, TILE_SIZE, gridToWorld, isInBounds, worldToGrid,
+  ACORN_VOLLEY_RANGE, GRID_SIZE, FIRE_POS, LANTERN_LIGHT_RADIUS, OAK_RANGE, PALETTE, PATROL_LEASH_RADIUS, SHRINE_STUN_RADIUS, LINK_RANGE, TILE_SIZE, gridToWorld, isInBounds, worldToGrid,
 } from '../game/constants';
 import { getTowerRange } from '../game/rules';
 import { getClosedLoopEdgeIds, previewPlacementLinks } from '../game/network';
@@ -2291,32 +2291,7 @@ export class EffectsManager {
       : null;
     const lmKey = lanternLinks?.wouldLightLandmarks.join(',') ?? '';
     const neighborKey = lanternLinks?.neighborPositions.map(({ x, y }) => `${x},${y}`).join(';') ?? '';
-    let comboKey = '';
-    const comboTargets: Array<{ pos: GridPos; color: string }> = [];
-    if (valid && cardTileId === 'beehive') {
-      for (let y = Math.max(0, pos.y - 1); y <= Math.min(GRID_SIZE - 1, pos.y + 1); y++) {
-        for (let x = Math.max(0, pos.x - 1); x <= Math.min(GRID_SIZE - 1, pos.x + 1); x++) {
-          if (x === pos.x && y === pos.y) continue;
-          if (grid[y][x].tileId === 'berry_patch') {
-            comboTargets.push({ pos: { x, y }, color: '#D97218' });
-          }
-        }
-      }
-      if (comboTargets.length > 0) comboKey = `bh${comboTargets.map((t) => `${t.pos.x},${t.pos.y}`).join(';')}`;
-    } else if (valid && cardTileId === 'berry_patch') {
-      for (const d of CARDINAL_DIRS) {
-        const nx = pos.x + d.x;
-        const ny = pos.y + d.y;
-        if (!isInBounds(nx, ny)) continue;
-        const neighbor = grid[ny][nx];
-        if (neighbor.terrain === 'creek' || neighbor.tileId === 'bridge') {
-          comboTargets.push({ pos: { x: nx, y: ny }, color: '#248399' });
-        }
-      }
-      if (comboTargets.length > 0) comboKey = `bp${comboTargets.map((t) => `${t.pos.x},${t.pos.y}`).join(';')}`;
-    }
-
-    const key = `${pos.x},${pos.y}|${cardTileId}|${valid ? 1 : 0}|${willAutoBridge ? 1 : 0}|${linkRange.toFixed(2)}|${lanternRadius.toFixed(2)}|${lmKey}|${neighborKey}|${comboKey}`;
+    const key = `${pos.x},${pos.y}|${cardTileId}|${valid ? 1 : 0}|${willAutoBridge ? 1 : 0}|${linkRange.toFixed(2)}|${lanternRadius.toFixed(2)}|${lmKey}|${neighborKey}`;
     if (key !== this.lastPreviewKey) {
       this.lastPreviewKey = key;
       this.previewPulseMats = [];
@@ -2329,30 +2304,6 @@ export class EffectsManager {
         : 0;
       if (radius > 0) {
         this.addGroundPaint(this.placementRangeGroup, grid, pos, radius, valid ? selectionPaint : '#F68F84');
-      }
-
-      // Pulsing thick combo link arcs (Beehive↔Berry Patch, Berry Patch↔Creek, Tower↔Fire/Oak)
-      if (valid && comboTargets.length > 0) {
-        const fromW = this.getAnchorWorld(grid, pos);
-        for (const ct of comboTargets) {
-          const toW = this.getAnchorWorld(grid, ct.pos);
-          const mid = fromW.clone().lerp(toW, 0.5);
-          mid.y += 0.72;
-          const curve = new THREE.QuadraticBezierCurve3(fromW, mid, toW);
-          const tubeGeo = new THREE.TubeGeometry(curve, 18, 0.038, 6, false);
-          const pulseMat = new THREE.MeshBasicMaterial({
-            color: new THREE.Color(ct.color),
-            transparent: true,
-            opacity: 0.95,
-            depthTest: false,
-            depthWrite: false,
-          });
-          const arcMesh = new THREE.Mesh(tubeGeo, pulseMat);
-          arcMesh.renderOrder = 20;
-          arcMesh.raycast = () => {};
-          this.previewLinkGroup.add(arcMesh);
-          this.previewPulseMats.push(pulseMat);
-        }
       }
 
       // Preview catenary link arcs & Landmark link lines for valid Lantern placement

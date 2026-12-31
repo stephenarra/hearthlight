@@ -57,11 +57,6 @@ export function getVillageFootpaths(
       if (!approach) continue;
       const side = Math.sign((approach.x - x) * dx + (approach.y - y) * dz);
       endpoint = { x: world.x + dx * side * 0.49, z: world.z + dz * side * 0.49 };
-    } else if (tile.tileId === 'berry_patch') {
-      approach = DIRECTIONS.map((dir) => ({ x: x + dir.x, y: y + dir.y }))
-        .find((pos) => previous.has(key(pos)));
-      if (!approach) continue;
-      endpoint = { x: world.x + (approach.x - x) * 0.34, z: world.z + (approach.y - y) * 0.34 };
     } else {
       continue;
     }
@@ -84,8 +79,6 @@ export function structureClearance(tile: TileNode | undefined): number {
     case 'fire':
     case 'acorn_tower':
       return 0.76;
-    case 'berry_patch':
-      return 0.57;
     case 'beehive':
     case 'lantern':
       return 0.55;
@@ -172,16 +165,11 @@ export function getStructureGathering(
   const center = gridToWorld(x, y);
   const isFire = tile.tileId === 'fire';
   const prop = isFire ? { x: center.x + FIRE_PROP_OFFSET.x, z: center.z + FIRE_PROP_OFFSET.z } : center;
-  const isBerryPatch = tile.tileId === 'berry_patch';
-  const front = isBerryPatch ? Math.PI / 2 : 0.88;
+  const front = 0.88;
   const minRadius = structureClearance(tile) - 0.2;
 
-  // The berry plot has a break in its stone border on local +Z. Keep feet to
-  // either side of the step, with the third critter along the flank of the plot.
   let slots = [[minRadius + 0.03, -0.23], [minRadius + 0.09, 0.16], [minRadius - 0.14, 0.43]];
-  if (isBerryPatch) {
-    slots = [[0.46, 0.25], [0.55, -0.20], [0.10, 0.50]];
-  } else if (isFire) {
+  if (isFire) {
     slots = [[0.49, -0.32], [0.56, 0.04], [0.43, 0.35]];
   }
   const obstacles: Array<GroundPoint & { radius: number }> = [];
@@ -203,7 +191,7 @@ export function getStructureGathering(
       const angle = front + bend * Math.PI / 4;
       const c = Math.cos(angle);
       const s = Math.sin(angle);
-      let cost = extra * 3 + Math.abs(bend) * (isBerryPatch ? 0.34 : 0.1);
+      let cost = extra * 3 + Math.abs(bend) * 0.1;
       const members = slots.map(([depth, lateral]) => ({
         x: prop.x + c * (depth + extra) - s * lateral,
         z: prop.z + s * (depth + extra) + c * lateral,
@@ -216,7 +204,6 @@ export function getStructureGathering(
         const outside = Math.max(0, Math.max(Math.abs(dx), Math.abs(dz)) - TILE_SIZE * 0.48);
         cost += (isFire ? 16 : 5) * outside;
         if (isFire && ground?.tileId === 'path') cost += 1;
-        if (isBerryPatch && dz > 0.30 && dz < 0.61 && Math.abs(dx) < 0.13) cost += 3;
         cost += 12 * Math.max(0, minRadius - Math.hypot(point.x - prop.x, point.z - prop.z));
         for (const obstacle of obstacles) {
           cost += 12 * Math.max(0, obstacle.radius - Math.hypot(point.x - obstacle.x, point.z - obstacle.z));
@@ -234,12 +221,12 @@ export function getStructureGathering(
 
   const [first, second, lookout] = bestMembers;
   const facing = (from: GroundPoint, toward: GroundPoint) => Math.atan2(toward.x - from.x, toward.z - from.z);
-  // Talk across the group, tend the berries or watch the village. Angle the
+  // Talk across the group, or watch the village. Angle the
   // listener slightly toward the approach to keep the group visually open.
   const attention = [
     {
-      facing: facing(first, isBerryPatch || isFire ? prop : second),
-      gesture: isBerryPatch ? 0.32 : 1,
+      facing: facing(first, isFire ? prop : second),
+      gesture: 1,
     },
     { facing: facing(second, { x: first.x + 0.18, z: first.z + 0.24 }), gesture: 0.27 },
     { facing: facing(lookout, { x: lookout.x + 0.34, z: lookout.z + 0.52 }), gesture: 0 },

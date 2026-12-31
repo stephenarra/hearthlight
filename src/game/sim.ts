@@ -328,7 +328,6 @@ export class Sim implements DioramaSim {
           tile.tileId === 'path' ||
           tile.tileId === 'bridge' ||
           tile.tileId === 'lantern' ||
-          tile.tileId === 'berry_patch' ||
           tile.tileId === 'acorn_tower' ||
           tile.tileId === 'beehive'
         ) {
@@ -596,41 +595,6 @@ export class Sim implements DioramaSim {
     this.recomputePathheadStats();
   }
 
-  private placeStarterBerryPatch(): void {
-    const candidates: GridPos[] = [];
-    for (const d of NEIGHBOR_8_DIRS) {
-      const x = this.firePos.x + d.x;
-      const y = this.firePos.y + d.y;
-      if (!isInBounds(x, y)) continue;
-      const t = this.grid[y][x];
-      if (
-        t.terrain !== 'creek' &&
-        !t.isCliff &&
-        !t.landmarkId &&
-        t.tileId === 'meadow' &&
-        !this.isPathTile({ x, y }) &&
-        isTileLitByPosition(this.grid, { x, y })
-      ) {
-        candidates.push({ x, y });
-      }
-    }
-    // Prefer creek-adjacent for juicy synergy!
-    candidates.sort((a, b) => {
-      const aWater = this.isAdjacentToWater(a) ? 1 : 0;
-      const bWater = this.isAdjacentToWater(b) ? 1 : 0;
-      return bWater - aWater;
-    });
-    if (candidates.length > 0) {
-      const p = candidates[0];
-      const t = this.grid[p.y][p.x];
-      t.tileId = 'berry_patch';
-      t.placed = true;
-      t.hp = TILE_SPECS.berry_patch.maxHp;
-      t.maxHp = TILE_SPECS.berry_patch.maxHp;
-      t.baseLightRadius = 0;
-    }
-  }
-
   private isPathTile(pos: GridPos): boolean {
     if (!isInBounds(pos.x, pos.y)) return false;
     const id = this.grid[pos.y][pos.x].tileId;
@@ -646,38 +610,6 @@ export class Sim implements DioramaSim {
       const t = this.grid[ny][nx];
       return t.terrain === 'creek' || t.tileId === 'bridge';
     });
-  }
-
-  private isAdjacentToPatch8(pos: GridPos): boolean {
-    for (const d of NEIGHBOR_8_DIRS) {
-      const nx = pos.x + d.x;
-      const ny = pos.y + d.y;
-      if (!isInBounds(nx, ny)) continue;
-      if (this.grid[ny][nx].tileId === 'berry_patch') return true;
-    }
-    return false;
-  }
-
-  private isAdjacentToPathCorner8(pos: GridPos, pathheads = this.pathheads): boolean {
-    const cornerKeys = new Set<string>();
-    for (const th of pathheads) {
-      for (let i = 1; i < th.tiles.length - 1; i++) {
-        const prev = th.tiles[i - 1];
-        const curr = th.tiles[i];
-        const next = th.tiles[i + 1];
-        const dx1 = Math.sign(curr.x - prev.x);
-        const dy1 = Math.sign(curr.y - prev.y);
-        const dx2 = Math.sign(next.x - curr.x);
-        const dy2 = Math.sign(next.y - curr.y);
-        if (dx1 !== dx2 || dy1 !== dy2) {
-          cornerKeys.add(tileKey(curr.x, curr.y));
-        }
-      }
-    }
-    for (const d of NEIGHBOR_8_DIRS) {
-      if (cornerKeys.has(tileKey(pos.x + d.x, pos.y + d.y))) return true;
-    }
-    return false;
   }
 
   private getBridgeCount(): number {
@@ -753,8 +685,7 @@ export class Sim implements DioramaSim {
       t.tileId === 'bridge' ||
       t.tileId === 'lantern' ||
       t.tileId === 'acorn_tower' ||
-      t.tileId === 'beehive' ||
-      t.tileId === 'berry_patch'
+      t.tileId === 'beehive'
     )) {
       return false;
     }
@@ -763,24 +694,6 @@ export class Sim implements DioramaSim {
       if (!this.isBridgeableCreek(pos)) return false;
     }
     return !!vacant || !this.isPathTile(pos);
-  }
-
-  private allPathheadsSealed(): boolean {
-    return this.pathheads.every((th) => th.sealed);
-  }
-
-  private findBranchSource(pos: GridPos, selected: number | null): { pathIndex: number; branchFrom: number } | null {
-    for (let pathIndex = 0; pathIndex < this.pathheads.length; pathIndex++) {
-      if (selected !== null && selected !== pathIndex) continue;
-      const th = this.pathheads[pathIndex];
-      for (let i = 0; i < th.tiles.length; i++) {
-        const t = th.tiles[i];
-        if (Math.abs(t.x - pos.x) + Math.abs(t.y - pos.y) === 1) {
-          return { pathIndex, branchFrom: i };
-        }
-      }
-    }
-    return null;
   }
 
   private getRedrawPathIndices(): number[] {
@@ -847,16 +760,6 @@ export class Sim implements DioramaSim {
     tile.fireCooldown = 0;
     tile.isPutOut = false;
     tile.wasDamagedThisNight = false;
-  }
-
-  getDormantPathheads(): { pos: GridPos; activatesOnDay: number }[] {
-    const out: { pos: GridPos; activatesOnDay: number }[] = [];
-    for (const th of this.pathheads) {
-      if (!th.active && this.day < th.activatesOnDay && th.tiles.length > 0) {
-        out.push({ pos: { ...th.tiles[0] }, activatesOnDay: th.activatesOnDay });
-      }
-    }
-    return out;
   }
 
   private recomputePathNetwork(snapLight = false): void {
@@ -1879,20 +1782,8 @@ export class Sim implements DioramaSim {
     return true;
   }
 
-  toggleSpeed(): void {
-    this.speedPreference = this.speedPreference === 1 ? 2 : 1;
-  }
-
   togglePause(): void {
     this.isPaused = !this.isPaused;
-  }
-
-  toggleMute(): void {
-    this.muted = !this.muted;
-  }
-
-  getAudioMuted(): boolean {
-    return this.muted;
   }
 
   setMuted(muted: boolean): void {
@@ -1930,7 +1821,7 @@ export class Sim implements DioramaSim {
 
   getLoopBeneficiaries(grid = this.grid): GridPos[] {
     return grid.flat().filter((tile) => tile.isConnectedToFire && tile.isInLightLoop &&
-      (this.isTower(tile) || tile.tileId === 'berry_patch')).map((tile) => tile.gridPos);
+      this.isTower(tile)).map((tile) => tile.gridPos);
   }
 
   getPreviewLinks(pos: GridPos, tileId: CardTileKind, _specialCardId?: unknown): NetworkPreview {
@@ -2117,11 +2008,6 @@ export class Sim implements DioramaSim {
   setHoveredTile(pos: GridPos | null): void {
     this.hoveredTile = pos ? { x: pos.x, y: pos.y } : null;
     this.updateHoverInfo();
-  }
-
-  private landmarkHoverBenefit(name: string): string {
-    const lm = this.landmarks.find((l) => l.name === name);
-    return lm ? LANDMARK_SPECS[lm.landmarkId].benefit : '';
   }
 
   /** What each unlit Landmark would give, shown on the map while a Lantern is in hand. */

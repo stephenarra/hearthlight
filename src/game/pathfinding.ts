@@ -76,7 +76,6 @@ export function canPlaceTile(
   if (
     tile.tileId === 'lantern' ||
     tile.tileId === 'acorn_tower' ||
-    tile.tileId === 'berry_patch' ||
     tile.tileId === 'beehive'
   ) {
     return { valid: false, reason: 'Something is already here' };

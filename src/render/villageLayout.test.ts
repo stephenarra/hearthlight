@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FIRE_POS, gridToWorld, worldToGrid } from '../game/constants';
 import { generateMap } from '../game/mapGen';
-import { FIRE_PROP_OFFSET, getSquadStandingPoint, getStructureGathering, getVillageFootpaths, structureClearance } from './villageLayout';
+import { FIRE_PROP_OFFSET, getSquadStandingPoint, getStructureGathering, structureClearance } from './villageLayout';
 
 describe('village presentation', () => {
   it('places squads beside a lantern and separates squads sharing its tile', () => {
@@ -51,31 +51,5 @@ describe('village presentation', () => {
       expect(distance).toBeGreaterThan(0.5);
       expect(distance).toBeLessThan(0.65);
     }
-  });
-
-  it('keeps the berry patch entrance clear and stages a lookout apart from the conversation', () => {
-    const { grid } = generateMap(1);
-    const patch = grid.flat().find((tile) => tile.tileId === 'berry_patch')!;
-    const center = gridToWorld(patch.gridPos.x, patch.gridPos.y);
-    const { members } = getStructureGathering(grid, patch, []);
-
-    for (const point of members) {
-      const x = point.x - center.x;
-      const z = point.z - center.z;
-      expect(Math.abs(x) < 0.13 && z > 0.30 && z < 0.61).toBe(false);
-      expect(Math.hypot(x, z)).toBeGreaterThan(0.37);
-    }
-    expect(members[2].gesture).toBe(0);
-    expect(Math.abs(members[0].facing - members[2].facing)).toBeGreaterThan(0.45);
-  });
-
-  it('brings a painted path from the Berry Patch to the Fire', () => {
-    const { grid } = generateMap(1);
-    const patch = grid.flat().find((tile) => tile.tileId === 'berry_patch')!;
-    const center = gridToWorld(patch.gridPos.x, patch.gridPos.y);
-    const path = getVillageFootpaths(grid, () => 0)
-      .find(([start]) => Math.hypot(start.x - center.x, start.z - center.z) < 0.35);
-
-    expect(path?.[path.length - 1]).toEqual(gridToWorld(FIRE_POS.x, FIRE_POS.y));
   });
 });
