@@ -5,7 +5,7 @@ import {
 import { isTileLitByPosition } from '../game/network';
 import { canPlaceTile, getTileSynergies } from '../game/pathfinding';
 import type {
-  CardTileKind, EdgeSide, EnemyState, EnemyKind, GamePhase, GridPos, HudSnapshot, LandmarkNode, LightSource, PactId, Projectile, SeasonTheme, SimEvent, SquadState, TemporaryLight, LightLink, TileCard, TileNode, WavePlan,
+  CardTileKind, EdgeSide, EnemyState, EnemyKind, GamePhase, GridPos, LandmarkNode, LightSource, PactId, Projectile, SeasonTheme, SimEvent, SquadState, TemporaryLight, LightLink, TileCard, TileNode, WavePlan,
 } from '../game/types';
 import type { Card, HitChoice, NetworkPreview, PathheadState } from '../game/runTypes';
 import {
@@ -130,7 +130,7 @@ export interface DioramaSim {
   step(realDt: number): void;
   drainEvents(): SimEvent[];
   getLightSources(): LightSource[];
-  getSnapshot(): HudSnapshot;
+  fireHp: number;
   selectCard?(uid: string | null): void;
   getMoleSurfaceTiles?(): GridPos[];
   getLandmarkRewards?(): { pos: GridPos; text: string }[];
@@ -143,7 +143,7 @@ export interface DioramaSim {
 }
 
 export interface DioramaCallbacks {
-  onSnapshot: (snap: HudSnapshot) => void;
+  onSnapshot: () => void;
   onAudioEvent: (ev: SimEvent) => void;
   onPreviewEnemy: (kind: EnemyKind) => void;
   onBoardAction?: (pos: GridPos) => boolean;
@@ -476,7 +476,7 @@ export class DioramaEngine {
     this.resizeObserver.observe(this.container);
 
     // Emit initial snapshot immediately
-    this.callbacks.onSnapshot(this.sim.getSnapshot());
+    this.callbacks.onSnapshot();
 
     if (typeof window !== 'undefined' && (window as unknown as { __UNFADED_WOOD_PERF_ENABLE__?: boolean }).__UNFADED_WOOD_PERF_ENABLE__) {
       const sim = this.sim as Sim;
@@ -763,7 +763,7 @@ export class DioramaEngine {
   }
 
   public forceSnapshot(): void {
-    this.callbacks.onSnapshot(this.sim.getSnapshot());
+    this.callbacks.onSnapshot();
   }
 
   public whenAssetsReady(): Promise<void> {
@@ -1069,7 +1069,7 @@ export class DioramaEngine {
     this.overlayWavePlan = null;
     this.lastTerrainSeed = null;
     this.firstTowerHelp = !this.sim.grid.some((row) => row.some((tile) => TILE_SPECS[tile.tileId].category === 'tower'));
-    this.lastFireHp = this.sim.getSnapshot().fireHp;
+    this.lastFireHp = this.sim.fireHp;
     this.shakeTimer = 0;
     if (alreadyRendered) {
       this.effects.group.remove(this.markLayer);
@@ -2069,7 +2069,7 @@ export class DioramaEngine {
           break;
         }
         case 'FIRE_DAMAGED': {
-          const hp = this.sim.getSnapshot().firePos ?? FIRE_POS;
+          const hp = this.sim.firePos ?? FIRE_POS;
           const w = gridToWorld(hp.x, hp.y);
           const dmg = Math.max(1, this.lastFireHp - ev.hp);
           this.lastFireHp = ev.hp;
@@ -2082,10 +2082,10 @@ export class DioramaEngine {
           break;
         }
         case 'DAWN_CHIME': {
-          const hp = this.sim.getSnapshot().firePos ?? FIRE_POS;
+          const hp = this.sim.firePos ?? FIRE_POS;
           const hw = gridToWorld(hp.x, hp.y);
           this.lightMap.triggerRipple(hw.x, hw.z, 8.5, 1.4);
-          this.lastFireHp = this.sim.getSnapshot().fireHp;
+          this.lastFireHp = this.sim.fireHp;
           this.storyCritters.notifyDawn();
           break;
         }
@@ -2097,8 +2097,8 @@ export class DioramaEngine {
           break;
         }
         case 'DUSK_BELL':
-          this.lastFireHp = this.sim.getSnapshot().fireHp;
-          this.effects.spawnDuskBirds(this.sim.getSnapshot().firePos ?? FIRE_POS);
+          this.lastFireHp = this.sim.fireHp;
+          this.effects.spawnDuskBirds(this.sim.firePos ?? FIRE_POS);
           break;
         case 'CAMERA_SHAKE':
           this.triggerShake(ev.intensity, ev.duration);
@@ -2109,7 +2109,7 @@ export class DioramaEngine {
           }
           break;
         case 'BERRY_ORB':
-          this.effects.spawnBerryOrb(ev.from, this.sim.getSnapshot().firePos ?? FIRE_POS, ev.count);
+          this.effects.spawnBerryOrb(ev.from, this.sim.firePos ?? FIRE_POS, ev.count);
           break;
         case 'BELL_TOLL': {
           this.effects.spawnBellTollRing(ev.gridPos, ev.radius);
@@ -2145,7 +2145,7 @@ export class DioramaEngine {
           break;
         }
         case 'BOON_CHOSEN':
-          this.effects.spawnBloomRing(this.sim.getSnapshot().firePos ?? FIRE_POS, 3.2, PALETTE.goldHighlight);
+          this.effects.spawnBloomRing(this.sim.firePos ?? FIRE_POS, 3.2, PALETTE.goldHighlight);
           break;
         case 'SPELL_CAST': {
           const w = gridToWorld(ev.gridPos.x, ev.gridPos.y);
@@ -2614,12 +2614,12 @@ export class DioramaEngine {
     if (phaseChanged || hasMajorEvent) {
       this.snapshotAccum = 0;
       this.lastSnapshotPhase = this.sim.phase;
-      this.callbacks.onSnapshot(this.sim.getSnapshot());
+      this.callbacks.onSnapshot();
     } else if (!isStaticPhase) {
       const interval = events.length > 0 ? 0.05 : 0.08;
       if (this.snapshotAccum >= interval) {
         this.snapshotAccum = 0;
-        this.callbacks.onSnapshot(this.sim.getSnapshot());
+        this.callbacks.onSnapshot();
       }
     }
   };
@@ -3171,7 +3171,7 @@ export class DioramaEngine {
       this.renderer.domElement.focus({ preventScroll: true });
       const focused = this.keyboardTile ?? this.sim.hoveredTile ?? this.sim.selectedTilePos
         ?? this.sim.squads.find((squad) => squad.id === this.sim.selectedSquadId)?.currentTile
-        ?? this.sim.getSnapshot().firePos ?? FIRE_POS;
+        ?? this.sim.firePos ?? FIRE_POS;
       if (direction) {
         const [dx, dy] = direction;
         const next = { x: focused.x + dx, y: focused.y + dy };
