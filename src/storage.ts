@@ -139,12 +139,7 @@ export function readRuns(): RunRecord[] {
 
 export function saveFinishedRun(record: RunRecord): boolean {
   const next = record.checkpoint;
-  const runs = readRuns().filter(({ checkpoint: old }) => {
-    // An Endless run replaces the nine-night win it continued from.
-    const continued = next.endless && !old.endless && old.version === next.version && old.seed === next.seed &&
-      JSON.stringify(next.entries.slice(0, old.entries.length)) === JSON.stringify(old.entries);
-    return !continued;
-  });
+  const runs = readRuns();
   const all = [...runs, record].slice(-MAX_STORED_RUNS);
   // When storage is full, give up the oldest runs first.
   for (let kept = all; kept.length; kept = kept.slice(1)) {

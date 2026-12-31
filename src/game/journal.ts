@@ -17,7 +17,7 @@ export type JournalEntry =
   | PlanAction
   // fireHp after the night lets a replay prove it still matches.
   | { type: 'night'; fireHp?: number }
-  | { type: 'dawn'; reward: null; endless?: boolean };
+  | { type: 'dawn'; reward: null };
 
 /** Wall-clock milliseconds spent on one day, by screen. */
 export interface DayTime { plan: number; night: number; dawn: number }
@@ -27,6 +27,7 @@ export interface Checkpoint {
   version: 1 | 2 | 3;
   seed: number;
   day: number;
+  /** Old runs could go on past Night 9. They stay as records and no longer replay. */
   endless?: boolean;
   entries: JournalEntry[];
   /** Index 0 is Day 1. Ignored by replay. */
@@ -122,8 +123,7 @@ export function playAction(sim: Sim, action: PlanAction): boolean {
   }
 }
 
-export function leaveDawn(sim: Sim, reward: null, endless = false): boolean {
-  if (endless && sim.phase === 'VICTORY') return sim.startEndless();
+export function leaveDawn(sim: Sim, reward: null): boolean {
   // Older saves could name a reward. Those no longer replay.
   if (reward !== null || sim.phase !== 'DAWN_PHASE') return false;
   return sim.continueFromDawn();
@@ -147,9 +147,7 @@ export function replayCheckpoint(
       const lost = sim.phase === 'GAME_OVER' && index === checkpoint.entries.length - 1;
       if (sim.phase !== 'DAWN_PHASE' && sim.phase !== 'VICTORY' && !lost) return false;
     } else if (entry.type === 'dawn') {
-      if (entry.endless && sim.phase === 'VICTORY') {
-        if (!sim.startEndless()) return false;
-      } else if (!leaveDawn(sim, entry.reward, !!entry.endless)) return false;
+      if (!leaveDawn(sim, entry.reward)) return false;
     } else if (!playAction(sim, entry)) return false;
     observe?.(entry, 'after');
     sim.drainEvents();

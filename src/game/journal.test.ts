@@ -77,7 +77,7 @@ describe('journal & regression checks', () => {
 
     const removed = [
       { type: 'trade' }, { type: 'draw' }, { type: 'tower', mode: 'move' },
-      { type: 'rule', ruleId: 'crossfire' }, { type: 'arm_lantern', active: true },
+      { type: 'rule', ruleId: 'crossfire' }, { type: 'arm_lantern', active: true }, { type: 'pocket' }, { type: 'extra_play' },
     ];
     for (const entry of removed) {
       const cp = { ...fresh, entries: [entry as never] };

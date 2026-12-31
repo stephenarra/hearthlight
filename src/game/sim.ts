@@ -130,7 +130,6 @@ export class Sim implements DioramaSim {
   handCards: Card[] = [];
   playsLeft = RUN_PLAYS_PER_DAY;
   runRaider: RunRaiderKind = 'boar';
-  isEndless = false;
   queueTotal = 0;
   deck: Card[] = [];
   discard: Card[] = [];
@@ -280,7 +279,6 @@ export class Sim implements DioramaSim {
     this.playsLeft = RUN_PLAYS_PER_DAY;
     this.flip = this.forceFlip === 'none' ? null : this.forceFlip ?? flipFor(this.seed);
     this.runRaider = this.forceRaider ?? rollRunRaider(this.seed);
-    this.isEndless = false;
     this.hoveredTile = null;
     this.hoverInfo = null;
     this.resultSummary = '';
@@ -1255,7 +1253,7 @@ export class Sim implements DioramaSim {
   }
 
   private getNextNightComposition() {
-    return this.getWaveComposition(this.isEndless ? this.day + 1 : Math.min(RUN_MAX_DAYS, this.day + 1));
+    return this.getWaveComposition(Math.min(RUN_MAX_DAYS, this.day + 1));
   }
 
   private getNextNightEnemies(): Partial<Record<EnemyKind, number>> {
@@ -1702,7 +1700,7 @@ export class Sim implements DioramaSim {
   }
 
   private resolveDawn(): void {
-    if (!this.isEndless && this.day >= RUN_MAX_DAYS) {
+    if (this.day >= RUN_MAX_DAYS) {
       this.phase = 'VICTORY';
       this.defenseSummary = this.bossOutcome || `Survived all ${RUN_MAX_DAYS} nights with ${this.fireHp}/${this.fireMaxHp} Fire health.`;
       this.resultSummary = `Survived all ${RUN_MAX_DAYS} nights with ${this.fireHp}/${this.fireMaxHp} Fire health.`;
@@ -1751,15 +1749,6 @@ export class Sim implements DioramaSim {
 
     this.phase = 'DAWN_PHASE';
     this.events.push({ type: 'DAWN_CHIME', day: this.day });
-  }
-
-  public startEndless(): boolean {
-    if (this.phase !== 'VICTORY') return false;
-    this.isEndless = true;
-    this.dawnReport = null;
-    this.clearPutOutLanterns();
-    this.beginDay(RUN_MAX_DAYS + 1);
-    return true;
   }
 
   /** Every boss that reached the Fire or was still walking. Says nothing if one had yet to arrive. */
@@ -2097,7 +2086,6 @@ export class Sim implements DioramaSim {
       playsLeft: this.playsLeft,
       runRaider: this.runRaider,
       moleSurfaceTiles: this.getMoleSurfaceTiles(),
-      isEndless: this.isEndless,
       nextCard: this.nextCard,
       upcomingCards: this.handCards.filter((c) => c.uid !== active?.uid).map((c) => ({ ...c })),
       queueRemaining: (this.pathCard ? 1 : 0) + Math.min(this.playsLeft, this.handCards.length),

@@ -23,7 +23,6 @@ export interface GameHudProps {
   onHitView: (view: HitChoice) => void;
   onRingBell: () => void;
   onContinueDawn: () => void;
-  onStartEndless: () => void;
   onCancelPlan: () => void;
   onToggleSpeed: () => void;
   onTogglePause: () => void;
@@ -176,7 +175,7 @@ export function GameHud(props: GameHudProps) {
         <>
           <header className="hud-top-bar">
             <div className="hud-stats-strip paper ui-tnum">
-              <strong>{day ? 'Day' : 'Night'} {s.day}<small>{s.isEndless ? ' ∞' : ' / ' + s.maxDays}</small></strong>
+              <strong>{day ? 'Day' : 'Night'} {s.day}<small>{' / ' + s.maxDays}</small></strong>
               <span title="Fire health. Raiders that reach the Fire take some away." className={s.fireHp <= s.fireMaxHp / 3 ? 'hud-danger' : ''}>
                 <FireIcon size={26} />
                 <span className="stat"><span className="stat-label">Fire health</span><span>{s.fireHp}<small>/{s.fireMaxHp}</small></span></span>

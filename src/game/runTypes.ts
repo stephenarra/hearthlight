@@ -120,8 +120,6 @@ export interface Snapshot {
   runRaider: RunRaiderKind;
   /** Tiles where Moles come up, one per active ground path (empty unless the run raider is the Mole). */
   moleSurfaceTiles: GridPos[];
-  /** True after continuing past Night 9 Victory into Endless Nights. */
-  isEndless: boolean;
   /** Next card peeking behind active card. */
   nextCard: Card | null;
   /** All remaining cards queued after activeCard for today. */

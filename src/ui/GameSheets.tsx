@@ -149,7 +149,7 @@ function Dawn({ snap: s, onContinueDawn, view, afterSunrise }: GameHudProps & { 
   ].filter(Boolean).join(' · ');
   return (
     <Sheet title={r.fireDamage ? 'Lost ' + r.fireDamage + ' Fire health' : 'Fire safe'}
-      subtitle={(s.isEndless ? 'Endless Dawn after Night ' : 'Dawn after Night ') + r.dayCompleted} close={view} advance={onContinueDawn}
+      subtitle={'Dawn after Night ' + r.dayCompleted} close={view} advance={onContinueDawn}
       wait={afterSunrise ? SUNRISE_MS : 0}>
       {r.fireDamage > 0 && <div className="hud-hits">
         {r.damageByEnemyAndPath.map(b => (
@@ -210,7 +210,7 @@ export function AfterNight(props: GameHudProps) {
       <div className="hud-result">
         <div>
           <strong>
-            {s.isEndless ? `Endless Night ${s.day}` : `Night ${s.day} / ${s.maxDays}`}
+            Night {s.day} / {s.maxDays}
           </strong>
           <p>{s.resultSummary}</p>
           {s.bossOutcome && s.bossOutcome !== s.resultSummary && <p>{s.bossOutcome}</p>}
@@ -232,12 +232,7 @@ export function AfterNight(props: GameHudProps) {
         {exportRun && <button className="storybook-btn" onClick={() => exportRun('finished')}>Export run</button>}
       </div>
       <div className="hud-sheet-actions">
-        {false && (
-          <button className="storybook-btn storybook-btn--bell hud-btn-play" onClick={props.onStartEndless}>
-            Continue in Endless
-          </button>
-        )}
-        <button className={victory && !s.isEndless ? 'storybook-btn' : 'storybook-btn storybook-btn--bell hud-btn-play'} onClick={props.onReplayMap}>
+        <button className={victory ? 'storybook-btn' : 'storybook-btn storybook-btn--bell hud-btn-play'} onClick={props.onReplayMap}>
           Replay map
         </button>
         <button className="storybook-btn" onClick={props.onNewRun}>New run</button>

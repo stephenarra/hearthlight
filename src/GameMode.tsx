@@ -98,16 +98,6 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
     if (activeRun.current && pendingNight.current && sim.phase === 'DAWN_PHASE') {
       pendingNight.current = false;
       journal.current!.entries.push(nightEntry(sim));
-      if (sim.isEndless) {
-        const nextBest = recordBestRun({
-          seed: sim.seed,
-          day: sim.day,
-          fireHp: sim.fireHp,
-          won: false,
-          dailyKey: sim.seed === dailySeed ? dailyLabel : undefined,
-        });
-        setBestRuns(nextBest);
-      }
       save();
     }
     if (activeRun.current && (sim.phase === 'GAME_OVER' || sim.phase === 'VICTORY')) {
@@ -121,9 +111,8 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
         entries: wasPendingNight ? [...journal.current.entries, nightEntry(sim)] : [...journal.current.entries],
       };
       if (completedJournal.current) {
-        // Endless only starts after a win, so an Endless defeat is still a won run.
         finishedRun.current = runRecord(completedJournal.current, sim,
-          { won: won || !!completedJournal.current.endless, day: sim.day, fireHp: sim.fireHp });
+          { won, day: sim.day, fireHp: sim.fireHp });
         saveFinishedRun(finishedRun.current);
       }
       if (won) {
@@ -319,23 +308,6 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
     inspecting.current = false;
     journal.current.entries.push({ type: 'dawn', reward: null });
     journal.current.day = sim.day;
-    save();
-    audio.playUi('click');
-    sync();
-  };
-
-  const startEndless = () => {
-    if (!sim.startEndless()) return;
-    inspecting.current = false;
-    activeRun.current = true;
-    pendingNight.current = false;
-    // A copy, so the stored nine-night record stays as it was.
-    const base = completedJournal.current ? structuredClone(completedJournal.current) : newCheckpoint(sim);
-    completedJournal.current = null;
-    base.entries.push({ type: 'dawn', reward: null, endless: true });
-    base.day = sim.day;
-    base.endless = true;
-    journal.current = base;
     save();
     audio.playUi('click');
     sync();
@@ -583,7 +555,6 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
         onLiftPath={() => plan({ type: 'tile', pos: { ...sim.pathheads[0].tiles[0] } })}
         onContinueDawn={dawn}
         onHitView={view => { sim.setHitView(view); audio.playUi('select'); sync(); }}
-        onStartEndless={startEndless}
         onCancelPlan={() => plan({ type: 'cancel' })}
         onToggleSpeed={() => speed(runSnap.speedPreference === 1 ? 2 : 1)}
         onTogglePause={pause}
