@@ -261,7 +261,7 @@ async function main() {
       await press((t) => t.label.includes('Start run'));
       await dump('day');
       await press((t) => t.marked);
-      await press((t) => t.label.includes('Lantern'));
+      await press((t) => /^\(picture\) (?!Path)/.test(t.label)); // any card but the path
       await press((t) => t.marked);
       await press((t) => /×\d/.test(t.label));
       await press((t) => /^Tonight/.test(t.label));
