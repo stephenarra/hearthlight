@@ -426,7 +426,7 @@ function attachSquadUnitGlb(
 }
 
 function attachEnemyUnitGlb(
-  kind: EnemyKind,
+  kind: ModelKind,
   holder: THREE.Group,
   fallbackNodes: THREE.Object3D[],
   shared: PainterlyUniforms,
@@ -1280,7 +1280,11 @@ export function buildSquadVisual(shared: PainterlyUniforms, squad: SquadState): 
 // ---------------------------------------------------------------------------
 
 /** Where the health bar floats and how big the click target is, in tiles, for each raider model. */
-const ENEMY_SIZE: Record<EnemyKind, { bar: number; radius: number; height: number }> = {
+/** Raiders the game no longer sends keep their models here. */
+export type ModelKind = EnemyKind | 'crow' | 'stoat_boss' | 'crow_boss' | 'gale_boss';
+type ModelSource = Omit<EnemyState, 'kind'> & { kind: ModelKind };
+
+const ENEMY_SIZE: Record<ModelKind, { bar: number; radius: number; height: number }> = {
   weasel: { bar: 0.74, radius: 0.34, height: 0.65 },
   stoat: { bar: 0.92, radius: 0.42, height: 0.8 },
   boar: { bar: 0.82, radius: 0.44, height: 0.75 },
@@ -1293,9 +1297,9 @@ const ENEMY_SIZE: Record<EnemyKind, { bar: number; radius: number; height: numbe
   brute_boss: { bar: 1.8, radius: 0.72, height: 1.85 },
 };
 
-export function buildEnemyVisual(shared: PainterlyUniforms, source: EnemyState): CritterVisual {
+export function buildEnemyVisual(shared: PainterlyUniforms, source: ModelSource): CritterVisual {
   // Stand-in shapes while a model loads: Boar borrows the Raccoon, Mole borrows the Weasel.
-  const enemy: EnemyState =
+  const enemy: ModelSource =
     source.kind === 'boar' ? { ...source, kind: 'stoat' }
       : source.kind === 'mole' ? { ...source, kind: 'weasel' }
         : source;
@@ -2292,7 +2296,7 @@ export function updateSquadVisual(
 
 export function updateEnemyVisual(
   vis: CritterVisual,
-  enemy: EnemyState,
+  enemy: ModelSource,
   time: number,
   dt = 1 / 60,
   isInLight = true,

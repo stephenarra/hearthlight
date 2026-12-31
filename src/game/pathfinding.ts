@@ -4,45 +4,12 @@ import {
 import { previewPlacementLinks } from './network';
 import type { CardTileKind, GridPos, LandmarkNode, SynergyTag, TileNode } from './types';
 
-export type PathMode = 'enemy_ground' | 'enemy_flying' | 'squad' | 'otter';
+export type PathMode = 'enemy_ground' | 'squad' | 'otter';
 
 export interface FindPathOptions {
   mode: PathMode;
   allowUnplaced?: boolean;
   avoidOccupied?: Set<string>;
-}
-
-/**
- * Generates a direct straight-line tile sequence from `start` to `goal` (inclusive)
- * for flying units (Crow Swoopers ignore water, bridges, and hedges).
- */
-function buildFlyingPath(start: GridPos, goal: GridPos): GridPos[] {
-  const path: GridPos[] = [{ x: start.x, y: start.y }];
-  let x0 = start.x;
-  let y0 = start.y;
-  const x1 = goal.x;
-  const y1 = goal.y;
-
-  const dx = Math.abs(x1 - x0);
-  const dy = Math.abs(y1 - y0);
-  const sx = x0 < x1 ? 1 : -1;
-  const sy = y0 < y1 ? 1 : -1;
-  let err = dx - dy;
-
-  while (x0 !== x1 || y0 !== y1) {
-    const e2 = 2 * err;
-    if (e2 > -dy) {
-      err -= dy;
-      x0 += sx;
-    }
-    if (e2 < dx) {
-      err += dx;
-      y0 += sy;
-    }
-    path.push({ x: x0, y: y0 });
-  }
-
-  return path;
 }
 
 function getStepCost(
@@ -252,9 +219,6 @@ export function findPath(
   if (!isInBounds(start.x, start.y) || !isInBounds(goal.x, goal.y)) return [];
   if (sameTile(start, goal)) return [{ x: start.x, y: start.y }];
 
-  if (opts.mode === 'enemy_flying') {
-    return buildFlyingPath(start, goal);
-  }
 
   const allowUnplaced = opts.allowUnplaced ?? true;
   const path = runAStar(grid, start, goal, opts.mode, allowUnplaced, opts.avoidOccupied);

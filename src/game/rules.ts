@@ -2,11 +2,10 @@ import { ENEMY_SPECS, HILL_TOP, RUN_MOLE_SURFACE_TILES, gridDist } from './const
 import { WEAVE_BUILDINGS, weaveReach, type WeaveBuilding, WEAVE_FLIPS_IN_PLAY, type WeaveFlip } from './weave';
 import type { GridPos } from './types';
 import type {
-  BossArcId,
   Card,
   CardKind,
 } from './runTypes';
-import type { BossEnemyKind, EnemyKind, RunRaiderKind } from './types';
+import type { EnemyKind, RunRaiderKind } from './types';
 
 export const GAME_TITLE = 'Unfaded Wood';
 export const GAME_TAGLINE = 'Shape the paths. Keep the warmth.';
@@ -16,11 +15,7 @@ export const RUN_STARTING_BERRIES = 5;
 export const RUN_BUILD_COST = 0;
 export const RUN_LANTERN_BUILD_COST = 0;
 /** Fire health restored after surviving the mid-run boss. */
-export const RUN_MIDBOSS_DAY = 5;
-export const RUN_MIDBOSS_HEAL = 3;
 /** Each boss in a pair hits the Fire for this much. */
-export const RUN_TWIN_BOSS_FIRE_DAMAGE = 2;
-export const RUN_TWIN_BOSS_HP_SCALE = 0.54;
 export const RUN_HAND_SIZE = 4;
 export const RUN_PLAYS_PER_DAY = 2;
 export const RUN_EXTRA_PLAY_BASE_COST = 3;
@@ -50,11 +45,7 @@ export const RUN_ENEMY_HP_MULT: Readonly<Record<EnemyKind, number>> = {
   mole: 0.8,
   weasel: 0.75,
   stoat: 0.9,
-  crow: 0.8,
-  stoat_boss: 0.95,
   briarback_boss: 1.0,
-  crow_boss: 0.95,
-  gale_boss: 1.0,
   brute_boss: 0.85,
 };
 // 35% slow
@@ -110,64 +101,22 @@ export const RUN_CARD_SPECS: Record<
   },
 };
 
-export interface BossArcSpec {
-  id: BossArcId;
-  name: string;
-  tagline: string;
-  day5: { kind: BossEnemyKind; count: number; title: string };
-  day9: { kind: BossEnemyKind; count: number; title: string };
-  accent: string;
+/** Player-facing enemy name. */
+export function getEnemyName(kind: EnemyKind): string {
+  return ENEMY_SPECS[kind].name;
 }
 
-export const RUN_BOSS_ARCS: Record<BossArcId, BossArcSpec> = {
-  classic: {
-    id: 'classic',
-    name: 'Classic Arc',
-    tagline: 'Lantern Thief → Pale Stag',
-    day5: { kind: 'stoat_boss', count: 1, title: 'The Lantern Thief' },
-    day9: { kind: 'briarback_boss', count: 1, title: 'The Pale Stag' },
-    accent: '#8E2B4E',
-  },
-  sky: {
-    id: 'sky',
-    name: 'Sky Arc',
-    tagline: 'Crow Matriarch → Gale Warden',
-    day5: { kind: 'crow_boss', count: 1, title: 'Crow Matriarch' },
-    day9: { kind: 'gale_boss', count: 1, title: 'Gale Warden' },
-    accent: '#4E7B9C',
-  },
-  siege: {
-    id: 'siege',
-    name: 'Siege Arc',
-    tagline: 'Twin Raccoons → Rootbound Brute',
-    day5: { kind: 'stoat_boss', count: 2, title: 'Twin Raccoons' },
-    day9: { kind: 'brute_boss', count: 1, title: 'Rootbound Brute' },
-    accent: '#6F5842',
-  },
-};
-
-/** Player-facing enemy name. Bosses that come in pairs share a name with their wave. */
-export function getEnemyName(kind: EnemyKind, bossCount = 1): string {
-  return kind === 'stoat_boss' && bossCount > 1 ? 'Twin Raccoon' : ENEMY_SPECS[kind].name;
+export function getEnemyFireDamage(kind: EnemyKind): number {
+  return ENEMY_SPECS[kind].fireDamage;
 }
 
-export function getEnemyFireDamage(kind: EnemyKind, bossCount = 1): number {
-  return kind.endsWith('_boss') && bossCount > 1 ? RUN_TWIN_BOSS_FIRE_DAMAGE : ENEMY_SPECS[kind].fireDamage;
-}
-
-export function getEnemyBlurb(kind: EnemyKind, bossCount = 1): string {
+export function getEnemyBlurb(kind: EnemyKind): string {
   switch (kind) {
     case 'weasel': return 'Weasels follow the path to the Fire.';
     case 'boar': return 'Boars speed up on straight path. Every corner slows them down.';
     case 'mole': return `Moles tunnel under the path and come up ${RUN_MOLE_SURFACE_TILES} tiles from the Fire. Defend close to the Fire.`;
     case 'stoat': return 'Raccoons stop to put out nearby Lanterns.';
-    case 'crow': return 'Crows fly over paths to raid Berry Patches. With none left, they hit the Fire.';
-    case 'stoat_boss': return bossCount > 1
-      ? 'Twin Raccoons split up across your paths and put out Lanterns.'
-      : 'The Lantern Thief follows the shortest path and puts out Lanterns.';
     case 'briarback_boss': return 'The Pale Stag charges down the shortest path to the Fire.';
-    case 'crow_boss': return 'The Crow Matriarch flies straight over paths to the Fire.';
-    case 'gale_boss': return 'The Gale Warden flies straight over paths to the Fire.';
     case 'brute_boss': return 'The Rootbound Brute marches slowly down the shortest path.';
   }
 }
@@ -188,13 +137,6 @@ export function flipFor(seed: number): WeaveFlip | null {
   const known = RUN_DEFAULT_SEEDS.find((m) => m.seed === seed);
   if (known) return known.flip;
   return FLIP_ROLL[((Math.imul((seed ^ 0x3c6ef372) >>> 0, 0x9e3779b1) >>> 0) >>> 16) % FLIP_ROLL.length];
-}
-
-export const RUN_BOSS_ARC_IDS: BossArcId[] = ['classic', 'sky', 'siege'];
-
-export function rollBossArc(seed: number): BossArcId {
-  const s = ((seed >>> 0) ^ 0x2c1b3c6d) >>> 0;
-  return RUN_BOSS_ARC_IDS[s % RUN_BOSS_ARC_IDS.length];
 }
 
 export type CardFamily = 'path' | 'building';

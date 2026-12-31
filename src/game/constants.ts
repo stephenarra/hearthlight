@@ -745,7 +745,6 @@ export interface EnemySpec {
   attackInterval: number;
   moveSpeed: number;
   fireDamage: number;
-  isFlying: boolean;
   priority: 'fire' | 'lantern' | 'berry';
 }
 
@@ -778,7 +777,6 @@ export const ENEMY_SPECS: Record<EnemyKind, EnemySpec> = {
     attackInterval: 0.95,
     moveSpeed: 1.12,
     fireDamage: 1,
-    isFlying: false,
     priority: 'fire',
   },
   stoat: {
@@ -789,19 +787,7 @@ export const ENEMY_SPECS: Record<EnemyKind, EnemySpec> = {
     attackInterval: 1.15,
     moveSpeed: 0.68,
     fireDamage: 2,
-    isFlying: false,
     priority: 'lantern',
-  },
-  crow: {
-    kind: 'crow',
-    name: 'Crow Flyer',
-    hp: 50,
-    damage: 12,
-    attackInterval: 0.95,
-    moveSpeed: 1.08,
-    fireDamage: 1,
-    isFlying: true,
-    priority: 'berry',
   },
   boar: {
     kind: 'boar',
@@ -811,7 +797,6 @@ export const ENEMY_SPECS: Record<EnemyKind, EnemySpec> = {
     attackInterval: 1.1,
     moveSpeed: 0.8,
     fireDamage: 2,
-    isFlying: false,
     priority: 'fire',
   },
   mole: {
@@ -822,19 +807,7 @@ export const ENEMY_SPECS: Record<EnemyKind, EnemySpec> = {
     attackInterval: 1.05,
     moveSpeed: 0.8,
     fireDamage: 2,
-    isFlying: false,
     priority: 'fire',
-  },
-  stoat_boss: {
-    kind: 'stoat_boss',
-    name: 'The Lantern Thief',
-    hp: 480,
-    damage: 26,
-    attackInterval: 1.05,
-    moveSpeed: 0.56,
-    fireDamage: 3,
-    isFlying: false,
-    priority: 'lantern',
   },
   briarback_boss: {
     kind: 'briarback_boss',
@@ -844,29 +817,6 @@ export const ENEMY_SPECS: Record<EnemyKind, EnemySpec> = {
     attackInterval: 1.25,
     moveSpeed: 0.42,
     fireDamage: 4,
-    isFlying: false,
-    priority: 'fire',
-  },
-  crow_boss: {
-    kind: 'crow_boss',
-    name: 'Crow Matriarch',
-    hp: 360,
-    damage: 22,
-    attackInterval: 1.0,
-    moveSpeed: 0.88,
-    fireDamage: 2,
-    isFlying: true,
-    priority: 'fire',
-  },
-  gale_boss: {
-    kind: 'gale_boss',
-    name: 'Gale Warden',
-    hp: 620,
-    damage: 28,
-    attackInterval: 1.05,
-    moveSpeed: 0.72,
-    fireDamage: 3,
-    isFlying: true,
     priority: 'fire',
   },
   brute_boss: {
@@ -877,7 +827,6 @@ export const ENEMY_SPECS: Record<EnemyKind, EnemySpec> = {
     attackInterval: 1.35,
     moveSpeed: 0.34,
     fireDamage: 5,
-    isFlying: false,
     priority: 'fire',
   },
 };

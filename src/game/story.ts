@@ -4,10 +4,7 @@ import type { BossEnemyKind } from './types';
 const SPEAKERS = ['Badger', 'Hare', 'Otter', 'Squirrel'] as const;
 
 const BOSS_NIGHT_LINES: Record<BossEnemyKind, string> = {
-  stoat_boss: 'Big raccoons are after the lanterns tonight. Brace the lights.',
   briarback_boss: 'The Pale Stag is on the road. Hold the Fire, morning’s close.',
-  crow_boss: 'That flock’s got a leader. Guard the berries and hives.',
-  gale_boss: 'Gale Warden wants to blow us dark. Link everything tight.',
   brute_boss: 'Rootbound Brute’s slow, but hard to stop. Stretch the path.',
 };
 

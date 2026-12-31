@@ -174,7 +174,7 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
       engine = new DioramaEngine(container, sim, {
         onSnapshot: sync,
         onAudioEvent: ev => audio.playEvent(ev),
-        onPreviewEnemy: kind => setEnemyInfo(isWeaveRaider(kind) ? `${getEnemyName(kind)}: ${WEAVE_RAIDER_TEXT[kind]}` : getEnemyBlurb(kind, sim.wavePlan.bossCount)),
+        onPreviewEnemy: kind => setEnemyInfo(isWeaveRaider(kind) ? `${getEnemyName(kind)}: ${WEAVE_RAIDER_TEXT[kind]}` : getEnemyBlurb(kind)),
         onAnnounce: setAnnouncement,
         onBoardAction: pos => plan({ type: 'tile', pos }),
         onBoardCancel: () => plan({ type: 'cancel' }),

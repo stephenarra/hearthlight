@@ -130,12 +130,12 @@ export class InkWorld {
   }
 
   /** A raider in the dark comes apart a little with every step. Light holds it together. */
-  shed(id: string, p: THREE.Vector3, inLight: boolean, flying: boolean): void {
+  shed(id: string, p: THREE.Vector3, inLight: boolean): void {
     if (inLight || this.now < (this.nextDrop.get(id) ?? 0)) return;
     this.nextDrop.set(id, this.now + 0.13 + Math.random() * 0.09);
     const off = () => (Math.random() - 0.5) * 0.24;
-    this.drop(p.x + off(), p.y + (flying ? 1.0 : 0.16) + Math.random() * 0.2, p.z + off(), 0.42 + Math.random() * 0.20, 1.5 + Math.random() * 0.6, 2);
-    if (!flying && Math.random() < 0.25) this.drop(p.x + off(), p.y + 0.05, p.z + off(), 0.11 + Math.random() * 0.10, 2.6, 0);
+    this.drop(p.x + off(), p.y + 0.16 + Math.random() * 0.2, p.z + off(), 0.42 + Math.random() * 0.20, 1.5 + Math.random() * 0.6, 2);
+    if (Math.random() < 0.25) this.drop(p.x + off(), p.y + 0.05, p.z + off(), 0.11 + Math.random() * 0.10, 2.6, 0);
   }
 
   /** Stepping into the light, it shakes the last of the ink off. */

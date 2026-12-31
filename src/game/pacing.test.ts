@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { RUN_DEFAULT_SEEDS, RUN_MIDBOSS_DAY, getEnemyName } from './rules';
+import { RUN_DEFAULT_SEEDS, getEnemyName } from './rules';
 import { Sim } from './sim';
 import type { GridPos } from './types';
 
@@ -44,7 +44,7 @@ describe('run pacing', () => {
   it('says how much health a boss had left when the Fire went out', () => {
     const lose = (share: number) => {
       const sim = new Sim(1);
-      (sim as any).beginDay(RUN_MIDBOSS_DAY);
+      (sim as any).beginDay(5);
       expect(sim.ringBell()).toBe(true);
       (sim as any).pendingSpawns = [];
       sim.fireHp = 1;
@@ -55,7 +55,7 @@ describe('run pacing', () => {
       expect(sim.phase).toBe('GAME_OVER');
       return sim.bossHealthLeft;
     };
-    expect(lose(0.114)).toBe(`${getEnemyName('briarback_boss', 1)} had 12% health left.`);
+    expect(lose(0.114)).toBe(`${getEnemyName('briarback_boss')} had 12% health left.`);
     expect(new Sim(1).bossHealthLeft).toBe('');
   });
 });

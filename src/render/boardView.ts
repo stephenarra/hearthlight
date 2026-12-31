@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { ENEMY_SPECS, GRID_SIZE, TILE_SIZE, gridToWorld } from '../game/constants';
-import type { EnemyKind, GridPos, TileNode, WavePlan } from '../game/types';
+import { GRID_SIZE, TILE_SIZE, gridToWorld } from '../game/constants';
+import type { EnemyKind, GridPos, TileNode } from '../game/types';
 
 /** How far past the path tip a wave badge may travel, in tiles.
  * Far enough to clear the arch, short enough that every path reads the same. */
@@ -186,11 +186,9 @@ function addFootprint(points: THREE.Vector3[], pos: GridPos, radius: number, hei
 }
 
 /** What the default framing must show: the lit clearing, legal spots, and the
- * entrances ground raiders use. Flying raiders and unopened paths are left out
- * (screen-edge arrows point to the former). */
+ * entrances raiders use. Unopened paths are left out. */
 export function getBoardBounds(
   grid: TileNode[][],
-  wave: WavePlan,
   canBuild: (pos: GridPos) => boolean,
   pathheads: readonly { active: boolean; tiles: GridPos[] }[] = [],
 ) {
@@ -213,29 +211,7 @@ export function getBoardBounds(
   for (const head of pathheads) {
     if (head.active && head.tiles[0]) addFootprint(points, head.tiles[0], TILE_SIZE * 0.92, 1.55);
   }
-  for (const group of [] as typeof wave.groups) {
-    if (group.dormantUntilDay !== undefined) continue;
-    const kinds = (Object.entries(group.enemyCounts) as [EnemyKind, number][])
-      .filter(([kind, count]) => count > 0 && !ENEMY_SPECS[kind].isFlying).length;
-    if (!kinds) continue;
-    addFootprint(points, group.spawnTile, TILE_SIZE * (0.8 + 0.2 * kinds), 1.58);
-    // Keep edge-projected ground-wave badges in frame too.
-    const refPath = Object.entries(group.previewPaths).find(([k, pts]) => k !== 'crow' && pts && pts.length >= 2)?.[1];
-    if (refPath) {
-      const anchor = resolvePathBadgeAnchor(
-        group.spawnTile,
-        refPath[0].x - refPath[1].x,
-        refPath[0].y - refPath[1].y,
-        grid,
-      );
-      addFootprint(
-        points,
-        { x: anchor.pos.x + anchor.normal.x * anchor.offset, y: anchor.pos.y + anchor.normal.z * anchor.offset },
-        TILE_SIZE * (0.6 + 0.3 * kinds),
-        1.58,
-      );
-    }
-  }
+
   return points;
 }
 

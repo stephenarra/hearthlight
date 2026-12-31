@@ -29,10 +29,6 @@ const GAITS: Record<string, Gait> = {
   mole: { step: 'trudge', base: 0.2, perSpeed: 0.17, reach: 0.7, rise: 0.025, sway: 0.15 },
   briarback_boss: { step: 'stalk', base: 0.5, perSpeed: 0.34, reach: 0.42, rise: 0.03, sway: 0.03 },
   brute_boss: { step: 'knuckle', base: 0.45, perSpeed: 0.34, reach: 0.5, rise: 0.05, sway: 0.08 },
-  stoat_boss: { step: 'trudge', base: 0.35, perSpeed: 0.3, reach: 0.6, rise: 0.045, sway: 0.09 },
-  crow: { step: 'fly', base: 1, perSpeed: 0, reach: 0, rise: 0, sway: 0 },
-  crow_boss: { step: 'fly', base: 1, perSpeed: 0, reach: 0, rise: 0, sway: 0 },
-  gale_boss: { step: 'fly', base: 1, perSpeed: 0, reach: 0, rise: 0, sway: 0 },
   // Neighbours
   badger: { step: 'trudge', base: 0.2, perSpeed: 0.22, reach: 0.5, rise: 0.025, sway: 0.1 },
   otter: { step: 'trudge', base: 0.18, perSpeed: 0.24, reach: 0.58, rise: 0.025, sway: 0.12 },

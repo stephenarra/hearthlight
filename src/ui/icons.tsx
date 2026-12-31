@@ -51,11 +51,7 @@ function AtlasCellArt({
 const ENEMY_ART_CELLS: Partial<Record<EnemyKind, AtlasCell>> = {
   weasel: { src: '/art/enemies/enemies.jpg', atlasW: 1344, atlasH: 756, x: 31, y: 54, w: 286, h: 307 },
   stoat: { src: '/art/enemies/enemies.jpg', atlasW: 1344, atlasH: 756, x: 341, y: 66, w: 327, h: 292 },
-  crow: { src: '/art/enemies/enemies.jpg', atlasW: 1344, atlasH: 756, x: 685, y: 44, w: 322, h: 308 },
-  stoat_boss: { src: '/art/enemies/enemies.jpg', atlasW: 1344, atlasH: 756, x: 1019, y: 45, w: 323, h: 318 },
   briarback_boss: { src: '/art/enemies/enemies.jpg', atlasW: 1344, atlasH: 756, x: 36, y: 387, w: 275, h: 351 },
-  crow_boss: { src: '/art/enemies/enemies.jpg', atlasW: 1344, atlasH: 756, x: 341, y: 396, w: 325, h: 337 },
-  gale_boss: { src: '/art/enemies/enemies.jpg', atlasW: 1344, atlasH: 756, x: 682, y: 411, w: 321, h: 320 },
   brute_boss: { src: '/art/enemies/enemies.jpg', atlasW: 1344, atlasH: 756, x: 1012, y: 394, w: 321, h: 339 },
 };
 

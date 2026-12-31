@@ -1,6 +1,6 @@
 import type { WeaveFlip } from './weave';
 import type {
-  BossEnemyKind, EnemyKind, GamePhase, GridPos, LandmarkNode, MapArchetype, LightLink, RunRaiderKind, TileKind, WavePlan,
+  EnemyKind, GamePhase, GridPos, LandmarkNode, MapArchetype, LightLink, RunRaiderKind, TileKind, WavePlan,
 } from './types';
 
 export type { RunRaiderKind };
@@ -13,7 +13,6 @@ export type CardKind =
   | 'hive'
   | 'patch';
 
-export type BossArcId = 'classic' | 'sky' | 'siege';
 
 export interface Card {
   uid: string;
@@ -57,7 +56,6 @@ export interface DawnReport {
   patchesLost: GridPos[];
   fireHealed?: number;
   /** Fire health restored for surviving the mid-run boss. */
-  bossHealed?: number;
   totalEarned: number;
   lanternsPutOut: number;
   bridgesBuilt: number;
@@ -99,18 +97,6 @@ export interface HoverInfo {
   covered?: GridPos[];
 }
 
-export interface BossForecast {
-  day: number;
-  kind: BossEnemyKind;
-  title: string;
-  count: number;
-  /** 1-based path numbers. Empty for flying bosses. */
-  paths: number[];
-  /** Fire health each boss takes on arrival. */
-  fireDamage: number;
-  blurb: string;
-  heal: number;
-}
 
 export type HitChoice = 'none' | 'others' | 'special';
 
@@ -149,7 +135,6 @@ export interface Snapshot {
   /** Cost in berries to buy +1 extra play today. */
   extraPlayCost: number;
   /** Rotating Day 5 / Day 9 boss arc rolled for this run. */
-  bossArc: BossArcId;
   /** This run's special raider. */
   runRaider: RunRaiderKind;
   /** Tiles where Moles come up, one per active ground path (empty unless the run raider is the Mole). */
@@ -180,7 +165,6 @@ export interface Snapshot {
   putOutLanternCount: number;
   dawnReport: DawnReport | null;
   defenseSummary: string;
-  bossForecast: BossForecast | null;
   /** Connected light sources, including the Fire. */
   lightCount: number;
   bossOutcome: string;
@@ -204,7 +188,6 @@ export interface Snapshot {
     loopsBuilt: number;
     bridgesBuilt: number;
     raidersStopped: number;
-    crowsStopped: number;
     lanternsPutOut: number;
   };
   /** Reason string on defeat / summary line on victory. */

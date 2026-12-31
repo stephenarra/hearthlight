@@ -830,7 +830,7 @@ export class DioramaEngine {
     this.tempOffsetDir.copy(ISO_OFFSET_DIR).lerp(PORTRAIT_OFFSET_DIR, portraitBlend).normalize();
     const { grid, wavePlan } = this.sim;
     const card = this.sim.phase === 'DAY_PHASE' ? this.getSelectedCard() : undefined;
-    const points = getBoardBounds(grid, wavePlan, pos =>
+    const points = getBoardBounds(grid, pos =>
       Boolean(this.sim.isPlanningPointLit?.(pos) || (card && this.checkPlacement(pos, card).valid)),
       this.sim.pathheads);
     const viewport = getBoardViewport(width, height, this.container.parentElement ?? document);
@@ -865,9 +865,6 @@ export class DioramaEngine {
     for (const grp of plan.groups) {
       const k = `${grp.spawnTile.x},${grp.spawnTile.y}`;
       if (grp.enemyCounts.briarback_boss) bossByTip.set(k, '#5B2B78');
-      else if (grp.enemyCounts.stoat_boss) bossByTip.set(k, '#8E2B4E');
-      else if (grp.enemyCounts.crow_boss) bossByTip.set(k, '#3E2E68');
-      else if (grp.enemyCounts.gale_boss) bossByTip.set(k, '#2E6E78');
       else if (grp.enemyCounts.brute_boss) bossByTip.set(k, '#4F6A3B');
     }
     const key =
@@ -1692,7 +1689,6 @@ export class DioramaEngine {
       facingAngle,
       attackAnimTimer: 0,
       hitFlashTimer: 0,
-      isFlying: kind === 'crow',
       knockbackTimer: 0,
       knockbackVel: { x: 0, y: 0 },
     };
@@ -1952,22 +1948,19 @@ export class DioramaEngine {
       const { count, toNext } = this.sim.nightStep;
       const trail = vis.group.userData.trail as Trail | undefined;
       if (trail?.count !== count) {
-        const to = enemy.isFlying ? { ...enemy.pos, facing: enemy.facingAngle } : onRoad(enemy.pos, enemy.path, enemy.pathIndex, enemy.facingAngle);
+        const to = onRoad(enemy.pos, enemy.path, enemy.pathIndex, enemy.facingAngle);
         vis.group.userData.trail = { count, from: trail?.to ?? to, to };
       }
       const at = between(vis.group.userData.trail as Trail, toNext);
       const w = gridToWorld(at.x, at.y);
-      const enemyTile = this.sim.grid[Math.max(0, Math.min(GRID_SIZE - 1, Math.round(enemy.pos.y)))][Math.max(0, Math.min(GRID_SIZE - 1, Math.round(enemy.pos.x)))];
-      const y = enemy.isFlying && enemyTile.tileId === 'bridge'
-        ? 0.03
-        : this.getElevationAtContinuous(at.x, at.y);
+      const y = this.getElevationAtContinuous(at.x, at.y);
       vis.group.position.set(w.x, y, w.z);
       const isInLight = this.sim.isEnemyLit ? this.sim.isEnemyLit(enemy) : true;
       updateEnemyVisual(vis, enemy, time, dt, isInLight, at.facing, this.reducedMotion);
       const holder = vis.group.userData.glbHolder as THREE.Group;
       // The last stretch is a leap into the Fire
       const end = enemy.path[enemy.path.length - 1];
-      const left = !enemy.isFlying && !this.reducedMotion && end && enemy.pathIndex >= enemy.path.length - 1
+      const left = !this.reducedMotion && end && enemy.pathIndex >= enemy.path.length - 1
         ? Math.hypot(end.x - at.x, end.y - at.y) : 1;
       const leap = left < 0.8 ? 1 - left / 0.8 : 0;
       holder.position.y = Math.sin(leap * Math.PI * 0.85) * 0.75;
@@ -1976,7 +1969,7 @@ export class DioramaEngine {
       const shaking = !!(holder.userData.motion as AnimalMotion | undefined)?.shaking && !enemy.burrowed;
       if (shaking && !holder.userData.shook) this.inkWorld.shakeOff(vis.group.position);
       holder.userData.shook = shaking;
-      if (!this.reducedMotion && !enemy.burrowed) this.inkWorld.shed(enemy.id, vis.group.position, isInLight, !!enemy.isFlying);
+      if (!this.reducedMotion && !enemy.burrowed) this.inkWorld.shed(enemy.id, vis.group.position, isInLight);
     }
 
     for (const [id, vis] of this.enemyVisuals.entries()) {
@@ -2142,7 +2135,7 @@ export class DioramaEngine {
         case 'BOSS_SPAWNED': {
           const boss = this.sim.enemies.find((enemy) => enemy.kind === ev.kind);
           this.effects.spawnBossShockwave(ev.pos, boss?.targetTile ?? undefined);
-          const bossName = getEnemyName(ev.kind, this.sim.wavePlan.bossCount);
+          const bossName = getEnemyName(ev.kind);
           const w = gridToWorld(ev.pos.x, ev.pos.y);
           this.effects.spawnFloatingText(
             { x: w.x, y: 1.45, z: w.z },

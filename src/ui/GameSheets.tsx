@@ -143,7 +143,6 @@ export function Menu(props: GameHudProps & { close: () => void }) {
 
 function Dawn({ snap: s, onContinueDawn, view, afterSunrise }: GameHudProps & { view: () => void; afterSunrise: boolean }) {
   const r = s.dawnReport!;
-  const boss = s.bossForecast;
   const wakes = s.pathheads.filter(th => th.activatesOnDay === s.day + 1);
   const changes = [
     r.lanternsPutOut && (r.lanternsPutOut + (r.lanternsPutOut === 1 ? ' Lantern put out' : ' Lanterns put out')),
@@ -157,14 +156,13 @@ function Dawn({ snap: s, onContinueDawn, view, afterSunrise }: GameHudProps & { 
       {r.fireDamage > 0 && <div className="hud-hits">
         {r.damageByEnemyAndPath.map(b => (
           <span key={b.kind + '-' + b.pathNumber}>
-            {b.count > 1 && b.count + ' × '}{getEnemyName(b.kind, s.wavePlan.bossCount)}
+            {b.count > 1 && b.count + ' × '}{getEnemyName(b.kind)}
             {' · −' + b.damage}
           </span>
         ))}
       </div>}
       {s.bossOutcome && <p>{s.bossOutcome}</p>}
       {changes && <p className="hud-danger">{changes}</p>}
-      {!!r.bossHealed && <p className="hud-heal">Surviving the boss restored {r.bossHealed} Fire health.</p>}
       {!!r.fireHealed && <p className="hud-heal">Blackberry Bush restored {r.fireHealed} health.</p>}
       <div className="hud-dawn-forecast">
         {s.day + 1 === 5 || s.day + 1 === s.maxDays ? <strong className="hud-danger">Next night · Boss</strong> : null}
@@ -228,7 +226,7 @@ export function AfterNight(props: GameHudProps) {
       </figure>
       <div className="hud-stats-grid">
         <span><strong>{s.stats.bestPathLength}</strong>Longest path</span>
-        <span><strong>{s.stats.raidersStopped + s.stats.crowsStopped}</strong>Raiders stopped</span>
+        <span><strong>{s.stats.raidersStopped}</strong>Raiders stopped</span>
       </div>
       <div className="hud-sheet-actions">
         <button className="storybook-btn" onClick={() => setView(true)}>{victory ? 'View village' : 'View breach'}</button>

@@ -6,10 +6,10 @@ import {
   computeLightSources, isPointLit, isTileLitByPosition, previewPlacementLinks, recomputeNetwork, linkId,
 } from './network';
 import {
-  RUN_MIDBOSS_DAY, RUN_MIDBOSS_HEAL, RUN_TWIN_BOSS_HP_SCALE, getEnemyHpScale, getEnemyName, getEnemyFireDamage, getEnemyBlurb, RUN_LANTERN_HP_MULT, RUN_CARD_SPECS, RUN_ENEMY_HP_MULT, RUN_ENEMY_SPEED_MULT, RUN_FIRST_ENEMY_ARRIVAL, RUN_HAND_SIZE, RUN_INTRO_WEASEL_INTERVAL, RUN_LOOP_PATCH_BONUS, RUN_MAX_DAYS, RUN_PATCH_BASE_YIELD, RUN_PATCH_CREEK_BONUS, RUN_PLAYS_PER_DAY, RUN_POCKET_COST, RUN_STARTING_BERRIES, RUN_STARTING_FIRE_HP, RUN_TARGET_RANGE_EPS, RUN_LINK_RANGE, getCardBerryCost, getExtraPlayCost, getSkipCost, getTowerRange, isWithinTowerRange, rollBossArc, flipFor, rollRunRaider,
+  getEnemyHpScale, getEnemyName, getEnemyFireDamage, RUN_LANTERN_HP_MULT, RUN_CARD_SPECS, RUN_ENEMY_HP_MULT, RUN_ENEMY_SPEED_MULT, RUN_FIRST_ENEMY_ARRIVAL, RUN_HAND_SIZE, RUN_INTRO_WEASEL_INTERVAL, RUN_LOOP_PATCH_BONUS, RUN_MAX_DAYS, RUN_PATCH_BASE_YIELD, RUN_PATCH_CREEK_BONUS, RUN_PLAYS_PER_DAY, RUN_POCKET_COST, RUN_STARTING_BERRIES, RUN_STARTING_FIRE_HP, RUN_TARGET_RANGE_EPS, RUN_LINK_RANGE, getCardBerryCost, getExtraPlayCost, getSkipCost, getTowerRange, isWithinTowerRange, flipFor, rollRunRaider,
 } from './rules';
 import type {
-  BossArcId, BossForecast, Breach, Card, CardKind, DawnReport, HitChoice, HoverInfo, NetworkPreview, Snapshot, PathheadState, RunRaiderKind,
+  Breach, Card, CardKind, DawnReport, HitChoice, HoverInfo, NetworkPreview, Snapshot, PathheadState, RunRaiderKind,
 } from './runTypes';
 import type {
   BossEnemyKind,
@@ -135,7 +135,6 @@ export class Sim implements DioramaSim {
   playsLeft = RUN_PLAYS_PER_DAY;
   playsMax = RUN_PLAYS_PER_DAY;
   extraPlaysToday = 0;
-  bossArc: BossArcId = 'classic';
   runRaider: RunRaiderKind = 'boar';
   isEndless = false;
   queueTotal = 0;
@@ -166,7 +165,6 @@ export class Sim implements DioramaSim {
     loopsBuilt: 0,
     bridgesBuilt: 0,
     raidersStopped: 0,
-    crowsStopped: 0,
     lanternsPutOut: 0,
   };
 
@@ -197,7 +195,6 @@ export class Sim implements DioramaSim {
   private nightElapsed = 0;
   private pendingSpawns: PendingSpawn[] = [];
   private enemiesTotal = 0;
-  private crowsKilledTonight = 0;
   private lanternsPutOutTonight = 0;
   private usedCausewayTiles = new Set<string>();
   private flarePendingRelights = new Map<string, number>();
@@ -295,7 +292,6 @@ export class Sim implements DioramaSim {
     this.playsLeft = RUN_PLAYS_PER_DAY;
     this.playsMax = RUN_PLAYS_PER_DAY;
     this.extraPlaysToday = 0;
-    this.bossArc = rollBossArc(this.seed);
     this.flip = this.forceFlip === 'none' ? null : this.forceFlip ?? flipFor(this.seed);
     this.runRaider = this.forceRaider ?? rollRunRaider(this.seed);
     this.isEndless = false;
@@ -315,7 +311,6 @@ export class Sim implements DioramaSim {
     this.enemySteppedPaths.clear();
     this.enemyPathheadMap.clear();
     this.lanternAttackTargets.clear();
-    this.crowsKilledTonight = 0;
     this.lanternsPutOutTonight = 0;
     this.usedCausewayTiles.clear();
     this.flarePendingRelights.clear();
@@ -329,7 +324,6 @@ export class Sim implements DioramaSim {
       loopsBuilt: 0,
       bridgesBuilt: 0,
       raidersStopped: 0,
-      crowsStopped: 0,
       lanternsPutOut: 0,
     };
 
@@ -1315,37 +1309,8 @@ export class Sim implements DioramaSim {
   private getRemainingThreats(): number {
     return (
       this.pendingSpawns.length +
-      this.enemies.filter((e) => e.hp > 0 && !(e.isFlying && e.isRetreating)).length
+      this.enemies.filter((e) => e.hp > 0).length
     );
-  }
-
-  private enemyName(kind: EnemyKind): string {
-    return getEnemyName(kind, this.wavePlan?.bossCount);
-  }
-
-  /** The next boss night at or after `fromDay`, with the paths it would take on today's board. */
-  getBossForecast(fromDay = this.day): BossForecast | null {
-    const last = this.isEndless ? fromDay + 4 : RUN_MAX_DAYS;
-    for (let day = fromDay; day <= last; day++) {
-      const comp = this.getWaveComposition(day);
-      if (!comp.boss) continue;
-      const count = comp.bossCount ?? 1;
-      const paths = this.buildSpawnSchedule(day, this.pathheads)
-        .filter((s) => s.kind === comp.boss && s.pathheadIndex >= 0)
-        .map((s) => s.pathheadIndex + 1)
-        .sort((a, b) => a - b);
-      return {
-        day,
-        kind: comp.boss,
-        title: comp.title,
-        count,
-        paths,
-        fireDamage: getEnemyFireDamage(comp.boss, count),
-        blurb: getEnemyBlurb(comp.boss, count),
-        heal: day === RUN_MIDBOSS_DAY ? RUN_MIDBOSS_HEAL : 0,
-      };
-    }
-    return null;
   }
 
   skipActiveCard(): boolean {
@@ -1423,7 +1388,6 @@ export class Sim implements DioramaSim {
     this.cancelPlanningModes();
     this.hoverInfo = null;
     this.nightElapsed = 0;
-    this.crowsKilledTonight = 0;
     this.lanternsPutOutTonight = 0;
     this.flarePendingRelights.clear();
     this.flareRelightUsed.clear();
@@ -1467,19 +1431,17 @@ export class Sim implements DioramaSim {
   private getWaveComposition(day: number): {
     weasels: number;
     stoats: number;
-    crows: number;
     /** This run's special raiders (Boar or Mole). */
     raiders: number;
     boss?: BossEnemyKind;
-    bossCount?: number;
     title: string;
     flavor: string;
   } {
     const n = (kind: string) => weaveWave(day, this.runRaider, this.flip).find((g) => g.kind === kind)?.count ?? 0;
     const boss = weaveWave(day, this.runRaider, this.flip).find((g) => g.kind.endsWith('_boss'))?.kind as BossEnemyKind | undefined;
     return {
-      weasels: n('weasel'), stoats: n('stoat'), crows: 0, raiders: n(this.runRaider),
-      boss, bossCount: boss ? 1 : undefined,
+      weasels: n('weasel'), stoats: n('stoat'), raiders: n(this.runRaider),
+      boss,
       title: boss ? ENEMY_SPECS[boss].name : `Night ${day}`, flavor: '',
     };
   }
@@ -1496,9 +1458,8 @@ export class Sim implements DioramaSim {
     };
     add('weasel', comp.weasels);
     add('stoat', comp.stoats);
-    add('crow', comp.crows);
     add(this.runRaider, comp.raiders);
-    if (comp.boss) add(comp.boss, comp.bossCount ?? 1);
+    if (comp.boss) add(comp.boss, 1);
     return counts;
   }
 
@@ -1509,25 +1470,16 @@ export class Sim implements DioramaSim {
   ): WavePlan {
     const comp = this.getWaveComposition(day);
     const terrainGroups = new Map<number, SpawnGroupPlan>();
-    const crowGroups = new Map<string, SpawnGroupPlan>();
     for (const spawn of spawns) {
       const { kind, pathheadIndex, edge, spawnPos, path } = spawn;
-      const groupKey = tileKey(spawnPos.x, spawnPos.y);
-      let group = kind === 'crow' ? crowGroups.get(groupKey) : terrainGroups.get(pathheadIndex);
+      let group = terrainGroups.get(pathheadIndex);
       if (!group) {
-        group = { edge, spawnTile: spawnPos, enemyCounts: {}, previewPaths: {}, previewTargets: {} };
-        if (kind === 'crow') {
-          crowGroups.set(groupKey, group);
-        } else {
-          group.pathIndex = pathheadIndex;
-          terrainGroups.set(pathheadIndex, group);
-        }
+        group = { edge, spawnTile: spawnPos, pathIndex: pathheadIndex, enemyCounts: {}, previewPaths: {}, previewTargets: {} };
+        terrainGroups.set(pathheadIndex, group);
       }
       group.enemyCounts[kind] = (group.enemyCounts[kind] ?? 0) + 1;
-      if (kind !== 'crow') {
-        group.previewPaths[kind] = path;
-        group.previewTargets[kind] = this.firePos;
-      }
+      group.previewPaths[kind] = path;
+      group.previewTargets[kind] = this.firePos;
     }
 
     // Dormant lines remain visible as planning information and carry no current attackers.
@@ -1547,16 +1499,11 @@ export class Sim implements DioramaSim {
 
     return {
       day,
-      groups: [...terrainGroups.values()].sort((a, b) => (a.pathIndex ?? 0) - (b.pathIndex ?? 0))
-        .concat([...crowGroups.values()]),
+      groups: [...terrainGroups.values()].sort((a, b) => (a.pathIndex ?? 0) - (b.pathIndex ?? 0)),
       totalEnemies: spawns.length,
       flavorText: comp.flavor,
       nightTitle: comp.title,
       bossKind: comp.boss,
-      bossCount: comp.bossCount,
-      crowTargets: comp.crows > 0
-        ? this.grid.flat().filter((tile) => tile.tileId === 'berry_patch').map((tile) => tile.gridPos)
-        : [],
     };
   }
 
@@ -1572,7 +1519,7 @@ export class Sim implements DioramaSim {
     const comp = this.getWaveComposition(day);
     const activeIndices = pathheads.flatMap((th, i) => th.activatesOnDay <= day ? [i] : []);
     const spawns: PendingSpawn[] = [];
-    const addGround = (kind: Exclude<EnemyKind, 'crow'>, pathheadIndex: number, time: number) => {
+    const addGround = (kind: EnemyKind, pathheadIndex: number, time: number) => {
       const tiles = pathheads[pathheadIndex].tiles;
       spawns.push({
         time, kind, pathheadIndex,
@@ -1596,84 +1543,26 @@ export class Sim implements DioramaSim {
         // Rotate by day so a lone raider does not always pick the same path.
         addGround(this.runRaider, activeIndices[(day + i) % activeIndices.length], 1.2 + 1.1 * i);
       }
-      if (comp.boss && !ENEMY_SPECS[comp.boss].isFlying) {
-        const count = comp.bossCount ?? 1;
+      if (comp.boss) {
         const sorted = activeIndices.slice().sort((a, b) => pathheads[a].tiles.length - pathheads[b].tiles.length);
-        for (let b = 0; b < count; b++) {
-          addGround(comp.boss, sorted[b % sorted.length], 1.5 + b * 1.2);
-        }
+        addGround(comp.boss, sorted[0], 1.5);
       }
     }
 
-    const flightRng = createRng((this.seed ^ Math.imul(day, 0x9e3779b9) ^ 0x54796b31) >>> 0);
-    const edges: EdgeSide[] = ['north', 'east', 'south', 'west'];
-    const randomEdgePos = (): { edge: EdgeSide; spawnPos: GridPos } => {
-      const edge = edges[Math.floor(flightRng() * edges.length)];
-      const lane = 2 + Math.floor(flightRng() * (GRID_SIZE - 4));
-      const spawnPos: GridPos = edge === 'north' ? { x: lane, y: 0 }
-        : edge === 'south' ? { x: lane, y: GRID_SIZE - 1 }
-        : edge === 'west' ? { x: 0, y: lane }
-        : { x: GRID_SIZE - 1, y: lane };
-      return { edge, spawnPos };
-    };
-    for (let i = 0; i < comp.crows; i++) {
-      const { edge, spawnPos } = randomEdgePos();
-      spawns.push({ time: 1 + 0.65 * i, kind: 'crow', pathheadIndex: -1, edge, spawnPos, path: [] });
-    }
-    if (comp.boss && ENEMY_SPECS[comp.boss].isFlying) {
-      const count = comp.bossCount ?? 1;
-      for (let b = 0; b < count; b++) {
-        const { edge, spawnPos } = randomEdgePos();
-        spawns.push({ time: 1.5 + b * 1.4, kind: comp.boss, pathheadIndex: -1, edge, spawnPos, path: [] });
-      }
-    }
     return spawns.sort((a, b) => a.time - b.time);
-  }
-
-  private findNearestUndamagedPatch(from: GridPos): GridPos | null {
-    let best: GridPos | null = null;
-    let bestDist = Infinity;
-    for (let y = 0; y < GRID_SIZE; y++) {
-      for (let x = 0; x < GRID_SIZE; x++) {
-        const t = this.grid[y][x];
-        if (t.tileId !== 'berry_patch' || t.wasDamagedThisNight) continue;
-        const d = gridDist(from, { x, y });
-        if (d < bestDist) {
-          bestDist = d;
-          best = { x, y };
-        }
-      }
-    }
-    return best;
   }
 
   private spawnEnemy(ps: PendingSpawn): void {
     const spec = ENEMY_SPECS[ps.kind];
     const hpScale = getEnemyHpScale(this.day);
-    const isBoss =
-      ps.kind === 'stoat_boss' ||
-      ps.kind === 'briarback_boss' ||
-      ps.kind === 'crow_boss' ||
-      ps.kind === 'gale_boss' ||
-      ps.kind === 'brute_boss';
-    const twinScale = isBoss && (this.wavePlan?.bossCount ?? 1) > 1 ? RUN_TWIN_BOSS_HP_SCALE : 1;
+    const isBoss = ps.kind === 'briarback_boss' || ps.kind === 'brute_boss';
     const maxHp = weaveWave(this.day, this.runRaider, this.flip).find((g) => g.kind === ps.kind)?.hp
-      ?? Math.max(12, Math.round(spec.hp * RUN_ENEMY_HP_MULT[ps.kind] * hpScale * twinScale));
+      ?? Math.max(12, Math.round(spec.hp * RUN_ENEMY_HP_MULT[ps.kind] * hpScale));
 
     const id = this.nextUid('enemy');
-    let path: GridPos[];
-    let targetTile: GridPos | null = null;
-    if (ps.kind === 'crow') {
-      targetTile = this.findNearestUndamagedPatch(ps.spawnPos) ?? { ...this.firePos };
-      path = [{ ...ps.spawnPos }, { ...targetTile }];
-    } else if (spec.isFlying) {
-      targetTile = { ...this.firePos };
-      path = [{ ...ps.spawnPos }, { ...this.firePos }];
-    } else {
-      const th = this.pathheads[ps.pathheadIndex] ?? this.pathheads[0];
-      path = ps.path.map((p) => ({ ...p }));
-      this.enemyPathheadMap.set(id, th.id);
-    }
+    const th = this.pathheads[ps.pathheadIndex] ?? this.pathheads[0];
+    const path = ps.path.map((p) => ({ ...p }));
+    this.enemyPathheadMap.set(id, th.id);
 
     const enemy: EnemyState = {
       id,
@@ -1688,20 +1577,17 @@ export class Sim implements DioramaSim {
       moveSpeed: spec.moveSpeed * RUN_ENEMY_SPEED_MULT, // readable solo-board pace
       attackCooldown: 0,
       attackInterval: spec.attackInterval,
-      targetTile,
+      targetTile: null,
       targetSquadId: null,
       slowTimer: 0,
       slowFactor: 1,
       facingAngle: 0,
       attackAnimTimer: 0,
       hitFlashTimer: 0,
-      isFlying: spec.isFlying,
       knockbackTimer: 0,
       knockbackVel: { x: 0, y: 0 },
       stunTimer: 0,
       isBoss,
-      raidExit: ps.kind === 'crow' ? { ...ps.spawnPos } : undefined,
-      isRetreating: false,
     };
     if (ps.kind === 'mole') {
       // path ends on the Fire, so the tile N steps out sits at length - 1 - N.
@@ -1715,7 +1601,7 @@ export class Sim implements DioramaSim {
       this.events.push({ type: 'ENEMY_REVEALED', kind: enemy.kind, pos: { ...ps.spawnPos } });
     }
     if (enemy.isBoss) {
-      if (enemy.kind === 'stoat_boss' || enemy.kind === 'briarback_boss') {
+      if (enemy.kind === 'briarback_boss') {
         this.events.push({ type: 'BOSS_SPAWNED', kind: enemy.kind, pos: { ...ps.spawnPos } });
       } else {
         this.events.push({ type: 'ENEMY_REVEALED', kind: enemy.kind, pos: { ...ps.spawnPos } });
@@ -1846,7 +1732,7 @@ export class Sim implements DioramaSim {
       this.phase = 'GAME_OVER';
       const last = this.breaches[this.breaches.length - 1];
       const cause = last
-        ? `${this.enemyName(last.kind)} broke the Fire on Night ${this.day}.`
+        ? `${getEnemyName(last.kind)} broke the Fire on Night ${this.day}.`
         : `The Fire went out on Night ${this.day}.`;
       this.defenseSummary = cause;
       this.resultSummary = cause;
@@ -1855,7 +1741,7 @@ export class Sim implements DioramaSim {
       return;
     }
 
-    if (this.pendingSpawns.length === 0 && this.enemies.every((e) => e.hp <= 0 || (e.isFlying && e.isRetreating))) {
+    if (this.pendingSpawns.length === 0 && this.enemies.every((e) => e.hp <= 0)) {
       this.resolveDawn();
     }
   }
@@ -1907,14 +1793,9 @@ export class Sim implements DioramaSim {
       if (enemy.isBoss) {
         const thIdx = this.pathheads.findIndex((t) => t.id === this.enemyPathheadMap.get(enemy.id));
         const pathLabel = thIdx >= 0 ? ` on Path ${thIdx + 1}` : '';
-        this.bossOutcome = `${this.enemyName(enemy.kind)} stopped${pathLabel}.`;
+        this.bossOutcome = `${getEnemyName(enemy.kind)} stopped${pathLabel}.`;
       }
-      if (enemy.isFlying) {
-        this.crowsKilledTonight++;
-        this.stats.crowsStopped++;
-      } else {
-        this.stats.raidersStopped++;
-      }
+      this.stats.raidersStopped++;
     }
   }
 
@@ -1961,7 +1842,7 @@ export class Sim implements DioramaSim {
           kind: e.kind, pathNumber: 1, damage, path: e.path.map((p) => ({ ...p })),
           lastCovered: null, healthLeft: Math.max(0, e.hp / e.maxHp),
         });
-        if (e.isBoss) this.bossOutcome = `${this.enemyName(e.kind)} reached the Fire.`;
+        if (e.isBoss) this.bossOutcome = `${getEnemyName(e.kind)} reached the Fire.`;
         this.events.push({ type: 'FIRE_DAMAGED', hp: this.fireHp, maxHp: this.fireMaxHp, pos: { ...this.firePos } });
         this.events.push({ type: 'CAMERA_SHAKE', intensity: 0.3, duration: 0.25 });
         this.enemies.splice(i, 1);
@@ -2089,18 +1970,12 @@ export class Sim implements DioramaSim {
       this.fireHp = Math.min(this.fireMaxHp, this.fireHp + 1);
       fireHealed = 1;
     }
-    let bossHealed = 0;
-    if (this.day === -1) {
-      bossHealed = Math.min(RUN_MIDBOSS_HEAL, this.fireMaxHp - this.fireHp);
-      this.fireHp += bossHealed;
-    }
 
     const landmarksLit = this.landmarks.filter((lm) => lm.isLit).length;
     this.dawnReport = {
       dayCompleted: this.day,
       ...breakdown,
       fireHealed,
-      bossHealed,
       totalEarned,
       lanternsPutOut: this.lanternsPutOutTonight,
       bridgesBuilt: this.getBridgeCount(),
@@ -2110,7 +1985,7 @@ export class Sim implements DioramaSim {
 
     if (breakdown.fireDamage > 0) {
       const firstHit = breakdown.damageByEnemyAndPath[0];
-      this.defenseSummary = `Lost ${breakdown.fireDamage} Fire health${firstHit ? ` (${this.enemyName(firstHit.kind)})` : ''}.`;
+      this.defenseSummary = `Lost ${breakdown.fireDamage} Fire health${firstHit ? ` (${getEnemyName(firstHit.kind)})` : ''}.`;
     } else if (this.lanternsPutOutTonight > 0) {
       this.defenseSummary = `Fire safe · ${this.lanternsPutOutTonight} Lantern${this.lanternsPutOutTonight === 1 ? '' : 's'} lost.`;
     } else {
@@ -2146,9 +2021,8 @@ export class Sim implements DioramaSim {
       ...this.enemies.filter((e) => e.kind === kind && e.hp > 0).map((e) => e.hp / e.maxHp),
     ].sort((a, b) => a - b).map((share) => `${Math.ceil(share * 100)}%`);
     if (!left.length) return '';
-    if (left.length === 1 && (this.wavePlan.bossCount ?? 1) > 1) return `The other ${this.enemyName(kind)} had ${left[0]} health left.`;
-    if (left.length === 1) return `${this.enemyName(kind)} had ${left[0]} health left.`;
-    return `The ${this.enemyName(kind)}s had ${left.join(' and ')} health left.`;
+    if (left.length === 1) return `${getEnemyName(kind)} had ${left[0]} health left.`;
+    return `The ${getEnemyName(kind)}s had ${left.join(' and ')} health left.`;
   }
 
   continueFromDawn(): boolean {
@@ -2438,7 +2312,7 @@ export class Sim implements DioramaSim {
         // Say what changes tonight, raider by raider
         const news = after.falls.flatMap((f) => {
           const was = before.falls.find((b) => b.kind === f.kind);
-          const name = getEnemyName(f.kind, f.count);
+          const name = getEnemyName(f.kind);
           if (!was || (weaveShort(was) === weaveShort(f))) return [];
           return weaveShort(f) ? [`${name}: ${weaveShort(f)} more damage needed`] : [`Stops the ${name}`];
         });
@@ -2495,7 +2369,6 @@ export class Sim implements DioramaSim {
       playsLeft: this.playsLeft,
       playsMax: this.playsMax,
       extraPlayCost: getExtraPlayCost(this.extraPlaysToday),
-      bossArc: this.bossArc,
       runRaider: this.runRaider,
       moleSurfaceTiles: this.getMoleSurfaceTiles(),
       isEndless: this.isEndless,
@@ -2521,7 +2394,6 @@ export class Sim implements DioramaSim {
       putOutLanternCount: this.getPutOutLanternCount(),
       dawnReport: this.dawnReport ? { ...this.dawnReport } : null,
       defenseSummary: this.defenseSummary,
-      bossForecast: this.getBossForecast(this.phase === 'DAWN_PHASE' ? this.day + 1 : this.day),
       lightCount: this.links.length ? new Set(this.links.filter((l) => l.isLit).flatMap((l) => [tileKey(l.from.x, l.from.y), tileKey(l.to.x, l.to.y)])).size : 1,
       bossOutcome: this.bossOutcome,
       bossHealthLeft: this.bossHealthLeft,

@@ -1191,7 +1191,7 @@ export class EffectsManager {
   private wavePreviewFigures: WavePreviewFigure[] = [];
   private wavePreviewSerial = 0;
   private waveRibbonMats: THREE.MeshBasicMaterial[] = [];
-  private waveRibbonMeta: Array<{ mesh: THREE.Mesh; pathT: number; isCrow: boolean; isBoss: boolean }> = [];
+  private waveRibbonMeta: Array<{ mesh: THREE.Mesh; pathT: number; isBoss: boolean }> = [];
   private waveChevrons: THREE.Mesh[] = [];
   private previewPulseMats: Array<THREE.LineBasicMaterial | THREE.MeshBasicMaterial> = [];
 
@@ -1231,7 +1231,6 @@ export class EffectsManager {
     createWatercolorDashTexture(15.9),
   ];
   private pawTexs = [1, 2, 3].map((n) => createTrackTexture(false, n));
-  private birdTexs = [4, 5].map((n) => createTrackTexture(true, n));
   private routeChevronTex = createWatercolorChevronTexture();
   private routeWashStripTex = createWatercolorWashStripTexture();
 
@@ -1855,7 +1854,6 @@ export class EffectsManager {
 
   private waveRouteColor(kind: EnemyKind): string {
     // The route is a trail of ink, like the raiders who will walk it; bosses leave a wetter one
-    if (kind === 'crow') return '#6C7A88';
     return kind.endsWith('_boss') ? '#2E2F3C' : '#3F3C3A';
   }
 
@@ -1997,15 +1995,14 @@ export class EffectsManager {
           : Object.entries(grp.enemyCounts)
               .filter(([, count]) => (count ?? 0) > 0)
               .map(([kind, count]) => ({ kind: kind as EnemyKind, count: count ?? 0 }));
-        const isGroundGroup = entries.some((e) => e.kind !== 'crow');
-        const tipAnchor = anchorToSpawnTile && isGroundGroup;
+        const tipAnchor = anchorToSpawnTile && entries.length > 0;
         let markerOutward = edgeOutward;
         let badgeBase = new THREE.Vector3(spawnW.x, 0, spawnW.z).addScaledVector(
           edgeOutward,
           anchorToSpawnTile ? 0.36 : 3.4,
         );
         if (tipAnchor) {
-          const refPath = Object.entries(grp.previewPaths).find(([k, pts]) => k !== 'crow' && pts && pts.length >= 2)?.[1];
+          const refPath = Object.entries(grp.previewPaths).find(([, pts]) => pts && pts.length >= 2)?.[1];
           const dx = refPath ? refPath[0].x - refPath[1].x : 0;
           const dy = refPath ? refPath[0].y - refPath[1].y : 0;
           const anchor = resolvePathBadgeAnchor(grp.spawnTile, dx, dy, grid);
@@ -2052,16 +2049,7 @@ export class EffectsManager {
             facingAngle: Math.atan2(-markerOutward.x, -markerOutward.z),
           });
           const marker = this.createWaveCountLabel(entry.kind, entry.count);
-          const labelY =
-            entry.kind === 'briarback_boss'
-              ? 2.40
-              : entry.kind === 'crow'
-                ? 1.92
-                : entry.kind === 'stoat_boss'
-                  ? 1.80
-                  : entry.kind === 'stoat'
-                    ? 1.42
-                    : 1.24;
+          const labelY = entry.kind === 'briarback_boss' ? 2.40 : entry.kind === 'stoat' ? 1.42 : 1.24;
           marker.position.set(figureX, labelY, figureZ);
           this.waveLayer.add(marker);
           this.wavePreviewHitBoxes.push(marker);
@@ -2074,17 +2062,11 @@ export class EffectsManager {
           const path = grp.previewPaths[kind];
           if (!path || path.length < 2) continue;
 
-          const isCrow = kind === 'crow';
-          const isBoss = kind === 'stoat_boss' || kind === 'briarback_boss';
+          const isBoss = kind === 'briarback_boss';
           const pts: THREE.Vector3[] = [];
           for (let idx = 0; idx < path.length; idx++) {
             const p = path[idx];
             const w = gridToWorld(p.x, p.y);
-            if (isCrow) {
-              const t = idx / (path.length - 1);
-              pts.push(new THREE.Vector3(w.x, 0.92 + Math.sin(t * Math.PI) * 0.34, w.z));
-              continue;
-            }
             const tile = isInBounds(p.x, p.y) ? grid[p.y][p.x] : undefined;
             if (tile?.tileId === 'bridge') {
               // Pin entry, arch crest, and exit along the bridge's actual span axis so
@@ -2114,7 +2096,7 @@ export class EffectsManager {
           }
 
           // Flow the watercolor brush straight from the edge badge through the arch into the path.
-          if (anchorToSpawnTile && !isCrow) {
+          if (anchorToSpawnTile) {
             const p0 = pts[0];
             const p1 = pts[1];
             const dx = p0.x - p1.x;
@@ -2160,17 +2142,13 @@ export class EffectsManager {
                 ? '#6F777E'
                 : '#8C8276'
               : isBoss
-                ? kind === 'stoat_boss'
-                  ? '#B9874E'
-                  : '#3E6E80'
-                : isCrow
-                  ? '#458394'
-                  : '#CE9A52'
+                ? '#3E6E80'
+                : '#CE9A52'
           );
           const dormantOpacityScale = isDormant ? 0.62 : 1.0;
           const seedBase = grp.spawnTile.x * 3.7 + grp.spawnTile.y * 1.9 + kIdx * 5.3;
 
-          const ribbonW = isBoss ? 0.34 : isCrow ? 0.24 : 0.26;
+          const ribbonW = isBoss ? 0.34 : 0.26;
           const ribbonSegs = Math.max(22, Math.round(totalLen * 6.0));
           // Outer translucent wet-on-wet watercolor bleed halo slightly offset sideways
           const bleedGeo = buildPathRibbonGeometry(curve, ribbonW * 1.56, ribbonSegs, seedBase + 11.7);
@@ -2184,9 +2162,9 @@ export class EffectsManager {
           });
           bleedMat.userData.sharedTexture = true;
           const bleedMesh = new THREE.Mesh(bleedGeo, bleedMat);
-          bleedMesh.position.set(isCrow ? -0.05 : 0.04, -0.011, isCrow ? 0.03 : -0.02);
+          bleedMesh.position.set(0.04, -0.011, -0.02);
           bleedMesh.userData.sharedTexture = true;
-          bleedMesh.renderOrder = isCrow ? 7 : 6;
+          bleedMesh.renderOrder = 6;
           bleedMesh.raycast = () => {};
           this.waveLayer.add(bleedMesh);
 
@@ -2203,7 +2181,7 @@ export class EffectsManager {
           const ribbonMesh = new THREE.Mesh(ribbonGeo, ribbonMat);
           ribbonMesh.position.y = -0.008;
           ribbonMesh.userData.sharedTexture = true;
-          ribbonMesh.renderOrder = isCrow ? 8 : 7;
+          ribbonMesh.renderOrder = 7;
           ribbonMesh.raycast = () => {};
           this.waveLayer.add(ribbonMesh);
 
@@ -2218,7 +2196,7 @@ export class EffectsManager {
           const baseW = isBoss ? 0.30 : 0.21;
           const baseLen = baseW * 1.5;
           const maxLat = 0.05;
-          const tracks = isCrow ? this.birdTexs : this.pawTexs;
+          const tracks = this.pawTexs;
 
           let dist = rand() * 0.14;
           let strokeIdx = 0;
@@ -2235,7 +2213,7 @@ export class EffectsManager {
             const wScale = 0.94 + rand() * 0.12;
             const dashTex = tracks[Math.floor(rand() * tracks.length)];
             // Translucent strokes let overlapping routes and washes mingle like wet pigment.
-            const baseOpacity = (isBoss ? 0.86 : isCrow ? 0.72 : 0.82) * dormantOpacityScale;
+            const baseOpacity = (isBoss ? 0.86 : 0.82) * dormantOpacityScale;
             const opacity = baseOpacity * (0.76 + rand() * 0.24);
 
             const fillMat = new THREE.MeshBasicMaterial({
@@ -2261,11 +2239,11 @@ export class EffectsManager {
             const dashMesh = new THREE.Mesh(dashGeo, fillMat);
             dashMesh.position.y = (strokeIdx % 2) * 0.0025;
             dashMesh.userData.sharedTexture = true;
-            dashMesh.renderOrder = isCrow ? 10 : 9;
+            dashMesh.renderOrder = 9;
             dashMesh.raycast = () => {};
             this.waveLayer.add(dashMesh);
             this.waveRibbonMats.push(fillMat);
-            this.waveRibbonMeta.push({ mesh: dashMesh, pathT: (dStart + dEnd) * 0.5 / totalLen, isCrow, isBoss });
+            this.waveRibbonMeta.push({ mesh: dashMesh, pathT: (dStart + dEnd) * 0.5 / totalLen, isBoss });
 
             dist += strokeLen * (1.75 + rand() * 0.06);
             strokeIdx++;
@@ -3873,7 +3851,7 @@ export class EffectsManager {
       mat.dispose();
     }
     this.smokeDabTex.dispose();
-    for (const tex of [...this.routeDashTexs, ...this.pawTexs, ...this.birdTexs]) {
+    for (const tex of [...this.routeDashTexs, ...this.pawTexs]) {
       tex.dispose();
     }
     this.routeChevronTex.dispose();

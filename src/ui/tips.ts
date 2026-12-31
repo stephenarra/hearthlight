@@ -1,6 +1,6 @@
 import { RUN_LOOP_FIRE_RATE_BONUS, RUN_LOOP_PATCH_BONUS } from '../game/rules';
 import { WEAVE_FLIPS, WEAVE_GROUND_TEXT, WEAVE_PATH_PER_DAY, weaveMap, WEAVE_SPECIAL_ADVICE, WEAVE_SPECIAL_FROM, WEAVE_SPECIAL_NAME } from '../game/weave';
-import type { BossForecast, Snapshot } from '../game/runTypes';
+import type { Snapshot } from '../game/runTypes';
 
 /** Secondary controls stay out of the way while a player learns the basics. */
 export const PATH_CONTROLS_DAY = 3;
@@ -35,7 +35,3 @@ export function getTip(s: Snapshot, seen: readonly string[] = []): Tip | null {
   if (fresh('w-mix')) return { id: 'w-mix', text: 'The same kind of building twice in a row does half damage. Pick a raider at the top to check: small, pale marks are half hits.' };
   return null;
 }
-
-export const bossRoute = (b: BossForecast) =>
-  b.paths.length > 1 ? `Paths ${b.paths.join(' & ')}` : b.paths.length ? `Path ${b.paths[0]}` : 'by air';
-export const bossHit = (b: BossForecast) => `−${b.fireDamage} health${b.count > 1 ? ' each' : ''}`;

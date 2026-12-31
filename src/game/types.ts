@@ -75,12 +75,12 @@ export type LandmarkKind =
 export type SquadSpecies = 'badger' | 'hare' | 'otter' | 'squirrel';
 export type SquadUpgrade = 'armor' | 'attack';
 
-export type BossEnemyKind = 'stoat_boss' | 'briarback_boss' | 'crow_boss' | 'gale_boss' | 'brute_boss';
+export type BossEnemyKind = 'briarback_boss' | 'brute_boss';
 
 /** One of these is rolled per run and replaces part of the Weasels from day 3. */
 export type RunRaiderKind = 'boar' | 'mole';
 
-export type EnemyKind = 'weasel' | 'stoat' | 'crow' | RunRaiderKind | BossEnemyKind;
+export type EnemyKind = 'weasel' | 'stoat' | RunRaiderKind | BossEnemyKind;
 
 export type BoonId =
   | 'sturdy_flame'
@@ -272,14 +272,11 @@ export interface EnemyState {
   facingAngle: number;
   attackAnimTimer: number;
   hitFlashTimer: number;
-  isFlying: boolean;
   knockbackTimer: number;
   knockbackVel: { x: number; y: number };
   stunTimer?: number;
   isBoss?: boolean;
   summonTimer?: number;
-  raidExit?: GridPos;
-  isRetreating?: boolean;
   /** Mole only: true while tunnelling (cannot be targeted, hurt, slowed or trapped). */
   burrowed?: boolean;
   /** Mole only: index into `path` of the tile where it comes up. */
@@ -317,8 +314,6 @@ export interface WavePlan {
   flavorText: string;
   nightTitle?: string;
   bossKind?: BossEnemyKind;
-  bossCount?: number;
-  crowTargets?: GridPos[];
   forecastTag?: string;
 }
 
@@ -384,7 +379,7 @@ export type SimEvent =
   | { type: 'BERRY_ORB'; from: GridPos; count: number }
   | { type: 'BELL_TOLL'; gridPos: GridPos; radius: number }
   | { type: 'BOON_CHOSEN'; boonId: BoonId }
-  | { type: 'BOSS_SPAWNED'; kind: 'stoat_boss' | 'briarback_boss'; pos: GridPos }
+  | { type: 'BOSS_SPAWNED'; kind: 'briarback_boss'; pos: GridPos }
   | { type: 'FIRE_PULSE'; radius: number; pos?: GridPos }
   | { type: 'RIVER_SPLASH'; pos: GridPos }
   | { type: 'ENEMY_REVEALED'; kind: EnemyKind; pos: GridPos }

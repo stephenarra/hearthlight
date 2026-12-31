@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GRID_SIZE } from '../game/constants';
 import { Sim } from '../game/sim';
-import type { TileNode, WavePlan } from '../game/types';
+import type { TileNode } from '../game/types';
 import * as THREE from 'three';
 import {
   clampCamera,
@@ -160,17 +160,13 @@ describe('board space around the HUD', () => {
 describe('camera framing', () => {
   const direction = new THREE.Vector3(0.34, 0.56, 0.42).normalize();
 
-  it('leaves flying raiders and unopened paths out of the default frame', () => {
+  it('leaves unopened paths out of the default frame', () => {
     const grid = makeDryGrid();
     grid[6][6].isConnectedToFire = true;
-    const group = (enemyCounts: object, x: number) => ({ enemyCounts, spawnTile: { x, y: 0 }, previewPaths: {} });
-    const wave = (groups: object[]) => ({ groups }) as unknown as WavePlan;
-    const base = getBoardBounds(grid, wave([]), () => false);
+    const base = getBoardBounds(grid, () => false);
     grid[0][0].placed = true;
-    const framed = getBoardBounds(grid, wave([group({ crow: 3 }, 11), group({ crow_boss: 1 }, 0)]), () => false,
-      [{ active: false, tiles: [{ x: 0, y: 0 }] }]);
-    expect(framed).toEqual(base);
-    expect(getBoardBounds(grid, wave([group({ weasel: 3 }, 11)]), () => false).length).toBeGreaterThan(base.length);
+    expect(getBoardBounds(grid, () => false, [{ active: false, tiles: [{ x: 0, y: 0 }] }])).toEqual(base);
+    expect(getBoardBounds(grid, () => false).length).toBeGreaterThan(base.length);
   });
 
   it('holds the same picture when the fit is restated on the ground', () => {
@@ -208,14 +204,14 @@ describe('camera framing', () => {
 
   it('points at off-screen raiders without stacking markers on each other or the buttons', () => {
     const area = { left: 10, top: 100, right: 390, bottom: 600 };
-    const figure = (kind: 'crow' | 'weasel', x: number, y: number) => ({ kind, count: 2, x, y, worldX: 0, worldZ: 0 });
-    expect(getEdgeArrows([figure('crow', 200, 300)], area)).toEqual([]);
-    const merged = getEdgeArrows([figure('crow', -200, 350), figure('crow', -210, 355), figure('weasel', -220, 360)], area, true);
+    const figure = (kind: 'stoat' | 'weasel', x: number, y: number) => ({ kind, count: 2, x, y, worldX: 0, worldZ: 0 });
+    expect(getEdgeArrows([figure('stoat', 200, 300)], area)).toEqual([]);
+    const merged = getEdgeArrows([figure('stoat', -200, 350), figure('stoat', -210, 355), figure('weasel', -220, 360)], area, true);
     expect(merged).toHaveLength(1);
-    expect(merged[0].enemies).toEqual([{ kind: 'crow', count: 4 }, { kind: 'weasel', count: 2 }]);
+    expect(merged[0].enemies).toEqual([{ kind: 'stoat', count: 4 }, { kind: 'weasel', count: 2 }]);
     expect(merged[0].x - getArrowWidth(2, true) / 2).toBeGreaterThanOrEqual(area.left);
     const buttons = { left: 330, top: 280, right: 380, bottom: 420 };
-    const [beside] = getEdgeArrows([figure('crow', 900, 350)], area, true, buttons);
+    const [beside] = getEdgeArrows([figure('stoat', 900, 350)], area, true, buttons);
     expect(beside.x + getArrowWidth(1, true) / 2).toBeLessThanOrEqual(buttons.left);
   });
 });

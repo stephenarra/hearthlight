@@ -58,7 +58,7 @@ export interface GameHudProps {
   onDismissTip?: (id: string) => void;
 }
 
-const ENEMY_ORDER: EnemyKind[] = ['weasel', 'boar', 'mole', 'stoat', 'crow', 'stoat_boss', 'briarback_boss', 'crow_boss', 'gale_boss', 'brute_boss'];
+const ENEMY_ORDER: EnemyKind[] = ['weasel', 'boar', 'mole', 'stoat', 'briarback_boss', 'brute_boss'];
 
 
 function Forecast({ snap: s, onHitView }: GameHudProps) {
@@ -82,8 +82,8 @@ function Forecast({ snap: s, onHitView }: GameHudProps) {
         const short = weaveShort(f);
         return <button key={f.kind} aria-pressed={s.hitView === view && asked === f.kind}
           onClick={() => { if (s.hitView !== view || asked === f.kind) onHitView(view); setAsked(f.kind); }}
-          title={`${getEnemyName(f.kind, f.count)}: show every hit on the map`}>
-          <span><EnemyGlyph kind={f.kind} size={30} label={getEnemyName(f.kind, f.count)} />×{f.count}</span>
+          title={`${getEnemyName(f.kind)}: show every hit on the map`}>
+          <span><EnemyGlyph kind={f.kind} size={30} label={getEnemyName(f.kind)} />×{f.count}</span>
           <small className={short ? 'hud-danger' : 'hud-heal'}>{short ? `Needs ${short} damage` : 'Stopped'}</small>
         </button>;
       })}</div>
@@ -107,7 +107,7 @@ function MapControls({ onFit }: { onFit: () => void }) {
   return (
     <>
       {arrows.map((arrow, i) => {
-        const names = arrow.enemies.map(e => `${e.count} ${getEnemyName(e.kind, e.count)}`).join(', ');
+        const names = arrow.enemies.map(e => `${e.count} ${getEnemyName(e.kind)}`).join(', ');
         return (
           <button key={i} className="board-arrow paper" style={{ left: arrow.x, top: arrow.y }}
             onClick={() => boardUi.controls?.focus(arrow.worldX, arrow.worldZ)}
