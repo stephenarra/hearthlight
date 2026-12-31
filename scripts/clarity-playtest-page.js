@@ -7,11 +7,8 @@
   let targets = [];
 
   const ICONS = [
-    ['M11.7 9c', '(red berry icon)'],
     ['M3.5 9.5 Q2', '(bell icon)'],
-    ['M2 7 Q12', '(string of lights icon)'],
     ['m2 2 5 5', '(down arrow)'],
-    ['M4.8 12 A7.2', '(circular arrow icon)'],
     ['M4.5 9.2', '(speaker icon)'],
     ['M7.5 5.2', '(play triangle icon)'],
     ['M7 3 2 8', '(back arrow icon)'],
@@ -19,19 +16,10 @@
   const ANIMALS = {
     weasel: 'small brown animal',
     stoat: 'grey masked animal',
-    crow: 'black bird',
-    stoat_boss: 'large animal',
+    boar: 'wild pig',
+    mole: 'mole',
     briarback_boss: 'large pale deer',
-    crow_boss: 'large black bird',
-    gale_boss: 'large winged creature',
     brute_boss: 'large hulking creature',
-  };
-  const LANDMARKS = {
-    old_watermill: 'old mill with a wheel',
-    hollow_oak: 'big old tree',
-    blackberry_bush: 'bush with berries',
-    sunken_bell: 'old bell',
-    old_bee_house: 'small wooden house',
   };
 
   const visible = (el) => {
@@ -42,9 +30,15 @@
   const clean = (s) => s.replace(/\s+/g, ' ').trim();
   const isControl = (el) => el.matches('button, summary');
 
-  function iconText(el, enemyKind) {
-    if (el.matches('.hud-enemy-glyph')) return `(picture of a ${ANIMALS[enemyKind] ?? 'creature'})`;
-    if (el.matches('.ui-card-art-window, .rule-seal, .hud-rule-icon-badge, .hud-arc-menu-badge')) return '(picture)';
+  // The forecast lists its animal pictures in the same order as the forecast itself.
+  function enemyKind(glyph) {
+    const scope = glyph.closest('.raider-row, #tonight');
+    return scope ? engine().sim.weavePlan.falls[[...scope.querySelectorAll('.hud-enemy-glyph')].indexOf(glyph)]?.kind : undefined;
+  }
+
+  function iconText(el) {
+    if (el.matches('.hud-enemy-glyph')) return `(picture of a ${ANIMALS[enemyKind(el)] ?? 'creature'})`;
+    if (el.matches('.ui-card-art-window')) return '(picture)';
     if (el.parentElement?.title?.startsWith('Fire health') && el.tagName.toLowerCase() === 'svg') return '(flame icon)';
     if (el.tagName.toLowerCase() === 'svg') {
       const d = el.querySelector('path')?.getAttribute('d') ?? '';
@@ -52,13 +46,6 @@
       return hit ? hit[1] : '(icon)';
     }
     return null;
-  }
-
-  function enemyKindFor(glyph) {
-    const sim = engine().sim;
-    const kinds = Object.keys(ANIMALS).filter((k) => sim.wavePlan.groups.some((g) => g.enemyCounts[k] > 0));
-    const scope = glyph.closest('.hud-enemies, #tonight');
-    return scope ? kinds[[...scope.querySelectorAll('.hud-enemy-glyph')].indexOf(glyph)] : undefined;
   }
 
   function children(el) {
@@ -69,11 +56,11 @@
   function text(node) {
     if (node.nodeType === 3) return node.textContent;
     if (node.nodeType !== 1 || !visible(node)) return '';
-    const icon = iconText(node, node.matches('.hud-enemy-glyph') ? enemyKindFor(node) : undefined);
+    const icon = iconText(node);
     if (icon) return ` ${icon} `;
     if (node.tagName === 'INPUT') return node.type === 'range' ? ' (slider) ' : ' (text box) ';
     const inner = children(node).map(text).join('');
-    if (node.closest('.hud-stats-strip')) return node.matches('.income, .stat-label') ? ` ${inner} ` : inner;
+    if (node.closest('.hud-stats-strip')) return node.matches('.stat-label') ? ` ${inner} ` : inner;
     return inner + ' ';
   }
 
@@ -155,23 +142,15 @@
   function describeMap(seed) {
     const e = engine();
     const sim = e.sim;
-    const n = sim.grid.length;
     const key = (p) => `${p.x},${p.y}`;
     const rand = rng(seed);
-    const marking = e.validTilesCacheKey !== '';
-    const marked = new Set(marking ? e.cachedValidTiles.map(key) : []);
-    const checked = new Set(marking ? e.cachedLinkTiles.map(key) : []);
-    const tips = new Map(sim.pathheads.map((h) => [key(h.tiles[0]), h]));
+    const marked = new Set(e.validTilesCacheKey !== '' ? e.cachedValidTiles.map(key) : []);
+    const path = sim.pathheads[0].tiles;
+    const end = key(path[0]);
     const fire = sim.firePos;
     const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-    const near = (p, r, test) => {
-      for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
-        const t = sim.grid[p.y + dy]?.[p.x + dx];
-        if ((dx || dy) && t && test(t)) return true;
-      }
-      return false;
-    };
     const isTrail = (t) => t.tileId === 'path' || t.tileId === 'bridge';
+    const beside = (p, test) => sim.grid.flat().some((t) => key(t.gridPos) !== key(p) && dist(t.gridPos, p) < 1.5 && test(t));
 
     const objects = [], open = [], trails = [];
     for (const t of sim.grid.flat()) {
@@ -179,7 +158,7 @@
       const pt = tilePoint(p.x, p.y);
       if (!pt) continue;
       const item = { t, p, pt };
-      if (t.landmarkId || tips.has(key(p)) || (t.tileId !== 'meadow' && !isTrail(t))) objects.push(item);
+      if (key(p) === end || (t.tileId !== 'meadow' && !isTrail(t))) objects.push(item);
       else if (isTrail(t)) trails.push(item);
       else open.push(item);
     }
@@ -189,61 +168,53 @@
       const row = pt.y < innerHeight * 0.33 ? 'upper' : pt.y > innerHeight * 0.58 ? 'lower' : 'center';
       return row === 'center' && col === 'middle' ? 'center' : `${row} ${col}`;
     };
-    const look = ({ t, p }) => {
+    const look = ({ t, p, pt }) => {
       const k = key(p);
-      let s;
-      const tip = tips.get(k);
-      if (t.landmarkId) s = LANDMARKS[t.landmarkId] ?? 'old structure';
-      else if (tip) s = 'wooden archway at the outer end of a trail' +
-        ` with a sign reading "Path ${sim.pathheads.indexOf(tip) + 1}${!tip.active && sim.day < tip.activatesOnDay ? ` · opens Day ${tip.activatesOnDay}` : ''}"`;
-      else s = {
+      let s = {
         fire: 'campfire in a ring of stones',
-        path: 'stretch of dirt trail',
+        path: 'stretch of dirt path',
         bridge: 'wooden bridge over water',
-        lantern: t.isPutOut ? 'dark, broken lamp post' : 'glowing lamp on a post',
+        lantern: 'glowing lamp on a post',
         acorn_tower: 'wooden lookout tower',
         beehive: 'straw beehive',
-        berry_patch: 'garden bed with red berries',
-      }[t.tileId] ?? (t.isCliff ? 'rocky cliff edge' : t.terrain === 'creek' ? 'water in the creek'
-        : t.elevation >= 0.26 ? 'open ground on a raised hill' : 'open ground');
-      const bits = [s, t.isConnectedToFire ? 'colored area' : 'sketched area', where(tilePoint(p.x, p.y))];
+      }[t.tileId] ?? (t.terrain === 'creek' ? 'water in the creek' : 'open ground');
+      const ground = sim.groundAt(p);
+      if (ground === 'high') s += ' on a raised rocky ledge';
+      if (ground === 'bramble' || t.isBramble) s += ' covered in thorny bushes';
+      if (k === end) s += ', the far end of the path, where it starts';
+      if (k === end && sim.canLiftPath(p)) s += ', with a small ink ring on it';
+      const bits = [s, sim.isLitForPlanning(p) ? 'colored area' : 'sketched area', where(pt)];
       if (t.tileId !== 'fire') {
         const d = dist(p, fire);
         bits.push(d < 2.5 ? 'close to the campfire' : d < 5 ? 'a few steps from the campfire' : 'far from the campfire');
-        if (!isTrail(t) && near(p, 1, isTrail)) bits.push('beside a dirt trail');
-        if (t.terrain !== 'creek' && !isTrail(t) && near(p, 1, (o) => o.terrain === 'creek')) bits.push('beside water');
-        if (!tip && [...tips.values()].some((h) => dist(h.tiles[0], p) <= 1.01)) bits.push('next to an archway');
+        if (!isTrail(t) && beside(p, isTrail)) bits.push('beside the path');
       }
-      if (marked.has(k)) {
-        bits.push(t.terrain === 'creek' ? 'faint blue mark on it' : checked.has(k) ? 'faint green mark with a check on it' : 'faint mark on it');
-      }
+      if (marked.has(k)) bits.push('green mark on it');
       return bits.join(', ');
     };
 
     const isMarked = (i) => marked.has(key(i.p));
     const pick = (list, m, u) => [...sample(list.filter(isMarked), m, rand), ...sample(list.filter((i) => !isMarked(i)), u, rand)];
-    const chosen = [...objects, ...pick(open, 5, 5), ...pick(trails, 3, 2)];
+    const chosen = [...objects, ...pick(open, 8, 5), ...pick(trails, 3, 2)];
     chosen.sort((a, b) => a.pt.y - b.pt.y || a.pt.x - b.pt.x);
     const lines = [
-      `A woodland seen from above at an angle. Ground around a campfire is painted in color and the rest is a pale pencil sketch. Dirt trails run between wooden archways and the campfire. A badger, a hare, an otter and a squirrel wander the clearing.`,
+      'A woodland seen from above at an angle. Ground around the campfire is painted in color and the rest is a pale pencil sketch. ' +
+      'One dirt path leads in to the campfire. A badger, a hare, an otter and a squirrel wander the clearing.',
     ];
-    if (marked.size) lines.push(`Faint marks appear on ${marked.size} spot${marked.size === 1 ? '' : 's'} on the ground.`);
-    if (e.networkVisible) lines.push('Lines connecting the lamp posts and the campfire are shown.');
-    lines.push('Some spots you could point at:');
-    for (const fig of e.effects.getWavePreviewFigures?.() ?? []) {
-      const half = (n - 1) / 2;
-      const gx = Math.round(fig.x + half), gy = Math.round(fig.z + half);
-      const pt = project(fig.x, e.getElevationAtContinuous(gx, gy) + 0.4, fig.z);
-      if (!onCanvas(pt)) continue;
-      const id = targets.length + 1;
-      const label = `${ANIMALS[fig.kind] ?? 'creature'} figure${fig.count ? ` labeled ×${fig.count}` : ''} near an archway, ${where(pt)}`;
-      targets.push({ id, kind: 'figure', label, x: pt.x, y: pt.y, title: '' });
-      lines.push(`[${id}] ${label}`);
+    // Paper tags and signs drawn on the map itself.
+    for (const f of sim.weavePlan.falls) {
+      lines.push(`A small paper tag ${f.at ? 'on the path' : 'under the campfire'} shows a ${ANIMALS[f.kind] ?? 'creature'} ×${f.count} and says "${f.at ? 'stopped' : 'get through'}".`);
     }
+    if (sim.day === 1) lines.push('A sign at the far end of the path says "Raiders come in here".');
+    else if (sim.wavePlan.bossKind) lines.push('A sign at the far end of the path says "Boss comes in here".');
+    if (sim.getMoleSurfaceTiles().length) lines.push('A sign partway along the path says "Moles come up here".');
+    if ((sim.hitView ?? 'none') !== 'none') lines.push('Small ink marks now sit along the path, showing where raiders get hit. Some are smaller and paler.');
+    if (marked.size) lines.push(`Green marks appear on ${marked.size} spot${marked.size === 1 ? '' : 's'} on the ground.`);
+    lines.push('Some spots you could point at:');
     for (const i of chosen) {
       const id = targets.length + 1;
       const label = look(i);
-      targets.push({ id, kind: 'tile', label, x: i.pt.x, y: i.pt.y, tile: { x: i.p.x, y: i.p.y }, title: '', marked: isMarked(i) });
+      targets.push({ id, kind: 'tile', label, x: i.pt.x, y: i.pt.y, title: '', marked: isMarked(i) });
       lines.push(`[${id}] ${label}`);
     }
     return lines;
@@ -280,31 +251,27 @@
     },
     closePopover() { document.querySelector(':popover-open')?.hidePopover(); },
     state() {
-      const s = engine().sim.getRunSnapshot();
+      const sim = engine().sim;
+      const s = sim.getRunSnapshot();
       return {
-        phase: s.phase, day: s.day, hp: s.fireHp, maxHp: s.fireMaxHp, berries: s.berries,
-        plays: s.playsLeft, playsMax: s.playsMax, hand: s.handCards.map((c) => c.name),
-        path: s.pathCard?.name ?? null, active: s.activeCard?.name ?? null, activeKind: s.activeCard?.kind ?? null,
-        rule: s.runRule, choosingRule: s.runRuleChoices.length > 0, saved: s.pocketCard?.name ?? null,
-        armed: s.armedLanterns.length, pathLen: s.totalPathLength,
-        loops: s.loopCount, mode: !!s.armingLantern,
-        redraw: s.redrawingPath, selPath: s.selectedPathIndex, seed: s.seed,
-        buildings: engine().sim.grid.flat().filter((t) => ['lantern', 'acorn_tower', 'beehive', 'berry_patch'].includes(t.tileId)).length,
+        phase: s.phase, day: s.day, hp: s.fireHp, maxHp: s.fireMaxHp,
+        plays: s.playsLeft, hand: s.handCards.map((c) => c.name),
+        pathLeft: s.pathLeft, liftsLeft: s.liftsLeft, pathLen: sim.pathheads[0]?.tiles.length ?? 0,
+        active: s.activeCard?.name ?? null, flip: s.flip, raider: s.runRaider, seed: s.seed, hitView: s.hitView,
+        falls: s.weavePlan.falls,
+        // What is set to hurt them tonight, for the player watching the night.
+        hurts: [...new Set([...s.weavePlan.hits, ...s.weavePlan.special.hits].flatMap((h) => h.hits.map((x) => x.kind)))],
+        buildings: sim.grid.flat().filter((t) => ['lantern', 'acorn_tower', 'beehive'].includes(t.tileId)).length,
         result: s.resultSummary, defense: s.defenseSummary,
-        log: JSON.parse(localStorage.getItem('game.run') ?? 'null')?.entries.length ?? 0,
       };
     },
-    stopped() { const st = engine().sim.stats; return st.raidersStopped + st.crowsStopped; },
+    stopped() { return engine().sim.stats.raidersStopped; },
     finishNight() {
       const e = engine();
       let guard = 0;
       while (e.sim.phase === 'NIGHT_PHASE' && guard++ < 6000) e.sim.step(0.05);
       e.sim.drainEvents();
       e.forceSnapshot();
-      const seen = { towers: 'wooden towers shooting', hives: 'bees stinging', rule: 'effects from the rule you chose',
-        traps: 'obstacles on the trail', other: 'other things on the map' };
-      return Object.entries(e.sim.damageBySourceTonight ?? {}).filter(([, v]) => v > 0)
-        .sort((a, b) => b[1] - a[1]).map(([k]) => seen[k] ?? seen.other);
     },
   };
 })();
