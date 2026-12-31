@@ -4,7 +4,7 @@ import {
   GRID_SIZE, FIRE_POS, LANTERN_LIGHT_RADIUS, OAK_RANGE, PALETTE, SHRINE_STUN_RADIUS, LINK_RANGE, TILE_SIZE, gridToWorld, isInBounds, worldToGrid,
 } from '../game/constants';
 import { getTowerRange } from '../game/rules';
-import { getClosedLoopEdgeIds, previewPlacementLinks } from '../game/network';
+import { previewPlacementLinks } from '../game/network';
 import { resolvePathBadgeAnchor } from './boardView';
 import type {
   CardTileKind, GridPos, EnemyKind, LandmarkNode, LightSource, Projectile, LightLink, TileNode, WavePlan,
@@ -26,8 +26,6 @@ interface LinkVisual {
   id: string;
   group: THREE.Group;
   ropeMesh: THREE.Mesh;
-  prismGlowMesh?: THREE.Mesh;
-  isPrism: boolean;
   totalIndices: number;
   bulbGeo: THREE.BufferGeometry;
   bulbs: THREE.Mesh[];
@@ -1172,20 +1170,6 @@ export class EffectsManager {
     opacity: 0.38,
     depthWrite: false,
   });
-  private prismRopeMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color('#FFB142'),
-    transparent: true,
-    opacity: 0.92,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
-  private prismGlowMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color('#FF7A22'),
-    transparent: true,
-    opacity: 0.34,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
   private fireflyMat = new THREE.MeshBasicMaterial({
     color: new THREE.Color('#FFD985'),
     transparent: true,
@@ -1480,23 +1464,11 @@ export class EffectsManager {
     this.ropeMat.opacity = networkVisible ? 0.94 : 0.34;
     this.ropeMat.color.set(networkVisible ? '#A36721' : '#4E3927');
     const activeIds = new Set<string>();
-    const prismFlicker = 0.88 + Math.sin(simTime * 8.5) * 0.08 + Math.sin(simTime * 14.3) * 0.04;
-    this.prismRopeMat.opacity = Math.min(1, prismFlicker * (0.86 + nightFactor * 0.14));
-    this.prismGlowMat.opacity = (0.26 + nightFactor * 0.24) * prismFlicker;
-    const hasArcConduitInLoop = grid.some((row) =>
-      row.some((t) => t.tileId === 'lantern' && t.pathSpecialId === 'spark_lantern' && t.isConnectedToFire && t.isInLightLoop),
-    );
-    const loopEdgeIds = hasArcConduitInLoop ? getClosedLoopEdgeIds(links) : null;
-
     for (const edge of links) {
       activeIds.add(edge.id);
-      const isPrism =
-        grid[edge.from.y]?.[edge.from.x]?.pathSpecialId === 'prism_post' ||
-        grid[edge.to.y]?.[edge.to.x]?.pathSpecialId === 'prism_post' ||
-        (!!loopEdgeIds && loopEdgeIds.has(edge.id));
       let vis = this.links.get(edge.id);
 
-      if (vis && ((vis.brokenBuilt && edge.snappedAt === null) || (vis.isPrism !== isPrism && edge.snappedAt === null))) {
+      if (vis && vis.brokenBuilt && edge.snappedAt === null) {
         this.disposeLinkVisual(vis);
         vis = undefined;
       }
@@ -1505,7 +1477,7 @@ export class EffectsManager {
         const toW = this.getLinkAnchorWorld(grid, edge.to);
         const atFire = grid[edge.from.y][edge.from.x].tileId === 'fire' ||
           grid[edge.to.y][edge.to.x].tileId === 'fire';
-        vis = this.createLinkVisual(edge, fromW, toW, atFire, isPrism);
+        vis = this.createLinkVisual(edge, fromW, toW, atFire);
         this.links.set(edge.id, vis);
         this.linkLayer.add(vis.group);
       }
@@ -1538,39 +1510,30 @@ export class EffectsManager {
         const drawCount = Math.max(6, Math.floor(ease * vis.totalIndices));
         vis.group.visible = true;
         vis.ropeMesh.geometry.setDrawRange(0, drawCount);
-        if (vis.prismGlowMesh) {
-          vis.prismGlowMesh.visible = edge.isLit;
-          vis.prismGlowMesh.geometry.setDrawRange(0, drawCount);
-        }
 
         const glowColor = edge.isLit
-          ? vis.isPrism
-            ? nightFactor > 0.3
-              ? '#FF9E2C'
-              : '#FFD25A'
-            : nightFactor > 0.3
-              ? '#FFB85C'
-              : '#FFD466'
+          ? nightFactor > 0.3
+            ? '#FFB85C'
+            : '#FFD466'
           : '#6B5B4E';
         vis.bulbMat.color.set(glowColor);
         vis.bulbMat.opacity = edge.isLit ? (networkVisible ? 1 : 0.55 + nightFactor * 0.45) : 0.52;
 
-        const bulbScale = (vis.isPrism ? 1.20 : vis.atFire ? 0.92 : 1.05) * (networkVisible ? 1 : 0.55 + nightFactor * 0.35);
+        const bulbScale = (vis.atFire ? 0.92 : 1.05) * (networkVisible ? 1 : 0.55 + nightFactor * 0.35);
         const baseHalo = edge.isLit ? (0.16 + nightFactor * 0.24) * (vis.atFire ? 0.75 : 1) : 0;
-        const haloStrength = vis.isPrism && edge.isLit ? Math.min(1, Math.max(0.32, baseHalo * 1.48)) : baseHalo;
         for (let i = 0; i < vis.bulbs.length; i++) {
           const bulbStart = i * 0.08;
           const bt = Math.max(0, Math.min(1, (t - bulbStart) / 0.35));
           const pop = bt < 0.7 ? (bt / 0.7) * 1.2 : 1.2 - ((bt - 0.7) / 0.3) * 0.2;
-          const pulse = edge.isLit ? 1 + Math.sin(simTime * (vis.isPrism ? 6.2 : 3.8) + i * 1.1) * (vis.isPrism ? 0.12 : 0.08) : 0.85;
+          const pulse = edge.isLit ? 1 + Math.sin(simTime * 3.8 + i * 1.1) * 0.08 : 0.85;
           vis.bulbs[i].scale.setScalar(Math.max(0.01, pop * pulse * bulbScale));
 
           const halo = vis.bulbHalos[i];
           if (halo) {
-            halo.visible = haloStrength > 0.02 && bt > 0.25;
+            halo.visible = baseHalo > 0.02 && bt > 0.25;
             if (halo.visible) {
-              (halo.material as THREE.SpriteMaterial).opacity = haloStrength * Math.min(1, bt * 1.4);
-              const hScale = (0.34 + nightFactor * 0.18) * (vis.isPrism ? 1.26 : 1) * pulse * Math.min(1, bt * 1.2) * bulbScale;
+              (halo.material as THREE.SpriteMaterial).opacity = baseHalo * Math.min(1, bt * 1.4);
+              const hScale = (0.34 + nightFactor * 0.18) * pulse * Math.min(1, bt * 1.2) * bulbScale;
               halo.scale.set(hScale, hScale, 1);
             }
           }
@@ -1620,30 +1583,19 @@ export class EffectsManager {
     edge: LightLink,
     fromW: THREE.Vector3,
     toW: THREE.Vector3,
-    atFire: boolean,
-    isPrism = false
+    atFire: boolean
   ): LinkVisual {
     const group = new THREE.Group();
     const curve = this.makeLinkCurve(fromW, toW);
-    const ropeGeo = new THREE.TubeGeometry(curve, 18, isPrism ? 0.018 : 0.013, isPrism ? 6 : 5, false);
+    const ropeGeo = new THREE.TubeGeometry(curve, 18, 0.013, 5, false);
     const totalIndices = ropeGeo.index ? ropeGeo.index.count : ropeGeo.attributes.position.count;
-    const ropeMesh = new THREE.Mesh(ropeGeo, isPrism ? this.prismRopeMat : this.ropeMat);
+    const ropeMesh = new THREE.Mesh(ropeGeo, this.ropeMat);
     ropeMesh.raycast = () => {};
     ropeMesh.userData.sharedMaterial = true;
     group.add(ropeMesh);
 
-    let prismGlowMesh: THREE.Mesh | undefined;
-    if (isPrism) {
-      const glowGeo = new THREE.TubeGeometry(curve, 18, 0.036, 6, false);
-      prismGlowMesh = new THREE.Mesh(glowGeo, this.prismGlowMat);
-      prismGlowMesh.raycast = () => {};
-      prismGlowMesh.userData.sharedMaterial = true;
-      prismGlowMesh.renderOrder = 13;
-      group.add(prismGlowMesh);
-    }
-
     const bulbMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(isPrism ? '#FFD25A' : '#FFE39C'),
+      color: new THREE.Color('#FFE39C'),
       transparent: true,
       opacity: 0.95,
     });
@@ -1662,16 +1614,16 @@ export class EffectsManager {
 
       const haloMat = new THREE.SpriteMaterial({
         map: getGlowHaloTexture(),
-        color: new THREE.Color(isPrism ? '#FF8A24' : '#FFB85C'),
+        color: new THREE.Color('#FFB85C'),
         transparent: true,
-        opacity: isPrism ? 0.48 : 0.32,
+        opacity: 0.32,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });
       haloMat.userData.sharedTexture = true;
       const halo = new THREE.Sprite(haloMat);
       halo.position.set(p.x, p.y - 0.032, p.z);
-      halo.scale.set(isPrism ? 0.46 : 0.36, isPrism ? 0.46 : 0.36, 1);
+      halo.scale.set(0.36, 0.36, 1);
       halo.renderOrder = 14;
       halo.userData.sharedTexture = true;
       halo.raycast = () => {};
@@ -1683,8 +1635,6 @@ export class EffectsManager {
       id: edge.id,
       group,
       ropeMesh,
-      prismGlowMesh,
-      isPrism,
       totalIndices,
       bulbGeo,
       bulbs,
@@ -1702,9 +1652,6 @@ export class EffectsManager {
   private convertLinkToBroken(vis: LinkVisual): void {
     vis.brokenBuilt = true;
     vis.ropeMesh.visible = false;
-    if (vis.prismGlowMesh) {
-      vis.prismGlowMesh.visible = false;
-    }
 
     const mid = vis.fromWorld.clone().lerp(vis.toWorld, 0.5);
     const dropA = new THREE.Vector3(mid.x - (mid.x - vis.fromWorld.x) * 0.35, vis.fromWorld.y - 0.55, mid.z - (mid.z - vis.fromWorld.z) * 0.35);
@@ -3179,8 +3126,6 @@ export class EffectsManager {
     this.acornCapMat.dispose();
     this.emberMat.dispose();
     this.ropeMat.dispose();
-    this.prismRopeMat.dispose();
-    this.prismGlowMat.dispose();
     this.fireflyMat.dispose();
     this.pollenMat.dispose();
     this.birdMat.dispose();

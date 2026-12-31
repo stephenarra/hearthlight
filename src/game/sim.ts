@@ -117,7 +117,6 @@ export class Sim implements DioramaSim {
 
   pathheads: PathheadState[] = [];
   dawnReport: DawnReport | null = null;
-  loopCount = 0;
   selectedPathIndex: number | null = null;
   redrawingPath = false;
   breaches: Breach[] = [];
@@ -132,7 +131,6 @@ export class Sim implements DioramaSim {
 
   stats = {
     bestPathLength: 0,
-    loopsBuilt: 0,
     bridgesBuilt: 0,
     raidersStopped: 0,
   };
@@ -269,10 +267,8 @@ export class Sim implements DioramaSim {
     this.pendingSpawns = [];
     this.enemiesTotal = 0;
     this.nightElapsed = 0;
-    this.loopCount = 0;
     this.stats = {
       bestPathLength: 0,
-      loopsBuilt: 0,
       bridgesBuilt: 0,
       raidersStopped: 0,
     };
@@ -725,14 +721,6 @@ export class Sim implements DioramaSim {
     );
 
     this.links = res.links;
-
-    // Count independent closed loops in connected relay graph using cycle rank = E - V + 1.
-    const litEdges = this.links.filter((e) => e.isLit).length;
-    const connectedRelays = res.connectedNodes.length;
-    this.loopCount = connectedRelays > 0 ? Math.max(0, litEdges - connectedRelays + 1) : 0;
-    if (this.loopCount > this.stats.loopsBuilt) {
-      this.stats.loopsBuilt = this.loopCount;
-    }
 
     if (snapLight) {
       for (let y = 0; y < GRID_SIZE; y++) {
@@ -1648,7 +1636,6 @@ export class Sim implements DioramaSim {
       ...breakdown,
       fireHealed,
       bridgesBuilt: this.getBridgeCount(),
-      loopsClosed: this.loopCount,
       landmarksLit,
     };
 
@@ -1725,7 +1712,7 @@ export class Sim implements DioramaSim {
       this.isTower(tile)).map((tile) => tile.gridPos);
   }
 
-  getPreviewLinks(pos: GridPos, tileId: CardTileKind, _specialCardId?: unknown): NetworkPreview {
+  getPreviewLinks(pos: GridPos, tileId: CardTileKind): NetworkPreview {
     const empty: NetworkPreview = { neighborPositions: [], wouldLightLandmarks: [] };
     const active = this.activeCard;
     if (tileId !== 'lantern') return empty;
@@ -1766,23 +1753,12 @@ export class Sim implements DioramaSim {
         }
       }
     }
-    const newlyLooped = (p: GridPos) => {
-      const old = this.grid[p.y][p.x];
-      return !old.isConnectedToFire || !old.isInLightLoop;
-    };
     return {
       relayRadius: tile.isConnectedToFire ? tile.baseLightRadius : undefined,
       neighborPositions: neighbors,
       wouldLightLandmarks: landmarks.filter((landmark, i) => landmark.isLit && !this.landmarks[i].isLit)
         .map((landmark) => landmark.name),
       loopEdges: preview.links.filter((edge) => cycle.has(edge.id)),
-      loopBeneficiaries: this.getLoopBeneficiaries(grid).filter(newlyLooped),
-      loopGround: grid.flat().filter((t) => t.isConnectedToFire && t.isInLightLoop && t.tileId === 'meadow' &&
-        !t.landmarkId && !t.isCliff && t.terrain !== 'creek' && newlyLooped(t.gridPos)).map((t) => t.gridPos),
-      darkenedPositions: grid.flat().filter((t) => !t.isConnectedToFire &&
-        this.grid[t.gridPos.y][t.gridPos.x].isConnectedToFire).map((t) => t.gridPos),
-      litPositions: grid.flat().filter((t) => t.isConnectedToFire &&
-        !this.grid[t.gridPos.y][t.gridPos.x].isConnectedToFire).map((t) => t.gridPos),
     };
   }
 
@@ -2009,8 +1985,6 @@ export class Sim implements DioramaSim {
       })),
       totalPathLength,
       bridgeCount: this.getBridgeCount(),
-      loopCount: this.loopCount,
-      loopBeneficiaries: this.getLoopBeneficiaries().length,
       dawnReport: this.dawnReport ? { ...this.dawnReport } : null,
       defenseSummary: this.defenseSummary,
       lightCount: this.links.length ? new Set(this.links.filter((l) => l.isLit).flatMap((l) => [tileKey(l.from.x, l.from.y), tileKey(l.to.x, l.to.y)])).size : 1,

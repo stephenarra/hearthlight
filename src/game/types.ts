@@ -28,25 +28,6 @@ export type CardTileKind =
   | 'acorn_tower'
   | 'beehive';
 
-export type SpecialCardId =
-  | 'beacon_lantern'
-  | 'riverside_patch'
-  | 'lookout_tower'
-  | 'watchfire'
-  | 'briar_hive'
-  | 'bramble_patch'
-  | 'prism_post';
-
-export type SpellCardId =
-  | 'signal_flare'
-  | 'bell_shock'
-  | 'creek_surge'
-  | 'kindle';
-
-export type DraftOption =
-  | { kind: 'structure'; id: SpecialCardId }
-  | { kind: 'spell'; id: SpellCardId };
-
 export type StingKind = 'bee' | 'briar' | 'ember' | 'thorn';
 
 export type LandmarkKind =
@@ -122,8 +103,6 @@ export interface TileNode {
   isBramble?: boolean;
   tier?: 1 | 2;
   variant: number; // deterministic 0..1 visual seed
-  specialCardId?: SpecialCardId;
-  pathSpecialId?: string;
   specialLabel?: string;
   wickSavedThisNight?: boolean; // Braided Wick boon guard per night
   isInLightLoop?: boolean; // enclosed or bordered by a closed lantern link loop
@@ -156,9 +135,6 @@ export interface TileCard {
   tileId: CardTileKind;
   name: string;
   shortDesc: string;
-  specialCardId?: SpecialCardId;
-  spellCardId?: SpellCardId;
-  isPinned?: boolean;
 }
 
 export interface SquadState {

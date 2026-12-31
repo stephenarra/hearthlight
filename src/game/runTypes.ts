@@ -43,9 +43,7 @@ export interface DawnReport {
   fireDamage: number;
   damageByEnemyAndPath: Array<{ kind: EnemyKind; pathNumber: number | null; damage: number; count: number }>;
   fireHealed?: number;
-  /** Fire health restored for surviving the mid-run boss. */
   bridgesBuilt: number;
-  loopsClosed: number;
   landmarksLit: number;
 }
 
@@ -65,10 +63,6 @@ export interface NetworkPreview {
   neighborPositions: GridPos[];
   wouldLightLandmarks: string[];
   loopEdges?: LightLink[];
-  loopBeneficiaries?: GridPos[];
-  loopGround?: GridPos[];
-  darkenedPositions?: GridPos[];
-  litPositions?: GridPos[];
 }
 
 export interface HoverInfo {
@@ -135,8 +129,6 @@ export interface Snapshot {
   pathheads: PathheadState[];
   totalPathLength: number;
   bridgeCount: number;
-  loopCount: number;
-  loopBeneficiaries: number;
   dawnReport: DawnReport | null;
   defenseSummary: string;
   /** Connected light sources, including the Fire. */
@@ -159,7 +151,6 @@ export interface Snapshot {
   /** End-of-run telemetry for replay motivation. */
   stats: {
     bestPathLength: number;
-    loopsBuilt: number;
     bridgesBuilt: number;
     raidersStopped: number;
   };

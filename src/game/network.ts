@@ -1,13 +1,5 @@
 import {
-  GRID_SIZE,
-  FIRE_POS,
-  LANTERN_LIGHT_RADIUS,
-  MAX_LIGHTS,
-  LINK_RANGE,
-  gridDist,
-  gridToWorld,
-  isInBounds,
-  tileKey,
+  GRID_SIZE, FIRE_POS, LANTERN_LIGHT_RADIUS, MAX_LIGHTS, LINK_RANGE, gridDist, gridToWorld, isInBounds,
 } from './constants';
 import type { CardTileKind, GridPos, LandmarkNode, LightSource, LightLink, TileNode } from './types';
 
@@ -50,11 +42,11 @@ export function linkId(a: GridPos, b: GridPos): string {
 
 /**
  * Returns true if the tile actively relays String-Light Links in the BFS network.
- * The Fire, lit Lanterns, and Lantern Bridges relay light.
+ * The Fire and Lanterns relay light.
  */
 export function isLightSourceNode(tile: TileNode): boolean {
   if (tile.tileId === 'fire') return true;
-  if (tile.tileId === 'lantern' || tile.pathSpecialId === 'lantern_bridge') return true;
+  if (tile.tileId === 'lantern') return true;
   return false;
 }
 
@@ -100,47 +92,6 @@ function segmentsIntersectOrTouch(
     (Math.abs(o3) <= eps && pointToSegDistSq(ax, ay, cx, cy, dx, dy) <= 1e-6) ||
     (Math.abs(o4) <= eps && pointToSegDistSq(bx, by, cx, cy, dx, dy) <= 1e-6)
   );
-}
-
-export function getClosedLoopEdgeIds(links: LightLink[]): Set<string> {
-  const litEdges = links.filter((e) => e.isLit && e.snappedAt === null);
-  const adj = new Map<string, Set<string>>();
-  for (const e of litEdges) {
-    const a = tileKey(e.from.x, e.from.y);
-    const b = tileKey(e.to.x, e.to.y);
-    let setA = adj.get(a);
-    if (!setA) { setA = new Set(); adj.set(a, setA); }
-    setA.add(b);
-    let setB = adj.get(b);
-    if (!setB) { setB = new Set(); adj.set(b, setB); }
-    setB.add(a);
-  }
-  const queue: string[] = [];
-  for (const [node, nbs] of adj.entries()) {
-    if (nbs.size <= 1) queue.push(node);
-  }
-  let head = 0;
-  while (head < queue.length) {
-    const cur = queue[head++];
-    const nbs = adj.get(cur);
-    if (!nbs) continue;
-    for (const nb of nbs) {
-      const nbSet = adj.get(nb);
-      if (!nbSet) continue;
-      nbSet.delete(cur);
-      if (nbSet.size === 1) queue.push(nb);
-    }
-    nbs.clear();
-  }
-  const out = new Set<string>();
-  for (const e of litEdges) {
-    const a = tileKey(e.from.x, e.from.y);
-    const b = tileKey(e.to.x, e.to.y);
-    if ((adj.get(a)?.size ?? 0) >= 2 && (adj.get(b)?.size ?? 0) >= 2) {
-      out.add(e.id);
-    }
-  }
-  return out;
 }
 
 /**
