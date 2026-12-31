@@ -4,24 +4,7 @@ import { Sim } from '../game/sim';
 import type { TileNode } from '../game/types';
 import * as THREE from 'three';
 import {
-  clampCamera,
-  fitBoard,
-  getArrowWidth,
-  getBoardBounds,
-  getDefaultCamera,
-  getDistanceForTilePixels,
-  getEdgeArrows,
-  getTilePixels,
-  getWheelZoomFactor,
-  toGroundCamera,
-  MAX_TILE_PX,
-  PHONE_MIN_TILE_PX,
-  DESKTOP_MIN_TILE_PX,
-  getBoardViewport,
-  getPathBadgeOffset,
-  projectPathToMapEdge,
-  resolvePathBadgeAnchor,
-  PATH_BADGE_LEAD_TILES,
+  clampCamera, fitBoard, getArrowWidth, getDefaultCamera, getDistanceForTilePixels, getEdgeArrows, getTilePixels, getWheelZoomFactor, toGroundCamera, MAX_TILE_PX, PHONE_MIN_TILE_PX, DESKTOP_MIN_TILE_PX, getBoardViewport, getPathBadgeOffset, projectPathToMapEdge, resolvePathBadgeAnchor, PATH_BADGE_LEAD_TILES,
 } from './boardView';
 
 function makeDryGrid(): TileNode[][] {
@@ -160,14 +143,6 @@ describe('board space around the HUD', () => {
 describe('camera framing', () => {
   const direction = new THREE.Vector3(0.34, 0.56, 0.42).normalize();
 
-  it('leaves unopened paths out of the default frame', () => {
-    const grid = makeDryGrid();
-    grid[6][6].isConnectedToFire = true;
-    const base = getBoardBounds(grid, () => false);
-    grid[0][0].placed = true;
-    expect(getBoardBounds(grid, () => false, [{ active: false, tiles: [{ x: 0, y: 0 }] }])).toEqual(base);
-    expect(getBoardBounds(grid, () => false).length).toBeGreaterThan(base.length);
-  });
 
   it('holds the same picture when the fit is restated on the ground', () => {
     const viewport = { top: 80, bottom: 150, left: 20, right: 20 };

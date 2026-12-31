@@ -10,8 +10,7 @@ import type { GridPos } from './types';
 export type PlanAction =
   | { type: 'card'; uid: string }
   | { type: 'tile'; pos: GridPos }
-  | { type: 'path' | 'trail'; index: number | null; redraw: boolean }
-  | { type: 'cancel' | 'skip' };
+  | { type: 'skip' };
 
 export type JournalEntry =
   | PlanAction
@@ -115,10 +114,7 @@ export function playAction(sim: Sim, action: PlanAction): boolean {
       const { x, y } = action.pos;
       return Number.isInteger(x) && Number.isInteger(y) && isInBounds(x, y) && sim.handleTileLeftClick({ x, y });
     }
-    case 'path':
-    case 'trail': return sim.selectPath(action.index, action.redraw);
     case 'skip': return sim.skipActiveCard();
-    case 'cancel': sim.handleEscape(); return true;
     default: return false;
   }
 }
@@ -166,11 +162,7 @@ export function undoIndex(entries: JournalEntry[]): number {
   for (let i = entries.length - 1; i >= 0; i--) {
     const entry = entries[i];
     if (entry.type === 'night' || entry.type === 'dawn') break;
-    if (
-      entry.type !== 'cancel' &&
-      entry.type !== 'path' &&
-      entry.type !== 'card'
-    ) return i;
+    if (entry.type !== 'card') return i;
   }
   return -1;
 }

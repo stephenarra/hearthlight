@@ -13,7 +13,7 @@ import {
   isInBounds,
 } from '../../game/constants';
 import type { GridPos, TileNode } from '../../game/types';
-import { BRIDGE_HALF_LENGTH, FIRE_PROP_OFFSET, FIRE_LINK_ANCHOR, bridgeDeckHeight, getVillageFootpaths } from '../villageLayout';
+import { BRIDGE_HALF_LENGTH, FIRE_PROP_OFFSET, bridgeDeckHeight, getVillageFootpaths } from '../villageLayout';
 import { drawFind, placeDrawings } from '../woodlandDrawings';
 import { drawFernFrond, drawFlowers, drawGrassTuft, paintMeadowWashes } from '../meadowPainting';
 import { traceWaterLayout, type CreekPath } from '../waterLayout';
@@ -27,7 +27,7 @@ import {
   type PainterlyUniforms,
 } from '../shaders/painterlyShader';
 import {
-  getBarkTexture, getBrickTexture, getCobbleTexture, getGlowHaloTexture, getWaterTexture, getWoodTexture,
+  getCobbleTexture, getGlowHaloTexture, getWaterTexture, getWoodTexture,
 } from '../textures';
 
 export interface BuiltTileAnimRefs {
@@ -38,10 +38,8 @@ export interface BuiltTileAnimRefs {
   lilyPads?: THREE.Object3D[];
   hitGroup?: THREE.Object3D;
   syncPath?: () => void;
-  tileBaseMat?: THREE.ShaderMaterial;
   litOverlay?: THREE.Object3D;
   smokeAnchor?: THREE.Vector3;
-  waterMat?: THREE.ShaderMaterial;
   glowHalos?: THREE.Sprite[];
   fireGlowHalo?: THREE.Sprite;
   fireFlameScale?: THREE.Vector3;
@@ -1031,36 +1029,6 @@ function buildLilyPad(
     o.raycast = () => {};
   });
   return pad;
-}
-
-function buildBarrel(shared: PainterlyUniforms, scale = 1.0): THREE.Group {
-  const g = new THREE.Group();
-  const woodMat = getSharedTileMat(shared, {
-    color: '#A57348',
-    map: getWoodTexture(),
-    uvScale: [1.5, 1],
-  });
-  const hoopMat = getSharedTileMat(shared, { color: '#473D38' });
-
-  const pts = [
-    new THREE.Vector2(0.0, 0.0),
-    new THREE.Vector2(0.075, 0.0),
-    new THREE.Vector2(0.097, 0.085),
-    new THREE.Vector2(0.1, 0.14),
-    new THREE.Vector2(0.078, 0.215),
-    new THREE.Vector2(0.0, 0.215),
-  ];
-  const body = setMatColorMesh(wobbleGeo(new THREE.LatheGeometry(pts, 10), 0.004, 16, 2.7), woodMat, 0.012);
-  g.add(body);
-
-  for (const hy of [0.055, 0.165]) {
-    const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.008, 6, 12), hoopMat);
-    hoop.rotation.x = Math.PI * 0.5;
-    hoop.position.y = hy;
-    g.add(hoop);
-  }
-  g.scale.setScalar(scale);
-  return g;
 }
 
 function buildGrassClump(shared: PainterlyUniforms, rng: () => number): THREE.Group {
@@ -2794,295 +2762,6 @@ export function buildDioramaBase(shared: PainterlyUniforms, grid: TileNode[][]):
 // ---------------------------------------------------------------------------
 // Tile prop builders (whimsical, organic, wobbled!)
 // ---------------------------------------------------------------------------
-
-function addFireLinkPost(fire: THREE.Group, shared: PainterlyUniforms): void {
-  const anchor = FIRE_LINK_ANCHOR;
-  // Warm weathered honey-oak link post that tucks beside the Fire without cutting its silhouette
-  const woodMat = getSharedTileMat(shared, {
-    color: '#C2A382',
-    inkBias: 0.02,
-    roughness: 0.90,
-  });
-  const postHeight = anchor.y + 0.02;
-  const post = setMatColorMesh(
-    wobbleGeo(new THREE.CylinderGeometry(0.022, 0.032, postHeight, 7), 0.003, 13, 4),
-    woodMat,
-    0.0045
-  );
-  post.position.set(anchor.x, postHeight / 2, anchor.z);
-  fire.add(post);
-
-  const brassMat = getSharedTileMat(shared, { color: '#C99A4E', roughness: 0.42, metalness: 0.45 });
-  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.008, 6, 10), brassMat);
-  collar.rotation.x = Math.PI * 0.5;
-  collar.position.set(anchor.x, anchor.y, anchor.z);
-  fire.add(collar);
-
-  const cap = setMatColorMesh(new THREE.SphereGeometry(0.032, 8, 6), brassMat, 0.003);
-  cap.scale.set(1.0, 0.72, 1.0);
-  cap.position.set(anchor.x, postHeight + 0.006, anchor.z);
-  fire.add(cap);
-}
-
-function buildFireProp(shared: PainterlyUniforms, animRefs: BuiltTileAnimRefs): THREE.Group {
-  const g = new THREE.Group();
-  // Harmonized faded clay-terracotta, warm limestone & weathered driftwood gouache
-  const brickMat = getSharedTileMat(shared, {
-    color: '#C9987B',
-    map: getBrickTexture(),
-    uvScale: [1.6, 1.2],
-    inkBias: 0.05,
-    normalScale: 0.20,
-    roughness: 0.92,
-  });
-  const warmBrickMat = getSharedTileMat(shared, {
-    color: '#855846',
-    map: getBrickTexture(),
-    uvScale: [1.4, 1.1],
-    inkBias: 0.05,
-    normalScale: 0.20,
-    roughness: 0.92,
-  });
-  const stoneMat = getSharedTileMat(shared, {
-    color: '#D2C5AE',
-    map: getCobbleTexture(),
-    uvScale: [1.2, 1.2],
-    inkBias: 0.04,
-    normalScale: 0.18,
-    roughness: 0.92,
-  });
-  const darkSootMat = getSharedTileMat(shared, { color: '#463832', alwaysLit: true });
-  const woodMat = getSharedTileMat(shared, {
-    color: '#B59876',
-    map: getWoodTexture(),
-    inkBias: 0.04,
-    normalScale: 0.18,
-    roughness: 0.92,
-  });
-  const barkMat = getSharedTileMat(shared, {
-    color: '#967B62',
-    map: getBarkTexture(),
-    inkBias: 0.05,
-    normalScale: 0.22,
-    roughness: 0.94,
-  });
-  const cutWoodMat = getSharedTileMat(shared, { color: '#E4D2AF', roughness: 0.92 });
-  const ironMat = getSharedTileMat(shared, { color: '#635952', roughness: 0.62, metalness: 0.35 });
-
-  // Slightly wobbled cobblestone fire patio disc anchored cleanly into meadow
-  const patio = setMatColorMesh(
-    wobbleGeo(new THREE.CylinderGeometry(0.47, 0.51, 0.09, 16), 0.014, 7.5, 1.2),
-    stoneMat,
-    0.0085
-  );
-  patio.position.y = 0.002;
-  g.add(patio);
-
-  // Softly wobbled faded-clay plinth base
-  const plinth = setMatColorMesh(
-    wobbleGeo(makeRoundedSlab(0.56, 0.145, 0.48, 0.05, 2), 0.01, 9.0, 2.1),
-    warmBrickMat,
-    0.009
-  );
-  plinth.position.set(0, 0.10, -0.04);
-  g.add(plinth);
-
-  // Whimsical hand-molded stone/clay dome oven (delicate sepia silhouette ink)
-  const domeGeo = wobbleGeo(
-    new THREE.SphereGeometry(0.26, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.64),
-    0.014,
-    8.5,
-    3.3
-  );
-  const dome = setMatColorMesh(domeGeo, brickMat, 0.011);
-  dome.scale.set(1.06, 1.24, 0.92);
-  dome.position.set(0, 0.15, -0.1);
-  g.add(dome);
-
-  // Charming arched brick collar protruding on +Z face framing the glowing firebox
-  const arch = setMatColorMesh(
-    wobbleGeo(new THREE.TorusGeometry(0.118, 0.04, 8, 16, Math.PI), 0.006, 14, 4.1),
-    warmBrickMat,
-    0.008
-  );
-  arch.position.set(0, 0.22, 0.185);
-  g.add(arch);
-
-  const leftJamb = setMatColorMesh(
-    wobbleGeo(makeRoundedSlab(0.074, 0.145, 0.105, 0.022), 0.005, 16, 4.8),
-    warmBrickMat,
-    0.0065
-  );
-  leftJamb.position.set(-0.116, 0.18, 0.175);
-  g.add(leftJamb);
-  const rightJamb = leftJamb.clone();
-  rightJamb.position.x = 0.116;
-  rightJamb.rotation.z = -0.04;
-  g.add(rightJamb);
-
-  // Dark arched firebox interior recess
-  const cavity = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.12, 12), darkSootMat);
-  cavity.rotation.x = Math.PI * 0.5;
-  cavity.position.set(0, 0.21, 0.14);
-  g.add(cavity);
-
-  // Glowing ember bed + flickering flame tongues
-  const emberMat = getSharedTileMat(shared, {
-    color: '#FF7D2E',
-    emissive: '#FF6A1A',
-    emissiveStrength: 0.72,
-    alwaysLit: true,
-  });
-  const emberBed = new THREE.Mesh(new THREE.SphereGeometry(0.092, 8, 6), emberMat);
-  emberBed.scale.set(1.15, 0.36, 0.88);
-  emberBed.position.set(0, 0.16, 0.195);
-  g.add(emberBed);
-
-  const flameGroup = new THREE.Group();
-  flameGroup.position.set(0, 0.175, 0.215);
-  const outerFlameMat = getSharedTileMat(shared, {
-    color: '#FFA53B',
-    emissive: '#FF8C24',
-    emissiveStrength: 0.85,
-    alwaysLit: true,
-  });
-  const innerFlameMat = getSharedTileMat(shared, {
-    color: '#FFF3C4',
-    emissive: '#FFE48C',
-    emissiveStrength: 0.95,
-    alwaysLit: true,
-  });
-  const f1 = new THREE.Mesh(new THREE.ConeGeometry(0.058, 0.155, 7), outerFlameMat);
-  f1.position.set(0, 0.068, 0);
-  flameGroup.add(f1);
-  const f2 = new THREE.Mesh(new THREE.ConeGeometry(0.036, 0.112, 6), outerFlameMat);
-  f2.position.set(-0.04, 0.046, 0.01);
-  f2.rotation.z = 0.18;
-  flameGroup.add(f2);
-  const f3 = new THREE.Mesh(new THREE.ConeGeometry(0.034, 0.102, 6), outerFlameMat);
-  f3.position.set(0.04, 0.046, 0.01);
-  f3.rotation.z = -0.18;
-  flameGroup.add(f3);
-  const fCore = new THREE.Mesh(new THREE.ConeGeometry(0.032, 0.095, 6), innerFlameMat);
-  fCore.position.set(0, 0.042, 0.016);
-  flameGroup.add(fCore);
-  g.add(flameGroup);
-  animRefs.flameGroup = flameGroup;
-  animRefs.fireFlameScale = new THREE.Vector3(1.22, 1.44, 1.22);
-
-  // Gently crooked brick chimney + flared iron flue cap
-  const chimney = setMatColorMesh(
-    wobbleGeo(makeRoundedSlab(0.16, 0.37, 0.16, 0.032), 0.008, 11, 5.5),
-    brickMat,
-    0.0095
-  );
-  chimney.position.set(0.0, 0.55, -0.15);
-  chimney.rotation.z = 0.03;
-  g.add(chimney);
-
-  const chimCap = setMatColorMesh(
-    wobbleGeo(makeRoundedSlab(0.215, 0.05, 0.215, 0.02), 0.006, 12, 6.2),
-    stoneMat,
-    0.008
-  );
-  chimCap.position.set(0.005, 0.74, -0.15);
-  g.add(chimCap);
-
-  // Flared iron flue rising playfully from the brick chimney
-  const fluePts = [
-    new THREE.Vector2(0.0, 0.0),
-    new THREE.Vector2(0.056, 0.0),
-    new THREE.Vector2(0.048, 0.08),
-    new THREE.Vector2(0.072, 0.145),
-    new THREE.Vector2(0.058, 0.155),
-    new THREE.Vector2(0.0, 0.155),
-  ];
-  const flue = setMatColorMesh(wobbleGeo(new THREE.LatheGeometry(fluePts, 10), 0.004, 18, 7.1), ironMat, 0.012);
-  flue.position.set(0.006, 0.76, -0.15);
-  g.add(flue);
-  const sootHat = setMatColorMesh(new THREE.ConeGeometry(0.088, 0.045, 9), ironMat, 0.009);
-  sootHat.position.set(0.006, 0.945, -0.15);
-  g.add(sootHat);
-  animRefs.smokeAnchor = new THREE.Vector3(0.01, 0.95, -0.15);
-
-  // Warm additive glow halos
-  const fireHalo = makeGlowHaloSprite(0.98, 0.20, '#FFAB61');
-  fireHalo.position.set(0, 0.24, 0.24);
-  g.add(fireHalo);
-  const chimneyHalo = makeGlowHaloSprite(0.66, 0.15, '#FF9E3D');
-  chimneyHalo.position.set(0.01, 0.92, -0.15);
-  g.add(chimneyHalo);
-  animRefs.fireGlowHalo = fireHalo;
-  animRefs.glowHalos = [fireHalo, chimneyHalo];
-
-  // Cozy stacked firewood log pile on left side
-  const logGeo = wobbleGeo(new THREE.CylinderGeometry(0.034, 0.036, 0.185, 7), 0.004, 18, 8.2);
-  logGeo.rotateZ(Math.PI * 0.5);
-  const logCoords: Array<[number, number, number]> = [
-    [-0.31, 0.075, 0.04],
-    [-0.31, 0.075, 0.115],
-    [-0.31, 0.075, 0.19],
-    [-0.31, 0.132, 0.078],
-    [-0.31, 0.132, 0.152],
-    [-0.31, 0.188, 0.115],
-  ];
-  for (const [lx, ly, lz] of logCoords) {
-    const log = setMatColorMesh(logGeo, barkMat, 0.009);
-    log.position.set(lx, ly, lz);
-    g.add(log);
-    const endCap = new THREE.Mesh(new THREE.CircleGeometry(0.03, 7), cutWoodMat);
-    endCap.rotation.y = Math.PI * 0.5;
-    endCap.position.set(lx + 0.094, ly, lz);
-    g.add(endCap);
-  }
-
-  // Cozy wooden barrel + wobbled crate on right side
-  const barrel = buildBarrel(shared, 0.92);
-  barrel.position.set(0.32, 0.042, 0.05);
-  g.add(barrel);
-
-  const crate = setMatColorMesh(
-    wobbleGeo(makeRoundedSlab(0.145, 0.125, 0.145, 0.018), 0.006, 15, 9.1),
-    woodMat,
-    0.012
-  );
-  crate.position.set(0.28, 0.1, 0.22);
-  crate.rotation.y = 0.26;
-  g.add(crate);
-
-  // Two slightly bowed corner wooden lantern poles framing the fire patio
-  const lanternGlowMat = createPainterlyMaterial(shared, {
-    color: PALETTE.creamLight,
-    emissive: PALETTE.amberGlow,
-    emissiveStrength: 0.95,
-    alwaysLit: true,
-  });
-  for (const side of [-1, 1]) {
-    const pole = setMatColorMesh(
-      wobbleGeo(new THREE.CylinderGeometry(0.02, 0.026, 0.37, 7), 0.005, 13, 10 + side),
-      woodMat,
-      0.01
-    );
-    pole.position.set(side * 0.34, 0.22, 0.3);
-    pole.rotation.z = side * -0.04;
-    g.add(pole);
-
-    const arm = new THREE.Mesh(makeRoundedSlab(0.105, 0.022, 0.024, 0.006), ironMat);
-    arm.position.set(side * 0.3, 0.39, 0.3);
-    g.add(arm);
-
-    const bulb = setMatColorMesh(new THREE.OctahedronGeometry(0.044, 1), lanternGlowMat, 0.01);
-    bulb.position.set(side * 0.265, 0.345, 0.3);
-    g.add(bulb);
-
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.038, 6), ironMat);
-    cap.position.set(side * 0.265, 0.382, 0.3);
-    g.add(cap);
-  }
-  animRefs.lanternGlowMat = lanternGlowMat;
-
-  return g;
-}
 
 let pathAtlasTex: THREE.CanvasTexture | null = null;
 const PATH_TUFTS = 8;

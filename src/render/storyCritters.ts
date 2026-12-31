@@ -156,7 +156,6 @@ export class StoryCritters {
     let score = -fromFire * 0.15;
     if (a.species === 'hare') {
       if (besides(grid, pos, (t) => t.tileId === 'lantern' && t.isConnectedToFire)) score += 2.5;
-      if (tile.isInLightLoop) score += 1;
       if (a.interest && gridDist(a.interest, pos) <= 1.5) score += 8;
     } else if (a.species === 'otter') {
       if (CARDINAL_DIRS.some((d) => grid[pos.y + d.y]?.[pos.x + d.x]?.terrain === 'creek')) score += 2.5;

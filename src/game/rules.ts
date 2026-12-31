@@ -1,5 +1,5 @@
 import { ENEMY_SPECS, HILL_TOP, RUN_MOLE_SURFACE_TILES, gridDist } from './constants';
-import { WEAVE_BUILDINGS, weaveReach, type WeaveBuilding, WEAVE_FLIPS_IN_PLAY, type WeaveFlip } from './weave';
+import { WEAVE_BUILDINGS, weaveReach, type WeaveBuilding, WEAVE_FLIPS_IN_PLAY, type WeaveFlip, type WeaveRelic } from './weave';
 import type { GridPos } from './types';
 import type {
   Card,
@@ -94,7 +94,7 @@ export function getEnemyBlurb(kind: EnemyKind): string {
     case 'weasel': return 'Weasels follow the path to the Fire.';
     case 'boar': return 'Boars speed up on straight path. Every corner slows them down.';
     case 'mole': return `Moles tunnel under the path and come up ${RUN_MOLE_SURFACE_TILES} tiles from the Fire. Defend close to the Fire.`;
-    case 'stoat': return 'Raccoons stop to put out nearby Lanterns.';
+    case 'stoat': return 'Raccoons follow the path to the Fire.';
     case 'briarback_boss': return 'The Pale Stag charges down the shortest path to the Fire.';
     case 'brute_boss': return 'The Rootbound Brute marches slowly down the shortest path.';
   }
@@ -137,7 +137,8 @@ export function getCardCategoryMeta(input: { kind: CardKind }): CardCategoryMeta
 }
 
 /** What a card does. A map's rule can change it. */
-export function getCardShortDesc(card: Card, flip: WeaveFlip | null = null): string {
+export function getCardShortDesc(card: Card, flip: WeaveFlip | null = null, relic: WeaveRelic | null = null): string {
+  if (relic === 'ember' && card.kind === 'lantern') return `Lights more ground. Hits for ${WEAVE_BUILDINGS.lantern.damage} each time raiders walk into reach.`;
   if (flip === 'bees' && card.kind === 'hive') return `Short reach. Only stings in the dark, for ${WEAVE_BUILDINGS.hive.damage} each time raiders walk into reach.`;
   if (flip === 'bees' && card.kind === 'lantern') return 'Lights more ground. Acorn Towers need light. Beehives need the dark.';
   return RUN_CARD_SPECS[card.kind]?.shortDesc ?? card.shortDesc;

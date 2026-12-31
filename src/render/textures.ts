@@ -23,8 +23,7 @@ type TextureKey =
   | 'parchmentGrain'
   | 'unitWashMap'
   | 'softShadow'
-  | 'glowHalo'
-  | 'berry_leaf_wash';
+  | 'glowHalo';
 
 const textureCache = new Map<TextureKey, THREE.Texture>();
 const normalCache = new Map<TextureKey, THREE.Texture>();
@@ -49,7 +48,6 @@ const PBR_PROFILES: Partial<Record<TextureKey, PbrProfile>> = {
   thatch: { normalStrength: 3.2, roughMin: 0.78, roughMax: 0.96 },
   bark: { normalStrength: 3.9, roughMin: 0.76, roughMax: 0.96 },
   parchmentGrain: { normalStrength: 1.5, roughMin: 0.82, roughMax: 0.98 },
-  berry_leaf_wash: { normalStrength: 0.45, roughMin: 0.86, roughMax: 0.98 },
 };
 
 function makeFallbackNormalTexture(): THREE.DataTexture {

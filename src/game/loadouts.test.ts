@@ -79,7 +79,7 @@ describe('starting deck', () => {
       const sim = new Sim(seed);
       const damaging = sim.handCards.filter((c) => c.kind === 'acorn' || c.kind === 'hive');
       const covers = damaging.some((card) => sim.grid.flat().some((t) =>
-        sim.canPlaceCard(t.gridPos, card).valid && sim.getTowerCoverage(card.tileId, t.gridPos, true).length > 0));
+        sim.canPlaceCard(t.gridPos, card).valid && sim.getTowerCoverage(card.tileId, t.gridPos).length > 0));
       expect(covers, `seed ${seed}`).toBe(true);
     }
   });
@@ -150,13 +150,13 @@ describe('run raiders', () => {
     sim.setHitView('special');
     sim.setHoveredTile(null);
     // Opening paths are short, so Moles would come up at the far end.
-    expect(sim.getRunSnapshot().moleSurfaceTiles).toEqual([sim.pathheads[0].tiles[0]]);
+    expect(sim.getMoleSurfaceTiles()).toEqual([sim.pathheads[0].tiles[0]]);
     const short = spawnOnPath(sim, 'mole', [...sim.pathheads[0].tiles, sim.firePos]);
     expect(short.burrowed).toBe(false);
     const boar = new Sim(seedFor('boar'));
     boar.setHitView('special');
     boar.setHoveredTile(null);
-    expect(boar.getRunSnapshot().moleSurfaceTiles).toEqual([]);
+    expect(boar.getMoleSurfaceTiles()).toEqual([]);
   });
 });
 

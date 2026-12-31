@@ -171,7 +171,7 @@
     const look = ({ t, p, pt }) => {
       const k = key(p);
       let s = {
-        fire: 'campfire in a ring of stones',
+        fire: 'campfire burning in a big hollow tree stump',
         path: 'stretch of dirt path',
         bridge: 'wooden bridge over water',
         lantern: 'glowing lamp on a post',
@@ -201,10 +201,10 @@
       'A woodland seen from above at an angle. Ground around the campfire is painted in color and the rest is a pale pencil sketch. ' +
       'One dirt path leads in to the campfire. A badger, a hare, an otter and a squirrel wander the clearing.',
     ];
-    // Paper tags and signs drawn on the map itself.
-    for (const f of sim.weavePlan.falls) {
-      lines.push(`A small paper tag ${f.at ? 'on the path' : 'under the campfire'} shows a ${ANIMALS[f.kind] ?? 'creature'} ×${f.count} and says "${f.at ? 'stopped' : 'get through'}".`);
-    }
+    // Signs drawn on the map itself.
+    const relics = sim.grid.flat().filter((t) => t.relic);
+    if (!sim.relicAwake) for (const t of relics) lines.push(`An old piece of tree stands in the sketched part, with a sign "${t.relic === 'ember' ? 'Ember Heart' : 'Glowroot'}".`);
+    else lines.push('One old piece of tree is in color and glowing.');
     if (sim.day === 1) lines.push('A sign at the far end of the path says "Raiders come in here".');
     else if (sim.wavePlan.bossKind) lines.push('A sign at the far end of the path says "Boss comes in here".');
     if (sim.getMoleSurfaceTiles().length) lines.push('Small mounds of dirt sit along part of the path, and a sign there says "Moles come up here".');

@@ -40,10 +40,8 @@ export class AudioEngine {
   };
 
   private lastHitAt = -Infinity;
-  private lastBlockAt = -Infinity;
   private lastFireAt = -Infinity;
   private lastLinkAt = -Infinity;
-  private lastRaidAt = -Infinity;
 
   public isRunning(): boolean {
     return this.ctx !== null && this.ctx.state === 'running';
@@ -437,14 +435,6 @@ export class AudioEngine {
         this.playTone(190, 0.09, 'triangle', 0.1, 0, 140);
         break;
     }
-  }
-
-  public playProductiveLoop(): void {
-    if (this.muted) return;
-    const notes = [523.25, 659.25, 783.99, 1046.5];
-    notes.forEach((n, idx) => {
-      this.playTone(n, 0.36, 'sine', 0.12, idx * 0.055);
-    });
   }
 
   public playEvent(event: SimEvent): void {

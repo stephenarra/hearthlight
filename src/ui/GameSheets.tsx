@@ -144,14 +144,13 @@ export function Menu(props: GameHudProps & { close: () => void }) {
 
 function Dawn({ snap: s, onContinueDawn, view, afterSunrise }: GameHudProps & { view: () => void; afterSunrise: boolean }) {
   const r = s.dawnReport!;
-  const wakes = s.pathheads.filter(th => th.activatesOnDay === s.day + 1);
   return (
     <Sheet title={r.fireDamage ? 'Lost ' + r.fireDamage + ' Fire health' : 'Fire safe'}
       subtitle={'Dawn after Night ' + r.dayCompleted} close={view} advance={onContinueDawn}
       wait={afterSunrise ? SUNRISE_MS : 0}>
       {r.fireDamage > 0 && <div className="hud-hits">
         {r.damageByEnemyAndPath.map(b => (
-          <span key={b.kind + '-' + b.pathNumber}>
+          <span key={b.kind}>
             {b.count > 1 && b.count + ' × '}{getEnemyName(b.kind)}
             {' · −' + b.damage}
           </span>
@@ -160,7 +159,6 @@ function Dawn({ snap: s, onContinueDawn, view, afterSunrise }: GameHudProps & { 
       {s.bossOutcome && <p>{s.bossOutcome}</p>}
       <div className="hud-dawn-forecast">
         {s.day + 1 === 5 || s.day + 1 === s.maxDays ? <strong className="hud-danger">Next night · Boss</strong> : null}
-        {wakes.length > 0 && <span>Path {s.pathheads.indexOf(wakes[0]) + 1} opens tomorrow.</span>}
       </div>
       <div className="hud-sheet-actions">
         <button className="storybook-btn" onClick={view}>View board</button>

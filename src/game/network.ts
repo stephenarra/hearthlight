@@ -53,150 +53,11 @@ export interface NetworkUpdateResult {
   newlySnappedLinks: LightLink[];
 }
 
-function pointToSegDistSq(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
-  const vx = bx - ax;
-  const vy = by - ay;
-  const lenSq = vx * vx + vy * vy;
-  if (lenSq <= 1e-9) return (px - ax) * (px - ax) + (py - ay) * (py - ay);
-  const t = Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / lenSq));
-  const dx = px - (ax + t * vx);
-  const dy = py - (ay + t * vy);
-  return dx * dx + dy * dy;
-}
-
-function orient2d(ax: number, ay: number, bx: number, by: number, cx: number, cy: number): number {
-  return (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
-}
-
-function segmentsIntersectOrTouch(
-  ax: number, ay: number, bx: number, by: number,
-  cx: number, cy: number, dx: number, dy: number,
-): boolean {
-  const eps = 1e-6;
-  const o1 = orient2d(ax, ay, bx, by, cx, cy);
-  const o2 = orient2d(ax, ay, bx, by, dx, dy);
-  const o3 = orient2d(cx, cy, dx, dy, ax, ay);
-  const o4 = orient2d(cx, cy, dx, dy, bx, by);
-  if ((o1 > eps && o2 < -eps || o1 < -eps && o2 > eps) && (o3 > eps && o4 < -eps || o3 < -eps && o4 > eps)) {
-    return true;
-  }
-  return (
-    (Math.abs(o1) <= eps && pointToSegDistSq(cx, cy, ax, ay, bx, by) <= 1e-6) ||
-    (Math.abs(o2) <= eps && pointToSegDistSq(dx, dy, ax, ay, bx, by) <= 1e-6) ||
-    (Math.abs(o3) <= eps && pointToSegDistSq(ax, ay, cx, cy, dx, dy) <= 1e-6) ||
-    (Math.abs(o4) <= eps && pointToSegDistSq(bx, by, cx, cy, dx, dy) <= 1e-6)
-  );
-}
-
-/**
- * Computes which tiles lie inside or on the boundary of any closed loop (cycle)
- * in the connected relay link graph using 2-core pruning + boundary flood-fill.
- */
-function markRingLitTiles(
-  grid: TileNode[][],
-  relayNodes: TileNode[],
-  adj: number[][],
-  visited: Uint8Array,
-): void {
-  const n = relayNodes.length;
-  const deg = new Int16Array(n);
-  const inCore = new Uint8Array(n);
-  const queue: number[] = [];
-  for (let i = 0; i < n; i++) {
-    if (!visited[i]) continue;
-    let d = 0;
-    for (const nb of adj[i]) if (visited[nb]) d++;
-    deg[i] = d;
-    inCore[i] = 1;
-    if (d <= 1) queue.push(i);
-  }
-  // Repeatedly peel degree-<=1 leaves to leave only nodes belonging to cycles (or paths between cycles).
-  let head = 0;
-  while (head < queue.length) {
-    const cur = queue[head++];
-    if (!inCore[cur]) continue;
-    inCore[cur] = 0;
-    for (const nb of adj[cur]) {
-      if (!inCore[nb]) continue;
-      deg[nb]--;
-      if (deg[nb] <= 1) queue.push(nb);
-    }
-  }
-  // Collect 2-core edges.
-  const coreEdges: { ax: number; ay: number; bx: number; by: number }[] = [];
-  for (let i = 0; i < n; i++) {
-    if (!inCore[i]) continue;
-    const ap = relayNodes[i].gridPos;
-    for (const j of adj[i]) {
-      if (j <= i || !inCore[j]) continue;
-      const bp = relayNodes[j].gridPos;
-      coreEdges.push({ ax: ap.x, ay: ap.y, bx: bp.x, by: bp.y });
-    }
-  }
-  if (coreEdges.length < 3) return;
-
-  const isOnCore = (x: number, y: number): boolean => {
-    for (let i = 0; i < coreEdges.length; i++) {
-      const e = coreEdges[i];
-      if (pointToSegDistSq(x, y, e.ax, e.ay, e.bx, e.by) <= 0.04) return true;
-    }
-    return false;
-  };
-  const stepCrossesCore = (x: number, y: number, nx: number, ny: number): boolean => {
-    for (let i = 0; i < coreEdges.length; i++) {
-      const e = coreEdges[i];
-      if (segmentsIntersectOrTouch(x, y, nx, ny, e.ax, e.ay, e.bx, e.by)) return true;
-    }
-    return false;
-  };
-
-  // Flood-fill from outer border tiles that are NOT on the 2-core boundary.
-  const exterior = new Uint8Array(GRID_SIZE * GRID_SIZE);
-  const flood: number[] = [];
-  for (let y = 0; y < GRID_SIZE; y++) {
-    for (let x = 0; x < GRID_SIZE; x++) {
-      if (x !== 0 && x !== GRID_SIZE - 1 && y !== 0 && y !== GRID_SIZE - 1) continue;
-      if (isOnCore(x, y)) continue;
-      const id = y * GRID_SIZE + x;
-      exterior[id] = 1;
-      flood.push(id);
-    }
-  }
-  const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-  let fh = 0;
-  while (fh < flood.length) {
-    const id = flood[fh++];
-    const x = id % GRID_SIZE;
-    const y = (id - x) / GRID_SIZE;
-    for (let d = 0; d < 4; d++) {
-      const nx = x + dirs[d][0];
-      const ny = y + dirs[d][1];
-      if (nx < 0 || nx >= GRID_SIZE || ny < 0 || ny >= GRID_SIZE) continue;
-      const nid = ny * GRID_SIZE + nx;
-      if (exterior[nid]) continue;
-      if (isOnCore(nx, ny)) continue;
-      if (stepCrossesCore(x, y, nx, ny)) continue;
-      exterior[nid] = 1;
-      flood.push(nid);
-    }
-  }
-
-  // Every tile not reachable from the exterior is inside or on a closed lantern loop.
-  for (let y = 0; y < GRID_SIZE; y++) {
-    for (let x = 0; x < GRID_SIZE; x++) {
-      if (!exterior[y * GRID_SIZE + x]) {
-        grid[y][x].isInLightLoop = true;
-      }
-    }
-  }
-}
-
 export function recomputeNetwork(
   grid: TileNode[][],
   prevLinks: LightLink[],
   nowTime: number,
   linkRange: number = LINK_RANGE,
-  detectLoops: boolean = false,
 ): NetworkUpdateResult {
   // 1. Reset network flags and gather active relay nodes.
   const relayNodes: TileNode[] = [];
@@ -204,7 +65,6 @@ export function recomputeNetwork(
     for (let x = 0; x < GRID_SIZE; x++) {
       const tile = grid[y][x];
       tile.isConnectedToFire = false;
-      tile.isInLightLoop = false;
       tile.linkedNeighbors = [];
       if (isLightSourceNode(tile)) {
         relayNodes.push(tile);
@@ -292,10 +152,6 @@ export function recomputeNetwork(
       }
     }
     a.linkedNeighbors.sort(comparePos);
-  }
-
-  if (detectLoops) {
-    markRingLitTiles(grid, relayNodes, adj, visited);
   }
 
   // 5. Mark passive tiles within any connected relay node's light radius as lit.
@@ -446,7 +302,7 @@ export function computeLightSources(grid: TileNode[][]): LightSource[] {
 }
 
 /**
- * Returns true if the given grid tile is lit by the Fire network or a living squad aura.
+ * Returns true if the given grid tile is lit by the Fire network.
  */
 export function isTileLitByPosition(
   grid: TileNode[][],

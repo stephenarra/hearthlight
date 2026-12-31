@@ -592,7 +592,6 @@ function makeBaseTile(x: number, y: number, firePos: GridPos, rng: () => number)
     currentLightRadius: 0,
     isConnectedToFire: false,
     linkedNeighbors: [],
-    fireCooldown: 0,
     placedAtTime: 0,
     variant: rng(),
   };

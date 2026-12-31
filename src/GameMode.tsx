@@ -141,15 +141,12 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
 
   const plan = useCallback((action: PlanAction) => {
     if (!activeRun.current || !journal.current || sim.phase !== 'DAY_PHASE') return false;
-    if (action.type === 'cancel' && !(sim.redrawingPath || sim.selectedPathIndex !== null)) return false;
-    const before = action.type === 'tile' ? sim.getLoopBeneficiaries().length : 0;
     const ok = playAction(sim, action);
     if (ok) {
       journal.current.entries.push(action);
       save();
       setEnemyInfo('');
       if (action.type !== 'tile') audio.playUi('select');
-      else if (sim.getLoopBeneficiaries().length > before) audio.playProductiveLoop();
     } else audio.playUi('invalid');
     sync();
     return ok;
@@ -166,7 +163,6 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
         onPreviewEnemy: kind => setEnemyInfo(isWeaveRaider(kind) ? `${getEnemyName(kind)}: ${WEAVE_RAIDER_TEXT[kind]}` : getEnemyBlurb(kind)),
         onAnnounce: setAnnouncement,
         onBoardAction: pos => plan({ type: 'tile', pos }),
-        onBoardCancel: () => plan({ type: 'cancel' }),
         onContextLost: lost => {
           if (lost && sim.phase === 'NIGHT_PHASE' && !sim.isPaused) sim.togglePause();
           setStatus(lost ? 'lost' : 'ready');
@@ -339,7 +335,6 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
       if (key === ' ' && el instanceof HTMLElement && el.closest('button, a')) return;
       if (sim.phase === 'DAY_PHASE') {
         if (key === 'z') undo();
-        else if (key === 'escape') plan({ type: 'cancel' });
         else if (key === ' ') bell();
         else return;
       } else if (sim.phase === 'NIGHT_PHASE') {
@@ -550,12 +545,10 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
         wins={wins}
         onExit={onExit}
         onSelectCard={uid => plan({ type: 'card', uid })}
-        onSelectPath={(index, redraw = false) => plan({ type: 'path', index, redraw })}
         onRingBell={bell}
         onLiftPath={() => plan({ type: 'tile', pos: { ...sim.pathheads[0].tiles[0] } })}
         onContinueDawn={dawn}
         onHitView={view => { sim.setHitView(view); audio.playUi('select'); sync(); }}
-        onCancelPlan={() => plan({ type: 'cancel' })}
         onToggleSpeed={() => speed(runSnap.speedPreference === 1 ? 2 : 1)}
         onTogglePause={pause}
         onToggleMute={() => changeSound({ ...sound, muted: !sound.muted })}

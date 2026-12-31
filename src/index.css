@@ -153,80 +153,9 @@ button {
   box-shadow: inset 0 0 64px rgba(16, 16, 34, 0.28);
 }
 
-/* ==================== DECKLED STATIONERY SURFACES ==================== */
-.parchment-panel,
-.parchment-ribbon {
-  position: relative;
-  isolation: isolate;
-  background: transparent;
-  border: none;
-  box-shadow: none;
-}
 
-.parchment-panel {
-  border-radius: var(--radius-card);
-}
 
-.parchment-panel::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  border-radius: var(--radius-card);
-  background-image: var(--paper-grain), var(--folio-wash);
-  background-size: var(--paper-size), 100% 100%;
-  border: 1px solid rgba(74, 54, 38, 0.28);
-  box-shadow: var(--card-shadow);
-  filter: url(#ui-deckle);
-}
 
-.parchment-ribbon {
-  border-radius: var(--radius-slip);
-}
-
-.parchment-ribbon::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  border-radius: var(--radius-slip);
-  background-image:
-    var(--paper-grain),
-    radial-gradient(ellipse at 20% 0%, rgba(255, 252, 244, 0.72) 0%, rgba(255, 252, 244, 0) 62%),
-    linear-gradient(176deg, #fdf9f1 0%, #f2e7d3 74%, #e8d8bd 100%);
-  background-size: 180px 180px, 100% 100%, 100% 100%;
-  border: 1px solid rgba(58, 38, 26, 0.26);
-  box-shadow: var(--paper-shadow);
-  filter: url(#ui-deckle);
-}
-
-/* Soft feathered watercolor wash backing for map-edge clusters */
-.ui-wash-cluster {
-  position: relative;
-  isolation: isolate;
-}
-
-.ui-wash-cluster::before {
-  content: '';
-  position: absolute;
-  inset: -18px -32px -16px -26px;
-  z-index: -1;
-  pointer-events: none;
-  background:
-    radial-gradient(ellipse at 30% 52%, rgba(251, 245, 232, 0.9) 0%, rgba(244, 236, 220, 0.58) 46%, rgba(232, 222, 204, 0) 78%),
-    radial-gradient(ellipse at 70% 44%, rgba(248, 241, 226, 0.8) 0%, rgba(238, 229, 210, 0.44) 48%, rgba(226, 216, 198, 0) 78%);
-  filter: url(#ui-wash-bleed);
-  transition: background 0.8s ease;
-}
-
-.ui-wash-cluster--right::before {
-  inset: -16px -24px -16px -32px;
-  background:
-    radial-gradient(ellipse at 68% 48%, rgba(251, 245, 232, 0.86) 0%, rgba(244, 236, 220, 0.52) 44%, rgba(232, 222, 204, 0) 76%),
-    radial-gradient(ellipse at 32% 58%, rgba(248, 241, 226, 0.72) 0%, rgba(238, 229, 210, 0.36) 44%, rgba(226, 216, 198, 0) 74%);
-}
 
 /* ==================== STORYBOOK BUTTONS ==================== */
 .storybook-btn {
@@ -351,14 +280,6 @@ img.ui-watercolor-art[src*='acorn_tower'] {
   opacity: 0.55;
 }
 
-.storybook-btn--amber {
-  background: var(--paper-grain), var(--ochre-wash);
-  background-size: var(--paper-size), 100% 100%;
-  color: #341f12;
-  border-color: #70461a80;
-  box-shadow: var(--paper-shadow);
-}
-
 .ui-stationery-icon-btn {
   position: relative;
   isolation: isolate;
@@ -429,59 +350,6 @@ img.ui-watercolor-art[src*='acorn_tower'] {
   transition: box-shadow 0.16s ease, border-color 0.16s ease;
 }
 
-.ui-card-frame {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  width: 100%;
-  flex: 1;
-  padding: 6px 8px 8px;
-  border-radius: var(--radius-card);
-  background-color: transparent;
-}
-
-.ui-card-frame--path {
-  background-image:
-    radial-gradient(ellipse at 72% 30%, rgba(206, 192, 166, 0.28) 0%, rgba(206, 192, 166, 0) 64%),
-    linear-gradient(180deg, rgba(218, 206, 184, 0.38) 0%, rgba(218, 206, 184, 0.1) 58%, rgba(255, 252, 245, 0) 86%);
-}
-
-.ui-card-frame--light {
-  background-image:
-    radial-gradient(ellipse at 74% 24%, rgba(238, 204, 134, 0.34) 0%, rgba(238, 204, 134, 0) 62%),
-    linear-gradient(180deg, rgba(240, 208, 138, 0.38) 0%, rgba(236, 204, 136, 0.1) 58%, rgba(255, 252, 245, 0) 86%);
-}
-
-.ui-card-frame--tower {
-  background-image:
-    radial-gradient(ellipse at 76% 24%, rgba(218, 168, 132, 0.32) 0%, rgba(218, 168, 132, 0) 62%),
-    linear-gradient(180deg, rgba(224, 174, 140, 0.34) 0%, rgba(224, 174, 140, 0.1) 58%, rgba(255, 252, 245, 0) 86%);
-}
-
-.ui-card-frame--harvest {
-  background-image:
-    radial-gradient(ellipse at 74% 24%, rgba(216, 160, 156, 0.32) 0%, rgba(216, 160, 156, 0) 62%),
-    linear-gradient(180deg, rgba(222, 168, 164, 0.34) 0%, rgba(222, 168, 164, 0.1) 58%, rgba(255, 252, 245, 0) 86%);
-}
-
-.ui-card-frame--defense {
-  background-image:
-    radial-gradient(ellipse at 72% 24%, rgba(182, 198, 150, 0.32) 0%, rgba(182, 198, 150, 0) 62%),
-    linear-gradient(180deg, rgba(180, 200, 152, 0.36) 0%, rgba(180, 200, 152, 0.1) 58%, rgba(255, 252, 245, 0) 86%);
-}
-
-.ui-card-frame--river {
-  background-image:
-    radial-gradient(ellipse at 26% 26%, rgba(144, 192, 202, 0.32) 0%, rgba(144, 192, 202, 0) 60%),
-    linear-gradient(180deg, rgba(158, 200, 208, 0.36) 0%, rgba(158, 200, 208, 0.1) 58%, rgba(255, 252, 245, 0) 86%);
-}
-
-.ui-card-frame--support {
-  background-image:
-    radial-gradient(ellipse at 74% 24%, rgba(182, 192, 148, 0.34) 0%, rgba(182, 192, 148, 0) 62%),
-    linear-gradient(180deg, rgba(232, 204, 138, 0.32) 0%, rgba(180, 196, 152, 0.12) 58%, rgba(255, 252, 245, 0) 86%);
-}
-
 .ui-card-art-window {
   width: 100%;
   display: flex;
@@ -503,29 +371,9 @@ img.ui-watercolor-art[src*='acorn_tower'] {
   transform: scale(1.1);
 }
 
-.ui-card-name-ribbon {
-  position: relative;
-  z-index: 2;
-  width: 100%;
-  margin: -2px 0 4px;
-  padding: 2px 2px 3px;
-  font-family: var(--font-hand);
-  font-size: 19px;
-  font-weight: 700;
-  line-height: 1.05;
-  color: #322117;
-  background: none;
-  border: none;
-  border-bottom: 1px dashed #78583b59;
-  border-radius: 0;
-  box-shadow: none;
-}
 
 
-/* A berry lands in the count: a quick squash, then it settles */
-.berry-count { display: inline-block; font: inherit; }
 @media (prefers-reduced-motion: no-preference) {
-  .berry-count { animation: berry-land 0.24s cubic-bezier(0.3, 1.6, 0.5, 1); }
   @keyframes berry-land { from { transform: translateY(-5px) scale(1.4); color: #a85a34; } }
 }
 

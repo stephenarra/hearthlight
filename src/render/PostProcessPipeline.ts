@@ -796,12 +796,6 @@ export class PostProcessPipeline {
     compositeMs: 0,
     motionSkipped: false,
   };
-  private motionSkippedCount = 0;
-  private totalFramesCount = 0;
-
-  public getQuality(): QualityTier {
-    return this.quality;
-  }
 
   public setQuality(tier: QualityTier): void {
     if (this.quality === tier) return;

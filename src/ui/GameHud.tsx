@@ -18,12 +18,10 @@ export interface GameHudProps {
   onPlay: () => void;
   onExit?: () => void;
   onSelectCard: (uid: string) => void;
-  onSelectPath: (index: number | null, redraw?: boolean) => void;
   onLiftPath: () => void;
   onHitView: (view: HitChoice) => void;
   onRingBell: () => void;
   onContinueDawn: () => void;
-  onCancelPlan: () => void;
   onToggleSpeed: () => void;
   onTogglePause: () => void;
   onToggleMute: () => void;

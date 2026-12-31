@@ -9,7 +9,6 @@ const drawMark = {
   route: 'M 12 35 L 25 47 L 53 17',
   dark: 'M 27 17 V 10 Q 32 4 37 10 V 17 M 17 21 H 47 L 42 48 H 22 Z M 11 52 L 53 10',
   help: 'M 32 5 L 53 18 V 46 L 32 59 L 11 46 V 18 Z M 18 34 L 28 43 L 46 23',
-  cover: 'M 32 12 A 20 20 0 1 0 32.1 12 Z M 30 32 A 2 2 0 1 0 34 32 A 2 2 0 1 0 30 32 Z',
   gate: 'M 13 16 L 32 32 L 51 16 M 13 32 L 32 48 L 51 32',
 } satisfies Record<string, string>;
 
@@ -22,7 +21,6 @@ const MARK_COLORS: Record<BoardMark, string> = {
   route: '#f9d179',
   dark: '#f2d6cd',
   help: '#fff1bd',
-  cover: '#ffc23d',
   gate: '#ffdda2',
 };
 

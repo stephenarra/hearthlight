@@ -8,10 +8,6 @@ export type GamePhase =
   | 'VICTORY'
   | 'GAME_OVER';
 
-export type VictoryPath = 'firekeeper' | 'illumination' | 'harvest';
-
-export type PactId = 'deep_fog' | 'night_swarm';
-
 export type TerrainKind = 'wilderness' | 'village' | 'creek';
 
 export type TileKind =
@@ -29,30 +25,13 @@ export type CardTileKind =
   | 'acorn_tower'
   | 'beehive';
 
-export type StingKind = 'bee' | 'briar' | 'ember' | 'thorn';
-
 export type SquadSpecies = 'badger' | 'hare' | 'otter' | 'squirrel';
-export type SquadUpgrade = 'armor' | 'attack';
-
 export type BossEnemyKind = 'briarback_boss' | 'brute_boss';
 
 /** One of these is rolled per run and replaces part of the Weasels from day 3. */
 export type RunRaiderKind = 'boar' | 'mole';
 
 export type EnemyKind = 'weasel' | 'stoat' | RunRaiderKind | BossEnemyKind;
-
-export type BoonId =
-  | 'sturdy_flame'
-  | 'long_light'
-  | 'berry_bees'
-  | 'healing_creek'
-  | 'twin_acorns'
-  | 'fire_wave'
-  | 'crow_berries'
-  | 'golden_harvest'
-  | 'easy_fixes'
-  | 'quick_bell'
-  | 'star_bonus';
 
 export type SeasonTheme = 'autumn' | 'frost' | 'spring';
 
@@ -88,7 +67,6 @@ export interface TileNode {
   currentLightRadius: number; // smoothly tweened for shader bloom/drain
   isConnectedToFire: boolean;
   linkedNeighbors: GridPos[];
-  fireCooldown: number; // used by acorn_tower
   placedAtTime: number; // simulation/visual timestamp for drop-in bounce
   /** High ground: the path goes around it, buildings can stand on it. */
   isCliff?: boolean;
@@ -96,12 +74,7 @@ export interface TileNode {
   relic?: WeaveRelic;
   /** Thorns. Only the path can cross them. */
   isBramble?: boolean;
-  tier?: 1 | 2;
   variant: number; // deterministic 0..1 visual seed
-  specialLabel?: string;
-  wickSavedThisNight?: boolean; // Braided Wick boon guard per night
-  isInLightLoop?: boolean; // enclosed or bordered by a closed lantern link loop
-  growthStacks?: number; // permanent +10% dmg stacks from surviving adjacent Berry Patches
 }
 
 export interface LightLink {
@@ -120,79 +93,38 @@ export interface TileCard {
   shortDesc: string;
 }
 
+/** Only the parked squad models in `unitMeshes.ts` use this. */
 export interface SquadState {
   id: string;
   species: SquadSpecies;
-  name: string;
-  currentTile: GridPos;
-  anchorTile: GridPos; // assigned defensive post for smart patrol leash
-  isIntercepting?: boolean;
-  targetTile: GridPos | null;
   pos: { x: number; y: number }; // continuous grid-space coords (e.g. 5.0, 5.0)
   path: GridPos[];
   hp: number;
   maxHp: number;
-  baseMaxHp: number;
-  damage: number;
   attackCooldown: number;
-  attackInterval: number;
-  moveSpeed: number; // tiles per second
-  creekSpeedMultiplier: number;
-  range: number; // in tiles (Squirrel = 2.5, melee = 0.85)
-  level: number;
-  cardUpgrade?: SquadUpgrade;
-  hasArmorUpgrade?: boolean;
   isKnockedOut: boolean;
-  // Ability state
-  abilityName: string;
-  abilityDesc: string;
-  abilityCooldown: number;
-  abilityCooldownRemaining: number;
-  abilityActiveRemaining: number; // e.g. Oak Shieldwall 5s
-  // Buffs & state
   shieldwallActive: boolean;
-  towerBuffRemaining: number; // Hare Kindle Dash aura marker
-  personalLightRadius: number; // Hare = 1.5
   facingAngle: number; // radians
-  // Animation cues
   attackAnimTimer: number;
   hitFlashTimer: number;
-  dashTimer: number;
-  critterCount: number;
 }
 
 export interface EnemyState {
   id: string;
   kind: EnemyKind;
-  entryEdge?: EdgeSide;
-  routeTaken?: GridPos[];
   pos: { x: number; y: number }; // continuous grid coords
   path: GridPos[];
   pathIndex: number;
   hp: number;
   maxHp: number;
-  damage: number;
   moveSpeed: number;
-  attackCooldown: number;
-  attackInterval: number;
-  targetTile: GridPos | null;
-  targetSquadId: string | null;
-  slowTimer: number;
-  slowFactor: number;
   facingAngle: number;
-  attackAnimTimer: number;
   hitFlashTimer: number;
-  knockbackTimer: number;
-  knockbackVel: { x: number; y: number };
-  stunTimer?: number;
   isBoss?: boolean;
-  summonTimer?: number;
   /** Mole only: true while tunnelling (cannot be targeted, hurt, slowed or trapped). */
   burrowed?: boolean;
   /** Mole only: index into `path` of the tile where it comes up. */
   surfaceIndex?: number;
-  /** Boar only: straight path tiles in a row behind it; a corner resets it to 0. */
-  straightTiles?: number;
 }
 
 
@@ -210,45 +142,15 @@ export interface Projectile {
 export interface SpawnGroupPlan {
   edge: EdgeSide;
   spawnTile: GridPos;
-  pathIndex?: number;
-  dormantUntilDay?: number;
   enemyCounts: Partial<Record<EnemyKind, number>>;
   previewPaths: Partial<Record<EnemyKind, GridPos[]>>;
-  previewTargets: Partial<Record<EnemyKind, GridPos>>;
 }
 
 export interface WavePlan {
   day: number;
   groups: SpawnGroupPlan[];
-  totalEnemies: number;
-  flavorText: string;
   nightTitle?: string;
   bossKind?: BossEnemyKind;
-  forecastTag?: string;
-}
-
-export interface DawnReport {
-  dayCompleted: number;
-  baseBerryBonus: number;
-  gildedFeastBonus?: number;
-  starlitSpireBonus?: number;
-  cleanDefenseBonus?: number;
-  berryPatchCount: number;
-  berryPatchesRaided?: number;
-  berryPatchesUnlit?: number;
-  berryPatchYield: number;
-  berryPatchBonus: number;
-  specialBerryBonus?: number;
-  watermillYield: number;
-  irrigatedBerryBonus: number;
-  thicketHealed: boolean;
-  recoveredSquads: string[];
-  totalBerriesEarned: number;
-  linksLit: number;
-  /** Number of link breaks over the whole night. */
-  linksSnapped: number;
-  landmarksLit: number;
-  boonChoicesOffered?: BoonId[];
 }
 
 export interface NightBreach {
@@ -274,8 +176,8 @@ export type SimEvent =
   | { type: 'CAMERA_SHAKE'; intensity: number; duration: number }
   | { type: 'BOSS_SPAWNED'; kind: 'briarback_boss'; pos: GridPos }
   | { type: 'ENEMY_REVEALED'; kind: EnemyKind; pos: GridPos }
-  | { type: 'APIARY_STING'; from: GridPos; to: { x: number; y: number }; kind?: StingKind }
-  | { type: 'GAME_VICTORY'; path?: VictoryPath }
+  | { type: 'APIARY_STING'; from: GridPos; to: { x: number; y: number }; kind: 'bee' | 'ember' }
+  | { type: 'GAME_VICTORY' }
   | { type: 'GAME_OVER' };
 
 export interface LightSource {
