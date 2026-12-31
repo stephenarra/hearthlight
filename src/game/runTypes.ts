@@ -1,7 +1,5 @@
 import type { WeaveFlip } from './weave';
-import type {
-  EnemyKind, GamePhase, GridPos, LandmarkNode, MapArchetype, LightLink, RunRaiderKind, TileKind, WavePlan,
-} from './types';
+import type { EnemyKind, GamePhase, GridPos, MapArchetype, LightLink, RunRaiderKind, TileKind, WavePlan } from './types';
 
 export type { RunRaiderKind };
 
@@ -42,9 +40,7 @@ export interface DawnReport {
   dayCompleted: number;
   fireDamage: number;
   damageByEnemyAndPath: Array<{ kind: EnemyKind; pathNumber: number | null; damage: number; count: number }>;
-  fireHealed?: number;
   bridgesBuilt: number;
-  landmarksLit: number;
 }
 
 export interface Breach {
@@ -61,7 +57,6 @@ export interface NetworkPreview {
   /** Radius of the proposed relay, only when it would connect to the Fire. */
   relayRadius?: number;
   neighborPositions: GridPos[];
-  wouldLightLandmarks: string[];
   loopEdges?: LightLink[];
 }
 
@@ -139,7 +134,6 @@ export interface Snapshot {
   nextNightTitle: string;
   /** Enemies on the night after this one, by kind. */
   nextNightEnemies: Partial<Record<EnemyKind, number>>;
-  landmarks: LandmarkNode[];
   wavePlan: WavePlan;
   enemiesRemaining: number;
   enemiesTotal: number;

@@ -1,5 +1,5 @@
 import {
-  CARDINAL_DIRS, COMBAT_STEP_SECONDS, ENEMY_SPECS, GRID_SIZE, HIGH_GROUND_ELEVATION, HILL_TOP, LANTERN_LIGHT_RADIUS, NEIGHBOR_8_DIRS, TILE_SPECS, gridDist, isInBounds, sameTile, tileKey, LANDMARK_SPECS,
+  CARDINAL_DIRS, COMBAT_STEP_SECONDS, ENEMY_SPECS, GRID_SIZE, HIGH_GROUND_ELEVATION, HILL_TOP, LANTERN_LIGHT_RADIUS, NEIGHBOR_8_DIRS, TILE_SPECS, gridDist, isInBounds, sameTile, tileKey,
 } from './constants';
 import { createRng, generateMap } from './mapGen';
 import {
@@ -12,7 +12,7 @@ import type {
   Breach, Card, CardKind, DawnReport, HitChoice, HoverInfo, NetworkPreview, Snapshot, PathheadState, RunRaiderKind,
 } from './runTypes';
 import type {
-  BossEnemyKind, CardTileKind, EdgeSide, EnemyKind, EnemyState, GamePhase, GridPos, LandmarkNode, LightSource, MapArchetype, Projectile, SimEvent, SpawnGroupPlan, LightLink, TileCard, TileNode, WavePlan,
+  BossEnemyKind, CardTileKind, EdgeSide, EnemyKind, EnemyState, GamePhase, GridPos, LightSource, MapArchetype, Projectile, SimEvent, SpawnGroupPlan, LightLink, TileCard, TileNode, WavePlan,
 } from './types';
 import type { DioramaSim } from '../render/DioramaEngine';
 
@@ -87,7 +87,6 @@ export class Sim implements DioramaSim {
   day = 1;
   seed = 1;
   grid: TileNode[][] = [];
-  landmarks: LandmarkNode[] = [];
   links: LightLink[] = [];
   enemies: EnemyState[] = [];
   projectiles: Projectile[] = [];
@@ -162,7 +161,6 @@ export class Sim implements DioramaSim {
   private nightElapsed = 0;
   private pendingSpawns: PendingSpawn[] = [];
   private enemiesTotal = 0;
-  private usedCausewayTiles = new Set<string>();
   private enemySteppedPaths = new Map<string, Set<string>>();
   private enemyPathheadMap = new Map<string, string>();
   private bestCoverage = { key: '', best: 0 };
@@ -263,7 +261,6 @@ export class Sim implements DioramaSim {
     this.firstEnemyShown = false;
     this.enemySteppedPaths.clear();
     this.enemyPathheadMap.clear();
-    this.usedCausewayTiles.clear();
     this.pendingSpawns = [];
     this.enemiesTotal = 0;
     this.nightElapsed = 0;
@@ -273,11 +270,9 @@ export class Sim implements DioramaSim {
       raidersStopped: 0,
     };
 
-    // 1. Generate base map from mapGen for rich terrain (creeks, cliffs, high ground, landmarks, rich soil).
+    // 1. Generate base map from mapGen for rich terrain (creeks, cliffs, high ground).
     const generated = generateMap(this.seed);
     this.grid = generated.grid;
-    this.landmarks = [];
-    for (const row of this.grid) for (const t of row) { t.landmarkId = undefined; t.isCauseway = false; }
     this.mapArchetype = generated.mapArchetype;
     this.firePos = { ...generated.firePos };
 
@@ -371,7 +366,7 @@ export class Sim implements DioramaSim {
     const canBePathStart = (pos: GridPos): boolean => {
       if (!isInBounds(pos.x, pos.y)) return false;
       const t = this.grid[pos.y][pos.x];
-      if (t.isCliff || t.landmarkId || t.tileId === 'fire') return false;
+      if (t.isCliff || t.tileId === 'fire') return false;
       if (t.terrain === 'creek') return false;
       return true;
     };
@@ -627,7 +622,7 @@ export class Sim implements DioramaSim {
   private isValidPathPlacementRaw(pos: GridPos, removed?: GridPos): boolean {
     if (!isInBounds(pos.x, pos.y)) return false;
     const t = this.grid[pos.y][pos.x];
-    if ((t.isCliff && this.flip !== 'goat') || t.landmarkId) return false;
+    if (t.isCliff && this.flip !== 'goat') return false;
     const vacant = removed && sameTile(pos, removed);
     if (!vacant && (
       t.tileId === 'fire' ||
@@ -713,7 +708,6 @@ export class Sim implements DioramaSim {
   private recomputePathNetwork(snapLight = false): void {
     const res = recomputeNetwork(
       this.grid,
-      this.landmarks,
       this.links,
       this.simTime,
       RUN_LINK_RANGE,
@@ -737,22 +731,6 @@ export class Sim implements DioramaSim {
     }
     for (const e of res.newlySnappedLinks) {
       this.events.push({ type: 'LINK_SNAPPED', from: e.from, to: e.to });
-    }
-    for (const lm of res.newlyLitLandmarks) {
-      this.events.push({
-        type: 'LANDMARK_LIT',
-        landmarkId: lm.landmarkId,
-        gridPos: lm.gridPos,
-        name: lm.name,
-      });
-    }
-    for (const lm of res.newlyDarkenedLandmarks) {
-      this.events.push({
-        type: 'LANDMARK_DARKENED',
-        landmarkId: lm.landmarkId,
-        gridPos: lm.gridPos,
-        name: lm.name,
-      });
     }
   }
 
@@ -868,8 +846,8 @@ export class Sim implements DioramaSim {
   }
 
   private isWithinRelayLinkRange(pos: GridPos, removed?: GridPos): boolean {
-    const grid = removed ? this.copyNetworkWithout(removed).grid : this.grid;
-    return previewPlacementLinks(grid, [], pos, 'lantern', RUN_LINK_RANGE).neighborPositions.length > 0;
+    const grid = removed ? this.copyNetworkWithout(removed) : this.grid;
+    return previewPlacementLinks(grid, pos, 'lantern', RUN_LINK_RANGE).neighborPositions.length > 0;
   }
 
   canPlaceCard(pos: GridPos, card: Card): { valid: boolean; reason?: string; willAutoBridge?: boolean } {
@@ -889,7 +867,6 @@ export class Sim implements DioramaSim {
       }
       if (!this.isValidPathPlacementRaw(pos)) {
         if (tile.isCliff) return { valid: false, reason: 'The path can’t climb high ground' };
-        if (tile.landmarkId) return { valid: false, reason: 'Can’t build on a landmark' };
         if (this.isPathTile(pos)) return { valid: false, reason: 'Already a path' };
         if (tile.terrain === 'creek') {
           if (this.isAdjacentToBridge(pos)) {
@@ -907,12 +884,10 @@ export class Sim implements DioramaSim {
       return { valid: false, reason: this.redrawingPath ? 'Pick a marked spot to move the end of the path' : 'Place at the end of a path' };
     }
 
-    // Structures & lanterns cannot go on creeks, cliffs, landmarks, causeways, fire, paths, or occupied tiles.
+    // Structures & lanterns cannot go on creeks, cliffs, fire, paths, or occupied tiles.
     if (tile.terrain === 'creek') return { valid: false, reason: 'Can’t build in the creek' };
     if (tile.isCliff && this.flip === 'goat') return { valid: false, reason: 'Goat Path: only the path can go up here' };
     if (tile.isBramble) return { valid: false, reason: 'Only the path can cross brambles' };
-    if (tile.landmarkId) return { valid: false, reason: 'Can’t build on a landmark' };
-    if (tile.isCauseway) return { valid: false, reason: 'Ancient road — build beside it' };
     if (tile.tileId !== 'meadow' || this.isPathTile(pos)) {
       return { valid: false, reason: 'Spot already taken' };
     }
@@ -972,7 +947,6 @@ export class Sim implements DioramaSim {
     const isPathSlot = !!this.pathCard && card.uid === this.pathCard.uid;
     const handIdx = this.handCards.findIndex((c) => c.uid === card.uid);
 
-    let bonusPathGranted = false;
     if (card.kind === 'path') {
       const placement = this.getPathPlacement(pos);
       if (!placement) return false;
@@ -992,17 +966,6 @@ export class Sim implements DioramaSim {
       if (isBridge) this.stats.bridgesBuilt++;
       this.pathheads = this.getProposedPathheads(pos, placement);
       this.events.push({ type: 'TILE_PLACED', gridPos: { ...pos }, tileId: newTileId, isAutoBridge: isBridge });
-      const causewayStep = !!tile.isCauseway && !this.usedCausewayTiles.has(key);
-      if (causewayStep) this.usedCausewayTiles.add(key);
-      if (causewayStep) {
-        bonusPathGranted = true;
-        this.events.push({
-          type: 'FLOATING_TEXT',
-          pos: { x: pos.x, y: pos.y },
-          text: '+1 Path step',
-          color: '#E8C56E',
-        });
-      }
     } else {
       tile.tileId = card.tileId;
       tile.placed = true;
@@ -1032,19 +995,7 @@ export class Sim implements DioramaSim {
     if (card.kind !== 'path') this.discard.push(card);
 
     this.cancelPlanningModes();
-    if (bonusPathGranted) {
-      if (!this.pathCard) {
-        this.pathCard = this.makeCard('path');
-        this.selectedCardUid = this.pathCard.uid;
-      } else {
-        const bonusCard = this.makeCard('path');
-        this.handCards.unshift(bonusCard);
-        this.playsLeft += 1;
-        this.selectedCardUid = bonusCard.uid;
-      }
-    } else {
-      this.selectedCardUid = isPathSlot && this.pathCard ? this.pathCard.uid : this.nextSelection();
-    }
+    this.selectedCardUid = isPathSlot && this.pathCard ? this.pathCard.uid : this.nextSelection();
     this.recomputePathheadStats();
     this.recomputePathNetwork(false);
     this.wavePlan = this.buildWavePlan(this.day);
@@ -1085,21 +1036,20 @@ export class Sim implements DioramaSim {
   private isEmptyBuildable(pos: GridPos): boolean {
     if (!isInBounds(pos.x, pos.y)) return false;
     const tile = this.grid[pos.y][pos.x];
-    return tile.terrain !== 'creek' && !tile.isBramble && !tile.landmarkId && tile.tileId === 'meadow';
+    return tile.terrain !== 'creek' && !tile.isBramble && tile.tileId === 'meadow';
   }
 
   private isTower(tile: TileNode): boolean {
     return tile.tileId === 'acorn_tower' || tile.tileId === 'beehive';
   }
 
-  private copyNetworkWithout(from?: GridPos): { grid: TileNode[][]; landmarks: LandmarkNode[] } {
+  private copyNetworkWithout(from?: GridPos): TileNode[][] {
     const grid = this.grid.map((row) => row.map((tile) => ({ ...tile })));
-    const landmarks = this.landmarks.map((landmark) => ({ ...landmark }));
     if (from) {
       this.clearPlacedTile(grid[from.y][from.x]);
-      recomputeNetwork(grid, landmarks, [], this.simTime, RUN_LINK_RANGE);
+      recomputeNetwork(grid, [], this.simTime, RUN_LINK_RANGE);
     }
-    return { grid, landmarks };
+    return grid;
   }
 
   ringBell(): boolean {
@@ -1128,11 +1078,6 @@ export class Sim implements DioramaSim {
     this.projectiles = [];
     this.enemySteppedPaths.clear();
     this.enemyPathheadMap.clear();
-
-    for (const lm of this.landmarks) {
-      lm.fireCooldown = 0;
-      if (lm.landmarkId === 'sunken_bell') lm.shrineReady = true;
-    }
 
     const open = (p: GridPos) => this.isLitForPlanning(p);
     this.nightHits = planHits(this.pathheads[0].tiles, this.getWeaveBuildings(), open, undefined, this.groundAt, this.flip);
@@ -1340,7 +1285,7 @@ export class Sim implements DioramaSim {
   }
 
   private isLitForPlanning(p: GridPos): boolean {
-    return isPointLit(this.grid, this.landmarks, p.x, p.y);
+    return isPointLit(this.grid, p.x, p.y);
   }
 
   /** Path tiles a tower at `from` could hit: inside its range and inside light. */
@@ -1395,7 +1340,7 @@ export class Sim implements DioramaSim {
   }
 
   isEnemyLit = (enemy: EnemyState): boolean => {
-    return isPointLit(this.grid, this.landmarks, enemy.pos.x, enemy.pos.y);
+    return isPointLit(this.grid, enemy.pos.x, enemy.pos.y);
   };
 
   /** The night runs in fixed steps, fewer than the screen draws. Which step this is, and how far on to the next. */
@@ -1621,22 +1566,10 @@ export class Sim implements DioramaSim {
 
     const breakdown = this.nightReport();
 
-    const blackberryLit = this.landmarks.some(
-      (lm) => lm.landmarkId === 'blackberry_bush' && lm.isLit,
-    );
-    let fireHealed = 0;
-    if (blackberryLit && this.day % 2 === 0 && this.fireHp < this.fireMaxHp) {
-      this.fireHp = Math.min(this.fireMaxHp, this.fireHp + 1);
-      fireHealed = 1;
-    }
-
-    const landmarksLit = this.landmarks.filter((lm) => lm.isLit).length;
     this.dawnReport = {
       dayCompleted: this.day,
       ...breakdown,
-      fireHealed,
       bridgesBuilt: this.getBridgeCount(),
-      landmarksLit,
     };
 
     if (breakdown.fireDamage > 0) {
@@ -1704,7 +1637,7 @@ export class Sim implements DioramaSim {
   }
 
   getLightSources(): LightSource[] {
-    return computeLightSources(this.grid, this.landmarks);
+    return computeLightSources(this.grid);
   }
 
   getLoopBeneficiaries(grid = this.grid): GridPos[] {
@@ -1713,17 +1646,17 @@ export class Sim implements DioramaSim {
   }
 
   getPreviewLinks(pos: GridPos, tileId: CardTileKind): NetworkPreview {
-    const empty: NetworkPreview = { neighborPositions: [], wouldLightLandmarks: [] };
+    const empty: NetworkPreview = { neighborPositions: [] };
     const active = this.activeCard;
     if (tileId !== 'lantern') return empty;
     if (!isInBounds(pos.x, pos.y)) return empty;
     if (active && !this.canPlaceCard(pos, active).valid) return empty;
 
-    const { grid, landmarks } = this.copyNetworkWithout();
+    const grid = this.copyNetworkWithout();
     const tile = grid[pos.y][pos.x];
     tile.tileId = 'lantern';
     tile.baseLightRadius = LANTERN_LIGHT_RADIUS;
-    const preview = recomputeNetwork(grid, landmarks, [], this.simTime, RUN_LINK_RANGE, true);
+    const preview = recomputeNetwork(grid, [], this.simTime, RUN_LINK_RANGE, true);
     const neighbors = tile.linkedNeighbors;
     const cycle = new Set<string>();
     // Follow existing links between each pair of neighbors, excluding the lantern being placed.
@@ -1756,8 +1689,6 @@ export class Sim implements DioramaSim {
     return {
       relayRadius: tile.isConnectedToFire ? tile.baseLightRadius : undefined,
       neighborPositions: neighbors,
-      wouldLightLandmarks: landmarks.filter((landmark, i) => landmark.isLit && !this.landmarks[i].isLit)
-        .map((landmark) => landmark.name),
       loopEdges: preview.links.filter((edge) => cycle.has(edge.id)),
     };
   }
@@ -1844,7 +1775,7 @@ export class Sim implements DioramaSim {
       glow = TILE_SPECS[card.tileId].baseLightRadius;
     }
     const lit = (p: GridPos) => {
-      return (!!pos && glow > 0 && gridDist(p, pos) <= glow) || isPointLit(this.grid, this.landmarks, p.x, p.y);
+      return (!!pos && glow > 0 && gridDist(p, pos) <= glow) || isPointLit(this.grid, p.x, p.y);
     };
     return buildPlan(path, buildings, lit, weaveWave(this.day, this.runRaider, this.flip), this.runRaider, this.groundAt, this.flip);
   }
@@ -1880,14 +1811,6 @@ export class Sim implements DioramaSim {
   setHoveredTile(pos: GridPos | null): void {
     this.hoveredTile = pos ? { x: pos.x, y: pos.y } : null;
     this.updateHoverInfo();
-  }
-
-  /** What each unlit Landmark would give, shown on the map while a Lantern is in hand. */
-  getLandmarkRewards(): { pos: GridPos; text: string }[] {
-    if (this.phase !== 'DAY_PHASE' || this.activeCard?.kind !== 'lantern' ||
-      this.playsLeft <= 0 || this.redrawingPath) return [];
-    return this.landmarks.filter((lm) => !lm.isLit)
-      .map((lm) => ({ pos: { ...lm.gridPos }, text: LANDMARK_SPECS[lm.landmarkId].reward }));
   }
 
   private updateHoverInfo(): void {
@@ -1992,7 +1915,6 @@ export class Sim implements DioramaSim {
       bossHealthLeft: this.bossHealthLeft,
       nextNightTitle: this.getNextNightComposition().title,
       nextNightEnemies: this.getNextNightEnemies(),
-      landmarks: this.landmarks.map((lm) => ({ ...lm })),
       wavePlan: this.wavePlan,
       enemiesRemaining: this.getRemainingThreats(),
       enemiesTotal: this.enemiesTotal,

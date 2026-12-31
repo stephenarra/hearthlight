@@ -157,7 +157,6 @@ function Dawn({ snap: s, onContinueDawn, view, afterSunrise }: GameHudProps & { 
         ))}
       </div>}
       {s.bossOutcome && <p>{s.bossOutcome}</p>}
-      {!!r.fireHealed && <p className="hud-heal">Blackberry Bush restored {r.fireHealed} health.</p>}
       <div className="hud-dawn-forecast">
         {s.day + 1 === 5 || s.day + 1 === s.maxDays ? <strong className="hud-danger">Next night · Boss</strong> : null}
         {wakes.length > 0 && <span>Path {s.pathheads.indexOf(wakes[0]) + 1} opens tomorrow.</span>}

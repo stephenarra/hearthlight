@@ -1,13 +1,9 @@
-import {
-  GRID_SIZE, FIRE_POS, LANTERN_LIGHT_RADIUS, MAX_LIGHTS, LINK_RANGE, gridDist, gridToWorld, isInBounds,
-} from './constants';
-import type { CardTileKind, GridPos, LandmarkNode, LightSource, LightLink, TileNode } from './types';
+import { GRID_SIZE, FIRE_POS, MAX_LIGHTS, LINK_RANGE, gridToWorld, isInBounds } from './constants';
+import type { CardTileKind, GridPos, LightSource, LightLink, TileNode } from './types';
 
 const LINK_EPS = 0.01;
 const TILE_LIGHT_EPS = 0.05;
-const LANDMARK_LIGHT_EPS = 0.15;
 const SNAPPED_LINK_RETENTION_SEC = 2.5;
-const LANDMARK_LIT_RADIUS = 1.85;
 
 /** Finds the Fire tile on a grid (falls back to FIRE_POS). */
 export function findFirePos(grid: TileNode[][]): GridPos {
@@ -53,8 +49,6 @@ export function isLightSourceNode(tile: TileNode): boolean {
 export interface NetworkUpdateResult {
   links: LightLink[];
   connectedNodes: GridPos[];
-  newlyLitLandmarks: LandmarkNode[];
-  newlyDarkenedLandmarks: LandmarkNode[];
   newlyConnectedLinks: LightLink[];
   newlySnappedLinks: LightLink[];
 }
@@ -199,7 +193,6 @@ function markRingLitTiles(
 
 export function recomputeNetwork(
   grid: TileNode[][],
-  landmarks: LandmarkNode[],
   prevLinks: LightLink[],
   nowTime: number,
   linkRange: number = LINK_RANGE,
@@ -337,25 +330,7 @@ export function recomputeNetwork(
     }
   }
 
-  // 6. Update landmarks and detect newly lit / darkened transitions.
-  const newlyLitLandmarks: LandmarkNode[] = [];
-  const newlyDarkenedLandmarks: LandmarkNode[] = [];
-  for (const landmark of landmarks) {
-    const wasLit = landmark.isLit;
-    const nowLit = connectedRelayTiles.some(
-      (relay) =>
-        gridDist(landmark.gridPos, relay.gridPos) <=
-        relay.baseLightRadius + LANDMARK_LIGHT_EPS,
-    );
-    landmark.isLit = nowLit;
-    if (!wasLit && nowLit) {
-      newlyLitLandmarks.push(landmark);
-    } else if (wasLit && !nowLit) {
-      newlyDarkenedLandmarks.push(landmark);
-    }
-  }
-
-  // 7. Reconcile link edges, retaining recently snapped edges for 2.5s animation.
+  // 6. Reconcile link edges, retaining recently snapped edges for 2.5s animation.
   const prevById = new Map<string, LightLink>();
   for (const edge of prevLinks) {
     prevById.set(edge.id, edge);
@@ -423,8 +398,6 @@ export function recomputeNetwork(
   return {
     links,
     connectedNodes,
-    newlyLitLandmarks,
-    newlyDarkenedLandmarks,
     newlyConnectedLinks,
     newlySnappedLinks,
   };
@@ -447,13 +420,8 @@ function tileLightHeightAndIntensity(tile: TileNode): { y: number; intensity: nu
 
 /**
  * Computes up to MAX_LIGHTS (32) active shader LightSources sorted by radius descending.
- * Optionally accepts `landmarks` to match exact `landmark.isLit` state; if omitted,
- * falls back to `tile.landmarkId !== undefined && tile.isConnectedToFire`.
  */
-export function computeLightSources(
-  grid: TileNode[][],
-  landmarks?: LandmarkNode[],
-): LightSource[] {
+export function computeLightSources(grid: TileNode[][]): LightSource[] {
   const sources: LightSource[] = [];
 
   for (let y = 0; y < GRID_SIZE; y++) {
@@ -469,32 +437,7 @@ export function computeLightSources(
           radius: tile.currentLightRadius,
           intensity,
         });
-      } else if (!landmarks && tile.landmarkId !== undefined && tile.isConnectedToFire) {
-        const world = gridToWorld(x, y);
-        sources.push({
-          x: world.x,
-          y: tile.elevation + 0.7,
-          z: world.z,
-          radius: LANDMARK_LIT_RADIUS,
-          intensity: 0.92,
-        });
       }
-    }
-  }
-
-  if (landmarks) {
-    for (const lm of landmarks) {
-      if (!lm.isLit) continue;
-      if (!isInBounds(lm.gridPos.x, lm.gridPos.y)) continue;
-      const tile = grid[lm.gridPos.y][lm.gridPos.x];
-      const world = gridToWorld(lm.gridPos.x, lm.gridPos.y);
-      sources.push({
-        x: world.x,
-        y: tile.elevation + 0.7,
-        z: world.z,
-        radius: LANDMARK_LIT_RADIUS,
-        intensity: 0.92,
-      });
     }
   }
 
@@ -516,13 +459,12 @@ export function isTileLitByPosition(
 
 /**
  * Deterministic check for whether continuous grid point (x, y) lies inside active light
- * from the Fire network, lit landmarks, or living squads with a personal lantern.
+ * from the Fire network.
  * Uses baseLightRadius (not animated currentLightRadius) so
  * combat outcomes are independent of frame rate and game speed.
  */
 export function isPointLit(
   grid: TileNode[][],
-  landmarks: LandmarkNode[] | undefined,
   x: number,
   y: number,
 ): boolean {
@@ -538,34 +480,20 @@ export function isPointLit(
     }
   }
 
-  if (landmarks) {
-    const lmRadius = LANDMARK_LIT_RADIUS;
-    const lmRadiusSq = lmRadius * lmRadius;
-    for (const lm of landmarks) {
-      if (!lm.isLit) continue;
-      const dx = x - lm.gridPos.x;
-      const dy = y - lm.gridPos.y;
-      if (dx * dx + dy * dy <= lmRadiusSq) return true;
-    }
-  }
-
   return false;
 }
 
 /**
  * Previews which connected relay nodes would link to a newly placed Lantern
- * and which currently dormant landmarks would be illuminated by it.
  */
 export function previewPlacementLinks(
   grid: TileNode[][],
-  landmarks: LandmarkNode[],
   pos: GridPos,
   tileId: CardTileKind,
   linkRange: number = LINK_RANGE,
-  lightRadius: number = LANTERN_LIGHT_RADIUS,
-): { neighborPositions: GridPos[]; wouldLightLandmarks: string[] } {
+): { neighborPositions: GridPos[] } {
   if (tileId !== 'lantern' || !isInBounds(pos.x, pos.y)) {
-    return { neighborPositions: [], wouldLightLandmarks: [] };
+    return { neighborPositions: [] };
   }
 
   const maxLinkDist = linkRange + LINK_EPS;
@@ -590,20 +518,5 @@ export function previewPlacementLinks(
     }
   }
 
-  const wouldLightLandmarks: string[] = [];
-  if (neighborPositions.length > 0) {
-    const lmRad = lightRadius + LANDMARK_LIGHT_EPS;
-    const lmRadSq = lmRad * lmRad;
-    for (let i = 0; i < landmarks.length; i++) {
-      const lm = landmarks[i];
-      if (lm.isLit) continue;
-      const dx = px - lm.gridPos.x;
-      const dy = py - lm.gridPos.y;
-      if (dx * dx + dy * dy <= lmRadSq) {
-        wouldLightLandmarks.push(lm.name);
-      }
-    }
-  }
-
-  return { neighborPositions, wouldLightLandmarks };
+  return { neighborPositions };
 }

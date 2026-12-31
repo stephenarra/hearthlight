@@ -3,7 +3,7 @@
 // or changes the game's rules or random numbers.
 import * as THREE from 'three';
 import { CARDINAL_DIRS, FIRE_POS, gridDist, gridToWorld } from '../game/constants';
-import type { GridPos, LandmarkKind, LandmarkNode, SquadSpecies, TileNode } from '../game/types';
+import type { GridPos, SquadSpecies, TileNode } from '../game/types';
 import { bridgeDeckHeight } from './villageLayout';
 import { disposeObject3D } from './meshes/tileMeshes';
 import { buildCritterFigure, updateCritterFigure, type CritterFigure } from './meshes/unitMeshes';
@@ -29,7 +29,6 @@ export interface StoryCritterContext {
   phase: string;
   firePos: GridPos;
   grid: TileNode[][];
-  landmarks: LandmarkNode[];
   nightFactor: number;
   fireHp: number;
   fireMaxHp: number;
@@ -71,7 +70,7 @@ const isTrail = (t: TileNode) => t.tileId === 'path' || t.tileId === 'bridge';
 /** Lit ground with nothing built on it. At night, raiders' paths are off limits. */
 function isOpen(grid: TileNode[][], pos: GridPos, night: boolean): boolean {
   const t = grid[pos.y]?.[pos.x];
-  if (!t || t.isCliff || t.landmarkId || !t.isConnectedToFire) return false;
+  if (!t || t.isCliff || !t.isConnectedToFire) return false;
   if (isTrail(t)) return !night;
   return t.tileId === 'meadow' && t.terrain !== 'creek';
 }
@@ -114,10 +113,6 @@ export class StoryCritters {
     hare.hopTimer = relit ? 0.45 : 0.32;
   }
 
-  public notifyLandmarkLit(): void {
-    for (const a of this.actors) a.hopTimer = 0.45;
-  }
-
   public notifyFireDamaged(): void {
     this.cowerTimer = 1.6;
   }
@@ -155,11 +150,8 @@ export class StoryCritters {
     const { grid } = ctx;
     const tile = grid[pos.y][pos.x];
     const fromFire = gridDist(pos, ctx.firePos ?? FIRE_POS);
-    const near = (...ids: LandmarkKind[]) => ctx.landmarks.some((l) =>
-      l.isLit && ids.includes(l.landmarkId) && gridDist(l.gridPos, pos) <= 1.5);
-
     if (a.species === 'badger') {
-      return -fromFire * 0.9 + (near('sunken_bell', 'blackberry_bush', 'old_bee_house') ? 1 : 0);
+      return -fromFire * 0.9;
     }
     let score = -fromFire * 0.15;
     if (a.species === 'hare') {
@@ -168,10 +160,8 @@ export class StoryCritters {
       if (a.interest && gridDist(a.interest, pos) <= 1.5) score += 8;
     } else if (a.species === 'otter') {
       if (CARDINAL_DIRS.some((d) => grid[pos.y + d.y]?.[pos.x + d.x]?.terrain === 'creek')) score += 2.5;
-      if (near('old_watermill')) score += 1.5;
     } else {
       if (besides(grid, pos, (t) => t.tileId === 'acorn_tower')) score += 2.5;
-      if (near('hollow_oak')) score += 1.5;
     }
     return score;
   }

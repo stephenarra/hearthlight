@@ -16,7 +16,7 @@ const DIRECTIONS = [
 type GroundPoint = { x: number; z: number };
 
 function hasOpenGround(tile: TileNode | undefined): boolean {
-  return Boolean(tile && !tile.landmarkId && tile.terrain !== 'creek' &&
+  return Boolean(tile && tile.terrain !== 'creek' &&
     (tile.tileId === 'meadow' || tile.tileId === 'path'));
 }
 
@@ -74,7 +74,6 @@ export function getVillageFootpaths(
 /** Approximate the visible ground footprint, including clearance for a squad formation. */
 export function structureClearance(tile: TileNode | undefined): number {
   if (!tile) return 0;
-  if (tile.landmarkId) return 0.73;
   switch (tile.tileId) {
     case 'fire':
     case 'acorn_tower':

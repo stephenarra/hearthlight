@@ -475,13 +475,6 @@ export class AudioEngine {
         this.playNoise(0.09, 1950, 0.1, 0, 'bandpass', 2.6);
         break;
 
-      case 'LANDMARK_LIT':
-        this.playTone(392, 0.45, 'sine', 0.18, 0);
-        this.playTone(493.88, 0.48, 'triangle', 0.16, 0.06);
-        this.playTone(587.33, 0.55, 'sine', 0.18, 0.12);
-        this.playTone(783.99, 0.65, 'sine', 0.15, 0.18);
-        break;
-
       case 'DUSK_BELL':
         this.duckCombat(0.45);
         // A short striker impact followed by unevenly decaying metal resonances.

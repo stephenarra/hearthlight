@@ -30,13 +30,6 @@ export type CardTileKind =
 
 export type StingKind = 'bee' | 'briar' | 'ember' | 'thorn';
 
-export type LandmarkKind =
-  | 'old_watermill'
-  | 'hollow_oak'
-  | 'blackberry_bush'
-  | 'sunken_bell'
-  | 'old_bee_house';
-
 export type SquadSpecies = 'badger' | 'hare' | 'otter' | 'squirrel';
 export type SquadUpgrade = 'armor' | 'attack';
 
@@ -96,7 +89,6 @@ export interface TileNode {
   linkedNeighbors: GridPos[];
   fireCooldown: number; // used by acorn_tower
   placedAtTime: number; // simulation/visual timestamp for drop-in bounce
-  landmarkId?: LandmarkKind;
   /** High ground: the path goes around it, buildings can stand on it. */
   isCliff?: boolean;
   /** Thorns. Only the path can cross them. */
@@ -107,18 +99,6 @@ export interface TileNode {
   wickSavedThisNight?: boolean; // Braided Wick boon guard per night
   isInLightLoop?: boolean; // enclosed or bordered by a closed lantern link loop
   growthStacks?: number; // permanent +10% dmg stacks from surviving adjacent Berry Patches
-  isCauseway?: boolean; // pre-built neutral stone road tile (Ancient Causeway map)
-}
-
-export interface LandmarkNode {
-  gridPos: GridPos;
-  landmarkId: LandmarkKind;
-  name: string;
-  description: string;
-  isLit: boolean;
-  berryYield: number;
-  fireCooldown: number; // Ancient Hollow Oak acts as 3.5-tile Squirrel Belfry while lit
-  shrineReady?: boolean; // Sunken Bell Shrine tolls once per night while lit
 }
 
 export interface LightLink {
@@ -279,8 +259,6 @@ export type SimEvent =
   | { type: 'TILE_PLACED'; gridPos: GridPos; tileId: TileKind; isAutoBridge?: boolean }
   | { type: 'LINK_CONNECTED'; from: GridPos; to: GridPos }
   | { type: 'LINK_SNAPPED'; from: GridPos; to: GridPos }
-  | { type: 'LANDMARK_LIT'; landmarkId: LandmarkKind; gridPos: GridPos; name: string }
-  | { type: 'LANDMARK_DARKENED'; landmarkId: LandmarkKind; gridPos: GridPos; name: string }
   | { type: 'DUSK_BELL' }
   | { type: 'DAWN_CHIME'; day: number }
   | { type: 'PROJECTILE_FIRED'; kind: 'acorn'; from: GridPos; to: GridPos }

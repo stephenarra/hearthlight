@@ -197,7 +197,7 @@ export function getBoardBounds(
   const open = new Set(pathheads.filter(h => h.active).flatMap(h => h.tiles.map(key)));
   const dormant = new Set(pathheads.filter(h => !h.active).flatMap(h => h.tiles.map(key)).filter(k => !open.has(k)));
   for (const row of grid) for (const tile of row) {
-    if (tile.isConnectedToFire || (tile.placed && !tile.landmarkId && !dormant.has(key(tile.gridPos)))) {
+    if (tile.isConnectedToFire || (tile.placed && !dormant.has(key(tile.gridPos)))) {
       addFootprint(points, tile.gridPos, TILE_SIZE * 0.92, 1.55);
     } else if (!tile.isCliff && canBuild(tile.gridPos)) {
       addFootprint(points, tile.gridPos, TILE_SIZE * 0.76, 0.55);

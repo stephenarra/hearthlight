@@ -1,13 +1,13 @@
 import { LABEL_LAYER } from './watercolorPass';
 import * as THREE from 'three';
 import {
-  GRID_SIZE, FIRE_POS, LANTERN_LIGHT_RADIUS, OAK_RANGE, PALETTE, SHRINE_STUN_RADIUS, LINK_RANGE, TILE_SIZE, gridToWorld, isInBounds, worldToGrid,
+  GRID_SIZE, FIRE_POS, LANTERN_LIGHT_RADIUS, PALETTE, LINK_RANGE, TILE_SIZE, gridToWorld, isInBounds, worldToGrid,
 } from '../game/constants';
 import { getTowerRange } from '../game/rules';
 import { previewPlacementLinks } from '../game/network';
 import { resolvePathBadgeAnchor } from './boardView';
 import type {
-  CardTileKind, GridPos, EnemyKind, LandmarkNode, LightSource, Projectile, LightLink, TileNode, WavePlan,
+  CardTileKind, GridPos, EnemyKind, LightSource, Projectile, LightLink, TileNode, WavePlan,
 } from '../game/types';
 import { disposeObject3D, getBridgeRotationY } from './meshes/tileMeshes';
 import { getGlowHaloTexture } from './textures';
@@ -2124,27 +2124,27 @@ export class EffectsManager {
     }
   }
 
-  private addLanternPreviewLink(curve: THREE.QuadraticBezierCurve3, isLandmark: boolean): void {
+  private addLanternPreviewLink(curve: THREE.QuadraticBezierCurve3, gold: boolean): void {
     const washMat = new THREE.MeshBasicMaterial({
       map: this.routeWashStripTex,
-      color: isLandmark ? '#B67524' : '#527D43',
+      color: gold ? '#B67524' : '#527D43',
       transparent: true,
-      opacity: isLandmark ? 1 : 0.9,
+      opacity: gold ? 1 : 0.9,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
     washMat.userData.sharedTexture = true;
 
-    const width = isLandmark ? 0.185 : 0.155;
+    const width = gold ? 0.185 : 0.155;
     const wash = new THREE.Mesh(buildPathRibbonGeometry(curve, width, 24, 1.3), washMat);
     wash.renderOrder = 21;
     wash.raycast = () => {};
 
     const inkMat = new THREE.MeshBasicMaterial({
       map: this.routeDashTexs[1],
-      color: isLandmark ? '#704318' : '#344F2F',
+      color: gold ? '#704318' : '#344F2F',
       transparent: true,
-      opacity: isLandmark ? 0.9 : 0.76,
+      opacity: gold ? 0.9 : 0.76,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
@@ -2167,8 +2167,7 @@ export class EffectsManager {
     grid: TileNode[][],
     time: number,
     linkRange = LINK_RANGE,
-    previewLinks?: { neighborPositions: GridPos[]; wouldLightLandmarks: string[]; loopEdges?: LightLink[] },
-    landmarks?: LandmarkNode[],
+    previewLinks?: { neighborPositions: GridPos[]; loopEdges?: LightLink[] },
     lanternRadius = LANTERN_LIGHT_RADIUS
   ): void {
     if (!pos || !cardTileId || !isInBounds(pos.x, pos.y)) {
@@ -2193,11 +2192,10 @@ export class EffectsManager {
     this.ghostFill.rotation.z = Math.sin(time * 0.9) * 0.05;
 
     const lanternLinks = valid && (cardTileId === 'lantern' || (cardTileId === 'path' && previewLinks?.neighborPositions.length))
-      ? previewLinks ?? previewPlacementLinks(grid, landmarks ?? [], pos, cardTileId, linkRange)
+      ? previewLinks ?? previewPlacementLinks(grid, pos, cardTileId, linkRange)
       : null;
-    const lmKey = lanternLinks?.wouldLightLandmarks.join(',') ?? '';
     const neighborKey = lanternLinks?.neighborPositions.map(({ x, y }) => `${x},${y}`).join(';') ?? '';
-    const key = `${pos.x},${pos.y}|${cardTileId}|${valid ? 1 : 0}|${willAutoBridge ? 1 : 0}|${linkRange.toFixed(2)}|${lanternRadius.toFixed(2)}|${lmKey}|${neighborKey}`;
+    const key = `${pos.x},${pos.y}|${cardTileId}|${valid ? 1 : 0}|${willAutoBridge ? 1 : 0}|${linkRange.toFixed(2)}|${lanternRadius.toFixed(2)}|${neighborKey}`;
     if (key !== this.lastPreviewKey) {
       this.lastPreviewKey = key;
       this.previewPulseMats = [];
@@ -2212,7 +2210,7 @@ export class EffectsManager {
         this.addGroundPaint(this.placementRangeGroup, grid, pos, radius, valid ? selectionPaint : '#F68F84');
       }
 
-      // Preview catenary link arcs & Landmark link lines for valid Lantern placement
+      // Preview catenary link arcs for valid Lantern placement
       if (lanternLinks) {
         const fromW = this.getLinkAnchorWorld(grid, pos);
         const closesLoop = Boolean(previewLinks?.loopEdges?.length);
@@ -2225,19 +2223,6 @@ export class EffectsManager {
         for (const tPos of lanternLinks.neighborPositions) {
           const toW = this.getLinkAnchorWorld(grid, tPos);
           this.addLanternPreviewLink(this.makeLinkCurve(fromW, toW), closesLoop);
-        }
-
-        // Golden links identify dormant landmarks the previewed post would light.
-        if (lanternLinks.wouldLightLandmarks.length && landmarks?.length) {
-          const lmNames = new Set(lanternLinks.wouldLightLandmarks);
-          for (const lm of landmarks) {
-            if (lm.isLit || !lmNames.has(lm.name)) continue;
-            const toW = this.getAnchorWorld(grid, lm.gridPos);
-            const mid = fromW.clone().lerp(toW, 0.5);
-            mid.y += 0.75;
-            const curve = new THREE.QuadraticBezierCurve3(fromW, mid, toW);
-            this.addLanternPreviewLink(curve, true);
-          }
         }
       }
     }
@@ -2300,8 +2285,6 @@ export class EffectsManager {
 
     const radius = tile.tileId === 'acorn_tower' ? getTowerRange(tile.elevation)
       : tile.tileId === 'beehive' ? getTowerRange(tile.elevation, 'hive')
-      : tile.landmarkId === 'hollow_oak' ? OAK_RANGE
-      : tile.landmarkId === 'sunken_bell' ? SHRINE_STUN_RADIUS
       : tile.tileId === 'lantern' ? LANTERN_LIGHT_RADIUS
       : 0;
     const key = `${pos.x},${pos.y}|${clearance}|${radius}`;

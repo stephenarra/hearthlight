@@ -4,7 +4,6 @@ import {
   FIRE_LIGHT_RADIUS,
   FIRE_POS,
   LANTERN_LIGHT_RADIUS,
-  LANDMARK_SPECS,
   TILE_SPECS,
   gridDist,
   isInBounds,
@@ -12,7 +11,7 @@ import {
   tileKey,
 } from './constants';
 import { recomputeNetwork } from './network';
-import type { GridPos, LandmarkKind, LandmarkNode, MapArchetype, TileNode } from './types';
+import type { GridPos, MapArchetype, TileNode } from './types';
 
 /**
  * Grid coordinate convention:
@@ -435,12 +434,19 @@ function isReachableByLandOrBridge(grid: TileNode[][], start: GridPos, goal: Gri
   return false;
 }
 
-function chooseLandmarkPositions(
+/**
+ * The game once set three Landmarks out in the wild. Their spots still flatten to open ground
+ * (one of them raised), so maps do not change.
+ */
+type Clearing = 'creekside' | 'hill' | 'flat1' | 'flat2' | 'flat3';
+
+function chooseClearings(
   grid: TileNode[][],
   creekSet: Set<string>,
   starterLantern: GridPos,
   rng: () => number,
-  landmarkOrder: LandmarkKind[],
+  order: Clearing[],
+  causeway: Set<string>,
   firePos: GridPos = FIRE_POS,
 ): Record<string, GridPos> {
   const isCenteredFire = sameTile(firePos, FIRE_POS);
@@ -457,10 +463,10 @@ function chooseLandmarkPositions(
     if (!isInBounds(pos.x, pos.y)) return false;
     if (requireInner && !isOnInnerBoard(pos)) return false;
     const tile = grid[pos.y][pos.x];
-    if (tile.terrain === 'creek' || tile.isCliff || tile.isCauseway) return false;
+    if (tile.terrain === 'creek' || tile.isCliff || causeway.has(tileKey(pos.x, pos.y))) return false;
     if (tile.placed) return false;
     if (tile.tileId !== 'meadow') return false;
-    // Keep both banks around starter bridges clear of landmark models.
+    // Keep both banks around starter bridges clear.
     if (CARDINAL_DIRS.some((d) => {
       const x = pos.x + d.x;
       const y = pos.y + d.y;
@@ -494,21 +500,21 @@ function chooseLandmarkPositions(
       }
     }
 
-    const hasWatermill = landmarkOrder.includes('old_watermill');
-    const orderedIds: LandmarkKind[] = hasWatermill
-      ? ['old_watermill', ...landmarkOrder.filter((id) => id !== 'old_watermill')]
-      : landmarkOrder.slice();
+    const hasCreekside = order.includes('creekside');
+    const orderedIds: Clearing[] = hasCreekside
+      ? ['creekside', ...order.filter((id) => id !== 'creekside')]
+      : order.slice();
 
     const creekAdjacent = shuffle(
       candidates.filter((p) => isOrthogonallyAdjacentToCreek(p, creekSet)),
     );
     const otherCandidates = shuffle(candidates);
     const primaryCandidates =
-      hasWatermill && creekAdjacent.length > 0 ? creekAdjacent : otherCandidates;
+      hasCreekside && creekAdjacent.length > 0 ? creekAdjacent : otherCandidates;
 
     const [lm0, lm1, lm2] = orderedIds;
 
-    // Prefer all 3 landmarks in distinct quadrants, then 2 quadrants, then any well-spaced triple.
+    // Prefer all 3 spots in distinct quadrants, then 2 quadrants, then any well-spaced triple.
     for (const mode of ['all', 'two', 'any'] as const) {
       for (const p0 of primaryCandidates) {
         const q0 = quadrantOf(p0, firePos);
@@ -545,7 +551,7 @@ function chooseLandmarkPositions(
   if (picked) return picked;
 
   // Relax spacing only as a last resort, while retaining bridge clearance and
-  // the watermill's preference for a creek bank.
+  // the first spot's preference for a creek bank.
   const available: GridPos[] = [];
   for (let y = 0; y < GRID_SIZE; y++) {
     for (let x = 0; x < GRID_SIZE; x++) {
@@ -554,15 +560,15 @@ function chooseLandmarkPositions(
     }
   }
   const result: Record<string, GridPos> = {};
-  const orderedIds = landmarkOrder.includes('old_watermill')
-    ? ['old_watermill' as const, ...landmarkOrder.filter((id) => id !== 'old_watermill')]
-    : landmarkOrder;
+  const orderedIds = order.includes('creekside')
+    ? ['creekside' as const, ...order.filter((id) => id !== 'creekside')]
+    : order;
   for (const id of orderedIds) {
-    const index = id === 'old_watermill'
+    const index = id === 'creekside'
       ? Math.max(0, available.findIndex((pos) => isOrthogonallyAdjacentToCreek(pos, creekSet)))
       : 0;
     const [pos] = available.splice(index, 1);
-    if (!pos) throw new Error('Not enough safe tiles for landmarks');
+    if (!pos) throw new Error('Not enough safe tiles for clearings');
     result[id] = pos;
   }
   return result;
@@ -606,12 +612,11 @@ function applyStructure(tile: TileNode, tileId: TileNode['tileId']): void {
  * - Fire at (5,5)
  * - Cleared 3x3 village around (5,5) with a lantern post
  * - Continuous orthogonally connected winding Creek with 2 starter Timber Bridges
- * - 3 Dormant Landmarks in distinct outer regions (all unlit at run start)
+ * - 3 open clearings in distinct outer regions
  * - Verified land/bridge connectivity from all 4 outer edge midpoints to (5,5)
  */
 export function generateMap(seed?: number): {
   grid: TileNode[][];
-  landmarks: LandmarkNode[];
   creekTiles: GridPos[];
   seed: number;
   mapArchetype: MapArchetype;
@@ -687,14 +692,15 @@ export function generateMap(seed?: number): {
     }
   }
 
-  // Apply pre-built neutral causeway road tiles (12x12 coordinates).
+  // Some valleys keep a strip of level, open ground (12x12 coordinates).
+  const causeway = new Set<string>();
   if (template.causewayTiles) {
     for (const [cx, cy] of template.causewayTiles) {
       if (!isInBounds(cx, cy)) continue;
       if (cx === firePos.x && cy === firePos.y) continue;
       const tile = grid[cy][cx];
       if (tile.terrain === 'creek' || tile.isCliff) continue;
-      tile.isCauseway = true;
+      causeway.add(tileKey(cx, cy));
       tile.terrain = 'wilderness';
       tile.elevation = 0.12;
     }
@@ -791,62 +797,28 @@ export function generateMap(seed?: number): {
     }
   }
 
-  // Place 3 Dormant Landmarks in the outer sepia ring:
-  // Keep seed 1 as the classic trio for consistent default previews.
-  // For all other seeds, shuffle all 5 landmarks and pick 3.
-  const allLandmarks: LandmarkKind[] = [
-    'old_watermill',
-    'hollow_oak',
-    'blackberry_bush',
-    'sunken_bell',
-    'old_bee_house',
-  ];
-  let landmarkOrder: LandmarkKind[];
-  if (resolvedSeed === 1) {
-    landmarkOrder = ['old_watermill', 'hollow_oak', 'blackberry_bush'];
-  } else {
-    const shuffled = allLandmarks.slice();
+  // Flatten three clearings in the outer sepia ring (see `Clearing`).
+  // Seed 1 keeps its original trio; every other seed draws three of five.
+  let order: Clearing[] = ['creekside', 'hill', 'flat1'];
+  if (resolvedSeed !== 1) {
+    const shuffled: Clearing[] = ['creekside', 'hill', 'flat1', 'flat2', 'flat3'];
     for (let i = shuffled.length - 1; i > 0; i--) {
       const j = Math.floor(rng() * (i + 1));
       [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
     }
-    landmarkOrder = shuffled.slice(0, 3);
+    order = shuffled.slice(0, 3);
   }
-  const lmPositions = chooseLandmarkPositions(
-    grid,
-    creekSet,
-    template.starterLantern,
-    rng,
-    landmarkOrder,
-    firePos,
-  );
-
-  const landmarks: LandmarkNode[] = landmarkOrder.map((landmarkId) => {
-    const pos = lmPositions[landmarkId];
-    const spec = LANDMARK_SPECS[landmarkId];
-    const tile = grid[pos.y][pos.x];
-    tile.landmarkId = landmarkId;
+  const spots = chooseClearings(grid, creekSet, template.starterLantern, rng, order, causeway, firePos);
+  for (const id of order) {
+    const tile = grid[spots[id].y][spots[id].x];
     tile.placed = false;
     tile.terrain = 'wilderness';
     tile.tileId = 'meadow';
-    if (landmarkId === 'hollow_oak') {
-      tile.elevation = 0.28;
-    }
-
-    return {
-      gridPos: { x: pos.x, y: pos.y },
-      landmarkId,
-      name: spec.name,
-      description: spec.description,
-      isLit: false,
-      berryYield: spec.berryYield,
-      fireCooldown: 0,
-      shrineReady: landmarkId === 'sunken_bell' ? true : undefined,
-    };
-  });
+    if (id === 'hill') tile.elevation = 0.28;
+  }
 
   // Establish the opening light network and visibility.
-  recomputeNetwork(grid, landmarks, [], 0);
+  recomputeNetwork(grid, [], 0);
   for (let y = 0; y < GRID_SIZE; y++) {
     for (let x = 0; x < GRID_SIZE; x++) {
       const tile = grid[y][x];
@@ -857,7 +829,6 @@ export function generateMap(seed?: number): {
 
   return {
     grid,
-    landmarks,
     creekTiles,
     seed: resolvedSeed,
     mapArchetype: template.archetype,

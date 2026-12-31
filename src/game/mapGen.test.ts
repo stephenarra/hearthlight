@@ -84,25 +84,6 @@ const EXPECTED_SEED_ARCHETYPES: Record<number, MapArchetype> = {
   705: 'third_path',
 };
 
-describe('generated landmark placement', () => {
-  it('keeps bridge approaches clear across map seeds', () => {
-    for (let seed = 0; seed < 2000; seed++) {
-      const { grid, landmarks } = generateMap(seed);
-      for (const landmark of landmarks) {
-        const { x, y } = landmark.gridPos;
-        for (const dir of CARDINAL_DIRS) {
-          const nx = x + dir.x;
-          const ny = y + dir.y;
-          if (isInBounds(nx, ny)) {
-            expect(grid[ny][nx].tileId, `seed ${seed}, ${landmark.landmarkId} at ${x},${y}`).not.toBe('bridge');
-          }
-        }
-        expect(grid[y][x].terrain, `seed ${seed}`).not.toBe('creek');
-      }
-    }
-  });
-});
-
 describe('map archetypes and default seeds', () => {
   it('maps known seeds to clean 12x12 boards covering all 11 archetypes', () => {
     const seenArchetypes = new Set<MapArchetype>();
@@ -113,8 +94,6 @@ describe('map archetypes and default seeds', () => {
       expect(m.mapArchetype).toBe(EXPECTED_SEED_ARCHETYPES[seed]);
       expect(m.grid[m.firePos.y][m.firePos.x].tileId).toBe('fire');
       expect(m.grid[m.firePos.y][m.firePos.x].terrain).not.toBe('creek');
-      expect(m.landmarks).toHaveLength(3);
-      for (const lm of m.landmarks) expect(lm.isLit).toBe(false);
       seenArchetypes.add(m.mapArchetype);
     }
 
@@ -129,27 +108,6 @@ describe('map archetypes and default seeds', () => {
 
   it('trims forked_river creek count', () => {
     expect(generateMap(12).creekTiles.length).toBeLessThanOrEqual(22);
-  });
-
-  it('builds ancient_causeway with neutral wilderness flagstone road tiles', () => {
-    const { grid, landmarks, firePos } = generateMap(703);
-    let causewayCount = 0;
-    for (let y = 0; y < GRID_SIZE; y++) {
-      for (let x = 0; x < GRID_SIZE; x++) {
-        const t = grid[y][x];
-        if (!t.isCauseway) continue;
-        causewayCount++;
-        expect(t.terrain).toBe('wilderness');
-        expect(t.elevation).toBe(0.12);
-        expect(t.tileId).not.toBe('fire');
-        expect(x === firePos.x && y === firePos.y).toBe(false);
-        expect(t.landmarkId).toBeUndefined();
-      }
-    }
-    expect(causewayCount).toBeGreaterThanOrEqual(10);
-    for (const lm of landmarks) {
-      expect(grid[lm.gridPos.y][lm.gridPos.x].isCauseway).toBeFalsy();
-    }
   });
 
   it('preserves scattered interior ponds on mire_pools', () => {

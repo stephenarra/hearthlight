@@ -25,9 +25,6 @@ export function canPlaceTile(
 
   const tile = grid[pos.y][pos.x];
 
-  if (tile.landmarkId) {
-    return { valid: false, reason: "Can't build on a Landmark" };
-  }
   if (tile.isCliff) {
     return { valid: false, reason: 'Rocky cliff' };
   }

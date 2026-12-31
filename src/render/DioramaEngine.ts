@@ -4,7 +4,7 @@ import {
 } from '../game/constants';
 import { canPlaceTile } from '../game/pathfinding';
 import type {
-  CardTileKind, EdgeSide, EnemyState, EnemyKind, GamePhase, GridPos, LandmarkNode, LightSource, PactId, Projectile, SeasonTheme, SimEvent, LightLink, TileCard, TileNode, WavePlan,
+  CardTileKind, EdgeSide, EnemyState, EnemyKind, GamePhase, GridPos, LightSource, PactId, Projectile, SeasonTheme, SimEvent, LightLink, TileCard, TileNode, WavePlan,
 } from '../game/types';
 import type { Card, HitChoice, NetworkPreview, PathheadState } from '../game/runTypes';
 import {
@@ -92,7 +92,6 @@ export interface DioramaSim {
   day: number;
   seed: number;
   grid: TileNode[][];
-  landmarks: LandmarkNode[];
   links: LightLink[];
   enemies: EnemyState[];
   nightStep: { count: number; toNext: number };
@@ -121,7 +120,6 @@ export interface DioramaSim {
   fireHp: number;
   selectCard?(uid: string | null): void;
   getMoleSurfaceTiles?(): GridPos[];
-  getLandmarkRewards?(): { pos: GridPos; text: string }[];
   handleTileLeftClick(pos: GridPos): boolean;
   handleTileRightClick(pos: GridPos): boolean;
   handleEscape(): void;
@@ -344,10 +342,8 @@ export class DioramaEngine {
   private cachedLampTiles: GridPos[] = [];
   private cachedRouteTiles: GridPos[] = [];
   private cachedOpeningSite: GridPos | null = null;
-  private forecastLandmarks: LandmarkNode[] | null = null;
   private forecastKey = '';
   private overlayWavePlan: WavePlan | null = null;
-  private landmarkLookup = new Map<number, LandmarkNode>();
   private disposed = false;
   private contextLost = false;
   private resizeObserver: ResizeObserver | null = null;
@@ -1084,11 +1080,6 @@ export class DioramaEngine {
     this.fireSmokeAnchor = null;
 
     // Rebuild base & tiles
-    this.landmarkLookup.clear();
-    for (let i = 0; i < this.sim.landmarks.length; i++) {
-      const lm = this.sim.landmarks[i];
-      this.landmarkLookup.set(lm.gridPos.y * GRID_SIZE + lm.gridPos.x, lm);
-    }
     this.dioramaBase = buildDioramaBase(this.sharedUniforms, this.sim.grid);
     this.dioramaBase.updateMatrixWorld(true);
     this.dioramaBase.matrixAutoUpdate = false;
@@ -1096,10 +1087,6 @@ export class DioramaEngine {
     this.shadowPass.invalidateCache();
     this.worldRevision++;
     this.syncTiles(0);
-  }
-
-  private getLandmarkAt(x: number, y: number): LandmarkNode | undefined {
-    return this.landmarkLookup.get(y * GRID_SIZE + x);
   }
 
   private clearCliffLayer(): void {
@@ -1113,47 +1100,6 @@ export class DioramaEngine {
     this.lastCliffLayoutKey = '';
   }
 
-  private addCausewayOverlay(tile: TileNode, parent: THREE.Group): void {
-    const topY = Math.max(0.08, tile.elevation || 0.12) + 0.008;
-    const stoneMat = createPainterlyMaterial(this.sharedUniforms, {
-      color: 0xa69b88,
-      unlitTint: 0x8e8d88,
-      roughness: 0.94,
-      inkBias: 0.14,
-    });
-    const edgeMat = createPainterlyMaterial(this.sharedUniforms, {
-      color: 0x8a8172,
-      unlitTint: 0x777671,
-      roughness: 0.95,
-      inkBias: 0.16,
-    });
-    const group = new THREE.Group();
-    group.name = 'causeway_slabs';
-    const seed = tile.gridPos.x * 13 + tile.gridPos.y * 29;
-    const jitter = (n: number) => Math.sin(seed + n * 7.3) * 0.022;
-    const slabs: Array<[number, number, number, number, number]> = [
-      [-0.22, -0.21, 0.34, 0.28, 0.03],
-      [0.18, -0.20, 0.36, 0.26, -0.04],
-      [-0.18, 0.13, 0.38, 0.29, -0.03],
-      [0.21, 0.17, 0.32, 0.27, 0.04],
-      [0.01, -0.02, 0.24, 0.22, 0.06],
-    ];
-    slabs.forEach(([sx, sz, w, d, rot], idx) => {
-      const slab = new THREE.Mesh(
-        new THREE.BoxGeometry(w, 0.024, d),
-        idx % 2 === 0 ? stoneMat : edgeMat,
-      );
-      slab.position.set(sx + jitter(idx), topY, sz + jitter(idx + 5));
-      slab.rotation.y = rot + jitter(idx + 11) * 1.4;
-      slab.receiveShadow = true;
-      slab.castShadow = false;
-      slab.raycast = () => {};
-      addInkOutline(slab, 0.0085, '#3b352d');
-      group.add(slab);
-    });
-    parent.add(group);
-  }
-
   private syncTiles(time: number): void {
     const grid = this.sim.grid;
     let geometryChanged = false;
@@ -1161,10 +1107,9 @@ export class DioramaEngine {
       const row = grid[y];
       for (let x = 0; x < GRID_SIZE; x++) {
         const tile = row[x];
-        const lm = this.getLandmarkAt(x, y);
         const bridgeRotKey =
           tile.tileId === 'bridge' ? Math.round(getBridgeRotationY(x, y, grid) * 100) : 0;
-        const key = `${tile.tileId}|${tile.placed ? 1 : 0}|${tile.landmarkId ?? ''}|${tile.isCliff ? 1 : 0}${tile.isBramble ? 'b' : ''}|${tile.isCauseway ? 1 : 0}|${bridgeRotKey}`;
+        const key = `${tile.tileId}|${tile.placed ? 1 : 0}|${tile.isCliff ? 1 : 0}${tile.isBramble ? 'b' : ''}|${bridgeRotKey}`;
         const cacheId = `${x},${y}`;
         let entry = this.tileCache.get(cacheId);
 
@@ -1174,11 +1119,8 @@ export class DioramaEngine {
             this.tileGroup.remove(entry.visual.group);
             disposeObject3D(entry.visual.group);
           }
-          const visual = buildTileMesh(this.sharedUniforms, tile, lm, grid);
+          const visual = buildTileMesh(this.sharedUniforms, tile, grid);
           if (tile.isBramble) addBrambles(visual.group, this.sharedUniforms, tile);
-          if (tile.isCauseway) {
-            this.addCausewayOverlay(tile, visual.group);
-          }
           // Keep empty meadow calm like a watercolor painting — matching spots illuminate when a card is selected.
           const world = gridToWorld(x, y);
           visual.group.position.set(world.x, 0, world.z);
@@ -1214,7 +1156,7 @@ export class DioramaEngine {
           entry.visual.group.scale.setScalar(1);
         }
 
-        updateTileVisualState(entry.visual, tile, lm, time, this.sim.nightFactor);
+        updateTileVisualState(entry.visual, tile, time, this.sim.nightFactor);
       }
     }
     if (this.lastTerrainSeed !== this.sim.seed) {
@@ -1282,7 +1224,7 @@ export class DioramaEngine {
       for (let ty = 0; ty < GRID_SIZE; ty++) {
         for (let tx = 0; tx < GRID_SIZE; tx++) {
           const tile = grid[ty][tx];
-          if (tile.terrain === 'creek' || tile.isCliff || tile.landmarkId) continue;
+          if (tile.terrain === 'creek' || tile.isCliff) continue;
           const tw = gridToWorld(tx, ty);
           const baseY = Math.max(0.08, tile.elevation || 0.12);
 
@@ -1530,10 +1472,6 @@ export class DioramaEngine {
         labels.push({ tip: tile, text: 'Moles come up here', tone: 'closed' as const, lift: 1.45 });
       }
     }
-    for (const { pos, text } of this.sim.getLandmarkRewards?.() ?? []) {
-      // Phones have no room for the longer wording.
-      labels.push({ tip: pos, text: this.boardWidth < 600 ? `Light: ${text}` : `Light this: ${text}`, tone: 'closed' as const, lift: 1.3 });
-    }
     const key = `${this.worldRevision}|` + labels.map((l) => `${l.tip.x},${l.tip.y}:${l.text}:${l.tone}`).join(';');
     if (key !== this.lastPathLabelKey) this.buildPathLabels(key, labels);
     // Hold a readable on-screen size at any zoom.
@@ -1711,18 +1649,6 @@ export class DioramaEngine {
           this.effects.spawnBloomRing(ev.to, 1.15, '#4D3562');
           this.triggerShake(0.08, 0.22);
           break;
-        case 'LANDMARK_LIT': {
-          const w = gridToWorld(ev.gridPos.x, ev.gridPos.y);
-          this.lightMap.triggerRipple(w.x, w.z, 3.8, 1.1);
-          this.effects.spawnBloomRing(ev.gridPos, 3.0, PALETTE.goldHighlight);
-          this.storyCritters.notifyLandmarkLit();
-          this.effects.spawnFloatingText(
-            { ...w, y: 1.25 },
-            ev.name,
-            '#FFF1C9'
-          );
-          break;
-        }
         case 'PROJECTILE_HIT': {
           const w = gridToWorld(ev.pos.x, ev.pos.y);
           this.effects.spawnAcornImpact({ x: w.x, y: 0.4, z: w.z });
@@ -1910,7 +1836,6 @@ export class DioramaEngine {
         phase: this.sim.phase,
         firePos: this.sim.firePos ?? FIRE_POS,
         grid: this.sim.grid,
-        landmarks: this.sim.landmarks,
         nightFactor: this.sim.nightFactor,
         marked: this.sim.phase === 'DAY_PHASE' && selectedCard ? this.cachedValidTiles : [],
         fireHp: this.lastFireHp,
@@ -2005,10 +1930,7 @@ export class DioramaEngine {
                 if (forecast?.routes.length && tile.isConnectedToFire) this.cachedLinkTiles.push(p);
               } else if (selectedCard.tileId === 'lantern') {
                 const links = this.sim.getPreviewLinks?.(p, selectedCard.tileId);
-                if (
-                  links?.wouldLightLandmarks.length ||
-                  (isRunMode && (links?.neighborPositions.length ?? 0) >= 2)
-                ) {
+                if (isRunMode && (links?.neighborPositions.length ?? 0) >= 2) {
                   this.cachedLinkTiles.push(p);
                 }
               }
@@ -2022,16 +1944,13 @@ export class DioramaEngine {
             }
             const links = this.sim.getPreviewLinks
               ? this.sim.getPreviewLinks(p, selectedCard.tileId)
-              : { neighborPositions: [], wouldLightLandmarks: [] };
+              : { neighborPositions: [] };
             const isTactical =
               selectedCard.tileId === 'lantern'
-                ? links.neighborPositions.length > 0 || links.wouldLightLandmarks.length > 0
+                ? links.neighborPositions.length > 0
                 : tile.isConnectedToFire || links.neighborPositions.length > 0;
             if (isTactical) {
               this.cachedValidTiles.push(p);
-              if (links.wouldLightLandmarks.length > 0) {
-                this.cachedLinkTiles.push(p);
-              }
             }
           }
         }
@@ -2058,7 +1977,6 @@ export class DioramaEngine {
         this.elapsedTime,
         LINK_RANGE,
         previewLinks,
-        this.sim.landmarks,
       );
     } else {
       this.effects.updatePlacementPreview(null, null, false, false, this.sim.grid, this.elapsedTime);
@@ -2165,7 +2083,6 @@ export class DioramaEngine {
     const hasMajorEvent = events.some(
       (ev) =>
         ev.type === 'TILE_PLACED' ||
-        ev.type === 'LANDMARK_LIT' ||
         ev.type === 'FIRE_DAMAGED' ||
         ev.type === 'DAWN_CHIME' ||
         ev.type === 'DUSK_BELL' ||
@@ -2444,8 +2361,6 @@ export class DioramaEngine {
 
   private getTileName(pos: GridPos): string {
     const tile = this.sim.grid[pos.y][pos.x];
-    const landmark = this.getLandmarkAt(pos.x, pos.y);
-    if (landmark) return landmark.name;
     if (tile.tileId === 'meadow') {
       if (tile.isCliff) return 'High ground';
       if (tile.isBramble) return 'Brambles';
@@ -2571,7 +2486,7 @@ export class DioramaEngine {
     const inspectable = (pos: GridPos | null): pos is GridPos => {
       if (!pos || this.sim.phase !== 'DAY_PHASE') return false;
       const tile = this.sim.grid[pos.y][pos.x];
-      return Boolean(tile.landmarkId || (TILE_SPECS[tile.tileId].placeable && tile.tileId !== 'path'));
+      return TILE_SPECS[tile.tileId].placeable && tile.tileId !== 'path';
     };
     const inspect = inspectable(building) ? building : inspectable(ground) ? ground : null;
     const tile = inspect ?? building ?? ground;

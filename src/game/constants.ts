@@ -1,4 +1,4 @@
-import type { EnemyKind, GridPos, LandmarkKind, SeasonTheme, TileKind } from './types';
+import type { EnemyKind, GridPos, SeasonTheme, TileKind } from './types';
 
 export const GRID_SIZE = 12;
 export const TILE_SIZE = 1.0;
@@ -11,9 +11,6 @@ export const FIRE_LIGHT_RADIUS = 1.6; // small, so reaching new ground takes Lan
 export const LANTERN_LIGHT_RADIUS = 2.5;
 export const ACORN_TOWER_LIGHT_RADIUS = 0;
 export const BEEHIVE_LIGHT_RADIUS = 0;
-// same as WEAVE_BUILDINGS.hive.reach
-export const OAK_RANGE = 3.5;
-export const SHRINE_STUN_RADIUS = 3.0;
 
 /** How tall high ground stands, for drawing it and anything on top. */
 export const HILL_TOP = 0.6;
@@ -122,49 +119,6 @@ export const TILE_SPECS: Record<TileKind, TileSpec> = {
     maxHp: 45,
     baseLightRadius: BEEHIVE_LIGHT_RADIUS,
     placeable: true,
-  },
-};
-
-export const LANDMARK_SPECS: Record<
-  LandmarkKind,
-  { name: string; description: string; /** Exact effect, for hints. */ benefit: string; /** A few words, for the map. */ reward: string; berryYield: number; lightRange?: number }
-> = {
-  old_watermill: {
-    name: 'Old Watermill',
-    description: '+2 Berries at Dawn while Lit.',
-    benefit: '+2 berries at Dawn',
-    reward: '+2 berries at Dawn',
-    berryYield: 2,
-  },
-  hollow_oak: {
-    name: 'Hollow Oak',
-    description: 'Fires acorns up to 3.5 tiles while Lit.',
-    benefit: 'shoots acorns',
-    reward: 'shoots acorns',
-    berryYield: 0,
-    lightRange: OAK_RANGE,
-  },
-  blackberry_bush: {
-    name: 'Blackberry Bush',
-    description: 'Restores +1 Fire HP on even Dawns (Days 2, 4, 6, 8) while Lit.',
-    benefit: '+1 Fire health on even Dawns',
-    reward: 'heals the Fire',
-    berryYield: 0,
-  },
-  sunken_bell: {
-    name: 'Sunken Bell',
-    description: 'Rings every 10s while Lit, stunning nearby raiders.',
-    benefit: 'stuns raiders',
-    reward: 'stuns raiders',
-    berryYield: 0,
-    lightRange: SHRINE_STUN_RADIUS,
-  },
-  old_bee_house: {
-    name: 'Old Bee House',
-    description: 'Animals deal +20% damage & attack 15% faster while Lit.',
-    benefit: 'towers +20% damage, 15% faster',
-    reward: 'stronger towers',
-    berryYield: 0,
   },
 };
 
