@@ -5,7 +5,7 @@
 // Each map is played once with Moles and once with Boars. "menu" as the offset plays the menu maps as they are.
 // Policies: free (plans with all it knows), blindflip (ignores the map rule), alt and habit (fixed card recipes),
 // and the others listed in weave-bot.ts.
-// Results go to balance-reports/. Env: W = search width (6), JOBS = bots at once (6).
+// Results go to balance-reports/, or to <out.json> when given. Env: W = search width (6), JOBS = bots at once (6).
 //   JOURNAL=<day> npm run balance -- <seed> [policy]   prints a run's checkpoint at that day, for replay
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';

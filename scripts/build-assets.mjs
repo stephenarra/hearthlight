@@ -2,7 +2,7 @@
 /**
  * Zero-dependency asset build runner for the Blender generators.
  *
- * Discovers scripts under assets/blender/{props,landmarks,units}/*.py,
+ * Discovers scripts under assets/blender/{props,landmarks,units,foliage}/*.py,
  * runs them headless via Blender, summarizes public/models/manifest.json,
  * and validates output files against assets/palette.json budgets.
  */
@@ -452,7 +452,7 @@ function main() {
 
   if (options.list) {
     if (allScripts.length === 0) {
-      console.log('No asset scripts found under assets/blender/{props,landmarks,units}/*.py');
+      console.log('No asset scripts found under assets/blender/{props,landmarks,units,foliage}/*.py');
       return;
     }
     const idWidth = Math.max(...allScripts.map((s) => s.id.length));
@@ -480,7 +480,7 @@ function main() {
   }
 
   if (selected.length === 0) {
-    console.log('[build-assets] No asset scripts found under assets/blender/{props,landmarks,units}/*.py');
+    console.log('[build-assets] No asset scripts found under assets/blender/{props,landmarks,units,foliage}/*.py');
     if (!summarizeAndValidateManifest()) {
       process.exit(1);
     }
