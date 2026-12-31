@@ -146,8 +146,6 @@ function Dawn({ snap: s, onContinueDawn, view, afterSunrise }: GameHudProps & { 
   const wakes = s.pathheads.filter(th => th.activatesOnDay === s.day + 1);
   const changes = [
     r.lanternsPutOut && (r.lanternsPutOut + (r.lanternsPutOut === 1 ? ' Lantern put out' : ' Lanterns put out')),
-    r.patchesRaided && (r.patchesRaided + (r.patchesRaided === 1 ? ' Berry Patch raided' : ' Berry Patches raided')),
-    r.patchesUnlit && (r.patchesUnlit + (r.patchesUnlit === 1 ? ' Berry Patch in the dark' : ' Berry Patches in the dark')),
   ].filter(Boolean).join(' · ');
   return (
     <Sheet title={r.fireDamage ? 'Lost ' + r.fireDamage + ' Fire health' : 'Fire safe'}

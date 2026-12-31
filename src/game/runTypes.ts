@@ -10,8 +10,7 @@ export type CardKind =
   | 'path'
   | 'lantern'
   | 'acorn'
-  | 'hive'
-  | 'patch';
+  | 'hive';
 
 
 export interface Card {
@@ -22,7 +21,7 @@ export interface Card {
   /** Berry cost to play this card (0 for Path). */
   cost?: number;
   /** Underlying 3D diorama tile mesh used when placing this card. */
-  tileId: Extract<TileKind, 'path' | 'lantern' | 'acorn_tower' | 'beehive' | 'berry_patch'>;
+  tileId: Extract<TileKind, 'path' | 'lantern' | 'acorn_tower' | 'beehive'>;
 }
 
 export interface PathheadState {
@@ -41,22 +40,11 @@ export interface PathheadState {
 
 export interface DawnReport {
   dayCompleted: number;
-  baseIncome: number;
-  patchCount: number;
-  patchYield: number;
-  creekBonus: number;
-  loopBonus: number;
-  watermillBonus: number;
-  patchesRaided: number;
-  patchesUnlit: number;
-  patchesPaid: number;
   fireDamage: number;
   damageByEnemyAndPath: Array<{ kind: EnemyKind; pathNumber: number | null; damage: number; count: number }>;
   lanternsLost: GridPos[];
-  patchesLost: GridPos[];
   fireHealed?: number;
   /** Fire health restored for surviving the mid-run boss. */
-  totalEarned: number;
   lanternsPutOut: number;
   bridgesBuilt: number;
   loopsClosed: number;
@@ -116,10 +104,6 @@ export interface Snapshot {
   mapArchetype: MapArchetype;
   fireHp: number;
   fireMaxHp: number;
-  berries: number;
-  estimatedIncome: number;
-  skipCost: number;
-  pocketCost: number;
   /** Active card currently being placed (top of today's queue / selected hand card). */
   activeCard: Card | null;
   /** Guaranteed daily path card (playable separately from the hand). */
@@ -131,9 +115,6 @@ export interface Snapshot {
   /** Plays remaining today for hand cards. */
   playsLeft: number;
   /** Max plays granted today (base + extra plays bought). */
-  playsMax: number;
-  /** Cost in berries to buy +1 extra play today. */
-  extraPlayCost: number;
   /** Rotating Day 5 / Day 9 boss arc rolled for this run. */
   /** This run's special raider. */
   runRaider: RunRaiderKind;
@@ -148,8 +129,6 @@ export interface Snapshot {
   /** Number of cards still remaining in today's queue (including activeCard). */
   queueRemaining: number;
   queueTotal: number;
-  /** 1-slot reserve pocket. */
-  pocketCard: Card | null;
   deckCount: number;
   discardCount: number;
   /** Free skip unlocked if the active card has zero legal tiles anywhere. */

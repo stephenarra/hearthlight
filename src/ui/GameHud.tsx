@@ -17,10 +17,7 @@ export interface GameHudProps {
   onSelectSeed: (seed: number | null) => void;
   onPlay: () => void;
   onExit?: () => void;
-  onPocket: () => void;
-  onSkip: () => void;
   onSelectCard: (uid: string) => void;
-  onBuyExtraPlay: () => void;
   onSelectPath: (index: number | null, redraw?: boolean) => void;
   onLiftPath: () => void;
   onHitView: (view: HitChoice) => void;

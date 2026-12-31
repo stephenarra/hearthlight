@@ -111,16 +111,6 @@ interface SmallIconProps {
   style?: React.CSSProperties;
 }
 
-export const BerryIcon: React.FC<SmallIconProps> = ({ size = 20, className, style }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
-    <path d="M11.7 9c-2-3.9-5-5-7.4-3 .8 2.9 4.2 4 7.4 3Zm.3.2c1.4-3.8 4-5.2 7.4-3.7-.9 3.3-3.8 4.3-7.4 3.7Z" fill="#869960" stroke="#503528" strokeWidth="1" strokeLinejoin="round" />
-    <path d="M12.2 9.8 11.6 3.7M7 6.9l4 1.7m2.2.1 3.9-1.9" stroke="#503528" strokeWidth=".75" strokeLinecap="round" />
-    <path d="M4.3 14.2c.2-2.8 2.2-4.8 4.9-4.8 2.6 0 4.8 2.1 4.8 4.7 0 3-2.4 5.4-5 5.3-2.8-.2-5-2.3-4.7-5.2Z" fill="#A44941" stroke="#503528" strokeWidth="1" />
-    <path d="M10.6 15.3c.1-2.7 1.9-4.8 4.8-4.8 2.7 0 4.7 2 4.6 4.8-.1 2.9-2.1 5.1-4.7 5.1-2.8 0-4.8-2.2-4.7-5.1Z" fill="#B6554A" stroke="#503528" strokeWidth="1" />
-    <path d="M6.3 13.6q.4-1.3 1.9-1.6m4.6 2.8q.3-1.2 1.7-1.7" stroke="#F5CEB4" strokeWidth="1.1" strokeLinecap="round" opacity=".85" />
-  </svg>
-);
-
 export const BellIcon: React.FC<SmallIconProps> = ({ size = 20, className, style }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
     <path d="M3.5 9.5 Q2 12 3.5 14.5 M20.5 9.5 Q22 12 20.5 14.5" stroke="#FFE2A3" strokeWidth="1.6" strokeLinecap="round" opacity="0.85" />

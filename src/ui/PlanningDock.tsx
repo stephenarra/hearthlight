@@ -9,13 +9,11 @@ import type { Card, Snapshot } from '../game/runTypes';
 import type { GameHudProps } from './GameHud';
 import { getTip } from './tips';
 import { WEAVE_MIN_PATH } from '../game/weave';
-import { BellIcon, BerryIcon, TileCardArt } from './icons';
+import { BellIcon, TileCardArt } from './icons';
 
 export { getCardFamily, type CardFamily };
 
-function Cost({ amount }: { amount: number }) {
-  return <span className="hud-cost"><BerryIcon size={15} />{amount}<span className="sr-only">{amount === 1 ? ' berry' : ' berries'}</span></span>;
-}
+
 
 export function CardCostPill({ left }: { left: number }) {
   return <span className="hud-cost-pill is-path" title="Free, doesn’t use a play">{left ? `${left} left` : 'Free'}</span>;
@@ -111,21 +109,15 @@ function Hand({ snap: s, onSelectCard }: GameHudProps) {
 }
 
 export function PlanningDock(props: GameHudProps) {
-  const { snap: s, onSkip, onPocket, onBuyExtraPlay, onRingBell, onUndo } = props;
+  const { snap: s, onRingBell, onUndo } = props;
   const card = s.activeCard;
-  const saved = s.pocketCard;
   const path = card?.kind === 'path';
-  const swapping = saved && card && !path;
   const info = s.hoverInfo;
   const hint = props.enemyInfo || info?.hints.join(' · ') || (s.playsLeft || path ? info?.reason : '') || '';
   const found = props.tips ? getTip(s, props.seenTips) : null;
   const tip = found && !props.seenTips?.includes(found.id) ? found : null;
   const selectedPath = s.redrawingPath || s.selectedPathIndex !== null;
-  const canSkip = false;
   const canLift = s.liftsLeft > 0 && s.pathheads[0]?.tiles.length > WEAVE_MIN_PATH;
-  const showPocket = false;
-  const extra = false;
-  const urgeBuy = extra && !s.playsLeft && s.berries >= s.extraPlayCost;
   return (
     <div className="hud-bottom-zone is-planning">
       {(hint || info?.valid) && <div role="status" className={'map-note paper' + (!hint ? ' touch-only' : hint === info?.reason ? ' hud-danger' : '')}>
@@ -155,18 +147,11 @@ export function PlanningDock(props: GameHudProps) {
               {canLift && <button className="storybook-btn" onClick={props.onLiftPath}
                 title={s.flip === 'thorn' ? `Turn the last tile of the path into brambles. You don’t get it back (${s.liftsLeft} left today)` : `Take back the last tile of the path (${s.liftsLeft} left today)`}>{s.flip === 'thorn' ? 'Grow brambles' : 'Pick up end'}</button>}
               {selectedPath && <button className="hud-text cancel-path" onClick={props.onCancelPlan} aria-label="Cancel path selection"><span>Cancel</span></button>}
-              {showPocket && <button className="storybook-btn" disabled={!saved && s.berries < s.pocketCost}
-                onClick={onPocket} title={saved ? 'Return the saved card to your hand (P)' : 'Keep this card for tomorrow. Others go back in your deck (P)'}>
-                {saved ? (swapping ? 'Swap for ' : 'Take ') + saved.name : <>Keep for tomorrow <Cost amount={s.pocketCost} /></>}
-              </button>}
-              {canSkip && <button className="storybook-btn" onClick={onSkip} title="Discard for free (S)">Skip</button>}
             </div>
         </section>
         <section className="turn-actions" aria-label="Day controls">
           <div className="play-counter">
             <strong>{s.playsLeft} {s.playsLeft === 1 ? 'play' : 'plays'}<span> left</span></strong>
-            {extra && <button className={'storybook-btn' + (urgeBuy ? ' is-urged' : '')} disabled={s.berries < s.extraPlayCost}
-              onClick={onBuyExtraPlay} title="Buy another hand play for today (E)" aria-label={`Buy one extra play for ${s.extraPlayCost} berries`}><span>Buy</span> +1 <Cost amount={s.extraPlayCost} /></button>}
           </div>
           <div className="day-tools">
             <button onClick={onUndo} disabled={!props.canUndo} title="Undo your last move (Z)" aria-label="Undo">

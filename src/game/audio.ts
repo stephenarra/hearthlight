@@ -1,6 +1,6 @@
 import type { GamePhase, SimEvent } from './types';
 
-export type UiSoundKind = 'select' | 'click' | 'repair' | 'extra_tile' | 'invalid';
+export type UiSoundKind = 'select' | 'click' | 'repair' | 'invalid';
 
 export interface AudioStateInput {
   phase: GamePhase;
@@ -433,10 +433,6 @@ export class AudioEngine {
         this.playTone(587.33, 0.22, 'sine', 0.12, 0.06);
         this.playNoise(0.11, 1400, 0.05, 0.02);
         break;
-      case 'extra_tile':
-        this.playTone(440 * j, 0.09, 'triangle', 0.1, 0, 587 * j);
-        this.playTone(659.25 * j, 0.12, 'sine', 0.09, 0.05);
-        break;
       case 'invalid':
         this.playTone(190, 0.09, 'triangle', 0.1, 0, 140);
         break;
@@ -469,14 +465,6 @@ export class AudioEngine {
         this.playTone(587.33 * j, 0.24, 'sine', 0.085, 0, 783.99 * j);
         break;
       }
-
-      case 'BERRY_TRAMPLED':
-        if (now - this.lastRaidAt < 250) return;
-        this.lastRaidAt = now;
-        this.duckCombat(0.22);
-        this.playTone(320 * j, 0.12, 'triangle', 0.1, 0, 175 * j);
-        this.playNoise(0.11, 950 * j, 0.08, 0.01, 'bandpass', 1.6);
-        break;
 
       case 'LINK_SNAPPED':
         this.duckCombat(0.35);
@@ -643,12 +631,6 @@ export class AudioEngine {
         });
         break;
       }
-
-      case 'BERRY_ORB':
-        // Soft delicate marimba pluck
-        this.playTone(698.46 * j, 0.16, 'sine', 0.09, 0, 680 * j);
-        this.playTone(1046.5 * j, 0.09, 'triangle', 0.035, 0.005);
-        break;
 
       case 'FIRE_PULSE':
         // Warm ember whoosh + soft golden chime

@@ -11,12 +11,12 @@ export type PlanAction =
   | { type: 'card'; uid: string }
   | { type: 'tile'; pos: GridPos }
   | { type: 'path' | 'trail'; index: number | null; redraw: boolean }
-  | { type: 'cancel' | 'pocket' | 'skip' | 'extra_play' };
+  | { type: 'cancel' | 'skip' };
 
 export type JournalEntry =
   | PlanAction
-  // fireHp and berries after the night let a replay prove it still matches.
-  | { type: 'night'; fireHp?: number; berries?: number }
+  // fireHp after the night lets a replay prove it still matches.
+  | { type: 'night'; fireHp?: number }
   | { type: 'dawn'; reward: null; endless?: boolean };
 
 /** Wall-clock milliseconds spent on one day, by screen. */
@@ -57,7 +57,7 @@ function fingerprint(...modules: object[]): string {
 export const RULES_VERSION = fingerprint(rules, constants, weave);
 
 export function nightEntry(sim: Sim): JournalEntry {
-  return { type: 'night', fireHp: sim.fireHp, berries: sim.berries };
+  return { type: 'night', fireHp: sim.fireHp };
 }
 
 export function addTime(checkpoint: Checkpoint, day: number, screen: keyof DayTime, ms: number): void {
@@ -116,9 +116,7 @@ export function playAction(sim: Sim, action: PlanAction): boolean {
     }
     case 'path':
     case 'trail': return sim.selectPath(action.index, action.redraw);
-    case 'pocket': return sim.pocketOrSwapActiveCard();
-    case 'extra_play': return sim.buyExtraPlay();
-    case 'skip': return sim.isActiveCardUnplaceable() && sim.skipActiveCard();
+    case 'skip': return sim.skipActiveCard();
     case 'cancel': sim.handleEscape(); return true;
     default: return false;
   }

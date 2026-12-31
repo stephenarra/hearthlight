@@ -11,15 +11,10 @@ export const GAME_TITLE = 'Unfaded Wood';
 export const GAME_TAGLINE = 'Shape the paths. Keep the warmth.';
 export const RUN_MAX_DAYS = 9;
 export const RUN_STARTING_FIRE_HP = 10;
-export const RUN_STARTING_BERRIES = 5;
-export const RUN_BUILD_COST = 0;
-export const RUN_LANTERN_BUILD_COST = 0;
 /** Fire health restored after surviving the mid-run boss. */
 /** Each boss in a pair hits the Fire for this much. */
 export const RUN_HAND_SIZE = 4;
 export const RUN_PLAYS_PER_DAY = 2;
-export const RUN_EXTRA_PLAY_BASE_COST = 3;
-export const RUN_EXTRA_PLAY_STEP = 1;
 
 export const RUN_ENEMY_HP_GROWTH = 0.162;
 
@@ -29,13 +24,10 @@ export function getEnemyHpScale(day: number): number {
     : (1 + (RUN_MAX_DAYS - 1) * RUN_ENEMY_HP_GROWTH) * Math.pow(1.12, day - RUN_MAX_DAYS);
 }
 
-export const RUN_POCKET_COST = 1;
-export const RUN_SKIP_BASE_COST = 2;
 export const RUN_LANTERN_HP_MULT = 1.5;
 export const RUN_TARGET_RANGE_EPS = 0.04;
 export const RUN_FIRST_ENEMY_ARRIVAL = 1.15;
 export const RUN_INTRO_WEASEL_INTERVAL = 0.85;
-export const RUN_BASE_DAWN_INCOME = 2;
 export const RUN_LINK_RANGE = 2.5;
 
 // Solo-board combat & economy tuning constants (single source of truth).
@@ -51,9 +43,6 @@ export const RUN_ENEMY_HP_MULT: Readonly<Record<EnemyKind, number>> = {
 // 35% slow
 // 25% slow
 // 50% slow
-export const RUN_PATCH_BASE_YIELD = 1;
-export const RUN_PATCH_CREEK_BONUS = 1;
-export const RUN_LOOP_PATCH_BONUS = 1;
 export const RUN_LOOP_FIRE_RATE_BONUS = 0.3;
 // 20% slow
 // vs RUN_BEEHIVE_GROUND_MULT for a plain Beehive
@@ -92,12 +81,6 @@ export const RUN_CARD_SPECS: Record<
     name: 'Beehive',
     shortDesc: `Short reach. Hits for ${WEAVE_BUILDINGS.hive.damage} each time raiders walk into reach.`,
     tileId: 'beehive',
-  },
-  patch: {
-    kind: 'patch',
-    name: 'Berry Patch',
-    shortDesc: `Earns ${RUN_PATCH_BASE_YIELD} berry at Dawn. +${RUN_PATCH_CREEK_BONUS} by a creek, +${RUN_LOOP_PATCH_BONUS} in a Loop.`,
-    tileId: 'berry_patch',
   },
 };
 
@@ -164,22 +147,8 @@ export function getCardShortDesc(card: Card, flip: WeaveFlip | null = null): str
   return RUN_CARD_SPECS[card.kind]?.shortDesc ?? card.shortDesc;
 }
 
-export function getCardBerryCost(card: Pick<Card, 'kind'>): number {
-  if (card.kind === 'path') return 0;
-  if (card.kind === 'lantern') return RUN_LANTERN_BUILD_COST;
-  return RUN_BUILD_COST;
-}
-
-export function getExtraPlayCost(extraPlaysToday: number): number {
-  return RUN_EXTRA_PLAY_BASE_COST + Math.max(0, extraPlaysToday) * RUN_EXTRA_PLAY_STEP;
-}
-
 export function getQueueSize(day: number): number {
   return day <= 3 ? 3 : 4;
-}
-
-export function getSkipCost(skipsToday: number): number {
-  return RUN_SKIP_BASE_COST + Math.max(0, skipsToday);
 }
 
 export function getTowerRange(elevation: number, kind: WeaveBuilding = 'acorn'): number {

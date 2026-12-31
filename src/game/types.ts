@@ -204,7 +204,6 @@ export interface TileCard {
   tileId: CardTileKind;
   name: string;
   shortDesc: string;
-  cost: number;
   specialCardId?: SpecialCardId;
   spellCardId?: SpellCardId;
   isPinned?: boolean;
@@ -370,13 +369,11 @@ export type SimEvent =
   | { type: 'ENEMY_BLOCKED'; pos: { x: number; y: number } }
   | { type: 'FIRE_DAMAGED'; hp: number; maxHp: number; pos: { x: number; y: number }; breach?: NightBreach }
   | { type: 'SQUAD_DAMAGED'; squadId: string; pos: { x: number; y: number }; damage: number; knockedOut: boolean }
-  | { type: 'BERRY_TRAMPLED'; gridPos: GridPos }
   | { type: 'CARD_REROLL' }
   | { type: 'SQUAD_UPGRADED'; species: SquadSpecies; level: number }
   | { type: 'FLOATING_TEXT'; pos: { x: number; y: number }; text: string; color: string }
   | { type: 'CAMERA_SHAKE'; intensity: number; duration: number }
   | { type: 'HITSTOP'; duration: number }
-  | { type: 'BERRY_ORB'; from: GridPos; count: number }
   | { type: 'BELL_TOLL'; gridPos: GridPos; radius: number }
   | { type: 'BOON_CHOSEN'; boonId: BoonId }
   | { type: 'BOSS_SPAWNED'; kind: 'briarback_boss'; pos: GridPos }

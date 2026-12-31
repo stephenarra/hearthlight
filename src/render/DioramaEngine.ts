@@ -3,7 +3,7 @@ import {
   GRID_SIZE, GUARD_CREW_RADIUS, FIRE_POS, HIGH_GROUND_ELEVATION, HILL_TOP, MAX_LIGHTS, PALETTE, PATROL_LEASH_RADIUS, SPELL_CARD_SPECS, LINK_RANGE, TILE_SIZE, TILE_SPECS, gridToWorld, isInBounds, sameTile, worldToGrid,
 } from '../game/constants';
 import { isTileLitByPosition } from '../game/network';
-import { canPlaceTile, getTileSynergies } from '../game/pathfinding';
+import { canPlaceTile } from '../game/pathfinding';
 import type {
   CardTileKind, EdgeSide, EnemyState, EnemyKind, GamePhase, GridPos, LandmarkNode, LightSource, PactId, Projectile, SeasonTheme, SimEvent, SquadState, TemporaryLight, LightLink, TileCard, TileNode, WavePlan,
 } from '../game/types';
@@ -86,13 +86,11 @@ export interface DioramaSim {
   firePos?: GridPos;
   pathheads?: PathheadState[];
   breaches?: { path: GridPos[]; lastCovered?: GridPos | null }[];
-  raidedPatches?: GridPos[];
   hoverInfo?: { blockedTips?: GridPos[]; exits?: GridPos[]; covered?: GridPos[] } | null;
   isPlanningPointLit?(pos: GridPos): boolean;
   selectedPathIndex?: number | null;
   redrawingPath?: boolean;
   playsLeft?: number;
-  berries?: number;
   activeCard?: Card | null;
   phase: GamePhase;
   day: number;
@@ -819,7 +817,7 @@ export class DioramaEngine {
   // play, or picking up a tower. All of these change which tiles are legal.
   private get placementRevision(): string {
     const s = this.sim;
-    return [this.worldRevision, s.day, s.selectedCardUid, s.playsLeft, s.berries,
+    return [this.worldRevision, s.day, s.selectedCardUid, s.playsLeft,
       s.selectedPathIndex, s.redrawingPath].join('|');
   }
 
@@ -2108,9 +2106,6 @@ export class DioramaEngine {
             this.hitstopTimer = Math.max(this.hitstopTimer, Math.min(0.12, ev.duration));
           }
           break;
-        case 'BERRY_ORB':
-          this.effects.spawnBerryOrb(ev.from, this.sim.firePos ?? FIRE_POS, ev.count);
-          break;
         case 'BELL_TOLL': {
           this.effects.spawnBellTollRing(ev.gridPos, ev.radius);
           const w = gridToWorld(ev.gridPos.x, ev.gridPos.y);
@@ -2408,9 +2403,6 @@ export class DioramaEngine {
                 ) {
                   this.cachedLinkTiles.push(p);
                 }
-              } else if (selectedCard.tileId === 'berry_patch') {
-                const syns = getTileSynergies(this.sim.grid, this.sim.landmarks, p, selectedCard.tileId);
-                if (syns.length > 0 && tile.isConnectedToFire) this.cachedLinkTiles.push(p);
               }
               continue;
             }

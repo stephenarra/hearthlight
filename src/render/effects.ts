@@ -113,16 +113,6 @@ interface PollenMote {
   driftR: number;
 }
 
-interface BerryOrbItem {
-  mesh: THREE.Mesh;
-  from: THREE.Vector3;
-  to: THREE.Vector3;
-  age: number;
-  life: number;
-  delay: number;
-  arcH: number;
-}
-
 /** Half a small bird seen from above, as two flicks of a pen: body along z, wing out along x. */
 function createBirdWing(): THREE.BufferGeometry {
   const wing = new THREE.Shape();
@@ -1181,7 +1171,6 @@ export class EffectsManager {
   private emberSpawnAccum = 0;
   private fireflies: FireflyItem[] = [];
   private pollenMotes: PollenMote[] = [];
-  private berryOrbs: BerryOrbItem[] = [];
   private duskBirds: DuskBirdItem[] = [];
   private stingFlights: StingFlight[] = [];
   private currentGrid: TileNode[][] | null = null;
@@ -1201,7 +1190,6 @@ export class EffectsManager {
   private emberGeo = new THREE.OctahedronGeometry(0.025, 0);
   private fireflyGeo = new THREE.SphereGeometry(0.032, 6, 5);
   private pollenGeo = new THREE.SphereGeometry(0.028, 5, 4);
-  private berryOrbGeo = new THREE.SphereGeometry(0.075, 8, 7);
   private birdWingGeo = createBirdWing();
   private acornBodyGeo = new THREE.SphereGeometry(0.068, 7, 6);
   private acornCapGeo = new THREE.CylinderGeometry(0.072, 0.052, 0.04, 7);
@@ -1274,12 +1262,6 @@ export class EffectsManager {
     color: new THREE.Color('#FFF5D6'),
     transparent: true,
     opacity: 0.55,
-    depthWrite: false,
-  });
-  private berryOrbMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color('#E86842'),
-    transparent: true,
-    opacity: 0.95,
     depthWrite: false,
   });
   private birdMat = new THREE.MeshBasicMaterial({
@@ -3208,28 +3190,6 @@ export class EffectsManager {
       m.mesh.scale.setScalar(0.75 + Math.sin(t * 2.4) * 0.25);
     }
 
-    // 2c. Dawn Berry Orbs arcing into the Fire
-    for (let i = this.berryOrbs.length - 1; i >= 0; i--) {
-      const orb = this.berryOrbs[i];
-      if (orb.delay > 0) {
-        orb.delay -= realDt;
-        orb.mesh.visible = false;
-        continue;
-      }
-      orb.mesh.visible = true;
-      orb.age += realDt;
-      if (orb.age >= orb.life) {
-        this.particleLayer.remove(orb.mesh);
-        this.spawnHitSparks({ x: orb.to.x, y: orb.to.y, z: orb.to.z }, '#F2C14E', 4);
-        this.berryOrbs.splice(i, 1);
-        continue;
-      }
-      const t = orb.age / orb.life;
-      const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
-      orb.mesh.position.lerpVectors(orb.from, orb.to, ease);
-      orb.mesh.position.y += Math.sin(ease * Math.PI) * orb.arcH;
-      orb.mesh.scale.setScalar(0.95 + Math.sin(t * Math.PI) * 0.4);
-    }
 
     // 2d. Fluttering Dusk Birds scattering upward when the bell rings
     for (let i = this.duskBirds.length - 1; i >= 0; i--) {
@@ -3385,29 +3345,6 @@ export class EffectsManager {
 
   public spawnDustPuff(pos: { x: number; y?: number; z: number }): void {
     this.spawnHitSparks({ x: pos.x, y: pos.y ?? 0.2, z: pos.z }, '#D2BC96', 6);
-  }
-
-  public spawnBerryOrb(fromPos: GridPos, targetPos: GridPos = FIRE_POS, count = 2): void {
-    const fw = gridToWorld(fromPos.x, fromPos.y);
-    const tw = gridToWorld(targetPos.x, targetPos.y);
-    const orbCount = Math.min(5, Math.max(1, count));
-    for (let i = 0; i < orbCount; i++) {
-      const mesh = new THREE.Mesh(this.berryOrbGeo, this.berryOrbMat);
-      mesh.userData.sharedGeometry = true;
-      mesh.userData.sharedMaterial = true;
-      mesh.raycast = () => {};
-      mesh.visible = false;
-      this.particleLayer.add(mesh);
-      this.berryOrbs.push({
-        mesh,
-        from: new THREE.Vector3(fw.x + (Math.random() - 0.5) * 0.3, 0.45, fw.z + (Math.random() - 0.5) * 0.3),
-        to: new THREE.Vector3(tw.x, 1.05, tw.z),
-        age: 0,
-        life: 0.72 + Math.random() * 0.22,
-        delay: i * 0.11,
-        arcH: 1.15 + Math.random() * 0.45,
-      });
-    }
   }
 
   public spawnDuskBirds(firePos: GridPos = FIRE_POS): void {
@@ -3807,7 +3744,6 @@ export class EffectsManager {
     this.waveChevrons = [];
     this.previewPulseMats = [];
     this.pollenMotes = [];
-    this.berryOrbs = [];
     this.duskBirds = [];
     this.stingFlights = [];
     this.currentGrid = null;
@@ -3826,7 +3762,6 @@ export class EffectsManager {
     this.emberGeo.dispose();
     this.fireflyGeo.dispose();
     this.pollenGeo.dispose();
-    this.berryOrbGeo.dispose();
     this.birdWingGeo.dispose();
     this.acornBodyGeo.dispose();
     this.acornCapGeo.dispose();
@@ -3864,7 +3799,6 @@ export class EffectsManager {
     this.prismGlowMat.dispose();
     this.fireflyMat.dispose();
     this.pollenMat.dispose();
-    this.berryOrbMat.dispose();
     this.birdMat.dispose();
   }
 }

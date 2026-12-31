@@ -159,7 +159,7 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
       journal.current.entries.push(action);
       save();
       setEnemyInfo('');
-      if (action.type !== 'tile') audio.playUi(action.type === 'extra_play' ? 'extra_tile' : 'select');
+      if (action.type !== 'tile') audio.playUi('select');
       else if (sim.getLoopBeneficiaries().length > before) audio.playProductiveLoop();
     } else audio.playUi('invalid');
     sync();
@@ -369,10 +369,6 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
         if (key === 'z') undo();
         else if (key === 'escape') plan({ type: 'cancel' });
         else if (key === ' ') bell();
-        else if (key === 'p') plan({ type: 'pocket' });
-        else if (key === 's' && !sim.redrawingPath && sim.selectedPathIndex === null &&
-          (sim.playsLeft || sim.activeCard?.kind === 'path') && sim.isActiveCardUnplaceable()) plan({ type: 'skip' });
-        else if (key === 'e') plan({ type: 'extra_play' });
         else return;
       } else if (sim.phase === 'NIGHT_PHASE') {
         if (key === ' ') pause();
@@ -581,10 +577,7 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
         bestRuns={bestRuns}
         wins={wins}
         onExit={onExit}
-        onPocket={() => plan({ type: 'pocket' })}
-        onSkip={() => plan({ type: 'skip' })}
         onSelectCard={uid => plan({ type: 'card', uid })}
-        onBuyExtraPlay={() => plan({ type: 'extra_play' })}
         onSelectPath={(index, redraw = false) => plan({ type: 'path', index, redraw })}
         onRingBell={bell}
         onLiftPath={() => plan({ type: 'tile', pos: { ...sim.pathheads[0].tiles[0] } })}

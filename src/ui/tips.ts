@@ -1,4 +1,4 @@
-import { RUN_LOOP_FIRE_RATE_BONUS, RUN_LOOP_PATCH_BONUS } from '../game/rules';
+import { RUN_PLAYS_PER_DAY } from '../game/rules';
 import { WEAVE_FLIPS, WEAVE_GROUND_TEXT, WEAVE_PATH_PER_DAY, weaveMap, WEAVE_SPECIAL_ADVICE, WEAVE_SPECIAL_FROM, WEAVE_SPECIAL_NAME } from '../game/weave';
 import type { Snapshot } from '../game/runTypes';
 
@@ -6,7 +6,6 @@ import type { Snapshot } from '../game/runTypes';
 export const PATH_CONTROLS_DAY = 3;
 export const SAVE_CARD_DAY = 2;
 
-export const LOOP_HELP = `Link two Lanterns to each other and the Fire to make a loop. Towers inside shoot ${Math.round(RUN_LOOP_FIRE_RATE_BONUS * 100)}% faster and Patches earn +${RUN_LOOP_PATCH_BONUS}.`;
 
 export const showPathControls = (s: Snapshot) =>
   s.day >= PATH_CONTROLS_DAY || s.redrawingPath || s.selectedPathIndex !== null;
@@ -20,7 +19,7 @@ export function getTip(s: Snapshot, seen: readonly string[] = []): Tip | null {
   const card = s.activeCard;
   if (s.day === 1) {
     if (s.playsLeft === 0) return { id: 'w-night', text: 'At the top you can see who gets stopped tonight and who needs more damage. Start the night when you’re ready.' };
-    if (card?.kind === 'path' && s.playsLeft === s.playsMax && s.pathLeft === WEAVE_PATH_PER_DAY && fresh('w-goal')) return { id: 'w-goal', text: `Raiders walk this path to your Fire. Lay ${s.pathLeft} more path tiles, then add buildings beside it.` };
+    if (card?.kind === 'path' && s.playsLeft === RUN_PLAYS_PER_DAY && s.pathLeft === WEAVE_PATH_PER_DAY && fresh('w-goal')) return { id: 'w-goal', text: `Raiders walk this path to your Fire. Lay ${s.pathLeft} more path tiles, then add buildings beside it.` };
     if (s.flip && fresh(`w-flip-${s.flip}`)) return { id: `w-flip-${s.flip}`, text: `This map’s rule is ${WEAVE_FLIPS[s.flip].name}. ${WEAVE_FLIPS[s.flip].text}` };
     const ground = weaveMap(s.seed);
     if (card?.kind === 'path' && fresh(`w-ground-${ground}`)) return { id: `w-ground-${ground}`, text: ground === 'bramble' ? WEAVE_GROUND_TEXT.bramble : WEAVE_GROUND_TEXT.high };
