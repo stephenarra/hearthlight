@@ -1,9 +1,7 @@
 import * as THREE from 'three';
-import type { WeaveFall, WeaveHit } from '../game/weave';
-import { drawEnemyGlyph } from './enemyGlyphs';
+import type { WeaveHit } from '../game/weave';
 import { LABEL_LAYER } from './watercolorPass';
 
-const INK = '#2e1d12';
 const TAU = Math.PI * 2;
 
 /** Small fixed-seed noise, so a mark keeps its shape every time it is redrawn. */
@@ -118,30 +116,6 @@ export function createHitPips(hits: readonly WeaveHit[]): THREE.Sprite {
     }
   });
   return toSprite(canvas);
-}
-
-/** Which raiders stop here tonight, or which ones reach the Fire, in words. */
-export function createFallTag(falls: readonly WeaveFall[], safe: boolean): THREE.Sprite {
-  const cell = 104;
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.max(falls.length * cell, safe ? 122 : 178) + 28;
-  canvas.height = 116;
-  const ctx = canvas.getContext('2d')!;
-  paper(ctx, canvas.width, canvas.height, safe ? 'rgba(251, 240, 213, 0.94)' : 'rgba(255, 241, 222, 0.97)', falls.length + 7);
-  ctx.textBaseline = 'middle';
-  const left = (canvas.width - falls.length * cell) / 2;
-  ctx.fillStyle = safe ? INK : '#8f4527';
-  ctx.font = '700 34px Fraunces, Georgia, serif';
-  falls.forEach((f, i) => {
-    drawEnemyGlyph(ctx, f.kind, left + cell * i + 32, 40, 52);
-    ctx.fillText(`×${f.count}`, left + cell * i + 60, 42);
-  });
-  ctx.textAlign = 'center';
-  ctx.font = '700 27px Fraunces, Georgia, serif';
-  ctx.fillText(safe ? 'stopped' : 'get through', canvas.width / 2, 86);
-  const tag = toSprite(canvas);
-  if (safe) tag.center.set(0.5, 0);
-  return tag;
 }
 
 export type InkMark = 'grip' | 'hill';

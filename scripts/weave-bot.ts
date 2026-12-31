@@ -3,7 +3,7 @@
 // Env: FLIP (none|bees|thorn|goat, default: the map's own), RAIDER (mole|boar), JOURNAL (print the checkpoint at that day and stop).
 import { GRID_SIZE, TILE_SPECS, gridDist } from '../src/game/constants';
 import { Sim } from '../src/game/sim';
-import { buildPlan, weaveMap, weaveWave, type PlacedBuilding } from '../src/game/weave';
+import { buildPlan, weaveMap, weaveWave, WEAVE_ROOT_GLOW, type PlacedBuilding, type WeaveRelic } from '../src/game/weave';
 import { getEnemyFireDamage } from '../src/game/rules';
 import type { GridPos } from '../src/game/types';
 
@@ -14,12 +14,15 @@ const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 type Act = { t: 'tile'; pos: GridPos } | { t: 'card'; kind: string; pos: GridPos };
 interface S { path: GridPos[]; b: PlacedBuilding[]; lights: { pos: GridPos; r: number }[]; thorns: Set<number>; relays: GridPos[]; used: Set<number>; hand: string[]; acts: Act[]; v: number }
 
-function play(seed: number) {
+function play(seed: number, relicGoal: string) {
   const sim = new Sim(seed); sim.forceRaider = (process.env.RAIDER as 'mole') || null; sim.forceFlip = (process.env.FLIP as 'bees') || null; sim.startGame(seed);
   // 'noGround' plans as if the ground did nothing. 'only-high' and 'only-bramble' see one kind.
   const seen = (p: GridPos) => { const g = sim.groundAt(p); return policy === 'noGround' || (policy.startsWith('only-') && g !== policy.slice(5)) ? null : g; };
   // 'blindflip' plans as if the map changed no rule.
   const seenFlip = policy === 'blindflip' ? null : sim.flip;
+  // 'free' heads for whichever relic RELIC names (ember, root or none). Without RELIC it plays all three ways and keeps the best.
+  const relics = sim.grid.flat().filter((t) => t.relic), goal = relics.find((t) => t.relic === relicGoal)?.gridPos ?? null;
+  let woke = 0;
   const mix: Record<string, number> = {}; let lifts = 0;
   const entries: object[] = []; const journal = policy && process.env.JOURNAL;
   let stuck = 0; const fire: number[] = []; const near: number[] = [];
@@ -30,17 +33,23 @@ function play(seed: number) {
   };
   while (sim.phase === 'DAY_PHASE') {
     const day = sim.day, tiles = sim.grid.flat();
-    const isLit = (s: S, p: GridPos) => s.lights.some((l) => gridDist(l.pos, p) <= l.r);
+    // The relic these lights have woken, if any. A Lantern wakes the one it reaches first.
+    const awake = (s: S): WeaveRelic | null => sim.relicAwake ?? relics.find((t) => s.lights.some((l) => gridDist(l.pos, t.gridPos) <= l.r))?.relic ?? null;
+    const brambles = tiles.filter((t) => t.isBramble).map((t) => t.gridPos);
+    const isLit = (s: S, p: GridPos) => s.lights.some((l) => gridDist(l.pos, p) <= l.r) ||
+      (awake(s) === 'root' && (brambles.some((q) => gridDist(p, q) <= WEAVE_ROOT_GLOW) || [[0, 0], ...DIRS].some(([x, y]) => s.thorns.has(k({ x: p.x + x, y: p.y + y })))));
     const plan = (s: S, d = day, real = false) => {
       const believed = real ? sim.runRaider : policy === 'asMole' ? 'mole' : policy === 'asBoar' ? 'boar' : sim.runRaider;
       const lit = (p: GridPos) => isLit(s, p), wave = weaveWave(d, believed, sim.flip);
       // 'plain' knows how tough the Mole or Boar is, but not what makes it special.
-      return buildPlan(s.path, s.b, lit, wave, (policy === 'plain' && !real ? 'none' : believed) as 'mole', (p) => (real || seenFlip) && s.thorns.has(k(p)) ? 'bramble' : (real ? sim.groundAt : seen)(p), real ? sim.flip : seenFlip);
+      const all = awake(s) === 'ember' ? [...s.b, ...s.relays.slice(1).map((pos) => ({ pos, kind: 'lantern' as const }))].sort((a, b) => k(a.pos) - k(b.pos)) : s.b;
+      return buildPlan(s.path, all, lit, wave, (policy === 'plain' && !real ? 'none' : believed) as 'mole', (p) => (real || seenFlip) && s.thorns.has(k(p)) ? 'bramble' : (real ? sim.groundAt : seen)(p), real ? sim.flip : seenFlip);
     };
     const leak = (f: ReturnType<typeof plan>) => f.falls.reduce((a, g) => a + (g.at ? 0 : g.count * getEnemyFireDamage(g.kind) * (0.35 + 0.65 * Math.min(1, (g.hp - g.damage) / g.hp + 0.3))), 0);
     const value = (s: S) => {
       const a = plan(s), b = day < 9 ? plan(s, day + 1) : a;
       let v = -10 * leak(a) - 3 * leak(b) + 0.01 * (a.damage + a.special.damage) + 0.015 * (b.damage + b.special.damage) + 0.1 * s.path.length;
+      if (goal && !awake(s)) v -= 3 + 2 * Math.min(...s.relays.map((q) => gridDist(q, goal)));
       if (policy === 'cover') v = s.path.reduce((n, p) => n + (isLit(s, p) ? s.b.filter((x) => gridDist(x.pos, p) <= 2.5).length : 0), 0) + 0.1 * s.path.length;
       return v;
     };
@@ -49,8 +58,8 @@ function play(seed: number) {
       b: tiles.filter((t) => t.tileId === 'acorn_tower' || t.tileId === 'beehive').map((t) => ({ pos: t.gridPos, kind: t.tileId === 'acorn_tower' ? 'acorn' : 'hive' })),
       thorns: new Set(),
       lights: tiles.filter((t) => t.isConnectedToFire && t.baseLightRadius > 0).map((t) => ({ pos: t.gridPos, r: t.baseLightRadius })),
-      relays: tiles.filter((t) => t.tileId === 'fire' || t.tileId === 'lantern').map((t) => t.gridPos),
-      used: new Set(tiles.filter((t) => t.tileId !== 'meadow').map((t) => k(t.gridPos))),
+      relays: [sim.firePos, ...tiles.filter((t) => t.tileId === 'lantern').map((t) => t.gridPos)],
+      used: new Set(tiles.filter((t) => t.tileId !== 'meadow' || t.relic).map((t) => k(t.gridPos))),
       hand: sim.handCards.map((c) => c.kind), acts: [], v: 0,
     };
     const recipe = policy.startsWith('habit') ? 'lb' : policy === 'alt' ? (day % 2 ? 'lb' : 'bb') : policy === 'third' ? (day % 3 === 1 ? 'lb' : 'bb') : null;
@@ -108,6 +117,7 @@ function play(seed: number) {
       entries.push({ type: 'tile', pos: a.pos });
       if (!sim.handleTileLeftClick(a.pos)) throw new Error(`seed ${seed} day ${day}: sim refused ${JSON.stringify(a)} ${sim.canPlaceCard(a.pos, sim.activeCard!).reason}`);
     }
+    if (sim.relicAwake && !woke) woke = day;
     if (journal && Number(journal) === day) { console.log(JSON.stringify({ version: 3, seed, day, entries })); process.exit(0); }
     const cards = best.acts.flatMap((a) => a.t === 'card' ? [a.kind === 'lantern' ? 'L' : 'B'] : []).sort().join('') || '-'; mix[cards] = (mix[cards] ?? 0) + 1;
     for (let i = 0; i < 3 && best.acts[i]?.t === 'tile' && k(best.acts[i].pos) === k(start.path[i] ?? { x: -1, y: -1 }); i++) lifts++;
@@ -130,8 +140,9 @@ function play(seed: number) {
   const close = towers.reduce((n, t) => n + gridDist(t.gridPos, fp), 0) / Math.max(1, towers.length);
   const places = towers.map((t) => k(t.gridPos)), pathKeys = end.map(k);
   const brs = end.filter((p) => sim.groundAt(p) === 'bramble');
-  return { mix, lifts, thorns: sim.grid.flat().filter((t) => t.isBramble).length, high: end.filter((p) => sim.groundAt(p) === 'high').length, map: weaveMap(seed), br: brs.length, brDark: brs.filter((p) => !sim.isLitForPlanning(p)).length, hill: towers.filter((t) => t.isCliff).length, seed, visits, near: plain.special.damage, close, places, pathKeys, won: sim.phase as string === 'VICTORY', day: sim.day, hp: sim.fireHp, a: count('acorn_tower'), h: count('beehive'), l: count('lantern'), stuck, len: sim.pathheads[0].tiles.length, secs: Math.max(...near) };
+  return { relic: sim.relicAwake ?? 'none', woke, mix, lifts, thorns: sim.grid.flat().filter((t) => t.isBramble).length, high: end.filter((p) => sim.groundAt(p) === 'high').length, map: weaveMap(seed), br: brs.length, brDark: brs.filter((p) => !sim.isLitForPlanning(p)).length, hill: towers.filter((t) => t.isCliff).length, seed, visits, near: plain.special.damage, close, places, pathKeys, won: sim.phase as string === 'VICTORY', day: sim.day, hp: sim.fireHp, a: count('acorn_tower'), h: count('beehive'), l: count('lantern'), stuck, len: sim.pathheads[0].tiles.length, secs: Math.max(...near) };
 }
-const R = seedArg.split(',').map(Number).map(play);
+const goals = process.env.RELIC ? [process.env.RELIC] : policy === 'free' || policy === 'blindflip' ? ['none', 'ember', 'root'] : ['none'];
+const R = seedArg.split(',').map(Number).map((seed) => goals.map((g) => play(seed, g)).sort((a, b) => Number(b.won) - Number(a.won) || b.day - a.day || b.hp - a.hp)[0]);
 console.log(JSON.stringify({ policy, R }));
 

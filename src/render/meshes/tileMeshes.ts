@@ -3946,9 +3946,9 @@ function attachHeroGlb(
         else animRefs.smokeAnchor = sockets.smoke.clone();
       }
       if (assetId === 'fire') {
-        // Only the flame of this model is used: it burns in the stump
-        root.traverse((o) => { if (o.name.startsWith('Static')) o.visible = false; });
-        const rimColors = { BrickA: '#785347', BrickB: '#926B54' } as const;
+        // The stump draws its own flame. This model only says where glow and smoke go
+        root.visible = false;
+        const rimColors = { LanternGlow: '#F0762A', WindowGlow: '#FFC24D' } as const;
         for (const mat of materials) {
           const key = mat.userData.paletteKey as keyof typeof rimColors;
           if (rimColors[key]) mat.uniforms.uBaseColor.value.copy(toSrgbColor(rimColors[key]));

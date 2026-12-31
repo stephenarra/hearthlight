@@ -27,6 +27,7 @@ const WINDOW = 12;
 const SCALE = 13;
 const BEE = 14;
 const EMBER = 15;
+const FLAME = 16;
 
 type V3 = THREE.Vector3;
 const v3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -621,7 +622,22 @@ function stump(): THREE.BufferGeometry {
   const m = new Model();
   const bark = toSrgbColor('#7E5A40');
   const top = 0.235;
-  m.limb([v3(0, -0.08, 0), v3(0, 0.05, 0), v3(0.01, 0.15, 0), v3(0, top, 0)], [0.50, 0.425, 0.385, 0.40], bark, rng(), BARK, 7, 0.5, 34);
+  // Broad folds of bark, never quite round
+  const fold = (a: number) => 1 + 0.045 * Math.cos(a * 5 + 1.4) + 0.030 * Math.cos(a * 9 + 0.3) + 0.018 * Math.cos(a * 17);
+  const sides = 48;
+  const wall = [[-0.08, 0.50], [0.02, 0.445], [0.10, 0.405], [0.18, 0.390], [top, 0.400]];
+  const base = m.pos.length / 3;
+  wall.forEach(([y, r]) => {
+    for (let i = 0; i <= sides; i++) {
+      const a = (i / sides) * Math.PI * 2;
+      const n = v3(Math.cos(a), 0.12, Math.sin(a)).normalize();
+      m.vertex(v3(Math.cos(a) * r * fold(a), y, Math.sin(a) * r * fold(a)), n, bark, (i / sides) * 3, y + 0.1, 0, BARK, v3(0, y, 0), 0.31);
+    }
+  });
+  for (let j = 0; j < wall.length - 1; j++) for (let i = 0; i < sides; i++) {
+    const a = base + j * (sides + 1) + i, b = a + sides + 1;
+    m.index.push(a, b, a + 1, a + 1, b, b + 1);
+  }
   // Roots like knuckles, reaching into the ground on every side
   for (let i = 0; i < 8; i++) {
     const a = i * 0.785 + 0.2 + rng() * 0.25;
@@ -630,14 +646,33 @@ function stump(): THREE.BufferGeometry {
     m.limb([v3(Math.cos(a) * 0.34, 0.14, Math.sin(a) * 0.34), v3(Math.cos(a) * 0.47, 0.045, Math.sin(a) * 0.47), v3(Math.cos(bend) * reach, -0.05, Math.sin(bend) * reach)], [0.085, 0.060, 0.018], bark, rng(), BARK, 3, 1, 8);
   }
   // Its rings, and the hollow where the Fire sits
-  const rings = m.vertex(v3(0, top + 0.004, 0), UP, bark, 0, 0, 0, RINGS, v3(0, top, 0), 0.37);
-  for (let i = 0; i <= 36; i++) {
-    const a = (i / 36) * Math.PI * 2;
-    const q = 0.40 * (1 + 0.15 * Math.cos(a * 7 + 1.4));
-    m.vertex(v3(Math.cos(a) * q, top + 0.004, Math.sin(a) * q), UP, bark, Math.cos(a), Math.sin(a), 1, RINGS, v3(0, top, 0), 0.37);
-    if (i) m.index.push(rings, rings + i + 1, rings + i);
+  const disc = (y: number, r: number, kind: number, rough: number) => {
+    const mid = m.vertex(v3(0, y, 0), UP, bark, 0, 0, 0, kind, v3(0, y, 0), 0.37);
+    for (let i = 0; i <= sides; i++) {
+      const a = (i / sides) * Math.PI * 2;
+      const q = r * (kind === RINGS ? fold(a) : 1 + rough * Math.cos(a * 3 + 0.8) + rough * 0.7 * Math.cos(a * 7));
+      m.vertex(v3(Math.cos(a) * q, y, Math.sin(a) * q), UP, bark, Math.cos(a), Math.sin(a), 1, kind, v3(0, y, 0), 0.37);
+      if (i) m.index.push(mid, mid + i + 1, mid + i);
+    }
+  };
+  disc(top + 0.003, 0.40, RINGS, 0);
+  disc(top + 0.010, 0.270, HOLLOW, 0.05);
+  // Coals banked round the flame
+  for (let i = 0; i < 9; i++) {
+    const a = i * 0.698 + rng() * 0.4;
+    const q = 0.13 + rng() * 0.07;
+    const r = 0.026 + rng() * 0.020;
+    m.core(v3(Math.cos(a) * q, top + 0.012, Math.sin(a) * q), r * 1.4, r * 0.8, r, toSrgbColor(i % 3 ? '#B8401F' : '#E8752E'), rng(), EMBER);
   }
-  m.opening(v3(0, top + 0.012, 0), UP, 0.215, 0.205, HOLLOW, 0.4);
+  // The Fire itself: tongues of paint, tall in the middle
+  for (let i = 0; i < 13; i++) {
+    const a = i * 2.39996;
+    const q = i < 3 ? 0.012 : i < 7 ? 0.055 : 0.105;
+    const h = i < 3 ? 0.60 : i < 7 ? 0.42 : 0.26;
+    const out = v3(Math.cos(a), 0, Math.sin(a));
+    const lean = UP.clone().addScaledVector(out, -0.10).normalize();
+    m.dab(out.clone().multiplyScalar(q).setY(top + 0.005), lean, out, out, h * 0.46, h * (0.85 + rng() * 0.3), toSrgbColor(i < 3 ? '#F4A23A' : '#E8662A'), rng(), FLAME, 0.05);
+  }
   // One side of the trunk tore as the tree came down
   for (const [a, h, w] of [[3.75, 0.25, 0.075], [4.10, 0.36, 0.085], [4.45, 0.21, 0.070], [3.42, 0.13, 0.055]]) {
     const at = v3(Math.cos(a) * 0.345, 0, Math.sin(a) * 0.345);
@@ -739,6 +774,15 @@ void main() {
     vec3 o = (p - aPivot.xyz) * step(0.25, lit);
     float ca = cos(a + 1.57), sa = sin(a + 1.57);
     p = vec3(cos(a) * out_, aPivot.y + 0.06 * sin(uTime * 2.6 + luck * 31.0), sin(a) * out_) + vec3(o.x * ca - o.z * sa, o.y, o.x * sa + o.z * ca);
+  } else if (kind == ${FLAME}.0) {
+    // Each tongue licks up and narrows to a point that never rests
+    float rise = clamp(aMark.y, 0.0, 1.1);
+    vec3 axis = aPivot.xyz;
+    float beat = uTime * (5.2 + luck * 2.4) + luck * 30.0;
+    p.xz = mix(p.xz, axis.xz * 0.6, clamp(rise * 0.92, 0.0, 0.94));
+    p.y = axis.y + (p.y - axis.y) * (0.90 + 0.16 * sin(beat) + 0.06 * sin(beat * 2.3));
+    p.x += (sin(beat * 0.7) * 0.040 + sin(uTime * 1.3) * 0.030) * rise * rise;
+    p.z += cos(beat * 0.6) * 0.035 * rise * rise;
   } else if (kind == ${LOOSE}.0) {
     // Only lit trees shed: the leaf shrinks to nothing in the dark
     float t = fract(uTime * (0.045 + luck * 0.03) + luck * 7.0 + home.x * 0.37 + home.z * 0.23);
@@ -950,7 +994,13 @@ void main() {
     float heart = 1.0 - smoothstep(0.35, 1.0, vMark.z * length(at));
     vec3 cold = mix(vec3(0.42, 0.34, 0.29), vec3(0.13, 0.12, 0.20), uNightFactor);
     vec3 warm = mix(vec3(0.80, 0.30, 0.12), vec3(1.0, 0.84, 0.42), heart * breath);
+    if (dot(at, at) < 0.0001 && vMark.z < 0.5) warm = pigment * mix(0.72, 1.18, smoothstep(-0.2, 0.9, N.y) * breath);
     col = mix(cold, warm, paint);
+  } else if (kind == ${FLAME}.0) {
+    // Yellow at the root, orange above, with a red rim where the paint pooled
+    float up = clamp(at.y, 0.0, 1.0);
+    vec3 hot = mix(vec3(1.0, 0.86, 0.42), pigment, smoothstep(0.02, 0.50, up));
+    col = mix(hot, vec3(0.78, 0.24, 0.10), smoothstep(0.60, 0.98, vMark.z) * smoothstep(0.15, 0.5, up) * 0.75);
   } else if (kind == ${EYE}.0) {
     // Home at night only, and shy of the light. Blinks now and then, and is sometimes out.
     float clock = uTime * 0.23 + vLuck * 9.0 + vWorldPos.x * 0.7 + vWorldPos.z * 0.4;

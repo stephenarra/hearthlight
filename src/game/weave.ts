@@ -46,6 +46,9 @@ export const WEAVE_RELICS: Record<WeaveRelic, { name: string; text: string }> = 
 };
 export const WEAVE_RELIC_TEXT = 'Two relics lie in the dark. The first one your light reaches wakes up for the rest of the run. The other stays asleep.';
 
+/** Raiders are tougher once a relic can be awake. */
+export const WEAVE_LATE = { from: 4, health: 1.2 };
+
 export type WeaveMap = 'bramble' | 'cliff';
 export const weaveMap = (seed: number): WeaveMap => (seed % 2 ? 'cliff' : 'bramble');
 /** Patches of each ground on a map, and tiles in each patch. */
@@ -102,7 +105,7 @@ const WAVES: readonly (readonly [WeaveRaider | 'special', number][])[] = [
 export function weaveWave(day: number, special: RunRaiderKind, flip: WeaveFlip | null = null): WeaveGroup[] {
   return WAVES[Math.min(day, WAVES.length) - 1].map(([k, count]) => {
     const kind = k === 'special' ? special : k;
-    return { kind, count, hp: Math.round(HP[kind](day) * WEAVE_FLIP_HEALTH[flip ?? 'none']) };
+    return { kind, count, hp: Math.round(HP[kind](day) * WEAVE_FLIP_HEALTH[flip ?? 'none'] * (day >= WEAVE_LATE.from ? WEAVE_LATE.health : 1)) };
   });
 }
 

@@ -14,7 +14,7 @@ import type { Sim } from '../game/sim';
 import { playPerfNight } from './perfScenario';
 import { DROWN_SECONDS, TURN_SECONDS, type LightTurn } from './turnPass';
 import { createBoardMark, createPathLabel } from './boardMarks';
-import { createFallTag, createHitPips, createInkMark } from './weaveMarks';
+import { createHitPips, createInkMark } from './weaveMarks';
 import type { WeavePlan } from '../game/weave';
 import { buildPathheadArch } from './pathheadArch';
 import {
@@ -76,6 +76,7 @@ import {
 } from './shaders/painterlyShader';
 
 export interface DioramaSim {
+  relicAwake: import('../game/weave').WeaveRelic | null;
   weavePlan?: WeavePlan;
   hitView?: HitChoice;
   getTunnelTiles?(): GridPos[];
@@ -1383,14 +1384,14 @@ export class DioramaEngine {
     this.grip.scale.setScalar(held ? 1.02 : 0.8);
   }
 
-  /** Hit order along the path and where each raider falls, for the board as it would be after this card. */
+  /** Hit order along the path for the raider picked at the top, for the board as it would be after this card. */
   private syncWeaveMarks(): void {
     const plan = this.sim.weavePlan;
     this.weaveLayer.visible = this.sim.phase === 'DAY_PHASE' && !!plan;
     if (!plan || !this.weaveLayer.visible) return;
     const asked = this.sim.hitView ?? 'none';
     const view = asked === 'none' ? { hits: [] } : asked === 'special' ? plan.special : plan;
-    const key = `${this.worldRevision}|` + JSON.stringify([plan.falls, view.hits.map((h) => [h.pos, h.hits.map((x) => [x.kind, x.half])])]);
+    const key = `${this.worldRevision}|` + JSON.stringify(view.hits.map((h) => [h.pos, h.hits.map((x) => [x.kind, x.half])]));
     if (key !== this.lastWeaveKey) {
       this.lastWeaveKey = key;
       for (const child of [...this.weaveLayer.children]) {
@@ -1406,45 +1407,11 @@ export class DioramaEngine {
       const end = this.sim.pathheads?.[0]?.tiles[0];
       // Lifted clear of the handle on the end of the path.
       for (const { pos, hits } of view.hits) put(createHitPips(hits), pos, end && sameTile(end, pos) ? 0.5 : 0.16, 23);
-      const spots = new Map<string, typeof plan.falls>();
-      for (const f of plan.falls) {
-        const k = f.at ? `${f.at.x},${f.at.y}` : 'fire';
-        spots.set(k, [...(spots.get(k) ?? []), f]);
-      }
-      for (const falls of spots.values()) {
-        const tag = createFallTag(falls, !!falls[0].at);
-        // Under the Fire, on open ground, where it hides nothing
-        if (!falls[0].at) tag.center.set(0.5, 1.8);
-        else tag.userData.stacks = true;
-        put(tag, falls[0].at ?? this.sim.firePos ?? FIRE_POS, 0.16, 46);
-      }
     }
     const perPx = (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2)) / Math.max(1, this.boardHeight);
     for (const sprite of this.weaveLayer.children) {
       const h = perPx * this.camera.position.distanceTo(sprite.position) * sprite.userData.px * (this.boardWidth < 600 ? 0.8 : 1);
       sprite.scale.set(h * sprite.userData.aspect, h, 1);
-    }
-    this.stackFallTags();
-  }
-
-  /** Raiders often fall close together. Slide the higher tag up until neither covers the other. */
-  private stackFallTags(): void {
-    this.camera.updateMatrixWorld();
-    const small = this.boardWidth < 600 ? 0.8 : 1;
-    const tags = this.weaveLayer.children.filter((c): c is THREE.Sprite => !!c.userData.stacks).map((sprite) => {
-      const p = sprite.position.clone().project(this.camera);
-      const h = sprite.userData.px * small;
-      return { sprite, h, w: h * sprite.userData.aspect, x: (p.x + 1) * 0.5 * this.boardWidth, base: (1 - p.y) * 0.5 * this.boardHeight };
-    }).sort((a, b) => b.base - a.base);
-    const placed: { x: number; w: number; top: number; bottom: number }[] = [];
-    for (const t of tags) {
-      let bottom = t.base;
-      // The papers have a clear margin, so they may touch slightly.
-      for (const o of [...placed].sort((a, b) => b.bottom - a.bottom)) {
-        if (Math.abs(o.x - t.x) < (o.w + t.w) / 2 - 8 && bottom > o.top + 4 && bottom - t.h < o.bottom - 4) bottom = o.top + 4;
-      }
-      placed.push({ x: t.x, w: t.w, top: bottom - t.h, bottom });
-      t.sprite.center.set(0.5, -(t.base - bottom) / t.h);
     }
   }
 
