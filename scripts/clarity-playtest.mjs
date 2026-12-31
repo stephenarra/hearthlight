@@ -2,7 +2,12 @@
 // the real game in headless Chrome. It sees screenshots and visible text only.
 //
 //   npm run playtest:clarity -- --style jumper|reader [--seed N]
-//     [--model provider/model] [--max-calls 90] [--max-days 4] [--no-images]
+//     [--model provider/model] [--max-calls 90] [--max-days 4] [--no-images] [--dry-run]
+//
+// The model is called through the `opencode` command. --dry-run plays one fixed
+// day and night without a model, and prints what the player would be shown.
+// Env: APP_PORT and CDP_PORT pin the dev server and Chrome ports (random otherwise).
+// The report goes to balance-reports/clarity-*/.
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -35,12 +40,15 @@ const PERSONA = [
 const QUIZ = [
   ['goal', 'What do you think the goal of this game is?'],
   ['first_step', 'What are you supposed to do right now, step by step?'],
-  ['top_numbers', 'What do the numbers at the top left mean?'],
-  ['tonight', 'What is going to happen at night, and where will it come from?'],
-  ['path', 'What is the point of adding to a path?'],
-  ['plays', 'How many things can you do in one day, and what limits that?'],
-  ['light', 'Why is part of the map colored and part grey? What are lanterns for?'],
-  ['leftover', 'What happens to cards you do not use today?'],
+  ['forecast', 'What does the game say will happen tonight, and could you change it?'],
+  ['path', 'Why would you care what shape the path takes?'],
+  ['lift', 'Can you change the path you already have? How?'],
+  ['plays', 'How much can you do in one day?'],
+  ['light', 'Why is part of the map colored and part pale? What are lanterns for?'],
+  ['repeat', 'Does it matter which buildings you use, or in what order?'],
+  ['ground', 'What do the thorny bushes and the raised rocky ground do?'],
+  ['raider', 'Is there anything special about who is coming in this game?'],
+  ['map_rule', 'Does this particular map work differently in any way?'],
 ];
 
 const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
@@ -122,7 +130,7 @@ async function launch() {
   const server = await createServer({
     logLevel: 'error',
     cacheDir: join(sandbox, '.vite'),
-    server: { port: 5300 + Math.floor(Math.random() * 500), host: '127.0.0.1', hmr: false },
+    server: { port: Number(process.env.APP_PORT) || 5300 + Math.floor(Math.random() * 500), host: '127.0.0.1', hmr: false },
     plugins: [{
       name: 'clarity-hook', enforce: 'pre',
       transform(code, id) {
@@ -135,18 +143,23 @@ async function launch() {
   await server.listen();
   const url = `http://127.0.0.1:${server.httpServer.address().port}/`;
   const profile = join(sandbox, 'chrome');
+  const cdpPort = Number(process.env.CDP_PORT) || 0;
   const chrome = spawn(process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [
-    '--headless=new', `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--window-size=1280,800',
+    '--headless=new', `--user-data-dir=${profile}`, `--remote-debugging-port=${cdpPort}`, '--window-size=1280,800',
     '--mute-audio', '--ignore-gpu-blocklist', '--use-gl=angle', '--use-angle=metal', '--enable-unsafe-swiftshader',
     '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--no-first-run', 'about:blank',
   ], { stdio: 'ignore' });
   process.on('exit', () => chrome.kill('SIGTERM'));
   for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => process.exit(1));
-  let port;
-  for (let i = 0; i < 100 && !port; i++) {
-    try { port = readFileSync(join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0]; } catch { await sleep(150); }
+  // With a random port, Chrome writes the one it picked into its profile.
+  let page;
+  for (let i = 0; i < 100 && !page; i++) {
+    await sleep(150);
+    try {
+      const port = cdpPort || readFileSync(join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0];
+      page = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((t) => t.type === 'page');
+    } catch { /* Chrome is still starting */ }
   }
-  const page = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((t) => t.type === 'page');
   const cdp = new Cdp(page.webSocketDebuggerUrl);
   await cdp.send('Page.enable');
   await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
@@ -156,49 +169,51 @@ async function launch() {
   return { server, chrome, cdp };
 }
 
-// Answer key comes from the game's own guide so it can't drift from the rules.
+// The answer key is built from the game's own text and numbers so it can't drift from the rules.
 async function answerKey(server) {
   const { createElement } = await import('react');
   const { renderToStaticMarkup } = await import('react-dom/server');
-  const { Guide } = await server.ssrLoadModule('/src/ui/GameSheets.tsx');
-  const { getEnemyBlurb } = await server.ssrLoadModule('/src/game/rules.ts');
+  const load = (path) => server.ssrLoadModule(`/src/${path}`);
+  const [{ Guide }, weave, rules] = [await load('ui/GameSheets.tsx'), await load('game/weave.ts'), await load('game/rules.ts')];
   const guide = renderToStaticMarkup(createElement(Guide)).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
-  return `${guide} Enemies: ${['weasel', 'stoat', 'crow'].map((k) => getEnemyBlurb(k)).join(' ')} Top-left numbers: current day out of total, Fire health, berries held, and berries expected at dawn. The colored area is lit ground where buildings can go. Extra plays can be bought with berries. The free daily path tile uses no play.`;
+  const buildings = Object.entries(weave.WEAVE_BUILDINGS).map(([k, b]) => `${k} reaches ${b.reach} tiles and hits for ${b.damage}`).join(', ');
+  const key = `${guide} Buildings: ${buildings}. Bosses come mid-run and on the last night. ` +
+    'The top of the screen shows the day, the Fire health, the map rule if the map has one, and a forecast for tonight: who is coming, ' +
+    'and for each kind whether they will be stopped or how much more damage they need. Changing the path or buildings changes the forecast.';
+  // What was true on the screen at the moment of a quiz.
+  const truth = (s) => [
+    ...s.falls.map((f) => `${f.count} ${rules.getEnemyName(f.kind, f.count)}: ${f.at ? 'will be stopped' : `will reach the Fire, each needs ${weave.weaveShort(f)} more damage`}`),
+    `This game's special raider: ${weave.WEAVE_SPECIAL_NAME[s.raider]}. ${weave.WEAVE_SPECIAL_ADVICE[s.raider]}`,
+    s.flip ? `This map's rule: ${weave.WEAVE_FLIPS[s.flip].name}. ${weave.WEAVE_FLIPS[s.flip].text}` : 'This map changes no rule.',
+  ].join(' ');
+  return { key, truth };
 }
 
 // ---------- session ----------
 const screenText = (o) => [...(o.modal ? [o.modal] : []), 'SCREEN TEXT (bracketed numbers are things you can point at):', ...o.lines,
   ...(o.map.length ? ['', 'MAP:', ...o.map] : [])].join('\n');
 
+// A short note for the log of what an action did.
 function diff(a, b) {
-  const out = [];
   if (a.phase !== b.phase) return `${a.phase}→${b.phase}`;
-  if (a.rule !== b.rule) out.push(`rule=${b.rule}`);
-  if (a.pathLen !== b.pathLen || (a.path && !b.path)) out.push(`path ${a.path} placed`);
-  if (b.plays < a.plays && a.phase === b.phase) out.push(`played ${a.active}`);
-  if (b.plays > a.plays && a.day === b.day && a.phase === b.phase) out.push('gained a play');
-  if (a.saved !== b.saved) out.push(`saved=${b.saved}`);
-  if (a.armed !== b.armed) out.push('trap armed');
-  if (a.mode !== b.mode) out.push(b.mode ? 'entered targeting mode' : 'left targeting mode');
-  if (a.berries !== b.berries) out.push(`berries ${a.berries}→${b.berries}`);
-  if (a.loops !== b.loops) out.push(`loops ${a.loops}→${b.loops}`);
+  const out = [];
+  if (b.pathLen > a.pathLen) out.push('path laid');
+  if (b.pathLen < a.pathLen) out.push('path end picked up');
+  if (b.plays < a.plays) out.push(`played ${a.active}`);
+  if (a.hitView !== b.hitView) out.push(`hit marks: ${b.hitView}`);
   if (a.active !== b.active && !out.length) out.push(`selected ${b.active}`);
-  if (a.redraw !== b.redraw || a.selPath !== b.selPath) out.push(`path selection ${b.selPath ?? 'none'}${b.redraw ? ' redraw' : ''}`);
   return out.join(', ');
 }
 
 // What a person watching the screen would notice after an action.
 function visibleChange(a, b) {
-  if (a.phase !== b.phase || a.choosingRule !== b.choosingRule) return 'A new screen appeared.';
+  if (a.phase !== b.phase) return 'A new screen appeared.';
   const out = [];
-  const gone = (a.path && !b.path) ? a.path : a.hand.find((c) => a.hand.filter((x) => x === c).length > b.hand.filter((x) => x === c).length);
-  if (a.path && !b.path) out.push(`The trail got longer and "${a.path}" now sits at its end.`);
-  else if (b.buildings > a.buildings) out.push(`"${gone ?? a.active}" appeared where you clicked.`);
-  else if (b.armed > a.armed) out.push('That lamp post now looks different.');
-  if (b.saved !== a.saved && b.saved) out.push(`"${b.saved}" was put aside.`);
-  else if (gone) out.push(`The "${gone}" card left your hand.`);
-  if (a.berries !== b.berries) out.push(`The berry number went from ${a.berries} to ${b.berries}.`);
-  if (a.plays !== b.plays) out.push(`"plays left" went from ${a.plays} to ${b.plays}.`);
+  if (b.pathLen > a.pathLen) out.push('The path got one tile longer.');
+  if (b.pathLen < a.pathLen) out.push('The end of the path was picked up, so it got shorter.');
+  if (b.buildings > a.buildings) out.push(`"${a.active}" appeared where you clicked.`);
+  if (b.plays < a.plays) out.push(`"plays left" went from ${a.plays} to ${b.plays}, and the card left your hand.`);
+  if (a.hitView !== b.hitView) out.push('Marks on the path changed.');
   if (b.active && a.active !== b.active) out.push(`The "${b.active}" card is now highlighted.`);
   return out.join(' ') || 'The screen changed.';
 }
@@ -207,6 +222,7 @@ async function main() {
   const { server, chrome, cdp } = await launch();
   const diary = [], memory = [], quizzes = [], unclear = [], days = [];
   const stats = { clicks: 0, hovers: 0, failedMapClicks: 0, deadClicks: 0, surprises: 0, openedGuide: false, openedForecast: false, confidence: [] };
+  const rules = await answerKey(server);
   let beliefs = '(nothing yet)', last = '', outcome = '', s;
   const remember = (m) => { memory.push(m); if (memory.length > 16) memory.shift(); };
   // Instructions and hints a person would still roughly remember.
@@ -218,7 +234,7 @@ async function main() {
   const quiz = async (when, o, img) => {
     const shape = Object.fromEntries(QUIZ.map(([k]) => [k, '<max 30 words, or "no idea">']));
     const a = ask(`${context()}\n${screenText(o)}\n\nSomeone pauses you and asks these questions. Answer only from what you have seen or figured out. Guessing is fine if you say so.\n${QUIZ.map(([k, q]) => `${k}: ${q}`).join('\n')}\nReply: ${JSON.stringify(shape)}`, img);
-    quizzes.push({ when, answers: a ?? {} });
+    quizzes.push({ when, truth: rules.truth(s), answers: a ?? {} });
   };
 
   try {
@@ -232,28 +248,33 @@ async function main() {
     console.log(`Clarity playtest: style=${style} seed=${s.seed} model=${model}`);
 
     if (dryRun) {
-      const dump = async (n) => { await sleep(1200); const o = await call(cdp, 'observe', 1); console.log(screenText(o)); await shot(cdp, n); return o; };
+      const dump = async (n) => { await sleep(1200); const o = await call(cdp, 'observe', 1); console.log(`\n=== ${n} ===\n${screenText(o)}`); await shot(cdp, n); return o; };
+      const press = async (find) => {
+        const o = await call(cdp, 'observe', 1);
+        const t = o.targets.find(find);
+        if (!t) throw new Error(`dry run: nothing to click for ${find}`);
+        await click(cdp, await call(cdp, 'locate', t.id));
+        await sleep(600);
+        console.log(`CLICK ${t.label} => ${diff(s, s = await call(cdp, 'state')) || 'no change'}`);
+      };
       await dump('title');
-      await clickText(cdp, 'button', 'Start run');
-      const o = await dump('day');
-      for (const t of [o.targets.find((t) => t.marked), o.targets.find((t) => t.kind === 'figure'), o.targets.find((t) => t.kind === 'tile' && !t.marked)]) {
-        if (!t) continue;
-        await move(cdp, t); await sleep(400);
-        console.log('HOVER', t.label, '=>', await call(cdp, 'note'));
-      }
-      const fig = o.targets.find((t) => t.kind === 'figure');
-      if (fig) { await click(cdp, fig); await sleep(400); console.log('FIG CLICK =>', await call(cdp, 'note')); }
-      const m = o.targets.find((t) => t.marked);
-      await click(cdp, m); await sleep(500);
-      console.log(await call(cdp, 'state'));
-      await dump('day2');
-      await cdp.eval(`document.querySelector('.forecast-toggle').click()`);
+      await press((t) => t.label.includes('Start run'));
+      await dump('day');
+      await press((t) => t.marked);
+      await press((t) => /^\(picture\) (?!Path)/.test(t.label)); // any card but the path
+      await press((t) => t.marked);
+      await press((t) => /×\d/.test(t.label));
+      await press((t) => /^Tonight/.test(t.label));
       await dump('forecast');
       await call(cdp, 'closePopover');
-      await cdp.eval(`document.querySelector('.hud-btn-bell').click()`);
-      await sleep(500); await call(cdp, 'finishNight');
+      await press((t) => t.label.includes('Start night'));
+      await sleep(1500);
+      await call(cdp, 'finishNight');
+      s = await call(cdp, 'state');
+      await sleep(4000); // the dawn window ignores clicks until the sun is up
       await dump('dawn');
-      console.log(await answerKey(server));
+      await press((t) => t.label.includes('Next day'));
+      console.log(`\nANSWER KEY: ${rules.key}\nNOW: ${rules.truth(s)}`);
       return;
     }
 
@@ -272,7 +293,7 @@ async function main() {
       }
       if (s.phase === 'DAY_PHASE' && s.day > maxDays) { outcome = `Reached the day limit (survived ${maxDays} nights, ${s.hp}/${s.maxHp} health)`; break; }
       if (calls >= maxCalls) { outcome = `Hit the call limit on day ${s.day} (${s.hp}/${s.maxHp} health)`; break; }
-      const progress = `${s.phase}:${s.day}:${s.choosingRule}:${s.plays}:${s.path}`;
+      const progress = `${s.phase}:${s.day}:${s.plays}:${s.pathLeft}:${s.liftsLeft}`;
       if (progress !== lastDay) { lastDay = progress; stepsToday = 0; }
       if (++stepsToday > 30) { outcome = `Stuck on day ${s.day} after 30 actions without progress`; break; }
 
@@ -281,7 +302,7 @@ async function main() {
         for (const l of o.lines) if (!l.startsWith('[')) note(l.slice(0, 400));
       }
       const img = await shot(cdp, `step-${String(step).padStart(3, '0')}`);
-      const planning = s.phase === 'DAY_PHASE' && !s.choosingRule && !o.modal;
+      const planning = s.phase === 'DAY_PHASE' && !o.modal;
       const q = planning && (s.day === 1 ? 'First look at the board' : s.day === 2 ? 'Start of day 2' : s.day === 4 ? 'Start of day 4' : '');
       if (q && !quizzed.has(q)) { quizzed.add(q); await quiz(q, o, img); }
 
@@ -309,7 +330,7 @@ async function main() {
       if (val(r.beliefs)) beliefs = r.beliefs;
       const conf = Number(r.confidence) || 0;
       if (conf) stats.confidence.push(conf);
-      const when = s.phase === 'TITLE' ? 'Title' : s.phase === 'DAWN_PHASE' ? `Dawn ${s.day}` : s.choosingRule ? 'Rule pick' : `D${s.day}`;
+      const when = s.phase === 'TITLE' ? 'Title' : s.phase === 'DAWN_PHASE' ? `Dawn ${s.day}` : `D${s.day}`;
       if (val(r.unclear)) unclear.push(`${when}: ${r.unclear}`);
       if (val(r.surprised)) { stats.surprises++; log(`  - Surprised: ${r.surprised}`); }
       if (r.action === 'quit') { outcome = `Player gave up (${when}): ${r.expect}`; log(`- **${when}** gave up: ${r.expect}`); break; }
@@ -321,7 +342,7 @@ async function main() {
       else if (!t) { seen = 'Nothing happened.'; actual = `invalid target ${r.target}`; }
       else {
         const p = await call(cdp, 'locate', id);
-        const onMap = t.kind === 'tile' || t.kind === 'figure';
+        const onMap = t.kind === 'tile';
         if (r.action === 'hover') {
           stats.hovers++;
           await move(cdp, p); await sleep(450);
@@ -357,19 +378,21 @@ async function main() {
           } else seen = visibleChange(s, after);
 
           if (after.phase === 'NIGHT_PHASE') {
-            const unused = { day: s.day, plays: s.plays, path: !!s.path, berries: s.berries, hand: s.hand };
+            const unused = { day: s.day, plays: s.plays, pathLeft: s.pathLeft, hand: s.hand };
             await sleep(2500);
             const nightImg = await shot(cdp, `night-${s.day}`);
-            const defenses = await call(cdp, 'finishNight'); await sleep(1500);
+            await call(cdp, 'finishNight'); await sleep(1500);
+            const seenHurting = { acorn: 'wooden towers throwing acorns', hive: 'bees stinging', bramble: 'thorny bushes on the path' };
+            const defenses = s.hurts.map((k) => seenHurting[k]);
             const stopped = (await call(cdp, 'stopped')) - stoppedBefore;
             const end = await call(cdp, 'state');
             days.push({ ...unused, lost: s.hp - end.hp });
-            const watch = ask(`${context()}\nYou just watched the night play out. ${useImages ? 'The attached image is one early moment from it.' : ''} Creatures moved across the map. ${defenses.length ? `You saw these hurting them, most effective first: ${defenses.join(', ')}.` : 'Nothing seemed to hurt them.'} About ${stopped} were stopped. By the end, the number next to the flame icon went from ${s.hp} to ${end.hp}. Reply: {"saw":"<what you think happened and why, max 35 words>"}`, nightImg);
+            const watch = ask(`${context()}\nYou just watched the night play out. ${useImages ? 'The attached image is one early moment from it.' : ''} Creatures moved across the map. ${defenses.length ? `You saw these hurting them: ${defenses.join(', ')}.` : 'Nothing seemed to hurt them.'} About ${stopped} were stopped. By the end, the number next to the flame icon went from ${s.hp} to ${end.hp}. Reply: {"saw":"<what you think happened and why, max 35 words>"}`, nightImg);
             seen = `Night played out on its own. You watched: ${watch?.saw ?? 'creatures moved across the map'}`;
-            actual += `; unused plays=${unused.plays}, unused path=${unused.path}, health ${s.hp}→${end.hp}`;
+            actual += `; unused plays=${unused.plays}, unused path=${unused.pathLeft}, health ${s.hp}→${end.hp}`;
             nightNote = `- **Night ${s.day}** — player: ${watch?.saw ?? '—'}`;
           }
-          if (after.phase !== s.phase || s.choosingRule !== after.choosingRule) await sleep(1200);
+          if (after.phase !== s.phase) await sleep(1200);
         }
       }
       const label = t ? t.label.slice(0, 160) : extra && id === extra ? 'outside panel' : '?';
@@ -384,8 +407,8 @@ async function main() {
 
     let grades = null;
     if (quizzes.length) {
-      grades = ask(`Grade a new player's understanding of a game.\nANSWER KEY: ${await answerKey(server)}\nQuestions: ${JSON.stringify(Object.fromEntries(QUIZ))}\n` +
-        `Answers: ${JSON.stringify(quizzes)}\nFor each quiz and question give 0 (wrong or no idea), 1 (partly right) or 2 (right). Be fair to plain wording. ` +
+      grades = ask(`Grade a new player's understanding of a game.\nANSWER KEY: ${rules.key}\nQuestions: ${JSON.stringify(Object.fromEntries(QUIZ))}\n` +
+        `Answers, each with what was true on screen at that moment ("truth"): ${JSON.stringify(quizzes)}\nFor each quiz and question give 0 (wrong or no idea), 1 (partly right) or 2 (right). Be fair to plain wording. ` +
         'Reply: {"scores":[{"goal":0,...}, ...one per quiz in order]}');
     }
 
@@ -393,14 +416,14 @@ async function main() {
     const avg = stats.confidence.length ? (stats.confidence.reduce((a, b) => a + b, 0) / stats.confidence.length).toFixed(1) : '–';
     const list = (a) => (Array.isArray(a) && a.length ? a.map((x) => `- ${x}`).join('\n') : '- none');
     const report = [
-      `# Clarity playtest — ${style} · seed ${s.seed} · ${s.rule ?? 'no rule'}`, '',
+      `# Clarity playtest: ${style} · seed ${s.seed} · ${s.raider} · ${s.flip ?? 'no map rule'}`, '',
       `- **Model:** \`${model}\``,
       `- **Outcome:** ${outcome}`,
       `- **Actions:** ${stats.clicks} clicks, ${stats.hovers} hovers, ${stats.failedMapClicks} rejected map clicks, ${stats.deadClicks} clicks with no effect, ${stats.surprises} surprises`,
       `- **Average confidence:** ${avg}/5 · Opened How to play: ${stats.openedGuide ? 'yes' : 'no'} · Opened forecast: ${stats.openedForecast ? 'yes' : 'no'}`,
       `- **Calls:** ${calls} (${failures} failed)`, '',
-      '| Day | Unused plays | Path unused | Berries left | Health lost |', '| --- | --- | --- | --- | --- |',
-      ...days.map((d) => `| ${d.day} | ${d.plays} | ${d.path ? 'yes' : 'no'} | ${d.berries} | ${d.lost} |`), '',
+      '| Day | Unused plays | Path tiles not laid | Health lost |', '| --- | --- | --- | --- |',
+      ...days.map((d) => `| ${d.day} | ${d.plays} | ${d.pathLeft} | ${d.lost} |`), '',
       '## Debrief',
       debrief ? `- **Keep playing:** ${debrief.would_keep_playing} — ${debrief.why}\n- **Hardest moment:** ${debrief.hardest_moment}\n- **Unexplained words:** ${(debrief.unexplained_words ?? []).join(', ')}\n- **Clear:** ${debrief.what_was_clear}\n\nWished they were told:\n${list(debrief.wished_i_was_told)}` : '- no debrief', '',
       '## Understanding checks',

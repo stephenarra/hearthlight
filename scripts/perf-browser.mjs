@@ -1,3 +1,8 @@
+// Frame timing in headless Chrome: the title screen, a day, and the last night. npm run perf:browser
+// It serves the built game, so run `npm run build` first. The last night's village comes from
+// src/render/perfScenario.ts.
+// Env: PERF_FRAMES (45), PERF_WARMUP (15), PERF_DPR, PERF_SWIFTSHADER=1 (no GPU),
+// APP_PORT (4179), CDP_PORT (9331).
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -5,8 +10,8 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 const CHROME_PATH = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-const PREVIEW_PORT = 4179;
-const CDP_PORT = 9331;
+const PREVIEW_PORT = Number(process.env.APP_PORT ?? 4179);
+const CDP_PORT = Number(process.env.CDP_PORT ?? 9331);
 const URL = `http://127.0.0.1:${PREVIEW_PORT}/`;
 const FRAMES = Number(process.env.PERF_FRAMES ?? '45');
 const WARMUP = Number(process.env.PERF_WARMUP ?? '15');
@@ -316,10 +321,10 @@ async function main() {
     const dayRes = await collectScenario(cdp, 'Day (card selected)', WARMUP, FRAMES);
     printScenario(dayRes);
 
-    // Scenario 3: Active late-night combat (Night 5 boss wave)
-    const started = await cdp.eval('window.__UNFADED_WOOD_PERF__.startNight(5);');
-    if (!started) throw new Error('playPerfNight(5) failed to enter active NIGHT_PHASE');
-    const nightRes = await collectScenario(cdp, 'Night 5 (active wave)', WARMUP, FRAMES);
+    // Scenario 3: the last night, the biggest wave against the most built-up village
+    const started = await cdp.eval('window.__UNFADED_WOOD_PERF__.startNight(9);');
+    if (!started) throw new Error('playPerfNight(9) failed to enter active NIGHT_PHASE');
+    const nightRes = await collectScenario(cdp, 'Night 9 (active wave)', WARMUP, FRAMES);
     printScenario(nightRes);
     if (nightRes.phase !== 'NIGHT_PHASE' || nightRes.enemies === 0) {
       throw new Error(`Expected active NIGHT_PHASE with enemies, got phase=${nightRes.phase} enemies=${nightRes.enemies}`);
