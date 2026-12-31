@@ -585,8 +585,6 @@ function makeBaseTile(x: number, y: number, firePos: GridPos, rng: () => number)
     baseLightRadius: 0,
     currentLightRadius: 0,
     isConnectedToFire: false,
-    isPutOut: false,
-    wasDamagedThisNight: false,
     linkedNeighbors: [],
     fireCooldown: 0,
     placedAtTime: 0,
@@ -600,7 +598,6 @@ function applyStructure(tile: TileNode, tileId: TileNode['tileId']): void {
   tile.hp = spec.maxHp;
   tile.maxHp = spec.maxHp;
   tile.baseLightRadius = spec.baseLightRadius;
-  tile.isPutOut = false;
   tile.placed = true;
 }
 
@@ -854,7 +851,7 @@ export function generateMap(seed?: number): {
     for (let x = 0; x < GRID_SIZE; x++) {
       const tile = grid[y][x];
       tile.currentLightRadius =
-        tile.isConnectedToFire && !tile.isPutOut ? tile.baseLightRadius : 0;
+        tile.isConnectedToFire ? tile.baseLightRadius : 0;
     }
   }
 

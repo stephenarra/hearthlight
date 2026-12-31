@@ -1,32 +1,5 @@
-import { CARDINAL_DIRS, GRID_SIZE, gridDist, isInBounds } from './constants';
+import { CARDINAL_DIRS, isInBounds } from './constants';
 import type { CardTileKind, GridPos, TileNode } from './types';
-
-/**
- * Finds the nearest putOut Lantern (used by Hare's Lantern Dash targeting).
- */
-export function findNearestPutOutLantern(grid: TileNode[][], from: GridPos): GridPos | null {
-  let best: GridPos | null = null;
-  let bestDist = Infinity;
-
-  for (let y = 0; y < GRID_SIZE; y++) {
-    for (let x = 0; x < GRID_SIZE; x++) {
-      const tile = grid[y][x];
-      if (tile.tileId !== 'lantern' || !tile.isPutOut) continue;
-      const d = gridDist(from, tile.gridPos);
-      if (
-        d < bestDist - 1e-9 ||
-        (Math.abs(d - bestDist) <= 1e-9 &&
-          best !== null &&
-          (y < best.y || (y === best.y && x < best.x)))
-      ) {
-        bestDist = d;
-        best = { x, y };
-      }
-    }
-  }
-
-  return best;
-}
 
 function isOrthogonallyAdjacentToPlaced(grid: TileNode[][], pos: GridPos): boolean {
   return CARDINAL_DIRS.some((dir) => {
@@ -38,7 +11,7 @@ function isOrthogonallyAdjacentToPlaced(grid: TileNode[][], pos: GridPos): boole
 
 /**
  * Validates whether `cardTileId` can be placed at `pos` under expansion,
- * auto-bridge, road-protection, and putOut-lantern relight rules.
+ * auto-bridge, and road-protection rules.
  */
 export function canPlaceTile(
   grid: TileNode[][],
@@ -63,14 +36,6 @@ export function canPlaceTile(
   }
   if (tile.tileId === 'bridge') {
     return { valid: false, reason: 'Bridge is already here' };
-  }
-
-  // Allow repairing/relighting a putOut Lantern with a Lantern card.
-  if (tile.tileId === 'lantern' && tile.isPutOut) {
-    if (cardTileId === 'lantern') {
-      return { valid: true, reason: 'Relights this lantern!' };
-    }
-    return { valid: false, reason: 'Use a Lantern to relight' };
   }
 
   if (

@@ -144,9 +144,6 @@ export function Menu(props: GameHudProps & { close: () => void }) {
 function Dawn({ snap: s, onContinueDawn, view, afterSunrise }: GameHudProps & { view: () => void; afterSunrise: boolean }) {
   const r = s.dawnReport!;
   const wakes = s.pathheads.filter(th => th.activatesOnDay === s.day + 1);
-  const changes = [
-    r.lanternsPutOut && (r.lanternsPutOut + (r.lanternsPutOut === 1 ? ' Lantern put out' : ' Lanterns put out')),
-  ].filter(Boolean).join(' · ');
   return (
     <Sheet title={r.fireDamage ? 'Lost ' + r.fireDamage + ' Fire health' : 'Fire safe'}
       subtitle={'Dawn after Night ' + r.dayCompleted} close={view} advance={onContinueDawn}
@@ -160,7 +157,6 @@ function Dawn({ snap: s, onContinueDawn, view, afterSunrise }: GameHudProps & { 
         ))}
       </div>}
       {s.bossOutcome && <p>{s.bossOutcome}</p>}
-      {changes && <p className="hud-danger">{changes}</p>}
       {!!r.fireHealed && <p className="hud-heal">Blackberry Bush restored {r.fireHealed} health.</p>}
       <div className="hud-dawn-forecast">
         {s.day + 1 === 5 || s.day + 1 === s.maxDays ? <strong className="hud-danger">Next night · Boss</strong> : null}

@@ -154,7 +154,7 @@ export function replayCheckpoint(
   }
   // Restored pieces have already settled. Do not replay a whole day's bursts.
   for (const row of sim.grid) for (const tile of row) {
-    tile.currentLightRadius = tile.isConnectedToFire && !tile.isPutOut ? tile.baseLightRadius : 0;
+    tile.currentLightRadius = tile.isConnectedToFire ? tile.baseLightRadius : 0;
     tile.placedAtTime = Math.min(tile.placedAtTime, sim.simTime - 1);
   }
   sim.nightFactor = 0;

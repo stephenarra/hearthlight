@@ -43,7 +43,6 @@ export interface BuiltTileAnimRefs {
   hitGroup?: THREE.Object3D;
   syncPath?: () => void;
   tileBaseMat?: THREE.ShaderMaterial;
-  putOutOverlay?: THREE.Object3D;
   litOverlay?: THREE.Object3D;
   smokeAnchor?: THREE.Vector3;
   waterMat?: THREE.ShaderMaterial;
@@ -54,8 +53,6 @@ export interface BuiltTileAnimRefs {
   landmarkBadge?: THREE.Sprite;
   landmarkWake?: number;
   landmarkWasLit?: boolean;
-  lanternWasLit?: boolean;
-  lanternRelitAt?: number;
   lastVisualTime?: number;
 }
 
@@ -3744,41 +3741,7 @@ function buildLanternProp(
 
   g.add(litOverlay);
 
-  // --- PUT_OUT OVERLAY ---
-  const putOutOverlay = new THREE.Group();
-  putOutOverlay.name = 'lantern_putOut_overlay';
-  putOutOverlay.visible = false;
-
-  const bentArm = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0, 0.63, 0),
-    new THREE.Vector3(0.06, 0.72, 0.02),
-    new THREE.Vector3(0.19, 0.67, 0.04),
-    new THREE.Vector3(0.23, 0.59, 0.05),
-  ]);
-  const sArm = setMatColorMesh(new THREE.TubeGeometry(bentArm, 8, 0.018, 6, false), ironMat, 0.009);
-  putOutOverlay.add(sArm);
-
-  const coldGlassMat = getSharedTileMat(shared, { color: '#535867', inkBias: 0.25 });
-  const deadBulb = setMatColorMesh(new THREE.CylinderGeometry(0.058, 0.048, 0.11, 6), coldGlassMat, 0.012);
-  deadBulb.position.set(0.23, 0.49, 0.05);
-  deadBulb.rotation.z = -0.22;
-  putOutOverlay.add(deadBulb);
-
-  const deadCap = setMatColorMesh(new THREE.ConeGeometry(0.084, 0.06, 6), ironMat, 0.01);
-  deadCap.position.set(0.248, 0.555, 0.05);
-  deadCap.rotation.z = -0.32;
-  putOutOverlay.add(deadCap);
-
-  const ashMat = getSharedTileMat(shared, { color: '#39373E', alpha: 0.52 });
-  const ash = new THREE.Mesh(new THREE.CircleGeometry(0.26, 12), ashMat);
-  ash.rotation.x = -Math.PI * 0.5;
-  ash.position.y = 0.012;
-  putOutOverlay.add(ash);
-
-  g.add(putOutOverlay);
-
   animRefs.litOverlay = litOverlay;
-  animRefs.putOutOverlay = putOutOverlay;
   animRefs.lanternBulb = bulb;
   animRefs.lanternGlowMat = lanternGlowMat;
   return g;
@@ -4817,9 +4780,8 @@ function attachHeroGlb(
           }
         }
       } else if (assetId === 'lantern') {
-        // Keep the sculpted GLB post visible whether lit or putOut; glow/halos toggle via state
+        // Keep the sculpted GLB post visible; glow/halos toggle via state
         animRefs.litOverlay = undefined;
-        animRefs.putOutOverlay = undefined;
         if (animNodes.ANIM_lantern) {
           animRefs.lanternPivot = animNodes.ANIM_lantern;
         }
@@ -4875,7 +4837,7 @@ function attachHeroGlb(
   return holder;
 }
 
-/** Update continuous animations & lit/putOut states for a tile visual. */
+/** Update continuous animations and lit states for a tile visual. */
 export function updateTileVisualState(
   visual: BuiltTileVisual,
   tile: TileNode,
@@ -4895,13 +4857,6 @@ export function updateTileVisualState(
   if (animRefs.landmarkBadge) animRefs.landmarkBadge.visible = !isLandmarkLit;
   animRefs.syncPath?.();
 
-  if (animRefs.litOverlay) {
-    animRefs.litOverlay.visible = !tile.isPutOut;
-  }
-  if (animRefs.putOutOverlay) {
-    animRefs.putOutOverlay.visible = tile.isPutOut;
-  }
-
   if (animRefs.waterwheel) {
     const speed = isLandmarkLit ? THREE.MathUtils.lerp(0.28, 1.9, 1 - wake) : 0;
     animRefs.waterwheel.rotateX(speed * dt);
@@ -4917,15 +4872,9 @@ export function updateTileVisualState(
   }
 
   if (animRefs.lanternPivot) {
-    const lit = !tile.isPutOut;
-    if (lit && animRefs.lanternWasLit === false) animRefs.lanternRelitAt = time;
-    animRefs.lanternWasLit = lit;
     const phase = tile.gridPos.x * 1.3 + tile.gridPos.y * 0.9;
-    const age = time - (animRefs.lanternRelitAt ?? -10);
-    const swing = lit && age < 1.55 ? Math.sin(age * 10) * Math.exp(-age * 3.1) * 0.38 : 0;
-    const amp = lit ? 0.042 : 0.019;
-    animRefs.lanternPivot.rotation.z = Math.sin(time * 1.65 + phase) * amp + swing;
-    animRefs.lanternPivot.rotation.x = Math.cos(time * 1.15 + phase) * amp * 0.45;
+    animRefs.lanternPivot.rotation.z = Math.sin(time * 1.65 + phase) * 0.042;
+    animRefs.lanternPivot.rotation.x = Math.cos(time * 1.15 + phase) * 0.042 * 0.45;
   }
 
   if (animRefs.bees && animRefs.bees.length > 0) {
@@ -4979,10 +4928,7 @@ export function updateTileVisualState(
         }
       }
     } else if (tile.tileId === 'lantern') {
-      const lit = !tile.isPutOut;
-      animRefs.lanternGlowMat.uniforms.uEmissiveStrength.value = lit
-        ? (0.95 + nightFactor * 0.42) * flicker
-        : 0.0;
+      animRefs.lanternGlowMat.uniforms.uEmissiveStrength.value = (0.95 + nightFactor * 0.42) * flicker;
     } else if (tile.tileId === 'fire') {
       animRefs.lanternGlowMat.uniforms.uEmissiveStrength.value = (0.92 + nightFactor * 0.4) * flicker;
     }
@@ -5009,7 +4955,7 @@ export function updateTileVisualState(
     if (tile.tileId === 'fire') {
       litFactor = 1.0;
     } else if (tile.tileId === 'lantern') {
-      litFactor = tile.isPutOut ? 0.0 : 1.0;
+      litFactor = 1.0;
     } else if (
       tile.landmarkId === 'old_watermill' ||
       tile.landmarkId === 'hollow_oak' ||

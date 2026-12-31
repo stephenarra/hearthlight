@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 
 export const selectionPaint = '#FFC979';
-export const patrolPaint = '#A5EBD6';
 
 // The geometry carries coordinates in ground units so paint grain and the
 // pooled edge stay the same size on both small marks and large ranges.

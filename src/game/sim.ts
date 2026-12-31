@@ -12,24 +12,7 @@ import type {
   Breach, Card, CardKind, DawnReport, HitChoice, HoverInfo, NetworkPreview, Snapshot, PathheadState, RunRaiderKind,
 } from './runTypes';
 import type {
-  BossEnemyKind,
-  CardTileKind,
-  EdgeSide,
-  EnemyKind,
-  EnemyState,
-  GamePhase,
-  GridPos,
-  LandmarkNode,
-  LightSource,
-  MapArchetype,
-  Projectile,
-  SimEvent,
-  SpawnGroupPlan,
-  SquadState,
-  LightLink,
-  TileCard,
-  TileNode,
-  WavePlan,
+  BossEnemyKind, CardTileKind, EdgeSide, EnemyKind, EnemyState, GamePhase, GridPos, LandmarkNode, LightSource, MapArchetype, Projectile, SimEvent, SpawnGroupPlan, LightLink, TileCard, TileNode, WavePlan,
 } from './types';
 import type { DioramaSim } from '../render/DioramaEngine';
 
@@ -106,7 +89,6 @@ export class Sim implements DioramaSim {
   grid: TileNode[][] = [];
   landmarks: LandmarkNode[] = [];
   links: LightLink[] = [];
-  squads: SquadState[] = [];
   enemies: EnemyState[] = [];
   projectiles: Projectile[] = [];
   wavePlan: WavePlan;
@@ -114,7 +96,6 @@ export class Sim implements DioramaSim {
   nightFactor = 0;
   timeScale = 1;
   selectedCardUid: string | null = null;
-  selectedSquadId: string | null = null;
   selectedTilePos: GridPos | null = null;
   hoveredTile: GridPos | null = null;
   hand: TileCard[] = [];
@@ -140,7 +121,6 @@ export class Sim implements DioramaSim {
   selectedPathIndex: number | null = null;
   redrawingPath = false;
   breaches: Breach[] = [];
-  lostLanterns: GridPos[] = [];
   defenseSummary = '';
   bossOutcome = '';
   bossHealthLeft = '';
@@ -155,7 +135,6 @@ export class Sim implements DioramaSim {
     loopsBuilt: 0,
     bridgesBuilt: 0,
     raidersStopped: 0,
-    lanternsPutOut: 0,
   };
 
   /** Prototype switch: raiders darken the ground where they fall. */
@@ -185,13 +164,9 @@ export class Sim implements DioramaSim {
   private nightElapsed = 0;
   private pendingSpawns: PendingSpawn[] = [];
   private enemiesTotal = 0;
-  private lanternsPutOutTonight = 0;
   private usedCausewayTiles = new Set<string>();
-  private flarePendingRelights = new Map<string, number>();
-  private flareRelightUsed = new Set<string>();
   private enemySteppedPaths = new Map<string, Set<string>>();
   private enemyPathheadMap = new Map<string, string>();
-  private lanternAttackTargets = new Map<string, GridPos>();
   private bestCoverage = { key: '', best: 0 };
 
   constructor(seed = 1) {
@@ -268,7 +243,6 @@ export class Sim implements DioramaSim {
     this.fireHp = RUN_STARTING_FIRE_HP;
     this.fireMaxHp = RUN_STARTING_FIRE_HP;
     this.hitQueues.clear();
-    this.squads = [];
     this.enemies = [];
     this.projectiles = [];
     this.links = [];
@@ -286,17 +260,12 @@ export class Sim implements DioramaSim {
     this.bossOutcome = '';
     this.bossHealthLeft = '';
     this.breaches = [];
-    this.lostLanterns = [];
     this.lastCovered.clear();
     this.fireDamageTonight = 0;
     this.firstEnemyShown = false;
     this.enemySteppedPaths.clear();
     this.enemyPathheadMap.clear();
-    this.lanternAttackTargets.clear();
-    this.lanternsPutOutTonight = 0;
     this.usedCausewayTiles.clear();
-    this.flarePendingRelights.clear();
-    this.flareRelightUsed.clear();
     this.pendingSpawns = [];
     this.enemiesTotal = 0;
     this.nightElapsed = 0;
@@ -306,7 +275,6 @@ export class Sim implements DioramaSim {
       loopsBuilt: 0,
       bridgesBuilt: 0,
       raidersStopped: 0,
-      lanternsPutOut: 0,
     };
 
     // 1. Generate base map from mapGen for rich terrain (creeks, cliffs, high ground, landmarks, rich soil).
@@ -334,8 +302,6 @@ export class Sim implements DioramaSim {
           tile.maxHp = 0;
           tile.baseLightRadius = 0;
           tile.currentLightRadius = 0;
-          tile.isPutOut = false;
-          tile.wasDamagedThisNight = false;
           if (tile.terrain === 'wilderness') {
             tile.placed = false;
           }
@@ -620,16 +586,6 @@ export class Sim implements DioramaSim {
     return count;
   }
 
-  private getPutOutLanternCount(): number {
-    let count = 0;
-    for (let y = 0; y < GRID_SIZE; y++) {
-      for (let x = 0; x < GRID_SIZE; x++) {
-        if (this.grid[y][x].tileId === 'lantern' && this.grid[y][x].isPutOut) count++;
-      }
-    }
-    return count;
-  }
-
   private recomputePathheadStats(): void {
     let bestLen = 0;
     for (const th of this.pathheads) {
@@ -756,8 +712,6 @@ export class Sim implements DioramaSim {
     tile.baseLightRadius = 0;
     tile.currentLightRadius = 0;
     tile.fireCooldown = 0;
-    tile.isPutOut = false;
-    tile.wasDamagedThisNight = false;
   }
 
   private recomputePathNetwork(snapLight = false): void {
@@ -785,7 +739,7 @@ export class Sim implements DioramaSim {
         for (let x = 0; x < GRID_SIZE; x++) {
           const tile = this.grid[y][x];
           tile.currentLightRadius =
-            tile.isConnectedToFire && !tile.isPutOut ? tile.baseLightRadius : 0;
+            tile.isConnectedToFire ? tile.baseLightRadius : 0;
         }
       }
     }
@@ -841,13 +795,11 @@ export class Sim implements DioramaSim {
     this.playsLeft = RUN_PLAYS_PER_DAY;
     this.cancelPlanningModes();
     this.breaches = [];
-    this.lostLanterns = [];
     this.lastCovered.clear();
     this.fireDamageTonight = 0;
     this.firstEnemyShown = false;
     for (const row of this.grid) {
       for (const tile of row) {
-        tile.wasDamagedThisNight = false;
       }
     }
     this.enemies = [];
@@ -855,7 +807,6 @@ export class Sim implements DioramaSim {
     this.pendingSpawns = [];
     this.enemySteppedPaths.clear();
     this.enemyPathheadMap.clear();
-    this.lanternAttackTargets.clear();
 
     // Wake dormant pathheads on their activation day.
     for (let i = 0; i < this.pathheads.length; i++) {
@@ -1050,7 +1001,6 @@ export class Sim implements DioramaSim {
       tile.hp = tile.maxHp;
       tile.baseLightRadius = 0;
       tile.placedAtTime = this.simTime;
-      tile.wasDamagedThisNight = false;
       if (isBridge) this.stats.bridgesBuilt++;
       this.pathheads = this.getProposedPathheads(pos, placement);
       this.events.push({ type: 'TILE_PLACED', gridPos: { ...pos }, tileId: newTileId, isAutoBridge: isBridge });
@@ -1068,8 +1018,6 @@ export class Sim implements DioramaSim {
     } else {
       tile.tileId = card.tileId;
       tile.placed = true;
-      tile.isPutOut = false;
-      tile.wasDamagedThisNight = false;
       tile.placedAtTime = this.simTime;
       tile.fireCooldown = 0;
 
@@ -1146,20 +1094,6 @@ export class Sim implements DioramaSim {
     return true;
   }
 
-  private clearPutOutLanterns(): void {
-    let cleared = 0;
-    for (let y = 0; y < GRID_SIZE; y++) {
-      for (let x = 0; x < GRID_SIZE; x++) {
-        const tile = this.grid[y][x];
-        if (tile.tileId !== 'lantern' || !tile.isPutOut) continue;
-        const key = tileKey(x, y);
-        this.clearPlacedTile(tile);
-        cleared++;
-      }
-    }
-    if (cleared > 0) this.recomputePathNetwork(false);
-  }
-
   private isEmptyBuildable(pos: GridPos): boolean {
     if (!isInBounds(pos.x, pos.y)) return false;
     const tile = this.grid[pos.y][pos.x];
@@ -1195,28 +1129,18 @@ export class Sim implements DioramaSim {
     this.cancelPlanningModes();
     this.hoverInfo = null;
     this.nightElapsed = 0;
-    this.lanternsPutOutTonight = 0;
-    this.flarePendingRelights.clear();
-    this.flareRelightUsed.clear();
     this.fireDamageTonight = 0;
     this.bossOutcome = '';
     this.bossHealthLeft = '';
     this.defenseSummary = '';
     this.firstEnemyShown = false;
     this.breaches = [];
-    this.lostLanterns = [];
     this.lastCovered.clear();
     this.enemies = [];
     this.projectiles = [];
     this.enemySteppedPaths.clear();
     this.enemyPathheadMap.clear();
-    this.lanternAttackTargets.clear();
 
-    for (let y = 0; y < GRID_SIZE; y++) {
-      for (let x = 0; x < GRID_SIZE; x++) {
-        this.grid[y][x].wasDamagedThisNight = false;
-      }
-    }
     for (const lm of this.landmarks) {
       lm.fireCooldown = 0;
       if (lm.landmarkId === 'sunken_bell') lm.shrineReady = true;
@@ -1428,7 +1352,7 @@ export class Sim implements DioramaSim {
   }
 
   private isLitForPlanning(p: GridPos): boolean {
-    return isPointLit(this.grid, this.landmarks, undefined, p.x, p.y);
+    return isPointLit(this.grid, this.landmarks, p.x, p.y);
   }
 
   /** Path tiles a tower at `from` could hit: inside its range and inside light. */
@@ -1450,7 +1374,7 @@ export class Sim implements DioramaSim {
   countTowersCovering(p: GridPos): number {
     let n = 0;
     for (const row of this.grid) for (const t of row) {
-      if (this.isTower(t) && t.isConnectedToFire && !t.isPutOut && this.towerCovers(t.tileId, t.gridPos, p)) n++;
+      if (this.isTower(t) && t.isConnectedToFire && this.towerCovers(t.tileId, t.gridPos, p)) n++;
     }
     return n;
   }
@@ -1483,7 +1407,7 @@ export class Sim implements DioramaSim {
   }
 
   isEnemyLit = (enemy: EnemyState): boolean => {
-    return isPointLit(this.grid, this.landmarks, undefined, enemy.pos.x, enemy.pos.y);
+    return isPointLit(this.grid, this.landmarks, enemy.pos.x, enemy.pos.y);
   };
 
   /** The night runs in fixed steps, fewer than the screen draws. Which step this is, and how far on to the next. */
@@ -1504,7 +1428,7 @@ export class Sim implements DioramaSim {
     for (let y = 0; y < GRID_SIZE; y++) {
       for (let x = 0; x < GRID_SIZE; x++) {
         const tile = this.grid[y][x];
-        const targetR = tile.isConnectedToFire && !tile.isPutOut ? tile.baseLightRadius : 0;
+        const targetR = tile.isConnectedToFire ? tile.baseLightRadius : 0;
         tile.currentLightRadius += (targetR - tile.currentLightRadius) * Math.min(1, dt * 5.0);
       }
     }
@@ -1677,7 +1601,7 @@ export class Sim implements DioramaSim {
     else this.events.push({ type: 'APIARY_STING', from: { ...hit.from }, to: { x: e.pos.x, y: e.pos.y }, kind: 'bee' });
   }
 
-  private nightReport(): Pick<DawnReport, 'fireDamage' | 'damageByEnemyAndPath' | 'lanternsLost'> {
+  private nightReport(): Pick<DawnReport, 'fireDamage' | 'damageByEnemyAndPath'> {
     const damageByEnemyAndPath = Array.from(
       this.breaches.reduce((map, breach) => {
         const key = `${breach.kind}:${breach.pathNumber ?? 'air'}`;
@@ -1695,7 +1619,6 @@ export class Sim implements DioramaSim {
     return {
       fireDamage: this.fireDamageTonight,
       damageByEnemyAndPath,
-      lanternsLost: this.lostLanterns.map((p) => ({ ...p })),
     };
   }
 
@@ -1708,7 +1631,6 @@ export class Sim implements DioramaSim {
       return;
     }
 
-    this.clearPutOutLanterns();
     const breakdown = this.nightReport();
 
     const blackberryLit = this.landmarks.some(
@@ -1725,7 +1647,6 @@ export class Sim implements DioramaSim {
       dayCompleted: this.day,
       ...breakdown,
       fireHealed,
-      lanternsPutOut: this.lanternsPutOutTonight,
       bridgesBuilt: this.getBridgeCount(),
       loopsClosed: this.loopCount,
       landmarksLit,
@@ -1734,17 +1655,8 @@ export class Sim implements DioramaSim {
     if (breakdown.fireDamage > 0) {
       const firstHit = breakdown.damageByEnemyAndPath[0];
       this.defenseSummary = `Lost ${breakdown.fireDamage} Fire health${firstHit ? ` (${getEnemyName(firstHit.kind)})` : ''}.`;
-    } else if (this.lanternsPutOutTonight > 0) {
-      this.defenseSummary = `Fire safe · ${this.lanternsPutOutTonight} Lantern${this.lanternsPutOutTonight === 1 ? '' : 's'} lost.`;
     } else {
       this.defenseSummary = 'Fire safe.';
-    }
-
-    // Clear per-night damage flags AFTER capturing report
-    for (let y = 0; y < GRID_SIZE; y++) {
-      for (let x = 0; x < GRID_SIZE; x++) {
-        this.grid[y][x].wasDamagedThisNight = false;
-      }
     }
 
     this.phase = 'DAWN_PHASE';
@@ -1805,7 +1717,7 @@ export class Sim implements DioramaSim {
   }
 
   getLightSources(): LightSource[] {
-    return computeLightSources(this.grid, this.squads, this.landmarks);
+    return computeLightSources(this.grid, this.landmarks);
   }
 
   getLoopBeneficiaries(grid = this.grid): GridPos[] {
@@ -1824,7 +1736,6 @@ export class Sim implements DioramaSim {
     const tile = grid[pos.y][pos.x];
     tile.tileId = 'lantern';
     tile.baseLightRadius = LANTERN_LIGHT_RADIUS;
-    tile.isPutOut = false;
     const preview = recomputeNetwork(grid, landmarks, [], this.simTime, RUN_LINK_RANGE, true);
     const neighbors = tile.linkedNeighbors;
     const cycle = new Set<string>();
@@ -1892,10 +1803,6 @@ export class Sim implements DioramaSim {
     this.selectedTilePos = pos;
   }
 
-  selectSquad(_id: string | null): void {
-    // No squads in this run.
-  }
-
   handleTileLeftClick(pos: GridPos): boolean {
     if (this.phase !== 'DAY_PHASE' || !isInBounds(pos.x, pos.y)) return false;
 
@@ -1961,7 +1868,7 @@ export class Sim implements DioramaSim {
       glow = TILE_SPECS[card.tileId].baseLightRadius;
     }
     const lit = (p: GridPos) => {
-      return (!!pos && glow > 0 && gridDist(p, pos) <= glow) || isPointLit(this.grid, this.landmarks, undefined, p.x, p.y);
+      return (!!pos && glow > 0 && gridDist(p, pos) <= glow) || isPointLit(this.grid, this.landmarks, p.x, p.y);
     };
     return buildPlan(path, buildings, lit, weaveWave(this.day, this.runRaider, this.flip), this.runRaider, this.groundAt, this.flip);
   }
@@ -2104,7 +2011,6 @@ export class Sim implements DioramaSim {
       bridgeCount: this.getBridgeCount(),
       loopCount: this.loopCount,
       loopBeneficiaries: this.getLoopBeneficiaries().length,
-      putOutLanternCount: this.getPutOutLanternCount(),
       dawnReport: this.dawnReport ? { ...this.dawnReport } : null,
       defenseSummary: this.defenseSummary,
       lightCount: this.links.length ? new Set(this.links.filter((l) => l.isLit).flatMap((l) => [tileKey(l.from.x, l.from.y), tileKey(l.to.x, l.to.y)])).size : 1,

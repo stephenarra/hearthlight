@@ -105,7 +105,7 @@ describe('AudioEngine', () => {
     expect(ambience.gain.setTargetAtTime).toHaveBeenLastCalledWith(0.42, 2, 0.28);
   });
 
-  it('ducks hit sounds already playing while a post goes out', () => {
+  it('ducks hit sounds already playing while the Fire is hit', () => {
     audio.unlock();
     const { gains } = TestAudioContext.latest!;
     const [, effects, combat, duck] = gains;
@@ -118,7 +118,7 @@ describe('AudioEngine', () => {
     for (const voice of gains.slice(firstHitGain)) expect(voice.connect).toHaveBeenCalledWith(duck);
 
     const firstWarningGain = gains.length;
-    audio.playEvent({ type: 'LANTERN_PUT_OUT', gridPos: { x: 0, y: 0 } });
+    audio.playEvent({ type: 'FIRE_DAMAGED', amount: 1, pos: { x: 0, y: 0 } } as never);
     expect(duck.gain.cancelScheduledValues).toHaveBeenCalledWith(2);
     expect(duck.gain.setTargetAtTime).toHaveBeenNthCalledWith(1, 0.18, 2, 0.008);
     expect(duck.gain.setTargetAtTime).toHaveBeenNthCalledWith(2, 1, 2.55, 0.12);

@@ -47,16 +47,6 @@ export type DraftOption =
   | { kind: 'structure'; id: SpecialCardId }
   | { kind: 'spell'; id: SpellCardId };
 
-export interface TemporaryLight {
-  id: string;
-  pos: GridPos;
-  radius: number;
-  remaining: number;
-  duration: number;
-}
-
-export type SpecialCardPillar = 'light' | 'defense' | 'harvest';
-
 export type StingKind = 'bee' | 'briar' | 'ember' | 'thorn';
 
 export type LandmarkKind =
@@ -122,8 +112,6 @@ export interface TileNode {
   baseLightRadius: number;
   currentLightRadius: number; // smoothly tweened for shader bloom/drain
   isConnectedToFire: boolean;
-  isPutOut: boolean; // Lantern put out -> stays as dark ruined post, can be relit!
-  wasDamagedThisNight: boolean;
   linkedNeighbors: GridPos[];
   fireCooldown: number; // used by acorn_tower
   placedAtTime: number; // simulation/visual timestamp for drop-in bounce
@@ -315,38 +303,20 @@ export type SimEvent =
   | { type: 'TILE_PLACED'; gridPos: GridPos; tileId: TileKind; isAutoBridge?: boolean }
   | { type: 'LINK_CONNECTED'; from: GridPos; to: GridPos }
   | { type: 'LINK_SNAPPED'; from: GridPos; to: GridPos }
-  | { type: 'LANTERN_PUT_OUT'; gridPos: GridPos }
-  | { type: 'LANTERN_RELIT'; gridPos: GridPos }
   | { type: 'LANDMARK_LIT'; landmarkId: LandmarkKind; gridPos: GridPos; name: string }
   | { type: 'LANDMARK_DARKENED'; landmarkId: LandmarkKind; gridPos: GridPos; name: string }
   | { type: 'DUSK_BELL' }
   | { type: 'DAWN_CHIME'; day: number }
-  | { type: 'SQUAD_SELECTED'; squadId: string | null }
-  | { type: 'SQUAD_MOVE'; squadId: string; to: GridPos }
-  | { type: 'ABILITY_SHIELDWALL'; gridPos: GridPos; squadId: string }
-  | { type: 'ABILITY_KINDLE_DASH'; from: GridPos; to: GridPos; relit: boolean }
-  | { type: 'ABILITY_RIVER_AMBUSH'; from: GridPos; to: GridPos; hitCount: number }
-  | { type: 'ABILITY_ACORN_VOLLEY'; to: GridPos; count: number }
   | { type: 'PROJECTILE_FIRED'; kind: 'acorn'; from: GridPos; to: GridPos }
   | { type: 'PROJECTILE_HIT'; pos: { x: number; y: number } }
   | { type: 'ENEMY_HIT'; pos: { x: number; y: number }; damage: number; killed: boolean }
-  | { type: 'ENEMY_BLOCKED'; pos: { x: number; y: number } }
   | { type: 'FIRE_DAMAGED'; hp: number; maxHp: number; pos: { x: number; y: number }; breach?: NightBreach }
-  | { type: 'SQUAD_DAMAGED'; squadId: string; pos: { x: number; y: number }; damage: number; knockedOut: boolean }
   | { type: 'CARD_REROLL' }
-  | { type: 'SQUAD_UPGRADED'; species: SquadSpecies; level: number }
   | { type: 'FLOATING_TEXT'; pos: { x: number; y: number }; text: string; color: string }
   | { type: 'CAMERA_SHAKE'; intensity: number; duration: number }
-  | { type: 'HITSTOP'; duration: number }
-  | { type: 'BELL_TOLL'; gridPos: GridPos; radius: number }
-  | { type: 'BOON_CHOSEN'; boonId: BoonId }
   | { type: 'BOSS_SPAWNED'; kind: 'briarback_boss'; pos: GridPos }
-  | { type: 'FIRE_PULSE'; radius: number; pos?: GridPos }
-  | { type: 'RIVER_SPLASH'; pos: GridPos }
   | { type: 'ENEMY_REVEALED'; kind: EnemyKind; pos: GridPos }
   | { type: 'APIARY_STING'; from: GridPos; to: { x: number; y: number }; kind?: StingKind }
-  | { type: 'FEAST_OFFERED'; amount: number; total: number; goal: number }
-  | { type: 'SPELL_CAST'; spellId: SpellCardId; gridPos: GridPos; radius: number }
   | { type: 'GAME_VICTORY'; path?: VictoryPath }
   | { type: 'GAME_OVER' };
 

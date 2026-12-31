@@ -114,10 +114,6 @@ export class StoryCritters {
     hare.hopTimer = relit ? 0.45 : 0.32;
   }
 
-  public notifyLanternPutOut(): void {
-    this.cowerTimer = Math.max(this.cowerTimer, 0.8);
-  }
-
   public notifyLandmarkLit(): void {
     for (const a of this.actors) a.hopTimer = 0.45;
   }
@@ -167,7 +163,7 @@ export class StoryCritters {
     }
     let score = -fromFire * 0.15;
     if (a.species === 'hare') {
-      if (besides(grid, pos, (t) => t.tileId === 'lantern' && t.isConnectedToFire && !t.isPutOut)) score += 2.5;
+      if (besides(grid, pos, (t) => t.tileId === 'lantern' && t.isConnectedToFire)) score += 2.5;
       if (tile.isInLightLoop) score += 1;
       if (a.interest && gridDist(a.interest, pos) <= 1.5) score += 8;
     } else if (a.species === 'otter') {

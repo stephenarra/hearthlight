@@ -42,10 +42,8 @@ export interface DawnReport {
   dayCompleted: number;
   fireDamage: number;
   damageByEnemyAndPath: Array<{ kind: EnemyKind; pathNumber: number | null; damage: number; count: number }>;
-  lanternsLost: GridPos[];
   fireHealed?: number;
   /** Fire health restored for surviving the mid-run boss. */
-  lanternsPutOut: number;
   bridgesBuilt: number;
   loopsClosed: number;
   landmarksLit: number;
@@ -139,7 +137,6 @@ export interface Snapshot {
   bridgeCount: number;
   loopCount: number;
   loopBeneficiaries: number;
-  putOutLanternCount: number;
   dawnReport: DawnReport | null;
   defenseSummary: string;
   /** Connected light sources, including the Fire. */
@@ -165,7 +162,6 @@ export interface Snapshot {
     loopsBuilt: number;
     bridgesBuilt: number;
     raidersStopped: number;
-    lanternsPutOut: number;
   };
   /** Reason string on defeat / summary line on victory. */
   resultSummary: string;

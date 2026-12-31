@@ -183,7 +183,6 @@ export function GameHud(props: GameHudProps) {
               {s.flip && <button className="rule-name" popoverTarget="map-rule" title={WEAVE_FLIPS[s.flip].text}>
                   <span className="stat"><span className="stat-label">Map rule</span><span>{WEAVE_FLIPS[s.flip].name}</span></span>
               </button>}
-              {s.putOutLanternCount > 0 && <span className="hud-danger">{s.putOutLanternCount} out</span>}
             </div>
             {s.flip && <section id="map-rule" popover="auto" className="forecast-details paper" aria-label="Map rule">
               <button className="close-note" aria-label="Close map rule" popoverTarget="map-rule" popoverTargetAction="hide">×</button>

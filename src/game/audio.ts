@@ -475,40 +475,11 @@ export class AudioEngine {
         this.playNoise(0.09, 1950, 0.1, 0, 'bandpass', 2.6);
         break;
 
-      case 'LANTERN_PUT_OUT':
-        this.duckCombat(0.55);
-        // Crisp glass clink + soft breathy flame-whoosh extinguish with pitch drop
-        this.playTone(1580 * j, 0.1, 'sine', 0.065, 0, 920 * j);
-        this.playTone(2320 * j, 0.06, 'triangle', 0.04, 0.015, 1680 * j);
-        this.playNoise(0.32, 680 * j, 0.16, 0.01, 'lowpass', 0.9);
-        this.playNoise(0.18, 1200 * j, 0.08, 0.045, 'bandpass', 1.2);
-        this.playTone(270 * j, 0.26, 'sine', 0.09, 0.01, 88 * j);
-        break;
-
-      case 'LANTERN_RELIT':
       case 'LANDMARK_LIT':
         this.playTone(392, 0.45, 'sine', 0.18, 0);
         this.playTone(493.88, 0.48, 'triangle', 0.16, 0.06);
         this.playTone(587.33, 0.55, 'sine', 0.18, 0.12);
         this.playTone(783.99, 0.65, 'sine', 0.15, 0.18);
-        break;
-
-      case 'SPELL_CAST':
-        this.duckCombat(0.28);
-        if (event.spellId === 'signal_flare') {
-          this.playNoise(0.22, 1650, 0.11, 0, 'bandpass', 1.4);
-          this.playTone(523.25, 0.34, 'triangle', 0.12, 0, 1046.5);
-          this.playTone(783.99, 0.42, 'sine', 0.1, 0.06);
-        } else if (event.spellId === 'bell_shock') {
-          this.playTone(330, 0.65, 'sine', 0.18);
-          this.playTone(659.25, 0.48, 'triangle', 0.11, 0.02);
-        } else if (event.spellId === 'creek_surge') {
-          this.playNoise(0.32, 720, 0.16, 0, 'lowpass', 1.1);
-          this.playTone(220, 0.28, 'sine', 0.11, 0, 140);
-        } else {
-          this.playTone(440, 0.35, 'triangle', 0.14, 0, 660);
-          this.playTone(660, 0.4, 'sine', 0.12, 0.07);
-        }
         break;
 
       case 'DUSK_BELL':
@@ -552,35 +523,6 @@ export class AudioEngine {
         this.playNoise(0.055, (event.killed ? 980 : 640) * j, 0.065, 0, 'bandpass', 1.8, 'combat');
         break;
 
-      case 'ENEMY_BLOCKED':
-        if (now - this.lastBlockAt < 180) return;
-        this.lastBlockAt = now;
-        this.playTone(135 * j, 0.12, 'triangle', 0.15, 0, 75 * j, 'combat');
-        break;
-
-      case 'ABILITY_SHIELDWALL':
-        this.playTone(146.83, 0.45, 'triangle', 0.16, 0, 110);
-        this.playTone(220, 0.4, 'triangle', 0.16, 0.02, 196);
-        this.playNoise(0.18, 420, 0.08, 0, 'lowpass', 1.0);
-        break;
-
-      case 'ABILITY_KINDLE_DASH':
-        this.playTone(340 * j, 0.3, 'sine', 0.13, 0, 980 * j);
-        this.playTone(680 * j, 0.25, 'triangle', 0.09, 0.06, 1320 * j);
-        break;
-
-      case 'ABILITY_RIVER_AMBUSH':
-        this.playNoise(0.28, 920 * j, 0.16, 0);
-        this.playTone(170 * j, 0.2, 'triangle', 0.16, 0.01, 80 * j);
-        break;
-
-      case 'ABILITY_ACORN_VOLLEY':
-        for (let i = 0; i < 4; i++) {
-          const pj = this.jitter(0.06);
-          this.playTone((480 + i * 55) * pj, 0.08, 'triangle', 0.085, i * 0.045, 700 * pj);
-        }
-        break;
-
       case 'FIRE_DAMAGED':
         this.duckCombat(0.55);
         // Low wood impact, splinter transient, and scattered falling embers.
@@ -592,27 +534,6 @@ export class AudioEngine {
         this.playNoise(0.072, 1250 * j, 0.035, 0.24, 'bandpass', 1.7);
         break;
 
-      case 'SQUAD_SELECTED':
-        if (event.squadId) {
-          this.playTone(587.33 * j, 0.09, 'sine', 0.085, 0, 698.46 * j);
-        }
-        break;
-
-      case 'SQUAD_UPGRADED':
-        this.playTone(440, 0.18, 'triangle', 0.13, 0);
-        this.playTone(554.37, 0.2, 'triangle', 0.13, 0.07);
-        this.playTone(659.25, 0.28, 'sine', 0.15, 0.14);
-        break;
-
-      case 'BELL_TOLL':
-        // Resonant sunken bronze shrine gong with rich inharmonic partials
-        this.playTone(130.81, 2.2, 'sine', 0.24, 0, 129.5);
-        this.playTone(261.63, 1.75, 'triangle', 0.11, 0, 259);
-        this.playTone(358, 1.35, 'sine', 0.08, 0.01, 355);
-        this.playTone(548, 0.95, 'sine', 0.05, 0.015);
-        this.playNoise(0.12, 480, 0.06, 0, 'lowpass', 1.1);
-        break;
-
       case 'BOSS_SPAWNED':
         this.duckCombat(0.7);
         // Low dread woodland horn & deep earth rumble
@@ -620,23 +541,6 @@ export class AudioEngine {
         this.playTone(event.kind === 'briarback_boss' ? 110 : 123.47, 1.25, 'triangle', 0.11, 0.04, 98);
         this.playTone(55, 1.6, 'sine', 0.18, 0, 44);
         this.playNoise(0.55, 240, 0.12, 0.02, 'lowpass', 0.8);
-        break;
-
-      case 'BOON_CHOSEN': {
-        // Warm celesta / harp ascending arpeggio
-        const notes = [523.25, 659.25, 783.99, 987.77, 1318.5];
-        notes.forEach((n, idx) => {
-          this.playTone(n, 0.55, 'sine', 0.11, idx * 0.06);
-          this.playTone(n * 2, 0.28, 'triangle', 0.035, idx * 0.06);
-        });
-        break;
-      }
-
-      case 'FIRE_PULSE':
-        // Warm ember whoosh + soft golden chime
-        this.playNoise(0.38, 420 * j, 0.13, 0, 'lowpass', 0.9);
-        this.playTone(293.66, 0.5, 'sine', 0.14, 0.02, 196);
-        this.playTone(587.33, 0.42, 'triangle', 0.08, 0.04, 440);
         break;
 
       case 'APIARY_STING':

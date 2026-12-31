@@ -1,4 +1,4 @@
-import type { EnemyKind, GridPos, LandmarkKind, SeasonTheme, SpecialCardPillar, SpellCardId, TileKind } from './types';
+import type { EnemyKind, GridPos, LandmarkKind, SeasonTheme, TileKind } from './types';
 
 export const GRID_SIZE = 12;
 export const TILE_SIZE = 1.0;
@@ -15,64 +15,9 @@ export const BEEHIVE_LIGHT_RADIUS = 0;
 export const OAK_RANGE = 3.5;
 export const SHRINE_STUN_RADIUS = 3.0;
 
-export const PATROL_LEASH_RADIUS = 1.4;
 /** How tall high ground stands, for drawing it and anything on top. */
 export const HILL_TOP = 0.6;
 export const HIGH_GROUND_ELEVATION = 0.26;
-export const GUARD_CREW_RADIUS = 1.5;
-
-export interface SpellCardSpec {
-  id: SpellCardId;
-  name: string;
-  cost: number;
-  radius: number;
-  duration?: number;
-  shortDesc: string;
-  pillar: SpecialCardPillar;
-  accent: string;
-}
-
-export const SPELL_CARD_SPECS: Record<SpellCardId, SpellCardSpec> = {
-  signal_flare: {
-    id: 'signal_flare',
-    name: 'Signal Flare',
-    cost: 2,
-    radius: 2.5,
-    duration: 6,
-    shortDesc: 'Lights a 2.5-tile circle for 6s to reveal cloaked raiders.',
-    pillar: 'light',
-    accent: '#F0B64B',
-  },
-  bell_shock: {
-    id: 'bell_shock',
-    name: 'Bell Shock',
-    cost: 2,
-    radius: 2.2,
-    shortDesc: 'Stuns raiders for 2.5s and deals 22 damage.',
-    pillar: 'defense',
-    accent: '#C98A42',
-  },
-  creek_surge: {
-    id: 'creek_surge',
-    name: 'Creek Surge',
-    cost: 2,
-    radius: 2.4,
-    shortDesc: 'Knocks raiders back and slows them 50% for 3s.',
-    pillar: 'defense',
-    accent: '#4F9DA6',
-  },
-  kindle: {
-    id: 'kindle',
-    name: 'Kindle',
-    cost: 2,
-    radius: 2.8,
-    shortDesc: 'Relights putOut lanterns and restores 50% HP.',
-    pillar: 'light',
-    accent: '#E07D32',
-  },
-};
-
-export const ACORN_VOLLEY_RANGE = 4.0;
 
 export const PALETTE = {
   parchment: '#F5EBD6',

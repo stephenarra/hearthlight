@@ -9,16 +9,7 @@ import {
   isInBounds,
   tileKey,
 } from './constants';
-import type {
-  CardTileKind,
-  GridPos,
-  LandmarkNode,
-  LightSource,
-  SquadState,
-  TemporaryLight,
-  LightLink,
-  TileNode,
-} from './types';
+import type { CardTileKind, GridPos, LandmarkNode, LightSource, LightLink, TileNode } from './types';
 
 const LINK_EPS = 0.01;
 const TILE_LIGHT_EPS = 0.05;
@@ -63,7 +54,7 @@ export function linkId(a: GridPos, b: GridPos): string {
  */
 export function isLightSourceNode(tile: TileNode): boolean {
   if (tile.tileId === 'fire') return true;
-  if (tile.tileId === 'lantern' || tile.pathSpecialId === 'lantern_bridge') return !tile.isPutOut;
+  if (tile.tileId === 'lantern' || tile.pathSpecialId === 'lantern_bridge') return true;
   return false;
 }
 
@@ -364,7 +355,7 @@ export function recomputeNetwork(
   }
 
   // 5. Mark passive tiles within any connected relay node's light radius as lit.
-  //    Relay nodes (fire/lantern) and putOut lanterns strictly follow BFS connectivity.
+  //    Relay nodes (fire/lantern) strictly follow BFS connectivity.
   const connectedCount = connectedRelayTiles.length;
   const relayX = new Float64Array(connectedCount);
   const relayY = new Float64Array(connectedCount);
@@ -381,7 +372,7 @@ export function recomputeNetwork(
     const row = grid[y];
     for (let x = 0; x < GRID_SIZE; x++) {
       const tile = row[x];
-      if (tile.isConnectedToFire || tile.isPutOut || isLightSourceNode(tile)) {
+      if (tile.isConnectedToFire || isLightSourceNode(tile)) {
         continue;
       }
       for (let i = 0; i < connectedCount; i++) {
@@ -510,9 +501,7 @@ function tileLightHeightAndIntensity(tile: TileNode): { y: number; intensity: nu
  */
 export function computeLightSources(
   grid: TileNode[][],
-  squads: SquadState[],
   landmarks?: LandmarkNode[],
-  tempLights?: TemporaryLight[],
 ): LightSource[] {
   const sources: LightSource[] = [];
 
@@ -558,37 +547,6 @@ export function computeLightSources(
     }
   }
 
-  for (const squad of squads) {
-    if (squad.isKnockedOut || squad.personalLightRadius <= 0.01) continue;
-    const world = gridToWorld(squad.pos.x, squad.pos.y);
-    sources.push({
-      x: world.x,
-      y: 0.45,
-      z: world.z,
-      radius: squad.personalLightRadius,
-      intensity: 0.9,
-    });
-  }
-
-  if (tempLights) {
-    for (const tl of tempLights) {
-      if (tl.remaining <= 0 || tl.radius <= 0.01) continue;
-      const world = gridToWorld(tl.pos.x, tl.pos.y);
-      sources.push({
-        x: world.x,
-        y: 0.9,
-        z: world.z,
-        radius: tl.radius,
-        intensity: 1.0,
-      });
-    }
-  }
-
-  sources.sort((a, b) => {
-    if (b.radius !== a.radius) return b.radius - a.radius;
-    return b.intensity - a.intensity;
-  });
-
   return sources.slice(0, MAX_LIGHTS);
 }
 
@@ -598,20 +556,9 @@ export function computeLightSources(
 export function isTileLitByPosition(
   grid: TileNode[][],
   pos: GridPos,
-  squads?: SquadState[],
 ): boolean {
   if (!isInBounds(pos.x, pos.y)) return false;
   if (grid[pos.y][pos.x].isConnectedToFire) return true;
-
-  if (squads) {
-    for (const squad of squads) {
-      if (squad.isKnockedOut || squad.personalLightRadius <= 0.01) continue;
-      const dist = Math.hypot(squad.pos.x - pos.x, squad.pos.y - pos.y);
-      if (dist <= squad.personalLightRadius + TILE_LIGHT_EPS) {
-        return true;
-      }
-    }
-  }
 
   return false;
 }
@@ -625,16 +572,14 @@ export function isTileLitByPosition(
 export function isPointLit(
   grid: TileNode[][],
   landmarks: LandmarkNode[] | undefined,
-  squads: SquadState[] | undefined,
   x: number,
   y: number,
-  tempLights?: TemporaryLight[],
 ): boolean {
   for (let gy = 0; gy < GRID_SIZE; gy++) {
     const row = grid[gy];
     for (let gx = 0; gx < GRID_SIZE; gx++) {
       const tile = row[gx];
-      if (!tile.isConnectedToFire || tile.isPutOut || tile.baseLightRadius <= 0.01) continue;
+      if (!tile.isConnectedToFire || tile.baseLightRadius <= 0.01) continue;
       const radius = tile.baseLightRadius;
       const dx = x - gx;
       const dy = y - gy;
@@ -650,25 +595,6 @@ export function isPointLit(
       const dx = x - lm.gridPos.x;
       const dy = y - lm.gridPos.y;
       if (dx * dx + dy * dy <= lmRadiusSq) return true;
-    }
-  }
-
-  if (squads) {
-    for (const squad of squads) {
-      if (squad.isKnockedOut || squad.personalLightRadius <= 0.01) continue;
-      const dx = x - squad.pos.x;
-      const dy = y - squad.pos.y;
-      const rad = squad.personalLightRadius;
-      if (dx * dx + dy * dy <= rad * rad) return true;
-    }
-  }
-
-  if (tempLights) {
-    for (const tl of tempLights) {
-      if (tl.remaining <= 0 || tl.radius <= 0.01) continue;
-      const dx = x - tl.pos.x;
-      const dy = y - tl.pos.y;
-      if (dx * dx + dy * dy <= tl.radius * tl.radius) return true;
     }
   }
 
