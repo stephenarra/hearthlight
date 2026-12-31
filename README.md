@@ -108,7 +108,7 @@ scripts/      Balance bots, replay, clarity playtest, screenshot tours, asset bu
 docs/         Story, art and design notes, review method and measurements
 ```
 
-The code for the earlier game's berries, relics, drafts, Crows, Berry Patches and Light Loops is still in the repo but not in play, until it is decided whether to keep it. Relics may come back in a new form.
+The code for the earlier game's berries, relics, drafts, Crows and Berry Patches is no longer in the repo; it is kept in a git tag (see Archive below). Relics may come back in a new form.
 
 ## Tech Stack
 
@@ -124,7 +124,7 @@ The code for the earlier game's berries, relics, drafts, Crows, Berry Patches an
 - [`docs/story.md`](docs/story.md): premise, neighbors, raiders and copy rules
 - [`docs/style.md`](docs/style.md): the look of the board, ink and watercolour
 - [`docs/storybook-design-system.md`](docs/storybook-design-system.md): paper, pigment, type and controls
-- [`docs/storybook-art.md`](docs/storybook-art.md) and [`docs/card-art.md`](docs/card-art.md): illustration and sprite-sheet notes
+- [`docs/storybook-art.md`](docs/storybook-art.md): illustration and sprite-sheet notes
 - [`docs/review-method.md`](docs/review-method.md): how we review and tune, and the decision log
 - [`docs/metrics.md`](docs/metrics.md): what the bots measure and what they cannot
 
