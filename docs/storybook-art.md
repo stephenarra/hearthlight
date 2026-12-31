@@ -23,25 +23,12 @@ Keep all 4 rows evenly spaced with identical height and all 4 columns equal widt
 
 ## public/art/enemies/enemies.jpg
 
-1344×756 landscape 4×2 sprite sheet on pure `#FFFFFF` white background (no gridlines, borders, or text) replacing the monochrome pen-and-ink enemy emblems and supplying bespoke watercolor art for every enemy and boss. Keep crop boxes in sync with `ENEMY_ART_CELLS` in `src/ui/icons.tsx`.
+1344×756 landscape 4×2 sprite sheet on pure `#FFFFFF` white background (no gridlines, borders, or text) replacing the monochrome pen-and-ink enemy emblems and supplying bespoke watercolor art for every enemy and boss. Keep crop boxes in sync with `ENEMY_ART_CELLS` in `src/ui/icons.tsx`. The crows and the other bosses stay on the sheet but are not used.
 - Row 1: `weasel` (Weasel Runner), `stoat` (Raccoon Raider; internal ID `stoat`), `crow` (Crow Flyer), `stoat_boss` (The Lantern Thief).
 - Row 2: `briarback_boss` (The Pale Stag), `crow_boss` (Crow Matriarch), `gale_boss` (Gale Warden), `brute_boss` (Rootbound Brute).
 
-## public/art/tiles/specials.jpg
-
-1248×832 landscape 3×3 sprite sheet on pure `#FFFFFF` white background (no gridlines, borders, text, or scenic backdrops) regenerated to match the soft, airy sepia-ink watercolor wash of `acorn_tower.jpg`, `berry_patch.jpg`, and `tiles_and_relics.jpg`. Keep crop boxes in sync with `SPECIAL_ART_CELLS` in `src/ui/icons.tsx`.
-- Row 1: `barricade`, `bramble_gate`, `lantern_bridge`.
-- Row 2: `bell_post`, `watchfire`, `prism_post`.
-- Row 3: `lookout`, `briar_hive`, `millwheel`.
-
-## public/art/tiles/rare_specials.jpg
-
-1248×832 landscape 2×2 sprite sheet on pure `#FFFFFF` white background (no gridlines, borders, text, or scenic backdrops) matching the soft sepia-ink watercolor wash of `specials.jpg` and `tiles_and_relics.jpg`. Keep crop boxes in sync with `SPECIAL_ART_CELLS` in `src/ui/icons.tsx`.
-- Row 1: `flare_post`, `spark_lantern`.
-- Row 2: `thorn_orchard`, `corner_trap`.
-
 ## public/art/tiles/tiles_and_relics.jpg
 
-1248×832 landscape 3×2 sprite sheet on pure `#FFFFFF` white background (no gridlines, borders, or text) replacing the 3 inconsistent scenic-backdrop base tiles and the 3 mismatched reused relic icons. Keep crop boxes in sync with `TILE_ART_CELLS` and `RELIC_ART_CELLS` in `src/ui/icons.tsx`.
+1248×832 landscape 3×2 sprite sheet on pure `#FFFFFF` white background (no gridlines, borders, or text) replacing the 3 inconsistent scenic-backdrop base tiles and the 3 mismatched reused relic icons. Keep crop boxes in sync with `TILE_ART_CELLS` in `src/ui/icons.tsx`. Only the base tiles are used.
 - Row 1 (base tiles): `path` (winding cobble path), `lantern` (isolated glowing brass lantern post), `beehive` (isolated straw skep beehive on wooden stool).
 - Row 2 (relics): `winding_curse` (curling path in slowing mist), `golden_link` (golden chain loop with two glowing lanterns around berries), `overgrowth` (acorn tower wrapped in fruiting berry vines).

@@ -22,7 +22,7 @@ Follow [`docs/review-method.md`](docs/review-method.md) for any change to rules,
 - **Single source of truth.** Rules and their numbers live in `src/game/weave.ts`, and the map list in `src/game/rules.ts`. Game, HUD, and bots read them from there. Avoid hardcoding numbers in docs or duplicate logic.
 
 ## Archive
-- The game before path weaving is preserved in git tag `archive/before-path-weaving`. Its berries, relics, drafts, Crows, Berry Patches and Light Loops are not in play, but their code stays until the owner decides; relics may return in a new form.
+- The game before path weaving is preserved in git tag `archive/before-path-weaving`. Its berries, relics, drafts, Crows and Berry Patches are gone from `src`; take them from the tag if relics return in a new form. The gold wash, preview and chime for a closed ring of Lanterns remain, with no effect on play.
 - Legacy Hearthlight (`GameSim`), `Expedition`, and `Short Campaign` are preserved in git tag `archive/legacy-and-prototypes`.
 - Character and enemy 3D meshes remain in `src/render/meshes/unitMeshes.ts`.
 - Bot measurements are explained in `docs/metrics.md`. Notes on older games are in `docs/archive/`.
