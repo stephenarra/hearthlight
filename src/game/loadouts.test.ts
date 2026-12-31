@@ -79,7 +79,7 @@ describe('starting deck', () => {
       const sim = new Sim(seed);
       const damaging = sim.handCards.filter((c) => c.kind === 'acorn' || c.kind === 'hive');
       const covers = damaging.some((card) => sim.grid.flat().some((t) =>
-        sim.canPlaceCard(t.gridPos, card).valid && sim.getTowerCoverage(card.tileId, t.gridPos, true).length > 0));
+        sim.canPlaceCard(t.gridPos, card).valid && sim.getTowerCoverage(card.tileId, t.gridPos).length > 0));
       expect(covers, `seed ${seed}`).toBe(true);
     }
   });

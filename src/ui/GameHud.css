@@ -865,9 +865,7 @@ button.paper-tab:hover, .paper-tab button:hover { color: #9c491b; box-shadow: va
   .hud-hud-layer { --tray: min(46vw, 320px); }
   .title-actions .hud-btn-play svg { display: none; }
   .hud-title-crest h1 { font-size: min(5.5vw, 11vh); }
-  .turn-actions strong span, .cancel-path span { display: none; }
-  .cancel-path::before { content: '×'; font-size: 21px; }
-  .card-options .cancel-path { text-decoration: none; min-width: 28px; }
+  .turn-actions strong span { display: none; }
   .card-detail { font-size: 14px; }
   .hud-hand-list { --card: max(56px, calc((100% - 20px) / 5)); }
   .hud-stats-strip small:not(.income) { display: none; }

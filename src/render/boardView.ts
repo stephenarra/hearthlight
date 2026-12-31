@@ -186,18 +186,15 @@ function addFootprint(points: THREE.Vector3[], pos: GridPos, radius: number, hei
 }
 
 /** What the default framing must show: the lit clearing, legal spots, and the
- * entrances raiders use. Unopened paths are left out. */
+ * entrance raiders use. */
 export function getBoardBounds(
   grid: TileNode[][],
   canBuild: (pos: GridPos) => boolean,
-  pathheads: readonly { active: boolean; tiles: GridPos[] }[] = [],
+  pathheads: readonly { tiles: GridPos[] }[] = [],
 ) {
   const points: THREE.Vector3[] = [];
-  const key = (p: GridPos) => `${p.x},${p.y}`;
-  const open = new Set(pathheads.filter(h => h.active).flatMap(h => h.tiles.map(key)));
-  const dormant = new Set(pathheads.filter(h => !h.active).flatMap(h => h.tiles.map(key)).filter(k => !open.has(k)));
   for (const row of grid) for (const tile of row) {
-    if (tile.isConnectedToFire || (tile.placed && !dormant.has(key(tile.gridPos)))) {
+    if (tile.isConnectedToFire || tile.placed) {
       addFootprint(points, tile.gridPos, TILE_SIZE * 0.92, 1.55);
     } else if (!tile.isCliff && canBuild(tile.gridPos)) {
       addFootprint(points, tile.gridPos, TILE_SIZE * 0.76, 0.55);
@@ -209,7 +206,7 @@ export function getBoardBounds(
     if ((isCliff || isBramble) && Math.hypot(p.x - fire.x, p.y - fire.y) <= 5) addFootprint(points, p, TILE_SIZE * 0.76, 0.55);
   }
   for (const head of pathheads) {
-    if (head.active && head.tiles[0]) addFootprint(points, head.tiles[0], TILE_SIZE * 0.92, 1.55);
+    if (head.tiles[0]) addFootprint(points, head.tiles[0], TILE_SIZE * 0.92, 1.55);
   }
 
   return points;

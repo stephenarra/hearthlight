@@ -43,11 +43,9 @@ function instruction(s: Snapshot, card: Card) {
     return 'Out of plays. Unused cards go back to your deck.';
   }
   if (s.activeCardUnplaceable) {
-    if (s.selectedPathIndex !== null || s.redrawingPath) return 'No spots here. Try another path.';
     if (card.kind === 'path') return 'The path is boxed in. Pick up its end to go another way.';
     return 'No valid spots.';
   }
-  if (s.redrawingPath) return 'Move the end of the path to a marked spot.';
   if (card.kind === 'path') return 'Pick a marked spot at the end of the path.';
   if (card.kind === 'lantern') return 'Place near the Fire or another Lantern.';
   if (s.flip === 'bees' && card.kind === 'hive') return 'Place on colored ground, near dark path.';
@@ -96,7 +94,6 @@ export function PlanningDock(props: GameHudProps) {
   const hint = props.enemyInfo || info?.hints.join(' · ') || (s.playsLeft || path ? info?.reason : '') || '';
   const found = props.tips ? getTip(s, props.seenTips) : null;
   const tip = found && !props.seenTips?.includes(found.id) ? found : null;
-  const selectedPath = s.redrawingPath || s.selectedPathIndex !== null;
   const canLift = s.liftsLeft > 0 && s.pathheads[0]?.tiles.length > WEAVE_MIN_PATH;
   return (
     <div className="hud-bottom-zone is-planning">
@@ -126,7 +123,6 @@ export function PlanningDock(props: GameHudProps) {
             <div className="card-options">
               {canLift && <button className="storybook-btn" onClick={props.onLiftPath}
                 title={s.flip === 'thorn' ? `Turn the last tile of the path into brambles. You don’t get it back (${s.liftsLeft} left today)` : `Take back the last tile of the path (${s.liftsLeft} left today)`}>{s.flip === 'thorn' ? 'Grow brambles' : 'Pick up end'}</button>}
-              {selectedPath && <button className="hud-text cancel-path" onClick={props.onCancelPlan} aria-label="Cancel path selection"><span>Cancel</span></button>}
             </div>
         </section>
         <section className="turn-actions" aria-label="Day controls">

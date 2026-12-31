@@ -207,8 +207,6 @@ export interface Projectile {
 export interface SpawnGroupPlan {
   edge: EdgeSide;
   spawnTile: GridPos;
-  pathIndex?: number;
-  dormantUntilDay?: number;
   enemyCounts: Partial<Record<EnemyKind, number>>;
   previewPaths: Partial<Record<EnemyKind, GridPos[]>>;
   previewTargets: Partial<Record<EnemyKind, GridPos>>;

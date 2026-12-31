@@ -1772,8 +1772,7 @@ export class EffectsManager {
     grid: TileNode[][],
     visible: boolean,
     time: number,
-    anchorToSpawnTile = false,
-    revealedDormantPathIndices: readonly number[] = []
+    anchorToSpawnTile = false
   ): void {
     this.waveLayer.visible = visible;
     if (!visible) {
@@ -1782,8 +1781,7 @@ export class EffectsManager {
       return;
     }
 
-    const revealedKey = revealedDormantPathIndices.join(',');
-    const key = `${anchorToSpawnTile ? 1 : 0}|${revealedKey}|${plan.day}|${plan.groups
+    const key = `${anchorToSpawnTile ? 1 : 0}|${plan.day}|${plan.groups
       .map((g) => {
         const counts = Object.entries(g.enemyCounts)
           .map(([k, v]) => `${k}:${v}`)
@@ -1791,7 +1789,7 @@ export class EffectsManager {
         const paths = Object.entries(g.previewPaths)
           .map(([k, pts]) => `${k}=${(pts ?? []).map((p) => `${p.x}.${p.y}`).join('-')}`)
           .join(',');
-        return `${g.spawnTile.x},${g.spawnTile.y}:${g.dormantUntilDay ?? ''}:${counts}:${paths}`;
+        return `${g.spawnTile.x},${g.spawnTile.y}:${counts}:${paths}`;
       })
       .join(';')}`;
 
@@ -1807,13 +1805,6 @@ export class EffectsManager {
       this.activeEdgeBadgeAnchors = [];
 
       for (const grp of plan.groups) {
-        const isDormant = grp.dormantUntilDay !== undefined;
-        const isRevealedDormant =
-          isDormant &&
-          grp.pathIndex !== undefined &&
-          revealedDormantPathIndices.includes(grp.pathIndex);
-        if (isDormant && !isRevealedDormant) continue;
-
         const spawnW = gridToWorld(grp.spawnTile.x, grp.spawnTile.y);
         const edgeOutward = {
           north: new THREE.Vector3(0, 0, -1),
@@ -1821,9 +1812,7 @@ export class EffectsManager {
           east: new THREE.Vector3(1, 0, 0),
           west: new THREE.Vector3(-1, 0, 0),
         }[grp.edge];
-        const entries = isDormant
-          ? []
-          : Object.entries(grp.enemyCounts)
+        const entries = Object.entries(grp.enemyCounts)
               .filter(([, count]) => (count ?? 0) > 0)
               .map(([kind, count]) => ({ kind: kind as EnemyKind, count: count ?? 0 }));
         const tipAnchor = anchorToSpawnTile && entries.length > 0;
@@ -1863,9 +1852,7 @@ export class EffectsManager {
             }
           }
         }
-        if (!isDormant) {
-          this.activeEdgeBadgeAnchors.push({ pos: badgeBase.clone(), normal: markerOutward.clone() });
-        }
+        this.activeEdgeBadgeAnchors.push({ pos: badgeBase.clone(), normal: markerOutward.clone() });
         const sideways = new THREE.Vector3(-markerOutward.z, 0, markerOutward.x);
         // The Tonight panel and fall tags already say who is coming.
         entries.slice(0, 0).forEach((entry, index) => {
@@ -1934,21 +1921,17 @@ export class EffectsManager {
             const dz = p0.z - p1.z;
             const len = Math.hypot(dx, dz);
             const tipDir = len > 0.01 ? new THREE.Vector3(dx / len, 0, dz / len) : markerOutward;
-            if (isDormant) {
-              pts.unshift(p0.clone().addScaledVector(tipDir, 0.35));
+            const badgePt = new THREE.Vector3(badgeBase.x, p0.y, badgeBase.z);
+            const distToBadge = p0.distanceTo(badgePt);
+            if (distToBadge > 0.55) {
+              const archPt = p0.clone().addScaledVector(tipDir, 0.24);
+              const midPt = badgePt.clone().lerp(archPt, 0.5);
+              midPt.y = p0.y;
+              pts.unshift(archPt);
+              pts.unshift(midPt);
+              pts.unshift(badgePt);
             } else {
-              const badgePt = new THREE.Vector3(badgeBase.x, p0.y, badgeBase.z);
-              const distToBadge = p0.distanceTo(badgePt);
-              if (distToBadge > 0.55) {
-                const archPt = p0.clone().addScaledVector(tipDir, 0.24);
-                const midPt = badgePt.clone().lerp(archPt, 0.5);
-                midPt.y = p0.y;
-                pts.unshift(archPt);
-                pts.unshift(midPt);
-                pts.unshift(badgePt);
-              } else {
-                pts.unshift(p0.clone().addScaledVector(tipDir, 0.35));
-              }
+              pts.unshift(p0.clone().addScaledVector(tipDir, 0.35));
             }
           } else {
             const entrance = pts[0].clone();
@@ -1958,25 +1941,9 @@ export class EffectsManager {
 
           const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal', 0.5);
           const totalLen = Math.max(0.5, curve.getLength());
-          const isLateDormant = isDormant && (grp.dormantUntilDay ?? 4) >= 7;
-          const litColor = new THREE.Color(
-            isDormant
-              ? isLateDormant
-                ? '#4A5157'
-                : '#6A6157'
-              : this.waveRouteColor(kind)
-          );
+          const litColor = new THREE.Color(this.waveRouteColor(kind));
           // Secondary wet-on-wet bleed color echoing the clearing's warm ochre / cool teal wash
-          const bleedColor = new THREE.Color(
-            isDormant
-              ? isLateDormant
-                ? '#6F777E'
-                : '#8C8276'
-              : isBoss
-                ? '#3E6E80'
-                : '#CE9A52'
-          );
-          const dormantOpacityScale = isDormant ? 0.62 : 1.0;
+          const bleedColor = new THREE.Color(isBoss ? '#3E6E80' : '#CE9A52');
           const seedBase = grp.spawnTile.x * 3.7 + grp.spawnTile.y * 1.9 + kIdx * 5.3;
 
           const ribbonW = isBoss ? 0.34 : 0.26;
@@ -1987,7 +1954,7 @@ export class EffectsManager {
             map: this.routeWashStripTex,
             color: bleedColor,
             transparent: true,
-            opacity: 0.09 * dormantOpacityScale,
+            opacity: 0.09,
             side: THREE.DoubleSide,
             depthWrite: false,
           });
@@ -2004,7 +1971,7 @@ export class EffectsManager {
             map: this.routeWashStripTex,
             color: litColor,
             transparent: true,
-            opacity: 0.14 * dormantOpacityScale,
+            opacity: 0.14,
             side: THREE.DoubleSide,
             depthWrite: false,
           });
@@ -2044,7 +2011,7 @@ export class EffectsManager {
             const wScale = 0.94 + rand() * 0.12;
             const dashTex = tracks[Math.floor(rand() * tracks.length)];
             // Translucent strokes let overlapping routes and washes mingle like wet pigment.
-            const baseOpacity = (isBoss ? 0.86 : 0.82) * dormantOpacityScale;
+            const baseOpacity = isBoss ? 0.86 : 0.82;
             const opacity = baseOpacity * (0.76 + rand() * 0.24);
 
             const fillMat = new THREE.MeshBasicMaterial({

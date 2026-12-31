@@ -26,26 +26,17 @@ export interface PathheadState {
   id: string;
   /** Path grid coordinates ordered from Pathhead (spawn) -> tile adjacent to Fire. */
   tiles: GridPos[];
-  /** True once raiders actively spawn from this pathhead. */
-  active: boolean;
-  /** Day on which a dormant pathhead activates (1 if active from start). */
-  activatesOnDay: number;
-  /** True if the pathhead has zero orthogonal empty tiles to extend into. */
-  sealed: boolean;
-  /** Number of 90-degree corners along this path. */
-  corners: number;
 }
 
 export interface DawnReport {
   dayCompleted: number;
   fireDamage: number;
-  damageByEnemyAndPath: Array<{ kind: EnemyKind; pathNumber: number | null; damage: number; count: number }>;
+  damageByEnemyAndPath: Array<{ kind: EnemyKind; damage: number; count: number }>;
   bridgesBuilt: number;
 }
 
 export interface Breach {
   kind: EnemyKind;
-  pathNumber: number | null;
   damage: number;
   path: GridPos[];
   lastCovered: GridPos | null;
@@ -118,9 +109,6 @@ export interface Snapshot {
   discardCount: number;
   /** Free skip unlocked if the active card has zero legal tiles anywhere. */
   activeCardUnplaceable: boolean;
-  selectedPathIndex: number | null;
-  redrawingPath: boolean;
-  redrawPathIndices: number[];
   pathheads: PathheadState[];
   totalPathLength: number;
   bridgeCount: number;

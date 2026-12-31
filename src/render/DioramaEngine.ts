@@ -84,8 +84,6 @@ export interface DioramaSim {
   breaches?: { path: GridPos[]; lastCovered?: GridPos | null }[];
   hoverInfo?: { blockedTips?: GridPos[]; exits?: GridPos[]; covered?: GridPos[] } | null;
   isPlanningPointLit?(pos: GridPos): boolean;
-  selectedPathIndex?: number | null;
-  redrawingPath?: boolean;
   playsLeft?: number;
   activeCard?: Card | null;
   phase: GamePhase;
@@ -121,8 +119,6 @@ export interface DioramaSim {
   selectCard?(uid: string | null): void;
   getMoleSurfaceTiles?(): GridPos[];
   handleTileLeftClick(pos: GridPos): boolean;
-  handleTileRightClick(pos: GridPos): boolean;
-  handleEscape(): void;
   setHoveredTile(pos: GridPos | null): void;
 }
 
@@ -131,7 +127,6 @@ export interface DioramaCallbacks {
   onAudioEvent: (ev: SimEvent) => void;
   onPreviewEnemy: (kind: EnemyKind) => void;
   onBoardAction?: (pos: GridPos) => boolean;
-  onBoardCancel?: () => void;
   onContextLost?: (lost: boolean) => void;
   onAnnounce?: (text: string) => void;
 }
@@ -783,12 +778,10 @@ export class DioramaEngine {
     return Math.min(48, 33.2 * scale);
   }
 
-  // Selection alone doesn't change when choosing a rule, redrawing, buying a
-  // play, or picking up a tower. All of these change which tiles are legal.
+  // Selecting a card is not the only thing that changes which tiles are legal.
   private get placementRevision(): string {
     const s = this.sim;
-    return [this.worldRevision, s.day, s.selectedCardUid, s.playsLeft,
-      s.selectedPathIndex, s.redrawingPath].join('|');
+    return [this.worldRevision, s.day, s.selectedCardUid, s.playsLeft].join('|');
   }
 
   private updateBoardFit(width: number, height: number): void {
@@ -842,7 +835,7 @@ export class DioramaEngine {
           const t0 = th.tiles[0];
           const t1 = th.tiles[1];
           const accent = t0 ? bossByTip.get(`${t0.x},${t0.y}`) ?? '#B24232' : '#B24232';
-          return `${th.id}:${th.active ? 1 : 0}:${th.activatesOnDay}:${t0?.x ?? -1},${t0?.y ?? -1}:${t1?.x ?? -1},${t1?.y ?? -1}:${accent}`;
+          return `${th.id}:${t0?.x ?? -1},${t0?.y ?? -1}:${t1?.x ?? -1},${t1?.y ?? -1}:${accent}`;
         })
         .join('|');
     if (key === this.lastPathheadArchKey) return;
@@ -866,11 +859,7 @@ export class DioramaEngine {
       const w = gridToWorld(tip.x, tip.y);
       const groundY = this.getElevationAtContinuous(tip.x, tip.y);
       const accentHex = bossByTip.get(`${tip.x},${tip.y}`) ?? '#B24232';
-      const arch = buildPathheadArch(this.sharedUniforms, {
-        active: th.active,
-        accentHex,
-        activatesOnDay: th.activatesOnDay,
-      });
+      const arch = buildPathheadArch(this.sharedUniforms, accentHex);
       // Sit just toward the outer entry side of the tip tile so enemies walk cleanly through it.
       arch.position.set(w.x - nx * 0.24, groundY, w.z - ny * 0.24);
       arch.rotation.y = Math.atan2(nx, ny);
@@ -1452,15 +1441,12 @@ export class DioramaEngine {
     this.pathLabelLayer.visible = show;
     if (!show) return;
     const { bossKind, groups } = this.sim.wavePlan;
-    const labels = (this.sim.pathheads ?? []).flatMap((th, i) => {
+    const labels: { tip: GridPos; text: string; tone: 'boss' | 'open' | 'closed'; lift: number }[] = (this.sim.pathheads ?? []).flatMap((th) => {
       const tip = th.tiles[0];
       if (!tip) return [];
-      const closed = !th.active && this.sim.day < th.activatesOnDay;
-      const boss = !!bossKind && groups.some((g) => g.pathIndex === i && g.enemyCounts[bossKind]);
+      const boss = !!bossKind && groups.some((g) => g.enemyCounts[bossKind]);
       const text = `${boss ? 'Boss comes in here' : 'Raiders come in here'}`;
-      void `${closed ? ` · opens Day ${th.activatesOnDay}` : boss ? ' · Boss' : ''}`;
-      const tone = this.sim.selectedPathIndex === i ? 'selected' as const
-        : closed ? 'closed' as const : boss ? 'boss' as const : 'open' as const;
+      const tone = boss ? 'boss' as const : 'open' as const;
       return this.sim.day === 1 || boss ? [{ tip, text, tone, lift: 1.3 }] : [];
     });
     {
@@ -1874,27 +1860,13 @@ export class DioramaEngine {
     }
 
     // Effects layers
-    const revealedDormantPathIndices: number[] = [];
-    if (selectedCard?.tileId === 'path' && hover && placementCheck?.valid) {
-      for (const grp of displayWavePlan.groups) {
-        if (
-          grp.dormantUntilDay !== undefined &&
-          grp.pathIndex !== undefined &&
-          grp.spawnTile.x === hover.x &&
-          grp.spawnTile.y === hover.y
-        ) {
-          revealedDormantPathIndices.push(grp.pathIndex);
-        }
-      }
-    }
     this.effects.updateLinks(this.sim.links, this.sim.grid, this.sim.simTime, this.sim.nightFactor, this.networkVisible);
     this.effects.updateWavePreviews(
       displayWavePlan,
       this.sim.grid,
       this.sim.phase === 'DAY_PHASE',
       this.elapsedTime,
-      Boolean(this.sim.getWavePlanPreview),
-      revealedDormantPathIndices
+      Boolean(this.sim.getWavePlanPreview)
     );
     this.syncWavePreviewFigures(this.elapsedTime, realDt);
     this.syncEdgeArrows();
@@ -2463,10 +2435,6 @@ export class DioramaEngine {
     if (this.pointerMovedDist > (isTouch ? 10 : 5)) return;
 
     if (!isTouch && e.button === 2) {
-      const tile = this.raycastGridTile(e);
-      if (this.callbacks.onBoardCancel) this.callbacks.onBoardCancel();
-      else if (tile) this.sim.handleTileRightClick(tile);
-      else this.sim.handleEscape();
       this.sim.setHoveredTile(null);
       this.forceSnapshot();
       return;
@@ -2491,10 +2459,7 @@ export class DioramaEngine {
     const inspect = inspectable(building) ? building : inspectable(ground) ? ground : null;
     const tile = inspect ?? building ?? ground;
     if (tile) this.actOnBoard(tile, isTouch ? 'touch' : 'mouse');
-    else if (!aiming) {
-      this.sim.handleEscape();
-      this.forceSnapshot();
-    }
+    else if (!aiming) this.forceSnapshot();
   };
 
   private onPointerCancel = (e: PointerEvent): void => {
@@ -2581,8 +2546,6 @@ export class DioramaEngine {
       e.preventDefault();
       e.stopImmediatePropagation();
       this.keyboardTile = null;
-      if (this.callbacks.onBoardCancel) this.callbacks.onBoardCancel();
-      else this.sim.handleEscape();
       this.sim.setHoveredTile(null);
       this.forceSnapshot();
       this.callbacks.onAnnounce?.('Map action canceled.');
