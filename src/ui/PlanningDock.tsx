@@ -54,26 +54,6 @@ function instruction(s: Snapshot, card: Card) {
   return 'Place on colored ground.';
 }
 
-function PathControls({ snap: s, onSelectPath }: GameHudProps) {
-  const selected = s.selectedPathIndex;
-  return (
-    <div className="hud-route" role="group" aria-label="Path options">
-      {s.redrawingPath && <span>Path</span>}
-      {s.redrawingPath && s.pathheads.map((head, i) => (
-        <button key={head.id} aria-label={'Path ' + (i + 1)} aria-pressed={selected === i}
-          disabled={s.redrawingPath && !s.redrawPathIndices.includes(i)}
-          title={'Show spots for Path ' + (i + 1) + (head.active ? '' : ' (opens Day ' + head.activatesOnDay + ')')}
-          onClick={() => onSelectPath(selected === i ? null : i, s.redrawingPath)}>{i + 1}</button>
-      ))}
-      {s.redrawPathIndices.length > 0 &&
-        !s.redrawingPath && <button className="storybook-btn" title="Move the end of a path instead of extending it"
-          onClick={() => onSelectPath(null, true)}>
-          Redraw instead
-        </button>}
-    </div>
-  );
-}
-
 function Hand({ snap: s, onSelectCard }: GameHudProps) {
   const list = useRef<HTMLDivElement>(null);
   const cards = s.pathCard ? [s.pathCard, ...s.handCards] : s.handCards;

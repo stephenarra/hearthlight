@@ -2,13 +2,6 @@ import { RUN_PLAYS_PER_DAY } from '../game/rules';
 import { WEAVE_FLIPS, WEAVE_GROUND_TEXT, WEAVE_PATH_PER_DAY, weaveMap, WEAVE_SPECIAL_ADVICE, WEAVE_SPECIAL_FROM, WEAVE_SPECIAL_NAME } from '../game/weave';
 import type { Snapshot } from '../game/runTypes';
 
-/** Secondary controls stay out of the way while a player learns the basics. */
-export const PATH_CONTROLS_DAY = 3;
-export const SAVE_CARD_DAY = 2;
-
-
-export const showPathControls = (s: Snapshot) =>
-  s.day >= PATH_CONTROLS_DAY || s.redrawingPath || s.selectedPathIndex !== null;
 
 export interface Tip { id: string; text: string }
 

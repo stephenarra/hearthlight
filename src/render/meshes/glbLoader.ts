@@ -37,11 +37,6 @@ export interface ModelManifestEntry {
   animations?: string[];
 }
 
-export interface ModelManifest {
-  version?: number;
-  assets: Record<string, ModelManifestEntry>;
-}
-
 export interface AttachedGlbHandle {
   root: THREE.Group;
   sockets: Record<string, THREE.Vector3>;

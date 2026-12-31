@@ -9,8 +9,6 @@ export type GamePhase =
 
 export type VictoryPath = 'firekeeper' | 'illumination' | 'harvest';
 
-export type CharterId = 'fire_guards' | 'river_friends' | 'berry_pickers' | 'lamp_keepers';
-
 export type PactId = 'deep_fog' | 'night_swarm';
 
 export type TerrainKind = 'wilderness' | 'village' | 'creek';
@@ -61,8 +59,6 @@ export interface TemporaryLight {
 
 export type SpecialCardPillar = 'light' | 'defense' | 'harvest';
 
-export type RunModifierId = 'crow_season' | 'long_nights' | 'wild_harvest' | 'path_pack';
-
 export type StingKind = 'bee' | 'briar' | 'ember' | 'thorn';
 
 export type LandmarkKind =
@@ -109,36 +105,6 @@ export type MapArchetype =
   | 'ancient_causeway'
   | 'mire_pools'
   | 'third_path';
-
-export type SynergyKind =
-  | 'irrigated_berry'
-  | 'high_watch_tower'
-  | 'lantern_chain'
-  | 'berry_beehive';
-
-export interface SynergyTag {
-  id: SynergyKind;
-  label: string;
-}
-export interface BoonSpec {
-  id: BoonId;
-  name: string;
-  tagline: string;
-  description: string;
-  accent: string;
-}
-
-export interface CharterSpec {
-  id: CharterId;
-  name: string;
-  tagline: string;
-  description: string;
-  starterSquads: [SquadSpecies, SquadSpecies];
-  startingBerries: number;
-  startingBoon?: BoonId;
-  harvestGoalDelta?: number;
-  accent: string;
-}
 
 export type EdgeSide = 'north' | 'south' | 'east' | 'west';
 
@@ -394,129 +360,3 @@ export interface LightSource {
   intensity: number; // 1.0 full warm glow, 0.0 off
 }
 
-export interface BuildingUpgradeInfo {
-  pos: GridPos;
-  tileId: CardTileKind;
-  name: string;
-  cost: number;
-  desc: string;
-}
-
-export interface HudSnapshot {
-  phase: GamePhase;
-  frontierMode: boolean;
-  splitUpgrades: boolean;
-  squadUpgradesInDeck: boolean;
-  deckUpgradeCard: SquadUpgrade | null;
-  upgradeableSquadIds: string[];
-  squadUpgradesRepeatable: boolean;
-  armorDamageReductionPercent?: number;
-  armorThornsDamage?: number;
-  day: number;
-  maxDays: number;
-  shortCampaign?: boolean;
-  fireHp: number;
-  fireMaxHp: number;
-  berries: number;
-  startingBerries: number;
-  estimatedBerryIncome: number;
-  berryCardMode: boolean;
-  trainingAvailable: boolean;
-  trainingEnabled?: boolean;
-  buildingUpgradesEnabled?: boolean;
-  contestedStrongholdsEnabled?: boolean;
-  darkStrongholdCount?: number;
-  feastAvailable: boolean;
-  placementsLeft: number;
-  maxPlacementsPerDay: number;
-  hand: TileCard[];
-  deckCount?: number;
-  discardCount?: number;
-  pendingDraftChoices?: DraftOption[];
-  draftCardNextHand?: boolean;
-  tempLights?: TemporaryLight[];
-  activeSpellCardUid?: string | null;
-  selectedCardUid: string | null;
-  selectedTilePos: GridPos | null;
-  selectedTileUpgrade: BuildingUpgradeInfo | null;
-  selectedTileRepairCost: number | null;
-  repairCostPerTile: number;
-  brokenTileCount: number;
-  selectedSquadId: string | null;
-  armedAbilitySquadId: string | null;
-  reservedAbilityIds?: string[];
-  charterId: CharterId;
-  victoryPath: VictoryPath | null;
-  campaignVictoryPath?: VictoryPath | null;
-  illuminationStreak: number;
-  illuminationGoal: number;
-  harvestWinMode: 'feast' | 'dawn_streak' | 'off';
-  harvestStreak: number;
-  harvestDawnThreshold: number;
-  harvestDawnStreakGoal: number;
-  firePos?: GridPos;
-  harvestOffered: number;
-  harvestGoal: number;
-  feastOfferingStep: number;
-  allLandmarksLit: boolean;
-  squads: SquadState[];
-  enemiesRemaining: number;
-  enemiesTotal: number;
-  wavePlan: WavePlan;
-  nextWave?: WavePlan;
-  nightSummary?: string;
-  lastBreach?: NightBreach;
-  nightFireDamage?: number;
-  landmarks: LandmarkNode[];
-  linksLitCount: number;
-  putOutLanternCount: number;
-  timeScale: number;
-  speedPreference: 1 | 2;
-  isPaused: boolean;
-  isSlowMo: boolean;
-  hoveredTile: GridPos | null;
-  hoveredTileInfo: {
-    tileId: TileKind;
-    terrain: TerrainKind;
-    isConnected: boolean;
-    isPutOut: boolean;
-    hp: number;
-    maxHp: number;
-    isCliff?: boolean;
-    isHighGround?: boolean;
-    tier?: 1 | 2;
-    specialCardId?: SpecialCardId;
-    landmarkName?: string;
-    landmarkLit?: boolean;
-    canPlaceSelectedCard: boolean;
-    placeReason?: string;
-    willAutoBridge?: boolean;
-    synergies?: SynergyTag[];
-    wouldLightLandmarks?: string[];
-    isInLightLoop?: boolean;
-    wouldCloseLoop?: boolean;
-    towerForecast?: { lit: boolean; edges: EdgeSide[]; crowEdges: EdgeSide[] };
-  } | null;
-  dawnReport: DawnReport | null;
-  activeBoons: BoonId[];
-  activePacts: PactId[];
-  runModifier: RunModifierId | null;
-  pendingBoonChoices: BoonId[];
-  pendingSpecialChoices: SpecialCardId[];
-  specialCardCosts: Readonly<Record<SpecialCardId, number>>;
-  unlockedSpecialCards: SpecialCardId[];
-  seasonTheme: SeasonTheme;
-  mapArchetype?: MapArchetype;
-  seed?: number;
-  endlessMode: boolean;
-  discoveredIds: string[];
-  rerollCost: number;
-  repairCost: number;
-  needsRepair: boolean;
-  upgradeCost: number;
-  squadUpgradeCosts: Record<string, number>;
-  squadTrainingPreviews: Record<string, { maxHp: number; damage: number }>;
-  objectiveText: string;
-  nightProgress: number; // 0..1
-  muted: boolean;
-}

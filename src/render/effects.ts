@@ -1056,63 +1056,6 @@ function getTileTopY(grid: TileNode[][], x: number, y: number): number {
   return tile.tileId === 'path' ? base + 0.042 : base;
 }
 
-/** A feathered dirt wash along each stretch of dry ground, broken at the bridge deck. */
-export function buildGatePath(grid: TileNode[][], roadPath: GridPos[]): THREE.Group {
-  const path = new THREE.Group();
-  const runs: THREE.Vector3[][] = [];
-  let run: THREE.Vector3[] = [];
-  for (let i = 0; i < roadPath.length; i++) {
-    const p = roadPath[i];
-    const tile = grid[p.y]?.[p.x];
-    if (!tile || tile.terrain === 'creek' || tile.tileId === 'bridge' || tile.tileId === 'fire') {
-      if (run.length) runs.push(run);
-      run = [];
-      continue;
-    }
-    const w = gridToWorld(p.x, p.y);
-    const point = new THREE.Vector3(w.x, getTileTopY(grid, p.x, p.y) + 0.024, w.z);
-    const approach = (neighbor: GridPos, reach: number) => {
-      const other = gridToWorld(neighbor.x, neighbor.y);
-      return point.clone().lerp(new THREE.Vector3(other.x, point.y, other.z), reach);
-    };
-    if (!run.length && i > 0) run.push(approach(roadPath[i - 1], 0.36));
-    run.push(point);
-    const next = roadPath[i + 1];
-    const nextTile = next && grid[next.y]?.[next.x];
-    if (nextTile && (nextTile.terrain === 'creek' || nextTile.tileId === 'bridge' || nextTile.tileId === 'fire')) {
-      run.push(approach(next, 0.39));
-    }
-  }
-  if (run.length) runs.push(run);
-  const stretches = runs.filter((points) => points.length >= 2);
-  if (!stretches.length) return path;
-
-  const tex = createWatercolorWashStripTexture();
-  tex.userData.sharedTexture = false;
-  const mat = new THREE.MeshBasicMaterial({
-    map: tex,
-    color: '#9A765D',
-    transparent: true,
-    opacity: 0.66,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-  });
-  for (const points of stretches) {
-    const curve = new THREE.CatmullRomCurve3(points);
-    const geo = buildPathRibbonGeometry(curve, 0.47, points.length * 12, points[0].x + points[0].z);
-    const positions = geo.getAttribute('position');
-    for (let i = 0; i < positions.count; i++) {
-      const p = worldToGrid(positions.getX(i), positions.getZ(i));
-      positions.setY(i, getTileTopY(grid, p.x, p.y) + 0.020);
-    }
-    const wash = new THREE.Mesh(geo, mat);
-    wash.renderOrder = 1;
-    wash.raycast = () => {};
-    path.add(wash);
-  }
-  return path;
-}
-
 function createSmokeDabTexture(): THREE.CanvasTexture {
   const size = 128;
   const c = document.createElement('canvas');

@@ -6,7 +6,7 @@ import {
   computeLightSources, isPointLit, isTileLitByPosition, previewPlacementLinks, recomputeNetwork, linkId,
 } from './network';
 import {
-  getEnemyHpScale, getEnemyName, getEnemyFireDamage, RUN_LANTERN_HP_MULT, RUN_CARD_SPECS, RUN_ENEMY_HP_MULT, RUN_ENEMY_SPEED_MULT, RUN_FIRST_ENEMY_ARRIVAL, RUN_HAND_SIZE, RUN_INTRO_WEASEL_INTERVAL, RUN_MAX_DAYS, RUN_PLAYS_PER_DAY, RUN_STARTING_FIRE_HP, RUN_TARGET_RANGE_EPS, RUN_LINK_RANGE, getTowerRange, isWithinTowerRange, flipFor, rollRunRaider,
+  getEnemyHpScale, getEnemyName, getEnemyFireDamage, RUN_LANTERN_HP_MULT, RUN_CARD_SPECS, RUN_ENEMY_HP_MULT, RUN_ENEMY_SPEED_MULT, RUN_FIRST_ENEMY_ARRIVAL, RUN_HAND_SIZE, RUN_INTRO_WEASEL_INTERVAL, RUN_MAX_DAYS, RUN_PLAYS_PER_DAY, RUN_STARTING_FIRE_HP, RUN_LINK_RANGE, getTowerRange, isWithinTowerRange, flipFor, rollRunRaider,
 } from './rules';
 import type {
   Breach, Card, CardKind, DawnReport, HitChoice, HoverInfo, NetworkPreview, Snapshot, PathheadState, RunRaiderKind,
@@ -48,7 +48,6 @@ interface PendingSpawn {
 
 const HIT_BEAT = 0.2;
 const WEAVE_WALK_SPEED: Record<string, number> = { weasel: 2.4, stoat: 2.0, boar: 1.7, mole: 1.9, briarback_boss: 1.4, brute_boss: 1.3 };
-const ENEMY_RADIUS_EPS = RUN_TARGET_RANGE_EPS;
 
 function countCorners(tiles: GridPos[]): number {
   let corners = 0;

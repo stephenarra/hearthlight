@@ -40,10 +40,6 @@ export const RUN_ENEMY_HP_MULT: Readonly<Record<EnemyKind, number>> = {
   briarback_boss: 1.0,
   brute_boss: 0.85,
 };
-// 35% slow
-// 25% slow
-// 50% slow
-export const RUN_LOOP_FIRE_RATE_BONUS = 0.3;
 // 20% slow
 // vs RUN_BEEHIVE_GROUND_MULT for a plain Beehive
 
@@ -145,10 +141,6 @@ export function getCardShortDesc(card: Card, flip: WeaveFlip | null = null): str
   if (flip === 'bees' && card.kind === 'hive') return `Short reach. Only stings in the dark, for ${WEAVE_BUILDINGS.hive.damage} each time raiders walk into reach.`;
   if (flip === 'bees' && card.kind === 'lantern') return 'Lights more ground. Acorn Towers need light. Beehives need the dark.';
   return RUN_CARD_SPECS[card.kind]?.shortDesc ?? card.shortDesc;
-}
-
-export function getQueueSize(day: number): number {
-  return day <= 3 ? 3 : 4;
 }
 
 export function getTowerRange(elevation: number, kind: WeaveBuilding = 'acorn'): number {

@@ -76,25 +76,6 @@ export interface NetworkUpdateResult {
   newlySnappedLinks: LightLink[];
 }
 
-/**
- * Recomputes the Fire-rooted String-Light Link graph via BFS.
- *
- * Updates `tile.isConnectedToFire` and `tile.linkedNeighbors` in place,
- * updates `landmark.isLit` in place, and reconciles active vs recently snapped
- * `LightLink` records. Note: `tile.currentLightRadius` is left untouched so
- * the simulation/renderer can smoothly tween watercolor bloom & drain.
- */
-export function distPointToSegment(
-  px: number,
-  py: number,
-  ax: number,
-  ay: number,
-  bx: number,
-  by: number,
-): number {
-  return Math.sqrt(pointToSegDistSq(px, py, ax, ay, bx, by));
-}
-
 function pointToSegDistSq(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
   const vx = bx - ax;
   const vy = by - ay;
@@ -692,46 +673,6 @@ export function isPointLit(
   }
 
   return false;
-}
-
-function smoothFalloff(dist: number, radius: number): number {
-  if (radius <= 0.01 || dist >= radius) return 0;
-  const t = Math.max(0, Math.min(1, 1 - dist / radius));
-  return t * t * (3 - 2 * t);
-}
-
-/**
- * Returns normalized continuous light coverage in [0, 1] at continuous grid coords (x, y).
- */
-export function getLightCoverageAt(
-  grid: TileNode[][],
-  x: number,
-  y: number,
-  squads?: SquadState[],
-): number {
-  let maxCoverage = 0;
-
-  for (let gy = 0; gy < GRID_SIZE; gy++) {
-    for (let gx = 0; gx < GRID_SIZE; gx++) {
-      const tile = grid[gy][gx];
-      const radius = tile.currentLightRadius;
-      if (radius <= 0.01) continue;
-      const dist = Math.hypot(x - gx, y - gy);
-      const coverage = smoothFalloff(dist, radius);
-      if (coverage > maxCoverage) maxCoverage = coverage;
-    }
-  }
-
-  if (squads) {
-    for (const squad of squads) {
-      if (squad.isKnockedOut || squad.personalLightRadius <= 0.01) continue;
-      const dist = Math.hypot(x - squad.pos.x, y - squad.pos.y);
-      const coverage = smoothFalloff(dist, squad.personalLightRadius);
-      if (coverage > maxCoverage) maxCoverage = coverage;
-    }
-  }
-
-  return Math.max(0, Math.min(1, maxCoverage));
 }
 
 /**

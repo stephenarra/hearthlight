@@ -55,8 +55,6 @@ export interface GameHudProps {
   onDismissTip?: (id: string) => void;
 }
 
-const ENEMY_ORDER: EnemyKind[] = ['weasel', 'boar', 'mole', 'stoat', 'briarback_boss', 'brute_boss'];
-
 
 function Forecast({ snap: s, onHitView }: GameHudProps) {
   const { falls, special } = s.weavePlan;
