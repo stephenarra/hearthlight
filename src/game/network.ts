@@ -445,7 +445,7 @@ export function computeLightSources(grid: TileNode[][]): LightSource[] {
 }
 
 /**
- * Returns true if the given grid tile is lit by the Fire network or a living squad aura.
+ * Returns true if the given grid tile is lit by the Fire network.
  */
 export function isTileLitByPosition(
   grid: TileNode[][],

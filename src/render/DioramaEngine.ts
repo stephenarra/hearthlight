@@ -1522,11 +1522,6 @@ export class DioramaEngine {
       rig.mixer.timeScale = 0;
       rig.mixer.update(0);
     }
-    const crowBody = vis.group.userData.crowBody as THREE.Group | undefined;
-    if (crowBody) {
-      crowBody.position.y = 1.05;
-      crowBody.rotation.set(0.12, 0, 0);
-    }
   }
 
   private syncEnemies(time: number, dt: number): void {

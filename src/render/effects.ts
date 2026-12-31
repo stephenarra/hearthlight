@@ -1176,18 +1176,10 @@ export class EffectsManager {
   private ghostFill: THREE.Mesh;
   private placementRangeGroup = new THREE.Group();
   private previewLinkGroup = new THREE.Group();
-  private abilityArcGroup = new THREE.Group();
-  private patrolRangeGroup = new THREE.Group();
   private buildingHoverGroup = new THREE.Group();
-  private moveHoverRing: THREE.Mesh;
-  private spellPreviewGroup = new THREE.Group();
-  private spellPreviewFill: THREE.Mesh;
-  private spellPreviewRing: THREE.Mesh;
 
   private lastPreviewKey = '';
-  private lastAbilityKey = '';
   private activeEdgeBadgeAnchors: Array<{ pos: THREE.Vector3; normal: THREE.Vector3 }> = [];
-  private lastPatrolRangeKey = '';
   private lastBuildingHoverKey = '';
 
   constructor() {
@@ -1251,64 +1243,11 @@ export class EffectsManager {
     this.placementRangeGroup.visible = false;
     this.previewLinkGroup.visible = false;
 
-    // Soft painted watercolor move ring when hovering with a squad selected
-    const moveRingMat = new THREE.MeshBasicMaterial({
-      map: this.bloomTex,
-      color: new THREE.Color('#FFE8B0'),
-      transparent: true,
-      opacity: 0.78,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    });
-    moveRingMat.userData.sharedTexture = true;
-    this.moveHoverRing = new THREE.Mesh(new THREE.PlaneGeometry(0.96, 0.96), moveRingMat);
-    this.moveHoverRing.rotation.x = -Math.PI * 0.5;
-    this.moveHoverRing.visible = false;
-    this.moveHoverRing.userData.sharedTexture = true;
-    this.moveHoverRing.raycast = () => {};
-
-    // Reusable Night Spell target circle reticle
-    const spellFillMat = new THREE.MeshBasicMaterial({
-      map: this.bloomTex,
-      color: new THREE.Color('#F0B64B'),
-      transparent: true,
-      opacity: 0.24,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    });
-    spellFillMat.userData.sharedTexture = true;
-    this.spellPreviewFill = new THREE.Mesh(new THREE.CircleGeometry(1.0, 40), spellFillMat);
-    this.spellPreviewFill.rotation.x = -Math.PI * 0.5;
-    this.spellPreviewFill.position.y = 0.0;
-    this.spellPreviewFill.renderOrder = 16;
-    this.spellPreviewFill.userData.sharedTexture = true;
-    this.spellPreviewFill.raycast = () => {};
-
-    const spellRingMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color('#F0B64B'),
-      transparent: true,
-      opacity: 0.88,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    });
-    this.spellPreviewRing = new THREE.Mesh(new THREE.RingGeometry(0.93, 1.0, 48), spellRingMat);
-    this.spellPreviewRing.rotation.x = -Math.PI * 0.5;
-    this.spellPreviewRing.position.y = 0.008;
-    this.spellPreviewRing.renderOrder = 17;
-    this.spellPreviewRing.raycast = () => {};
-
-    this.spellPreviewGroup.add(this.spellPreviewFill, this.spellPreviewRing);
-    this.spellPreviewGroup.visible = false;
-
     this.previewLayer.add(
       this.ghostGroup,
       this.placementRangeGroup,
       this.previewLinkGroup,
-      this.abilityArcGroup,
-      this.patrolRangeGroup,
       this.buildingHoverGroup,
-      this.moveHoverRing,
-      this.spellPreviewGroup
     );
 
     // Build per-bead fading cream path materials for acorn arcs
@@ -2868,8 +2807,6 @@ export class EffectsManager {
     this.clearGroup(this.ambientLayer);
     this.clearGroup(this.textLayer);
     this.lastPreviewKey = '';
-    this.lastAbilityKey = '';
-    this.lastPatrolRangeKey = '';
     this.projectilePool = [];
     this.particles = [];
     this.rings = [];

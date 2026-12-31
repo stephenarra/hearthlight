@@ -18,39 +18,20 @@ export const HIGH_GROUND_ELEVATION = 0.26;
 
 export const PALETTE = {
   parchment: '#F5EBD6',
-  parchmentLight: '#FBF3E2',
-  parchmentEdge: '#E2D3B7',
-  sketchTint: '#E6E0E3',
   inkBrown: '#34241B',
-  inkSoft: '#6B5D58',
   twilightIndigo: '#26263D',
-  twilightDeep: '#1B1B2E',
   amberGlow: '#FFB85C',
-  amberWarm: '#E07D32',
   creamLight: '#FFE8B0',
   grassLit: '#7E9A54',
-  grassDeep: '#4E6E42',
-  creekLit: '#6AA4B0',
-  creekDeep: '#427582',
-  cobbleLit: '#C8B8A2',
-  woodBridge: '#9A6C48',
-  roofThatch: '#D7B26A',
-  brickFire: '#C78259',
-  sageUi: '#84B3A4',
-  berryRed: '#C24B4A',
   enemyCharcoal: '#1E1726',
   enemyViolet: '#4D3661',
   enemyEye: '#FF6B5B',
-  validGreen: '#6DA35D',
-  invalidRed: '#C24B4A',
-  goldHighlight: '#F0BE59',
 };
 
 export interface TileSpec {
   id: TileKind;
   name: string;
   category: 'core' | 'path' | 'terrain' | 'utility' | 'tower' | 'economy' | 'defense' | 'decor';
-  shortDesc: string;
   maxHp: number;
   baseLightRadius: number;
   placeable: boolean;
@@ -61,7 +42,6 @@ export const TILE_SPECS: Record<TileKind, TileSpec> = {
     id: 'meadow',
     name: 'Meadow',
     category: 'terrain',
-    shortDesc: 'Open woodland clearing.',
     maxHp: 0,
     baseLightRadius: 0,
     placeable: false,
@@ -70,7 +50,6 @@ export const TILE_SPECS: Record<TileKind, TileSpec> = {
     id: 'fire',
     name: 'Fire',
     category: 'core',
-    shortDesc: 'Your village fire. Keep it lit!',
     maxHp: 10,
     baseLightRadius: FIRE_LIGHT_RADIUS,
     placeable: false,
@@ -79,7 +58,6 @@ export const TILE_SPECS: Record<TileKind, TileSpec> = {
     id: 'path',
     name: 'Path',
     category: 'path',
-    shortDesc: 'Team runs faster. Put on a Creek to build a Bridge, or guide raiders past your towers.',
     maxHp: 999,
     baseLightRadius: 0,
     placeable: true,
@@ -88,7 +66,6 @@ export const TILE_SPECS: Record<TileKind, TileSpec> = {
     id: 'bridge',
     name: 'Bridge',
     category: 'terrain',
-    shortDesc: 'Crosses the creek. Great spot to block raiders.',
     maxHp: 999,
     baseLightRadius: 0,
     placeable: false,
@@ -97,7 +74,6 @@ export const TILE_SPECS: Record<TileKind, TileSpec> = {
     id: 'lantern',
     name: 'Lantern',
     category: 'utility',
-    shortDesc: 'Connect to the Fire. Light reveals raiders for towers.',
     maxHp: 65,
     baseLightRadius: LANTERN_LIGHT_RADIUS,
     placeable: true,
@@ -106,7 +82,6 @@ export const TILE_SPECS: Record<TileKind, TileSpec> = {
     id: 'acorn_tower',
     name: 'Acorn Tower',
     category: 'tower',
-    shortDesc: 'Shoots lit ground raiders. Longer range on high ground or near the Oak. Needs light.',
     maxHp: 50,
     baseLightRadius: ACORN_TOWER_LIGHT_RADIUS,
     placeable: true,
@@ -115,7 +90,6 @@ export const TILE_SPECS: Record<TileKind, TileSpec> = {
     id: 'beehive',
     name: 'Beehive',
     category: 'tower',
-    shortDesc: 'Hunts lit crows. Stings twice next to a Berry Patch, including corners. Needs light.',
     maxHp: 45,
     baseLightRadius: BEEHIVE_LIGHT_RADIUS,
     placeable: true,
@@ -161,11 +135,8 @@ export interface EnemySpec {
   kind: EnemyKind;
   name: string;
   hp: number;
-  damage: number;
-  attackInterval: number;
   moveSpeed: number;
   fireDamage: number;
-  priority: 'fire' | 'lantern' | 'berry';
 }
 
 /** Moles come up this many path tiles from the Fire. */
@@ -176,61 +147,43 @@ export const ENEMY_SPECS: Record<EnemyKind, EnemySpec> = {
     kind: 'weasel',
     name: 'Weasel Runner',
     hp: 46,
-    damage: 11,
-    attackInterval: 0.95,
     moveSpeed: 1.12,
     fireDamage: 1,
-    priority: 'fire',
   },
   stoat: {
     kind: 'stoat',
     name: 'Raccoon Raider',
     hp: 135,
-    damage: 19,
-    attackInterval: 1.15,
     moveSpeed: 0.68,
     fireDamage: 2,
-    priority: 'lantern',
   },
   boar: {
     kind: 'boar',
     name: 'Bristle Boar',
     hp: 110,
-    damage: 18,
-    attackInterval: 1.1,
     moveSpeed: 0.8,
     fireDamage: 2,
-    priority: 'fire',
   },
   mole: {
     kind: 'mole',
     name: 'Tunnel Mole',
     hp: 80,
-    damage: 14,
-    attackInterval: 1.05,
     moveSpeed: 0.8,
     fireDamage: 2,
-    priority: 'fire',
   },
   briarback_boss: {
     kind: 'briarback_boss',
     name: 'The Pale Stag',
     hp: 820,
-    damage: 34,
-    attackInterval: 1.25,
     moveSpeed: 0.42,
     fireDamage: 4,
-    priority: 'fire',
   },
   brute_boss: {
     kind: 'brute_boss',
     name: 'Rootbound Brute',
     hp: 1080,
-    damage: 38,
-    attackInterval: 1.35,
     moveSpeed: 0.34,
     fireDamage: 5,
-    priority: 'fire',
   },
 };
 

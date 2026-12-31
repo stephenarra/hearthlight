@@ -94,7 +94,7 @@ export function getEnemyBlurb(kind: EnemyKind): string {
     case 'weasel': return 'Weasels follow the path to the Fire.';
     case 'boar': return 'Boars speed up on straight path. Every corner slows them down.';
     case 'mole': return `Moles tunnel under the path and come up ${RUN_MOLE_SURFACE_TILES} tiles from the Fire. Defend close to the Fire.`;
-    case 'stoat': return 'Raccoons stop to put out nearby Lanterns.';
+    case 'stoat': return 'Raccoons follow the path to the Fire.';
     case 'briarback_boss': return 'The Pale Stag charges down the shortest path to the Fire.';
     case 'brute_boss': return 'The Rootbound Brute marches slowly down the shortest path.';
   }
