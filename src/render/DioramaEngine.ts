@@ -4,7 +4,7 @@ import {
 } from '../game/constants';
 import { canPlaceTile } from '../game/pathfinding';
 import type {
-  CardTileKind, EdgeSide, EnemyState, EnemyKind, GamePhase, GridPos, LightSource, PactId, Projectile, SeasonTheme, SimEvent, LightLink, TileCard, TileNode, WavePlan,
+  CardTileKind, EdgeSide, EnemyState, EnemyKind, GamePhase, GridPos, LightSource, Projectile, SeasonTheme, SimEvent, LightLink, TileCard, TileNode, WavePlan,
 } from '../game/types';
 import type { Card, HitChoice, NetworkPreview, PathheadState } from '../game/runTypes';
 import {
@@ -81,8 +81,7 @@ export interface DioramaSim {
   canLiftPath?(pos: GridPos): boolean;
   firePos?: GridPos;
   pathheads?: PathheadState[];
-  breaches?: { path: GridPos[]; lastCovered?: GridPos | null }[];
-  hoverInfo?: { blockedTips?: GridPos[]; exits?: GridPos[]; covered?: GridPos[] } | null;
+  breaches?: { path: GridPos[] }[];
   isPlanningPointLit?(pos: GridPos): boolean;
   playsLeft?: number;
   activeCard?: Card | null;
@@ -103,7 +102,6 @@ export interface DioramaSim {
   hand: TileCard[];
   seasonTheme?: SeasonTheme;
   isEnemyLit?: (enemy: EnemyState) => boolean;
-  activePacts?: PactId[];
   isFrontierMode?(): boolean;
   getCardPlacement?(pos: GridPos, card: TileCard): ReturnType<typeof canPlaceTile>;
   getTowerWaveForecast?(tileId: 'acorn_tower' | 'beehive', pos: GridPos): { routes: { kind: EnemyKind }[] };
@@ -212,9 +210,7 @@ export class DioramaEngine {
     dark: createBoardMark('dark', GRID_SIZE ** 2),
     help: createBoardMark('help', 2),
     gate: createBoardMark('gate', 1, false),
-    cover: createBoardMark('cover', GRID_SIZE ** 2, false),
   };
-  private markTransform = new THREE.Object3D();
 
   private tileCache = new Map<string, TileCacheEntry>();
   private terrainAccents = new THREE.Group();
@@ -334,9 +330,7 @@ export class DioramaEngine {
   private validTilesCacheKey = '';
   private cachedValidTiles: GridPos[] = [];
   private cachedLinkTiles: GridPos[] = [];
-  private cachedLampTiles: GridPos[] = [];
   private cachedRouteTiles: GridPos[] = [];
-  private cachedOpeningSite: GridPos | null = null;
   private forecastKey = '';
   private overlayWavePlan: WavePlan | null = null;
   private disposed = false;
@@ -1310,37 +1304,13 @@ export class DioramaEngine {
       pathIndex: 0,
       hp: 1,
       maxHp: 1,
-      damage: 0,
       moveSpeed: 0,
-      attackCooldown: 0,
-      attackInterval: 1,
-      targetTile: null,
-      targetSquadId: null,
-      slowTimer: 0,
-      slowFactor: 1,
       facingAngle,
-      attackAnimTimer: 0,
       hitFlashTimer: 0,
-      knockbackTimer: 0,
-      knockbackVel: { x: 0, y: 0 },
     };
   }
 
   /** Marks the path tiles towers could hit from the hovered spot. */
-  private syncCoverageMarks(tiles: GridPos[]): void {
-    const mark = this.marks.cover;
-    mark.count = Math.min(tiles.length, mark.instanceMatrix.count);
-    if (!mark.count) return;
-    const m = new THREE.Matrix4().makeRotationX(-Math.PI / 2).scale(new THREE.Vector3(0.8, 0.8, 0.8));
-    for (let i = 0; i < mark.count; i++) {
-      const w = gridToWorld(tiles[i].x, tiles[i].y);
-      m.setPosition(w.x, this.getElevationAtContinuous(tiles[i].x, tiles[i].y) + 0.1, w.z);
-      mark.setMatrixAt(i, m);
-    }
-    mark.instanceMatrix.needsUpdate = true;
-  }
-
-  /** Molehills over the tunnel, and a handle on the end of the path. */
   private syncPlanMarks(): void {
     const tunnel = this.sim.getTunnelTiles?.() ?? [];
     while (this.hillMarks.length < tunnel.length) {
@@ -1684,11 +1654,11 @@ export class DioramaEngine {
           this.effects.spawnBloomRing(ev.pos, 0.72, '#C44538');
           break;
         case 'APIARY_STING':
-          this.effects.spawnApiarySting(ev.from, ev.to, ev.kind);
+          this.effects.spawnApiarySting(ev.from, ev.to);
           break;
         case 'BOSS_SPAWNED': {
           const boss = this.sim.enemies.find((enemy) => enemy.kind === ev.kind);
-          this.effects.spawnBossShockwave(ev.pos, boss?.targetTile ?? undefined);
+          this.effects.spawnBossShockwave(ev.pos);
           const bossName = getEnemyName(ev.kind);
           const w = gridToWorld(ev.pos.x, ev.pos.y);
           this.effects.spawnFloatingText(
@@ -1871,7 +1841,6 @@ export class DioramaEngine {
     this.syncWavePreviewFigures(this.elapsedTime, realDt);
     this.syncEdgeArrows();
     this.syncPathLabels();
-    this.syncCoverageMarks(hover && placementCheck?.valid ? (this.sim.hoverInfo?.covered ?? []) : []);
     this.syncWeaveMarks();
     this.syncPlanMarks();
     this.syncPathheadArches(displayWavePlan);
@@ -2340,7 +2309,6 @@ export class DioramaEngine {
       if (tile.elevation >= HIGH_GROUND_ELEVATION) return 'High ground';
       return 'Meadow';
     }
-    if (tile.specialLabel) return tile.specialLabel;
     return TILE_SPECS[tile.tileId].name;
   }
 

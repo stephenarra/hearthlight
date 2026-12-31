@@ -11,8 +11,15 @@ import {
   type PainterlyUniforms,
 } from '../shaders/painterlyShader';
 import { getGlowHaloTexture, getSoftShadowTexture } from '../textures';
-import { bridgeDeckHeight, type Gathering } from '../villageLayout';
+import { bridgeDeckHeight } from '../villageLayout';
 import { createFootprintPaint } from '../watercolorIndicator';
+
+type GroundPoint = { x: number; z: number };
+/** Where a parked squad's members stand when they gather beside a building. */
+interface Gathering {
+  center: GroundPoint;
+  members: Array<GroundPoint & { facing: number; gesture: number }>;
+}
 
 export interface CritterVisual {
   group: THREE.Group;
@@ -1282,7 +1289,8 @@ export function buildSquadVisual(shared: PainterlyUniforms, squad: SquadState): 
 /** Where the health bar floats and how big the click target is, in tiles, for each raider model. */
 /** Raiders the game no longer sends keep their models here. */
 export type ModelKind = EnemyKind | 'crow' | 'stoat_boss' | 'crow_boss' | 'gale_boss';
-type ModelSource = Omit<EnemyState, 'kind'> & { kind: ModelKind };
+/** The animation timers are optional: nothing in the game slows, stuns or lets raiders attack. */
+type ModelSource = Omit<EnemyState, 'kind'> & { kind: ModelKind; slowTimer?: number; stunTimer?: number; attackAnimTimer?: number };
 
 const ENEMY_SIZE: Record<ModelKind, { bar: number; radius: number; height: number }> = {
   weasel: { bar: 0.74, radius: 0.34, height: 0.65 },
@@ -2310,7 +2318,8 @@ export function updateEnemyVisual(
 
   // A pale wash, not a white-out: the flinch has to show through it
   const flash = Math.min(1, Math.max(0, enemy.hitFlashTimer * 2));
-  const isSlowed = enemy.slowTimer > 0;
+  const isSlowed = (enemy.slowTimer ?? 0) > 0;
+  const attackTime = enemy.attackAnimTimer ?? 0;
   const isCloaked = !isInLight;
   const isStunned = Boolean(enemy.stunTimer && enemy.stunTimer > 0);
   const glbHolder = group.userData.glbHolder as THREE.Group | undefined;
@@ -2381,7 +2390,7 @@ export function updateEnemyVisual(
     group.userData.lastFlash = enemy.hitFlashTimer;
 
     const atkClip = rig.actions.attack;
-    if (enemy.attackAnimTimer > 0 && rig.attackTimer <= 0 && atkClip) {
+    if (attackTime > 0 && rig.attackTimer <= 0 && atkClip) {
       const prev = rig.actions[rig.active];
       if (prev && prev !== atkClip) prev.fadeOut(0.08);
       atkClip.reset().fadeIn(0.06).play();
@@ -2413,7 +2422,7 @@ export function updateEnemyVisual(
     return;
   }
 
-  const atk = enemy.attackAnimTimer > 0 ? Math.sin(Math.min(1, enemy.attackAnimTimer * 5.0) * Math.PI) : 0;
+  const atk = attackTime > 0 ? Math.sin(Math.min(1, attackTime * 5.0) * Math.PI) : 0;
   const dizzyZ = isStunned ? Math.sin(time * 11.0 + phase) * 0.24 : 0;
   const dizzyX = isStunned ? Math.cos(time * 9.0 + phase) * 0.14 : 0;
 

@@ -3,21 +3,17 @@ import type { EnemyKind, GamePhase, GridPos, MapArchetype, LightLink, RunRaiderK
 
 export type { RunRaiderKind };
 
-
 export type CardKind =
   | 'path'
   | 'lantern'
   | 'acorn'
   | 'hive';
 
-
 export interface Card {
   uid: string;
   kind: CardKind;
   name: string;
   shortDesc: string;
-  /** Berry cost to play this card (0 for Path). */
-  cost?: number;
   /** Underlying 3D diorama tile mesh used when placing this card. */
   tileId: Extract<TileKind, 'path' | 'lantern' | 'acorn_tower' | 'beehive'>;
 }
@@ -32,14 +28,12 @@ export interface DawnReport {
   dayCompleted: number;
   fireDamage: number;
   damageByEnemyAndPath: Array<{ kind: EnemyKind; damage: number; count: number }>;
-  bridgesBuilt: number;
 }
 
 export interface Breach {
   kind: EnemyKind;
   damage: number;
   path: GridPos[];
-  lastCovered: GridPos | null;
   /** Share of health left when it reached the Fire, 0 to 1. */
   healthLeft: number;
 }
@@ -57,19 +51,13 @@ export interface HoverInfo {
   reason?: string;
   /** Short plain-English tags shown in the compact hover hint chip. */
   hints: string[];
-  blockedTips?: GridPos[];
-  exits?: GridPos[];
-  /** Path tiles your towers could hit if this card is placed here. */
-  covered?: GridPos[];
 }
-
 
 export type HitChoice = 'none' | 'others' | 'special';
 
 export interface Snapshot {
   /** The base rule this run changes. */
   flip: WeaveFlip | null;
-  /** Tiles that raiders darkened last night. */
   pathLeft: number;
   liftsLeft: number;
   weavePlan: import('./weave').WeavePlan;
@@ -92,40 +80,19 @@ export interface Snapshot {
   selectedCardUid: string | null;
   /** Plays remaining today for hand cards. */
   playsLeft: number;
-  /** Max plays granted today (base + extra plays bought). */
-  /** Rotating Day 5 / Day 9 boss arc rolled for this run. */
   /** This run's special raider. */
   runRaider: RunRaiderKind;
-  /** Tiles where Moles come up, one per active ground path (empty unless the run raider is the Mole). */
-  moleSurfaceTiles: GridPos[];
-  /** Next card peeking behind active card. */
-  nextCard: Card | null;
-  /** All remaining cards queued after activeCard for today. */
-  upcomingCards: Card[];
-  /** Number of cards still remaining in today's queue (including activeCard). */
-  queueRemaining: number;
-  queueTotal: number;
-  deckCount: number;
-  discardCount: number;
   /** Free skip unlocked if the active card has zero legal tiles anywhere. */
   activeCardUnplaceable: boolean;
   pathheads: PathheadState[];
-  totalPathLength: number;
-  bridgeCount: number;
   dawnReport: DawnReport | null;
   defenseSummary: string;
-  /** Connected light sources, including the Fire. */
-  lightCount: number;
   bossOutcome: string;
   /** How close the player came to stopping the boss that was still up when the Fire went out. */
   bossHealthLeft: string;
-  nextNightTitle: string;
-  /** Enemies on the night after this one, by kind. */
-  nextNightEnemies: Partial<Record<EnemyKind, number>>;
   wavePlan: WavePlan;
   enemiesRemaining: number;
   enemiesTotal: number;
-  nightProgress: number;
   speedPreference: 1 | 2;
   isPaused: boolean;
   muted: boolean;

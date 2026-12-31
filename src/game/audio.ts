@@ -40,10 +40,8 @@ export class AudioEngine {
   };
 
   private lastHitAt = -Infinity;
-  private lastBlockAt = -Infinity;
   private lastFireAt = -Infinity;
   private lastLinkAt = -Infinity;
-  private lastRaidAt = -Infinity;
 
   public isRunning(): boolean {
     return this.ctx !== null && this.ctx.state === 'running';

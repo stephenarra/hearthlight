@@ -38,10 +38,8 @@ export interface BuiltTileAnimRefs {
   lilyPads?: THREE.Object3D[];
   hitGroup?: THREE.Object3D;
   syncPath?: () => void;
-  tileBaseMat?: THREE.ShaderMaterial;
   litOverlay?: THREE.Object3D;
   smokeAnchor?: THREE.Vector3;
-  waterMat?: THREE.ShaderMaterial;
   glowHalos?: THREE.Sprite[];
   fireGlowHalo?: THREE.Sprite;
   fireFlameScale?: THREE.Vector3;

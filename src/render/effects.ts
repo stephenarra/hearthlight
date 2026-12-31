@@ -126,7 +126,6 @@ interface DuskBirdItem {
 }
 
 interface StingFlight {
-  kind: 'bee' | 'briar' | 'ember' | 'thorn';
   bee: THREE.Group;
   wings: THREE.Mesh[];
   from: THREE.Vector3;
@@ -155,40 +154,6 @@ function createRingSanctumTexture(): THREE.CanvasTexture {
   ctx.beginPath();
   ctx.arc(64, 64, 52, 0, Math.PI * 2);
   ctx.stroke();
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
-}
-
-function createDarkStrongholdTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 128;
-  const ctx = canvas.getContext('2d')!;
-  const grad = ctx.createRadialGradient(64, 64, 24, 64, 64, 62);
-  grad.addColorStop(0.0, 'rgba(72, 46, 108, 0.0)');
-  grad.addColorStop(0.58, 'rgba(84, 52, 128, 0.14)');
-  grad.addColorStop(0.78, 'rgba(98, 58, 148, 0.52)');
-  grad.addColorStop(0.92, 'rgba(52, 32, 82, 0.32)');
-  grad.addColorStop(1.0, 'rgba(52, 32, 82, 0.0)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 128, 128);
-
-  // Hand-inked outer violet ring
-  ctx.strokeStyle = 'rgba(138, 92, 194, 0.85)';
-  ctx.lineWidth = 3.5;
-  ctx.beginPath();
-  ctx.arc(64, 64, 49, 0, Math.PI * 2);
-  ctx.stroke();
-
-  // Subtle dashed inner shadow ring
-  ctx.strokeStyle = 'rgba(64, 38, 102, 0.72)';
-  ctx.lineWidth = 2.5;
-  ctx.setLineDash([8, 6]);
-  ctx.beginPath();
-  ctx.arc(64, 64, 40, 0, Math.PI * 2);
-  ctx.stroke();
-
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   return texture;
@@ -1131,13 +1096,6 @@ export class EffectsManager {
   private beeGoldMat = new THREE.MeshBasicMaterial({ color: '#DEA746' });
   private beeInkMat = new THREE.MeshBasicMaterial({ color: '#4A3026' });
   private beeWingMat = new THREE.MeshBasicMaterial({ color: '#FFEDCB' });
-  private stingDartGeo = new THREE.ConeGeometry(0.038, 0.21, 5).rotateX(Math.PI / 2);
-  private briarDartMat = new THREE.MeshBasicMaterial({ color: '#6E3B7E' });
-  private briarTipMat = new THREE.MeshBasicMaterial({ color: '#C28AD6' });
-  private emberBoltMat = new THREE.MeshBasicMaterial({ color: '#FF7426' });
-  private emberCoreMat = new THREE.MeshBasicMaterial({ color: '#FFE28A' });
-  private thornDartMat = new THREE.MeshBasicMaterial({ color: '#3E6B42' });
-  private thornTipMat = new THREE.MeshBasicMaterial({ color: '#B8424A' });
 
   // Cached watercolor brush textures
   private bloomTex = createWatercolorBloomTexture();
@@ -1201,15 +1159,6 @@ export class EffectsManager {
   });
   private ringSanctumMesh = new THREE.InstancedMesh(this.ringSanctumGeo, this.ringSanctumMat, GRID_SIZE * GRID_SIZE);
   private ringSanctumDummy = new THREE.Object3D();
-  private darkStrongholdGeo = new THREE.PlaneGeometry(1.56, 1.56);
-  private darkStrongholdMat = new THREE.MeshBasicMaterial({
-    map: createDarkStrongholdTexture(),
-    transparent: true,
-    opacity: 0.68,
-    depthWrite: false,
-  });
-  private darkStrongholdMesh = new THREE.InstancedMesh(this.darkStrongholdGeo, this.darkStrongholdMat, 16);
-  private darkStrongholdDummy = new THREE.Object3D();
   private validTilesGroup = new THREE.Group();
   private validTileGeo = new THREE.PlaneGeometry(0.88, 0.88);
   private placementMarkMaterials = PLACEMENT_MARKS.map(({ powered, useful, crossing }) =>
@@ -1261,13 +1210,6 @@ export class EffectsManager {
     this.ringSanctumMesh.raycast = () => {};
     this.linkLayer.add(this.ringSanctumMesh);
 
-    this.darkStrongholdGeo.rotateX(-Math.PI * 0.5);
-    this.darkStrongholdMesh.name = 'dark_stronghold_rings';
-    this.darkStrongholdMesh.count = 0;
-    this.darkStrongholdMesh.frustumCulled = false;
-    this.darkStrongholdMesh.renderOrder = 4;
-    this.darkStrongholdMesh.raycast = () => {};
-    this.linkLayer.add(this.darkStrongholdMesh);
 
     this.bloomRingGeo.rotateX(-Math.PI * 0.5);
 
@@ -1425,14 +1367,6 @@ export class EffectsManager {
 
   private getTileTopY(grid: TileNode[][], gx: number, gy: number): number {
     return getTileTopY(grid, gx, gy);
-  }
-
-  private getAnchorWorld(grid: TileNode[][], pos: GridPos): THREE.Vector3 {
-    const w = gridToWorld(pos.x, pos.y);
-    const tile = isInBounds(pos.x, pos.y) ? grid[pos.y][pos.x] : undefined;
-    const baseY = this.getTileTopY(grid, pos.x, pos.y);
-    const anchorOffset = tile?.tileId === 'fire' ? 1.05 : 0.92;
-    return new THREE.Vector3(w.x, baseY + anchorOffset, w.z);
   }
 
   private getLinkAnchorWorld(grid: TileNode[][], pos: GridPos): THREE.Vector3 {
@@ -2517,17 +2451,7 @@ export class EffectsManager {
       if (flight.age >= flight.life) {
         this.particleLayer.remove(flight.bee);
         this.stingFlights.splice(i, 1);
-        if (flight.kind === 'briar') {
-          this.spawnHitSparks(flight.to, '#C28AD6', 5, ['#6E3B7E', '#C28AD6', '#4B2A59']);
-          this.spawnImpactRing(flight.to, 0.68, '#9C62B5', 0.36, 0.66);
-        } else if (flight.kind === 'ember') {
-          this.spawnHitSparks(flight.to, '#FF9442', 6, ['#FFE28A', '#FF7426', '#C9421E']);
-          this.spawnImpactRing(flight.to, 0.78, '#FF8330', 0.34, 0.78);
-        } else if (flight.kind === 'thorn') {
-          this.spawnHitSparks(flight.to, '#6DA266', 5, ['#3E6B42', '#6DA266', '#B8424A']);
-        } else {
-          this.spawnHitSparks(flight.to, '#FFD998', 4);
-        }
+        this.spawnHitSparks(flight.to, '#FFD998', 4);
         continue;
       }
       flight.bee.visible = true;
@@ -2544,9 +2468,6 @@ export class EffectsManager {
         const flap = Math.sin(flight.age * 85) * 0.65;
         flight.wings[0].rotation.z = flap;
         flight.wings[1].rotation.z = -flap;
-      } else if (flight.kind === 'ember') {
-        const pulse = 0.88 + Math.sin(flight.age * 46) * 0.18;
-        flight.bee.scale.setScalar(pulse);
       }
     }
 
@@ -2675,98 +2596,38 @@ export class EffectsManager {
     }
   }
 
-  private spawnImpactRing(
-    pos: { x: number; y: number; z: number },
-    radius: number,
-    color: string,
-    life = 0.36,
-    opacity = 0.7
-  ): void {
-    const mat = new THREE.MeshBasicMaterial({
-      map: this.bloomTex,
-      color: new THREE.Color(color),
-      transparent: true,
-      opacity,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    });
-    mat.userData.sharedTexture = true;
-    const mesh = new THREE.Mesh(this.bloomRingGeo, mat);
-    mesh.position.set(pos.x, Math.max(0.22, pos.y - 0.36), pos.z);
-    mesh.rotation.y = Math.random() * Math.PI * 2;
-    mesh.userData.sharedGeometry = true;
-    mesh.userData.sharedTexture = true;
-    mesh.raycast = () => {};
-    this.particleLayer.add(mesh);
-    this.rings.push({ mesh, age: 0, life, startScale: 0.16, endScale: radius, opacity });
-  }
-
   public spawnApiarySting(
     fromPos: GridPos,
-    toPos: { x: number; y: number },
-    kind: 'bee' | 'briar' | 'ember' | 'thorn' = 'bee'
+    toPos: { x: number; y: number }
   ): void {
     const fw = gridToWorld(fromPos.x, fromPos.y);
     const tw = gridToWorld(toPos.x, toPos.y);
     const fromY = this.currentGrid ? this.getTileTopY(this.currentGrid, fromPos.x, fromPos.y) : 0.12;
     const toY = this.currentGrid ? this.getTileTopY(this.currentGrid, Math.round(toPos.x), Math.round(toPos.y)) : 0.12;
-    const from = new THREE.Vector3(fw.x, fromY + (kind === 'ember' ? 0.76 : 0.34), fw.z);
+    const from = new THREE.Vector3(fw.x, fromY + 0.34, fw.z);
     const to = new THREE.Vector3(tw.x, toY + 0.61, tw.z);
     const paired = this.stingFlights.some((flight) => flight.age === 0 && flight.from.equals(from));
     const bee = new THREE.Group();
-    let wings: THREE.Mesh[] = [];
-    let arcHeight = 0.29;
-    let bend = paired ? -0.20 : 0.16;
-    let life = 0.22 + Math.min(0.17, from.distanceTo(to) * 0.052);
+    const arcHeight = 0.29;
+    const bend = paired ? -0.20 : 0.16;
+    const life = 0.22 + Math.min(0.17, from.distanceTo(to) * 0.052);
 
-    if (kind === 'briar') {
-      const dart = new THREE.Mesh(this.stingDartGeo, this.briarDartMat);
-      dart.scale.set(1.05, 1.05, 1.15);
-      const collar = new THREE.Mesh(this.beeBodyGeo, this.briarTipMat);
-      collar.scale.set(0.62, 0.62, 0.72);
-      collar.position.z = -0.05;
-      bee.add(dart, collar);
-      arcHeight = 0.18;
-      bend = paired ? -0.10 : 0.08;
-      life = 0.19 + Math.min(0.13, from.distanceTo(to) * 0.044);
-    } else if (kind === 'ember') {
-      const core = new THREE.Mesh(this.beeBodyGeo, this.emberCoreMat);
-      core.scale.set(0.76, 0.76, 0.92);
-      const flare = new THREE.Mesh(this.stingDartGeo, this.emberBoltMat);
-      flare.scale.set(1.35, 1.35, 1.1);
-      flare.position.z = -0.03;
-      bee.add(core, flare);
-      arcHeight = 0.42;
-      bend = paired ? -0.14 : 0.12;
-      life = 0.20 + Math.min(0.15, from.distanceTo(to) * 0.046);
-    } else if (kind === 'thorn') {
-      const needle = new THREE.Mesh(this.stingDartGeo, this.thornDartMat);
-      needle.scale.set(0.95, 0.95, 1.25);
-      const barb = new THREE.Mesh(this.beeBodyGeo, this.thornTipMat);
-      barb.scale.set(0.46, 0.46, 0.62);
-      barb.position.z = 0.04;
-      bee.add(needle, barb);
-      arcHeight = 0.16;
-      bend = paired ? -0.08 : 0.07;
-      life = 0.16 + Math.min(0.11, from.distanceTo(to) * 0.038);
-    } else {
-      const body = new THREE.Mesh(this.beeBodyGeo, this.beeGoldMat);
-      body.scale.set(0.79, 0.68, 1.34);
-      const stripe = new THREE.Mesh(this.beeBodyGeo, this.beeInkMat);
-      stripe.scale.set(0.81, 0.70, 0.37);
-      stripe.position.z = -0.015;
-      const head = new THREE.Mesh(this.beeBodyGeo, this.beeInkMat);
-      head.scale.setScalar(0.62);
-      head.position.z = 0.058;
-      bee.add(body, stripe, head);
-      wings = [-1, 1].map((side) => {
-        const wing = new THREE.Mesh(this.beeWingGeo, this.beeWingMat);
-        wing.scale.set(1.18, 0.24, 0.63);
-        wing.position.set(side * 0.056, 0.057, -0.007);
-        bee.add(wing);
-        return wing;
-      });
-    }
+    const body = new THREE.Mesh(this.beeBodyGeo, this.beeGoldMat);
+    body.scale.set(0.79, 0.68, 1.34);
+    const stripe = new THREE.Mesh(this.beeBodyGeo, this.beeInkMat);
+    stripe.scale.set(0.81, 0.70, 0.37);
+    stripe.position.z = -0.015;
+    const head = new THREE.Mesh(this.beeBodyGeo, this.beeInkMat);
+    head.scale.setScalar(0.62);
+    head.position.z = 0.058;
+    bee.add(body, stripe, head);
+    const wings = [-1, 1].map((side) => {
+      const wing = new THREE.Mesh(this.beeWingGeo, this.beeWingMat);
+      wing.scale.set(1.18, 0.24, 0.63);
+      wing.position.set(side * 0.056, 0.057, -0.007);
+      bee.add(wing);
+      return wing;
+    });
 
     for (const part of bee.children) {
       part.userData.sharedGeometry = true;
@@ -2777,7 +2638,6 @@ export class EffectsManager {
     bee.visible = false;
     this.particleLayer.add(bee);
     this.stingFlights.push({
-      kind,
       bee,
       wings,
       from,
@@ -3001,9 +2861,6 @@ export class EffectsManager {
     this.ringSanctumGeo.dispose();
     this.ringSanctumMat.map?.dispose();
     this.ringSanctumMat.dispose();
-    this.darkStrongholdGeo.dispose();
-    this.darkStrongholdMat.map?.dispose();
-    this.darkStrongholdMat.dispose();
     this.clearGroup(this.previewLayer);
     this.clearGroup(this.waveLayer);
     this.clearGroup(this.projectileLayer);
@@ -3052,13 +2909,6 @@ export class EffectsManager {
     this.beeGoldMat.dispose();
     this.beeInkMat.dispose();
     this.beeWingMat.dispose();
-    this.stingDartGeo.dispose();
-    this.briarDartMat.dispose();
-    this.briarTipMat.dispose();
-    this.emberBoltMat.dispose();
-    this.emberCoreMat.dispose();
-    this.thornDartMat.dispose();
-    this.thornTipMat.dispose();
     this.bloomTex.dispose();
     this.placementBrushTex.dispose();
     this.validTileGeo.dispose();

@@ -150,13 +150,13 @@ describe('run raiders', () => {
     sim.setHitView('special');
     sim.setHoveredTile(null);
     // Opening paths are short, so Moles would come up at the far end.
-    expect(sim.getRunSnapshot().moleSurfaceTiles).toEqual([sim.pathheads[0].tiles[0]]);
+    expect(sim.getMoleSurfaceTiles()).toEqual([sim.pathheads[0].tiles[0]]);
     const short = spawnOnPath(sim, 'mole', [...sim.pathheads[0].tiles, sim.firePos]);
     expect(short.burrowed).toBe(false);
     const boar = new Sim(seedFor('boar'));
     boar.setHitView('special');
     boar.setHoveredTile(null);
-    expect(boar.getRunSnapshot().moleSurfaceTiles).toEqual([]);
+    expect(boar.getMoleSurfaceTiles()).toEqual([]);
   });
 });
 
