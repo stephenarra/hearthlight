@@ -333,15 +333,16 @@ export class Sim implements DioramaSim {
   private layRelics(): void {
     const rng = createRng((this.seed ^ 0x3e11c0de) >>> 0);
     const f = this.firePos;
-    const open = this.grid.flat().map((t) => t.gridPos).filter((p) => {
+    const opposite = (p: GridPos, q: GridPos) => (p.x - f.x) * (q.x - f.x) + (p.y - f.y) * (q.y - f.y) < 0;
+    const near = this.grid.flat().map((t) => t.gridPos).filter((p) => {
       const d = gridDist(p, f);
       return d >= WEAVE_RELIC_DISTANCE.min && d <= WEAVE_RELIC_DISTANCE.max && this.isEmptyBuildable(p) && !this.groundAt(p) &&
         this.pathheads[0].tiles.every((q) => gridDist(p, q) > 2);
     });
+    const open = near.filter((p) => near.some((q) => opposite(p, q)));
     if (!open.length) return;
     const first = open[Math.floor(rng() * open.length)];
-    const across = open.filter((p) => (p.x - f.x) * (first.x - f.x) + (p.y - f.y) * (first.y - f.y) < 0);
-    if (!across.length) return;
+    const across = open.filter((p) => opposite(p, first));
     const spots = [first, across[Math.floor(rng() * across.length)]];
     if (rng() < 0.5) spots.reverse();
     WEAVE_RELIC_KINDS.forEach((kind, i) => { this.grid[spots[i].y][spots[i].x].relic = kind; });

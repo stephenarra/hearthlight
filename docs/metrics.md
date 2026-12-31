@@ -14,6 +14,8 @@ Does a run reward looking at the board, or does a habit do just as well? The bot
 
 The bot file has more plans for single questions, such as ignoring the ground (`noGround`), never picking up the path (`nolift`), covering the most path (`cover`) or using one kind of building (`acornOnly`, `hiveOnly`).
 
+The planning bots play each map three times, making for no relic, Ember Heart or Glowroot, and keep the best run. Set `RELIC=none`, `RELIC=ember` or `RELIC=root` to fix the goal and compare them. The routines light a relic only by chance.
+
 ## Reading a report
 
 Each line is one map rule and one plan:

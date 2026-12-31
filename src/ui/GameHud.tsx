@@ -182,7 +182,7 @@ export function GameHud(props: GameHudProps) {
                   <span className="stat"><span className="stat-label">Map rule</span><span>{WEAVE_FLIPS[s.flip].name}</span></span>
               </button>}
               {s.relics.length > 0 && <button className="rule-name" popoverTarget="relics" title={s.relicAwake ? WEAVE_RELICS[s.relicAwake].text : WEAVE_RELIC_TEXT}>
-                  <span className="stat"><span className="stat-label">Relic</span><span>{s.relicAwake ? WEAVE_RELICS[s.relicAwake].name : 'Asleep'}</span></span>
+                  <span className="stat"><span className="stat-label">Relic</span><span>{s.relicAwake ? WEAVE_RELICS[s.relicAwake].name : <><span className="wide-only">Asleep</span><span className="narrow-only">Relics</span></>}</span></span>
               </button>}
             </div>
             {s.relics.length > 0 && <section id="relics" popover="auto" className="forecast-details paper" aria-label="Relics">

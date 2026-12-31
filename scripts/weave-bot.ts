@@ -2,6 +2,7 @@
 // arguments <policy> <search width> <seed,seed> [-v].
 // Env: FLIP (none|bees|thorn|goat, default: the map's own), RAIDER (mole|boar), JOURNAL (print the checkpoint at that day and stop).
 import { GRID_SIZE, TILE_SPECS, gridDist } from '../src/game/constants';
+import { CHECKPOINT_VERSION } from '../src/game/journal';
 import { Sim } from '../src/game/sim';
 import { buildPlan, weaveMap, weaveWave, WEAVE_ROOT_GLOW, type PlacedBuilding, type WeaveRelic } from '../src/game/weave';
 import { getEnemyFireDamage } from '../src/game/rules';
@@ -37,7 +38,7 @@ function play(seed: number, relicGoal: string) {
     const awake = (s: S): WeaveRelic | null => sim.relicAwake ?? relics.find((t) => s.lights.some((l) => gridDist(l.pos, t.gridPos) <= l.r))?.relic ?? null;
     const brambles = tiles.filter((t) => t.isBramble).map((t) => t.gridPos);
     const isLit = (s: S, p: GridPos) => s.lights.some((l) => gridDist(l.pos, p) <= l.r) ||
-      (awake(s) === 'root' && (brambles.some((q) => gridDist(p, q) <= WEAVE_ROOT_GLOW) || [[0, 0], ...DIRS].some(([x, y]) => s.thorns.has(k({ x: p.x + x, y: p.y + y })))));
+      (awake(s) === 'root' && (brambles.some((q) => gridDist(p, q) <= WEAVE_ROOT_GLOW) || [[0, 0], ...DIRS].some(([x, y]) => sim.grid[p.y + y]?.[p.x + x] && s.thorns.has(k({ x: p.x + x, y: p.y + y })))));
     const plan = (s: S, d = day, real = false) => {
       const believed = real ? sim.runRaider : policy === 'asMole' ? 'mole' : policy === 'asBoar' ? 'boar' : sim.runRaider;
       const lit = (p: GridPos) => isLit(s, p), wave = weaveWave(d, believed, sim.flip);
@@ -118,7 +119,7 @@ function play(seed: number, relicGoal: string) {
       if (!sim.handleTileLeftClick(a.pos)) throw new Error(`seed ${seed} day ${day}: sim refused ${JSON.stringify(a)} ${sim.canPlaceCard(a.pos, sim.activeCard!).reason}`);
     }
     if (sim.relicAwake && !woke) woke = day;
-    if (journal && Number(journal) === day) { console.log(JSON.stringify({ version: 3, seed, day, entries })); process.exit(0); }
+    if (journal && Number(journal) === day) { console.log(JSON.stringify({ version: CHECKPOINT_VERSION, seed, day, entries })); process.exit(0); }
     const cards = best.acts.flatMap((a) => a.t === 'card' ? [a.kind === 'lantern' ? 'L' : 'B'] : []).sort().join('') || '-'; mix[cards] = (mix[cards] ?? 0) + 1;
     for (let i = 0; i < 3 && best.acts[i]?.t === 'tile' && k(best.acts[i].pos) === k(start.path[i] ?? { x: -1, y: -1 }); i++) lifts++;
     const forecast = sim.planWeave(), want = plan(best, day, true);

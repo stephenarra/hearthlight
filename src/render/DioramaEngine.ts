@@ -788,7 +788,7 @@ export class DioramaEngine {
     const { grid, wavePlan } = this.sim;
     const card = this.sim.phase === 'DAY_PHASE' ? this.getSelectedCard() : undefined;
     const points = getBoardBounds(grid, pos =>
-      Boolean(this.sim.isPlanningPointLit?.(pos) || (card && this.checkPlacement(pos, card).valid)),
+      Boolean(this.sim.isPlanningPointLit?.(pos) || (grid[pos.y][pos.x].relic && !this.sim.relicAwake) || (card && this.checkPlacement(pos, card).valid)),
       this.sim.pathheads);
     const viewport = getBoardViewport(width, height, this.container.parentElement ?? document);
     this.boardFit = fitBoard(points, this.tempOffsetDir, this.camera.fov, width, height, viewport);

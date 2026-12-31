@@ -257,7 +257,7 @@
         phase: s.phase, day: s.day, hp: s.fireHp, maxHp: s.fireMaxHp,
         plays: s.playsLeft, hand: s.handCards.map((c) => c.name),
         pathLeft: s.pathLeft, liftsLeft: s.liftsLeft, pathLen: sim.pathheads[0]?.tiles.length ?? 0,
-        active: s.activeCard?.name ?? null, flip: s.flip, raider: s.runRaider, seed: s.seed, hitView: s.hitView,
+        active: s.activeCard?.name ?? null, flip: s.flip, relicAwake: s.relicAwake, raider: s.runRaider, seed: s.seed, hitView: s.hitView,
         falls: s.weavePlan.falls,
         // What is set to hurt them tonight, for the player watching the night.
         hurts: [...new Set([...s.weavePlan.hits, ...s.weavePlan.special.hits].flatMap((h) => h.hits.map((x) => x.kind)))],

@@ -21,9 +21,9 @@ export type JournalEntry =
 /** Wall-clock milliseconds spent on one day, by screen. */
 export interface DayTime { plan: number; night: number; dawn: number }
 /** Bumped when old saves can no longer replay. Older ones still load as records. */
-export const CHECKPOINT_VERSION = 3;
+export const CHECKPOINT_VERSION = 4;
 export interface Checkpoint {
-  version: 1 | 2 | 3;
+  version: 1 | 2 | 3 | 4;
   seed: number;
   day: number;
   /** Old runs could go on past Night 9. They stay as records and no longer replay. */
@@ -101,7 +101,7 @@ export function newCheckpoint(sim: Sim): Checkpoint {
 
 export function isCheckpoint(value: unknown): value is Checkpoint {
   const v = value as Partial<Checkpoint> | null;
-  return (v?.version === 1 || v?.version === 2 || v?.version === CHECKPOINT_VERSION) && typeof v.seed === 'number' && v.seed === (v.seed >>> 0) &&
+  return !!v && [1, 2, 3, CHECKPOINT_VERSION].includes(v.version as number) && typeof v.seed === 'number' && v.seed === (v.seed >>> 0) &&
     typeof v.day === 'number' && Number.isInteger(v.day) && v.day >= 1 && (v.endless === true || v.day <= 99) &&
     Array.isArray(v.entries);
 }

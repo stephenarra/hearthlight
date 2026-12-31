@@ -178,12 +178,13 @@ async function answerKey(server) {
   const guide = renderToStaticMarkup(createElement(Guide)).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
   const buildings = Object.entries(weave.WEAVE_BUILDINGS).map(([k, b]) => `${k} reaches ${b.reach} tiles and hits for ${b.damage}`).join(', ');
   const key = `${guide} Buildings: ${buildings}. Bosses come mid-run and on the last night. ` +
-    'The top of the screen shows the day, the Fire health, the map rule if the map has one, and a forecast for tonight: who is coming, ' +
+    'The top of the screen shows the day, the Fire health, which relic is awake, the map rule if the map has one, and a forecast for tonight: who is coming, ' +
     'and for each kind whether they will be stopped or how much more damage they need. Changing the path or buildings changes the forecast.';
   // What was true on the screen at the moment of a quiz.
   const truth = (s) => [
     ...s.falls.map((f) => `${f.count} ${rules.getEnemyName(f.kind, f.count)}: ${f.at ? 'will be stopped' : `will reach the Fire, each needs ${weave.weaveShort(f)} more damage`}`),
     `This game's special raider: ${weave.WEAVE_SPECIAL_NAME[s.raider]}. ${weave.WEAVE_SPECIAL_ADVICE[s.raider]}`,
+    s.relicAwake ? `The relic awake this run: ${weave.WEAVE_RELICS[s.relicAwake].name}. ${weave.WEAVE_RELICS[s.relicAwake].text}` : 'No relic is awake yet.',
     s.flip ? `This map's rule: ${weave.WEAVE_FLIPS[s.flip].name}. ${weave.WEAVE_FLIPS[s.flip].text}` : 'This map changes no rule.',
   ].join(' ');
   return { key, truth };

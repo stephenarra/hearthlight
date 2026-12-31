@@ -28,6 +28,7 @@ The rules that matter:
 - The same kind of building twice in a row does half damage.
 - The path cannot climb high ground. A building up there reaches farther.
 - Brambles hurt raiders that walk through them, even in the dark.
+- Two relics lie in the dark. The first one your light reaches wakes up and changes a rule for the rest of the run. The other stays asleep.
 - Each run has one special raider, known from Day 1. A **Mole** cannot be hit until it comes up near the Fire. Each building can only hit a **Boar** once.
 - Bosses arrive mid-run and on the last night.
 
@@ -37,6 +38,11 @@ Some maps change one rule:
 
 - **Night Bees:** Beehives only sting raiders in the dark. Acorn Towers still need light.
 - **Thorn Trail:** Path you pick up grows into brambles. You don't get the tile back.
+
+### Relics
+
+- **Ember Heart:** Lanterns hit raiders too.
+- **Glowroot:** Brambles light the tiles next to them.
 
 ### Maps
 

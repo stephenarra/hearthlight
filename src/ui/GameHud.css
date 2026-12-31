@@ -862,7 +862,10 @@ button.paper-tab:hover, .paper-tab button:hover { color: #9c491b; box-shadow: va
 }
 .hud-tip .hud-text { flex: none; white-space: nowrap; }
 .forecast-details small { display: block; color: var(--berry-red); font-weight: 700; font-size: 14px; }
+.narrow-only { display: none; }
 @media (max-width: 945px) {
+  .narrow-only { display: inline; }
+  .wide-only { display: none; }
   .stat-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 @media (max-width: 640px), (max-height: 520px) {
@@ -935,3 +938,7 @@ button.paper-tab:hover, .paper-tab button:hover { color: #9c491b; box-shadow: va
 .raider-row span { display: inline-flex; align-items: center; gap: 5px; font-weight: 700; }
 .raider-row small { font-size: 14px; }
 .raider-row button[aria-pressed="true"] { border-bottom-color: #a85a34; }
+@media (max-width: 490px) and (orientation: portrait) {
+  .hud-stats-strip { flex-wrap: nowrap; white-space: nowrap; }
+  .hud-stats-strip .rule-name { font-size: 13px; padding-inline: 5px; margin-inline: 0; }
+}

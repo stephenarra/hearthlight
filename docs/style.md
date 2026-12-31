@@ -47,7 +47,7 @@ Colour belongs to the light. Lit things can be rich; the unlit wood stays almost
 - What to notice, in order: road, then buildings and the Fire, then river, brambles and ledges, then everything else.
 - The road is a slender worn earth path with no outline and no streaks. It is mixed from the same warm ink and paper as the rest of the map, in two flat overlapping washes like the grass. It wanders a little and its bends are curves. The washes stay close in tone, so it still reads as one line. It is clearly narrower than the river. Ordinary grass leans over its edges. In the light it is paler than the grass; outside the light it is darker than the paper.
 - No cool grey on the map by day. Beside cream paper it looks blue and does not belong.
-- Say what happens in plain words ("Stopped", "Needs 10 damage"). Show hits on the map only for a raider the player picked.
+- Say what happens in plain words ("Stopped", "Needs 10 damage"), in the forecast at the top. No forecast tags on the map. Show hits on the map only for a raider the player picked.
 - Each kind of thing has one shape and one colour: earth road, blue river, dark green thickets, pale ledges.
 - Nothing decorative stands on the road. Animals may cross it but not stop on it.
 - Test: take away the colour and blur the picture. The road should still be the clearest line.
@@ -56,6 +56,7 @@ Colour belongs to the light. Lit things can be rich; the unlit wood stays almost
 
 ## Keep it calm
 - Leave most of the page as bare paper.
-- One warm place to look: the Fire.
+- One warm place to look: the Fire, burning in the great tree's stump.
+- Strings of lights hang between Lanterns only, never from the Fire.
 - Only lit things move, and slowly.
 - Marks on the map look like something from the wood (footprints, blots), not interface.

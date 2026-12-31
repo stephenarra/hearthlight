@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { newCheckpoint, playAction, replayCheckpoint, nightEntry, type PlanAction } from './journal';
 import { Sim } from './sim';
-import { RUN_MOLE_SURFACE_TILES } from './constants';
-import { WEAVE_BRAMBLE_DAMAGE, WEAVE_BUILDINGS, WEAVE_SPECIAL_FROM, planHits, weaveMap, weaveWave } from './weave';
+import { LANTERN_LIGHT_RADIUS, RUN_MOLE_SURFACE_TILES } from './constants';
+import { WEAVE_BRAMBLE_DAMAGE, WEAVE_BUILDINGS, WEAVE_RELIC_KINDS, WEAVE_SPECIAL_FROM, planHits, weaveMap, weaveWave } from './weave';
 import { RUN_DEFAULT_SEEDS, getEnemyFireDamage, rollRunRaider } from './rules';
 
 const line = (n: number) => Array.from({ length: n }, (_, x) => ({ x, y: 0 }));
@@ -166,5 +166,67 @@ describe('Map rules', () => {
     const hive = [{ pos: { x: 3, y: 2 }, kind: 'hive' as const }];
     expect(planHits(line(8), hive, all)).toEqual([]);
     expect(planHits(line(8), hive, all, undefined, (p) => (p.y === 0 ? 'high' : null)).length).toBe(1);
+  });
+});
+
+describe('Relics', () => {
+  const relics = (sim: Sim) => sim.grid.flat().filter((t) => t.relic);
+  /** Lights a relic as if a Lantern stood beside it, linked to the Fire by more Lanterns. */
+  const reach = (sim: Sim, kind: string) => {
+    const goal = relics(sim).find((t) => t.relic === kind)!.gridPos, f = sim.firePos;
+    const steps = Math.ceil(Math.hypot(goal.x - f.x, goal.y - f.y));
+    for (let i = 1; i < steps; i++) {
+      const t = sim.grid[Math.round(f.y + (goal.y - f.y) * i / steps)][Math.round(f.x + (goal.x - f.x) * i / steps)];
+      t.tileId = 'lantern'; t.baseLightRadius = LANTERN_LIGHT_RADIUS;
+    }
+    (sim as unknown as { recomputePathNetwork(): void }).recomputePathNetwork();
+  };
+  const lanternsHit = (sim: Sim) => (sim as unknown as { getWeaveBuildings(): { kind: string }[] }).getWeaveBuildings().some((b) => b.kind === 'lantern');
+  it('stands two in the dark, on opposite sides of the Fire', () => {
+    for (let seed = 1; seed <= 300; seed++) {
+      const sim = new Sim(seed); sim.startGame(seed);
+      const f = sim.firePos, [a, b] = relics(sim);
+      expect(relics(sim).map((t) => t.relic).sort()).toEqual([...WEAVE_RELIC_KINDS].sort());
+      expect((a.gridPos.x - f.x) * (b.gridPos.x - f.x) + (a.gridPos.y - f.y) * (b.gridPos.y - f.y)).toBeLessThan(0);
+      for (const t of [a, b]) {
+        expect(t.isConnectedToFire).toBe(false);
+        expect(sim.canPlaceCard(t.gridPos, sim.pathCard!).valid).toBe(false);
+      }
+    }
+  });
+  it('wakes the first one light reaches, and the other stays asleep', () => {
+    for (const [first, second] of [WEAVE_RELIC_KINDS, [...WEAVE_RELIC_KINDS].reverse()]) {
+      const sim = new Sim(1); sim.startGame(1);
+      expect(sim.relicAwake).toBe(null);
+      reach(sim, first); expect(sim.relicAwake).toBe(first);
+      reach(sim, second); expect(sim.relicAwake).toBe(first);
+    }
+  });
+  it('Ember Heart makes Lanterns hit, and Glowroot makes brambles light the tiles beside them', () => {
+    const ember = new Sim(1); ember.startGame(1); reach(ember, 'ember');
+    expect(lanternsHit(ember)).toBe(true);
+    const root = new Sim(1); root.startGame(1);
+    expect(root.grid.flat().some((t) => t.isBramble && !t.isConnectedToFire)).toBe(true);
+    reach(root, 'root');
+    expect(lanternsHit(root)).toBe(false);
+    for (const t of root.grid.flat().filter((b) => b.isBramble)) {
+      for (const [x, y] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const n = root.grid[t.gridPos.y + y]?.[t.gridPos.x + x];
+        if (n) expect(n.isConnectedToFire).toBe(true);
+      }
+    }
+  });
+  it('plays the night it forecast with either one awake', () => {
+    for (const kind of WEAVE_RELIC_KINDS) for (let seed = 1; seed <= 4; seed++) {
+      const sim = new Sim(seed); sim.startGame(seed); reach(sim, kind);
+      while (sim.phase === 'DAY_PHASE') {
+        playDay(sim, []);
+        const plan = sim.planWeave(), hp = sim.fireHp;
+        sim.ringBell(); while ((sim.phase as string) === 'NIGHT_PHASE') sim.step(0.05);
+        const lost = plan.falls.reduce((n, f) => n + (f.at ? 0 : f.count * getEnemyFireDamage(f.kind)), 0);
+        expect(sim.fireHp).toBe(Math.max(0, hp - lost));
+        if ((sim.phase as string) === 'DAWN_PHASE') sim.continueFromDawn();
+      }
+    }
   });
 });

@@ -4,9 +4,9 @@
 
 ## The Premise
 
-Once, the valley stayed warm through a shared network of hearths. Then the fires went out, and a cold, colorless hush swept down through the trees. Everything outside firelight drained back to black-and-white ink.
+Once, a great tree gave the valley its warmth and color. Then it fell, and a cold, colorless hush swept in through the trees. Everything outside firelight drained back to black-and-white ink.
 
-Your clearing holds the **last Fire**. Wherever its light reaches, green grass, blue creeks, and color come back. Hold the Fire for nine nights until morning breaks and the color stays for good.
+The **last Fire** burns in its hollow stump, in the middle of your clearing. Wherever its light reaches, green grass, blue creeks, and color come back. Hold the Fire for nine nights until morning breaks and the color stays for good.
 
 ## The Neighbors
 
@@ -18,6 +18,13 @@ Badger, Hare, Otter and Squirrel share the clearing. None of them leads, and non
 - **Squirrel**: Keeps an eye out. Likes to be near Acorn Towers.
 
 They duck when the Fire is hurt and keep off the raiders' path at night. On Victory, all four gather around the Fire as watercolor washes across the whole valley.
+
+## Relics
+
+Two pieces of the great tree still lie in the dark. Light wakes one of them, and only one.
+
+- **Ember Heart**: a knot of its wood that never stopped glowing.
+- **Glowroot**: a living root that shines through the brambles.
 
 ## Raiders
 
