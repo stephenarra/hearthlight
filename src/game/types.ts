@@ -288,7 +288,6 @@ export interface EnemyState {
   straightTiles?: number;
 }
 
-export type DamageSourceId = 'towers' | 'hives' | 'rule' | 'traps' | 'other';
 
 export interface Projectile {
   id: string;

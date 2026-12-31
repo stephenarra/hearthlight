@@ -1,22 +1,7 @@
 import { LABEL_LAYER } from './watercolorPass';
 import * as THREE from 'three';
 import {
-  ACORN_VOLLEY_RANGE,
-  BEEHIVE_RANGE,
-  CARDINAL_DIRS,
-  GRID_SIZE,
-  FIRE_POS,
-  LANTERN_LIGHT_RADIUS,
-  OAK_RANGE,
-  PALETTE,
-  PATROL_LEASH_RADIUS,
-  SHRINE_STUN_RADIUS,
-  LINK_RANGE,
-  TILE_SIZE,
-  gridDist,
-  gridToWorld,
-  isInBounds,
-  worldToGrid,
+  ACORN_VOLLEY_RANGE, CARDINAL_DIRS, GRID_SIZE, FIRE_POS, LANTERN_LIGHT_RADIUS, OAK_RANGE, PALETTE, PATROL_LEASH_RADIUS, SHRINE_STUN_RADIUS, LINK_RANGE, TILE_SIZE, gridToWorld, isInBounds, worldToGrid,
 } from '../game/constants';
 import { getTowerRange } from '../game/rules';
 import { getClosedLoopEdgeIds, previewPlacementLinks } from '../game/network';

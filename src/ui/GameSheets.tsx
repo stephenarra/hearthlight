@@ -1,20 +1,11 @@
 import './runReport.css';
 import React, { useContext, useId, useLayoutEffect, useRef, useState } from 'react';
 import { RunReportContext } from './runExport';
-import {
-  RUN_BOSS_ARCS, RUN_BUILD_COST, RUN_DEFAULT_SEEDS,
-  RUN_LANTERN_BUILD_COST, RUN_MAX_DAYS, RUN_PLAYS_PER_DAY, RUN_RELIC_SPECS, RUN_RULE_SPECS,
-  RUN_SPECIAL_SPECS, RUN_DRAFT_OPTION_TAGS, RUN_ENEMY_ANSWER_TAGS, RUN_EXTRA_PLAY_BASE_COST, RUN_MIDBOSS_DAY, RUN_MIDBOSS_HEAL, RUN_RULE_CHOICE_DAY,
-  formatDamageBreakdown, getCardCategoryMeta, getEnemyName,
-} from '../game/rules';
+import { RUN_DEFAULT_SEEDS, RUN_MAX_DAYS, RUN_PLAYS_PER_DAY, getEnemyName } from '../game/rules';
 import { WEAVE_FLIPS, WEAVE_FLIPS_IN_PLAY, WEAVE_LIFTS_PER_DAY, WEAVE_PATH_PER_DAY, WEAVE_GROUND_TEXT, WEAVE_SPECIAL_ADVICE } from '../game/weave';
-import type { DawnReport, DraftOption, Snapshot } from '../game/runTypes';
-import {
-  BerryIcon, BossCrownIcon, ResetCameraIcon, RelicArt, RunRuleIcon, TileCardArt,
-} from './icons';
-import { CardCostPill, CardMetaBadges, type CardFamily } from './PlanningDock';
+import type { Snapshot } from '../game/runTypes';
+import { ResetCameraIcon } from './icons';
 import type { GameHudProps } from './GameHud';
-import { LOOP_HELP, bossHit, bossRoute } from './tips';
 
 interface SheetProps {
   title: string;
@@ -107,8 +98,6 @@ export function Guide() {
 export function Menu(props: GameHudProps & { close: () => void }) {
   const { snap: s, onVolumes, close } = props;
   const [confirm, setConfirm] = useState<'restart' | 'title' | null>(null);
-  const rule = s.runRule ? RUN_RULE_SPECS[s.runRule] : null;
-  const bossArc = RUN_BOSS_ARCS[s.bossArc];
   const { exportRun } = useContext(RunReportContext);
   if (confirm) {
     const restart = confirm === 'restart';
@@ -129,18 +118,6 @@ export function Menu(props: GameHudProps & { close: () => void }) {
 
   return (
     <Sheet title="Game menu" subtitle={mapLabel(s)} close={close}>
-      <section className="hud-perks">
-        {rule && s.runRule && (
-          <div>
-            <span className="hud-rule-icon-badge"><RunRuleIcon ruleId={s.runRule} size={36} /></span>
-            <span><strong>{rule.name}</strong> {rule.shortDesc} <small>{rule.pills.join(' · ')}</small></span>
-          </div>
-        )}
-        {s.relics.map(id => <div key={id}>
-          <RelicArt relicId={id} size={40} />
-          <span><strong>{RUN_RELIC_SPECS[id].name}</strong> {RUN_RELIC_SPECS[id].shortDesc}</span>
-        </div>)}
-      </section>
       <details className="hud-details">
         <summary>How to play</summary>
         <Guide />
@@ -164,64 +141,8 @@ export function Menu(props: GameHudProps & { close: () => void }) {
   );
 }
 
-function Harvest({ report: r }: { report: DawnReport }) {
-  const earnings: [string, number][] = [
-    ['Base income', r.baseIncome], [r.patchesPaid + ' of ' + r.patchCount + ' Patches paid', r.patchYield],
-    ['Creek bonus', r.creekBonus], ['Light loops', r.loopBonus],
-    ['Mill bonus', r.watermillBonus + r.millwheelBonus],
-    [RUN_RELIC_SPECS.crow_berries.name, r.crowTitheBonus], [RUN_RELIC_SPECS.royal_jelly.name, r.royalJellyBonus ?? 0], [RUN_RELIC_SPECS.ember_berries.name, r.emberTitheBonus ?? 0],
-  ];
-  return (
-    <details className="hud-details">
-      <summary><BerryIcon size={16} /> Earned {r.totalEarned} {r.totalEarned === 1 ? 'berry' : 'berries'} · Harvest details</summary>
-      {earnings.filter(([, amount], i) => amount || i === 1).map(([label, amount]) =>
-        <div key={label} className="hud-ledger-row"><span>{label}</span><strong>+{amount}</strong></div>)}
-    </details>
-  );
-}
-
-function getDraftCardInfo(choice: DraftOption): {
-  family: CardFamily | 'relic';
-  cost: number | null;
-  placement?: string;
-} {
-  if (choice.kind === 'relic') {
-    return { family: 'relic', cost: null, placement: 'Always on' };
-  }
-  const meta = getCardCategoryMeta({ kind: choice.cardKind });
-  const cost = meta.family === 'path' ? 0 : choice.cardKind === 'lantern' ? RUN_LANTERN_BUILD_COST : RUN_BUILD_COST;
-  return { family: meta.family, cost, placement: meta.placement };
-}
-
-const ROLE_LABEL = { answers: 'Helps with what’s coming', new: 'Something new' } as const;
-
-/** Names what an option works with, or the boss or raider it is good against. */
-function roleLabel(s: Snapshot, choice: DraftOption): string | null {
-  if (!choice.role) return null;
-  if (choice.role === 'fits') return choice.worksWith ?? null;
-  if (choice.role !== 'answers') return ROLE_LABEL[choice.role];
-  const id = choice.kind === 'card' ? choice.specialId : choice.relicId;
-  const tags = RUN_DRAFT_OPTION_TAGS[id];
-  const helps = (kind: keyof typeof RUN_ENEMY_ANSWER_TAGS) => RUN_ENEMY_ANSWER_TAGS[kind].some(tag => tags.includes(tag));
-  const boss = s.bossForecast;
-  if (boss && boss.day - s.day <= 2 && helps(boss.kind)) {
-    const name = getEnemyName(boss.kind, boss.count);
-    return 'Helps against ' + (name.startsWith('The ') ? 'the ' + name.slice(4) : boss.count > 1 ? name + 's' : 'the ' + name);
-  }
-  const coming = ([s.runRaider, 'stoat', 'crow'] as const).find(kind => s.nextNightEnemies[kind] && helps(kind));
-  return coming ? `Helps against ${getEnemyName(coming)}s` : ROLE_LABEL.answers;
-}
-
-function Dawn({ snap: s, onContinueDawn, onPickDraft, onSkipDraft, view, afterSunrise }: GameHudProps & { view: () => void; afterSunrise: boolean }) {
+function Dawn({ snap: s, onContinueDawn, view, afterSunrise }: GameHudProps & { view: () => void; afterSunrise: boolean }) {
   const r = s.dawnReport!;
-  const { lossAdvice } = useContext(RunReportContext);
-  // The list above already names a lone breach, so go straight to the advice.
-  const dawnAdvice = lossAdvice?.hits.length === 1
-    ? lossAdvice.suggestion?.replace(lossAdvice.hits[0], '').trim()
-    : lossAdvice?.suggestion;
-  const draft = s.draftChoices.length > 0;
-  const nextBossDay = s.isEndless ? null : s.day + 1;
-  const damageItems = formatDamageBreakdown(r.damageBySource, s.runRule, 3);
   const boss = s.bossForecast;
   const wakes = s.pathheads.filter(th => th.activatesOnDay === s.day + 1);
   const changes = [
@@ -231,8 +152,8 @@ function Dawn({ snap: s, onContinueDawn, onPickDraft, onSkipDraft, view, afterSu
   ].filter(Boolean).join(' · ');
   return (
     <Sheet title={r.fireDamage ? 'Lost ' + r.fireDamage + ' Fire health' : 'Fire safe'}
-      subtitle={(s.isEndless ? 'Endless Dawn after Night ' : 'Dawn after Night ') + r.dayCompleted} close={view} advance={draft ? undefined : onContinueDawn}
-      className={draft ? 'has-draft' : ''} wait={afterSunrise ? SUNRISE_MS : 0}>
+      subtitle={(s.isEndless ? 'Endless Dawn after Night ' : 'Dawn after Night ') + r.dayCompleted} close={view} advance={onContinueDawn}
+      wait={afterSunrise ? SUNRISE_MS : 0}>
       {r.fireDamage > 0 && <div className="hud-hits">
         {r.damageByEnemyAndPath.map(b => (
           <span key={b.kind + '-' + b.pathNumber}>
@@ -241,7 +162,6 @@ function Dawn({ snap: s, onContinueDawn, onPickDraft, onSkipDraft, view, afterSu
           </span>
         ))}
       </div>}
-      {r.fireDamage > 0 && dawnAdvice && <p className="hud-loss-advice">{dawnAdvice}</p>}
       {s.bossOutcome && <p>{s.bossOutcome}</p>}
       {changes && <p className="hud-danger">{changes}</p>}
       {!!r.bossHealed && <p className="hud-heal">Surviving the boss restored {r.bossHealed} Fire health.</p>}
@@ -250,55 +170,9 @@ function Dawn({ snap: s, onContinueDawn, onPickDraft, onSkipDraft, view, afterSu
         {s.day + 1 === 5 || s.day + 1 === s.maxDays ? <strong className="hud-danger">Next night · Boss</strong> : null}
         {wakes.length > 0 && <span>Path {s.pathheads.indexOf(wakes[0]) + 1} opens tomorrow.</span>}
       </div>
-      {draft && (
-        <section className="hud-draft-section">
-          <h3>Choose a reward</h3>
-          {s.day <= 2 && <p className="draft-note">Buildings join your deck and cost berries when played.</p>}
-          <div className="hud-draft-grid">
-            {s.draftChoices.map((choice, i) => {
-              const info = getDraftCardInfo(choice);
-              const role = roleLabel(s, choice);
-              return (
-                <button
-                  key={choice.name + '-' + i}
-                  className={
-                    `ui-tile-card hud-draft-card is-${info.family}` +
-                    (choice.rarity === 'rare' ? ' is-rare' : '')
-                  }
-                  onClick={() => onPickDraft(i)}
-                >
-                  {info.family !== 'relic' && info.cost !== null && (
-                    <CardCostPill family={info.family} cost={info.cost} />
-                  )}
-                  <span className="ui-card-art-window hud-draft-art">
-                    {choice.kind === 'relic' ? (
-                      <RelicArt relicId={choice.relicId} size={96} />
-                    ) : (
-                      <TileCardArt tileId={RUN_SPECIAL_SPECS[choice.specialId].tileId} specialId={choice.specialId} size={96} />
-                    )}
-                  </span>
-                  <span className="hud-draft-copy">
-                    {role && <span className="hud-draft-role">{role}</span>}
-                    <span className="ui-card-name-ribbon hud-draft-name">{choice.name}</span>
-                    <CardMetaBadges
-                      family={info.family}
-                      placement={info.placement}
-                      rare={choice.rarity === 'rare'}
-                    />
-                    <span className="hud-draft-desc">{choice.shortDesc}</span>
-                    {choice.replaces && <span className="hud-draft-replaces">Replaces {choice.replaces}</span>}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-      )}
       <div className="hud-sheet-actions">
         <button className="storybook-btn" onClick={view}>View board</button>
-        {draft ?
-          <button className="storybook-btn" onClick={onSkipDraft}>Take {s.draftSkipBonus} berries instead</button> :
-          <button className="storybook-btn storybook-btn--bell hud-btn-play" onClick={onContinueDawn}>Next day</button>}
+        <button className="storybook-btn storybook-btn--bell hud-btn-play" onClick={onContinueDawn}>Next day</button>
       </div>
     </Sheet>
   );
@@ -310,7 +184,7 @@ export function AfterNight(props: GameHudProps) {
   const dawn = s.phase === 'DAWN_PHASE';
   const [viewing, setViewing] = useState(false);
   const returnButton = useRef<HTMLButtonElement>(null);
-  const { lossAdvice, exportRun, mapBest } = useContext(RunReportContext);
+  const { exportRun, mapBest } = useContext(RunReportContext);
   // Coming back from a look at the board, the sun is already up
   const seenDay = useRef<number | null>(null);
   const afterSunrise = seenDay.current !== s.day;
@@ -349,10 +223,6 @@ export function AfterNight(props: GameHudProps) {
           {!victory && mapBest && <p>{mapBest}</p>}
         </div>
       </div>
-      {!victory && lossAdvice && <div className="hud-loss-hits">
-        {lossAdvice.suggestion && <p className="hud-loss-advice">{lossAdvice.suggestion}</p>}
-        {lossAdvice.hits.filter(hit => !lossAdvice.suggestion?.startsWith(hit)).map(hit => <span key={hit}>{hit}</span>)}
-      </div>}
       <figure className="run-painting">
         {props.postcardImage && <img src={props.postcardImage} alt="Your painting: the wood as you left it" />}
       </figure>

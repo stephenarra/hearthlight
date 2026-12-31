@@ -152,7 +152,7 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
 
   const plan = useCallback((action: PlanAction) => {
     if (!activeRun.current || !journal.current || sim.phase !== 'DAY_PHASE') return false;
-    if (action.type === 'cancel' && !(sim.armingLantern || sim.redrawingPath || sim.selectedPathIndex !== null)) return false;
+    if (action.type === 'cancel' && !(sim.redrawingPath || sim.selectedPathIndex !== null)) return false;
     const before = action.type === 'tile' ? sim.getLoopBeneficiaries().length : 0;
     const ok = playAction(sim, action);
     if (ok) {
@@ -314,13 +314,13 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
     sync();
   }, [sim, audio, sync]);
 
-  const dawn = (reward: 'skip' | number | null) => {
-    if (!journal.current || !leaveDawn(sim, reward)) return;
+  const dawn = () => {
+    if (!journal.current || !leaveDawn(sim, null)) return;
     inspecting.current = false;
-    journal.current.entries.push({ type: 'dawn', reward });
+    journal.current.entries.push({ type: 'dawn', reward: null });
     journal.current.day = sim.day;
     save();
-    audio.playUi(typeof reward === 'number' ? 'extra_tile' : 'click');
+    audio.playUi('click');
     sync();
   };
 
@@ -366,10 +366,6 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
       if ((event.metaKey || event.ctrlKey) && key !== 'z') return;
       if (key === ' ' && el instanceof HTMLElement && el.closest('button, a')) return;
       if (sim.phase === 'DAY_PHASE') {
-        if (sim.runRuleChoices.length) return;
-        if (sim.armingLantern) {
-          if (key !== 'escape' && key !== 'z') return;
-        }
         if (key === 'z') undo();
         else if (key === 'escape') plan({ type: 'cancel' });
         else if (key === ' ') bell();
@@ -424,9 +420,7 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
     }
     downloadRuns(runs);
   }, [save, sim]);
-  // The board only changes between these screens, so this is safe to cache.
-  const lossAdvice = null;
-  const runReport = useMemo(() => ({ lossAdvice, exportRun, mapBest }), [lossAdvice, exportRun, mapBest]);
+  const runReport = useMemo(() => ({ exportRun, mapBest }), [exportRun, mapBest]);
 
   const isNight = runSnap.phase === 'NIGHT_PHASE';
 
@@ -589,16 +583,12 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
         onExit={onExit}
         onPocket={() => plan({ type: 'pocket' })}
         onSkip={() => plan({ type: 'skip' })}
-        onPickRunRule={ruleId => plan({ type: 'rule', ruleId })}
         onSelectCard={uid => plan({ type: 'card', uid })}
         onBuyExtraPlay={() => plan({ type: 'extra_play' })}
-        onToggleArmLantern={() => plan({ type: 'arm_lantern', active: !sim.armingLantern })}
         onSelectPath={(index, redraw = false) => plan({ type: 'path', index, redraw })}
         onRingBell={bell}
         onLiftPath={() => plan({ type: 'tile', pos: { ...sim.pathheads[0].tiles[0] } })}
-        onContinueDawn={() => dawn(null)}
-        onPickDraft={dawn}
-        onSkipDraft={() => dawn('skip')}
+        onContinueDawn={dawn}
         onHitView={view => { sim.setHitView(view); audio.playUi('select'); sync(); }}
         onStartEndless={startEndless}
         onCancelPlan={() => plan({ type: 'cancel' })}

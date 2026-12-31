@@ -1,53 +1,14 @@
 import * as THREE from 'three';
 import {
-  BUILDING_UPGRADE_SPECS,
-  GRID_SIZE,
-  GUARD_CREW_RADIUS,
-  FIRE_POS,
-  HIGH_GROUND_ELEVATION,
-  HILL_TOP,
-  MAX_LIGHTS,
-  PALETTE,
-  PATROL_LEASH_RADIUS,
-  SPECIAL_CARD_SPECS,
-  SPELL_CARD_SPECS,
-  LINK_RANGE,
-  TILE_SIZE,
-  TILE_SPECS,
-  gridToWorld,
-  isInBounds,
-  sameTile,
-  worldToGrid,
+  GRID_SIZE, GUARD_CREW_RADIUS, FIRE_POS, HIGH_GROUND_ELEVATION, HILL_TOP, MAX_LIGHTS, PALETTE, PATROL_LEASH_RADIUS, SPELL_CARD_SPECS, LINK_RANGE, TILE_SIZE, TILE_SPECS, gridToWorld, isInBounds, sameTile, worldToGrid,
 } from '../game/constants';
 import { isTileLitByPosition } from '../game/network';
 import { canPlaceTile, getTileSynergies } from '../game/pathfinding';
 import type {
-  CardTileKind,
-  EdgeSide,
-  EnemyState,
-  EnemyKind,
-  GamePhase,
-  GridPos,
-  HudSnapshot,
-  LandmarkNode,
-  LightSource,
-  PactId,
-  Projectile,
-  SeasonTheme,
-  SpecialCardId,
-  SimEvent,
-  SquadState,
-  TemporaryLight,
-  LightLink,
-  TileCard,
-  TileNode,
-  WavePlan,
+  CardTileKind, EdgeSide, EnemyState, EnemyKind, GamePhase, GridPos, HudSnapshot, LandmarkNode, LightSource, PactId, Projectile, SeasonTheme, SimEvent, SquadState, TemporaryLight, LightLink, TileCard, TileNode, WavePlan,
 } from '../game/types';
 import type { Card, HitChoice, NetworkPreview, PathheadState } from '../game/runTypes';
 import {
-  RUN_CROSSFIRE_RANGE,
-  RUN_LAST_LIGHT_BLAST_RADIUS,
-  RUN_THORN_GARDEN_RANGE,
   getEnemyName,
 } from '../game/rules';
 import type { Sim } from '../game/sim';
@@ -128,17 +89,11 @@ export interface DioramaSim {
   raidedPatches?: GridPos[];
   hoverInfo?: { blockedTips?: GridPos[]; exits?: GridPos[]; covered?: GridPos[] } | null;
   isPlanningPointLit?(pos: GridPos): boolean;
-  runRule?: string | null;
-  armingLantern?: boolean;
   selectedPathIndex?: number | null;
   redrawingPath?: boolean;
   playsLeft?: number;
   berries?: number;
   activeCard?: Card | null;
-  armedLanterns?: Set<string>;
-  getEmptyPathBrambleTiles?(): GridPos[];
-  getBurningRoadTiles?: () => Array<{ pos: GridPos; runLen: number }>;
-  canArmLanternAt?(pos: GridPos): boolean;
   phase: GamePhase;
   day: number;
   seed: number;
@@ -169,7 +124,6 @@ export interface DioramaSim {
   getPreviewLinks?(
     pos: GridPos,
     tileId: CardTileKind,
-    specialCardId?: SpecialCardId
   ): NetworkPreview;
   getWavePlanPreview?(pos: GridPos, card: TileCard): WavePlan | null;
   castSpellAt?(pos: GridPos): boolean;
@@ -203,7 +157,6 @@ interface TileCacheEntry {
   visual: BuiltTileVisual;
   placedAtTime: number;
   baseY: number;
-  beaconGlow?: THREE.Mesh;
 }
 
 const DAY_BG = new THREE.Color(PALETTE.parchment);
@@ -291,8 +244,6 @@ export class DioramaEngine {
   private lastCliffLayoutKey = '';
   private pathheadArchLayer = new THREE.Group();
   private lastPathheadArchKey = '';
-  private ruleOverlayGroup = new THREE.Group();
-  private lastRuleOverlayKey = '';
   private previewEnemyLayer = new THREE.Group();
   private previewEnemyVisuals = new Map<string, CritterVisual>();
   private lastPreviewEnemyKey = '';
@@ -511,8 +462,6 @@ export class DioramaEngine {
     this.unitGroup.name = 'unit_layer';
     this.markLayer.add(...Object.values(this.marks), this.pathLabelLayer, this.weaveLayer);
     this.effects.group.add(this.markLayer);
-    this.ruleOverlayGroup.name = 'rule_overlay_group';
-    this.effects.group.add(this.ruleOverlayGroup);
     this.cliffLayer.name = 'painterly_cliff_layer';
     this.pathheadArchLayer.name = 'pathhead_arch_layer';
     this.previewEnemyLayer.name = 'wave_preview_enemy_layer';
@@ -870,8 +819,8 @@ export class DioramaEngine {
   // play, or picking up a tower. All of these change which tiles are legal.
   private get placementRevision(): string {
     const s = this.sim;
-    return [this.worldRevision, s.day, s.selectedCardUid, s.runRule, s.playsLeft, s.berries,
-      s.selectedPathIndex, s.redrawingPath, s.armingLantern].join('|');
+    return [this.worldRevision, s.day, s.selectedCardUid, s.playsLeft, s.berries,
+      s.selectedPathIndex, s.redrawingPath].join('|');
   }
 
   private updateBoardFit(width: number, height: number): void {
@@ -1208,273 +1157,6 @@ export class DioramaEngine {
     this.lastCliffLayoutKey = '';
   }
 
-  private addUpgradeSilhouette(tile: TileNode, group: THREE.Object3D): THREE.Mesh | undefined {
-    const wood = createPainterlyMaterial(this.sharedUniforms, {
-      color: 0x846346, unlitTint: 0xbba893, roughness: 0.88, inkBias: 0.12,
-    });
-    const add = (geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number) => {
-      const mesh = new THREE.Mesh(geometry, material);
-      mesh.position.set(x, y, z);
-      mesh.castShadow = mesh.receiveShadow = true;
-      addInkOutline(mesh, 0.009);
-      group.add(mesh);
-      return mesh;
-    };
-    const topY = Math.max(0.08, tile.elevation || 0.12);
-    let beacon: THREE.Mesh | undefined;
-
-    // Special Card silhouettes (distinct per card id, designed to stack cleanly with Tier 2)
-    if (tile.specialCardId === 'beacon_lantern') {
-      const brass = createPainterlyMaterial(this.sharedUniforms, {
-        color: 0xc29342, unlitTint: 0xc8b28d, roughness: 0.45, metalness: 0.35, inkBias: 0.12,
-      });
-      add(new THREE.CylinderGeometry(0.036, 0.044, 0.38, 7), brass, 0, 0.86, 0);
-      add(new THREE.CylinderGeometry(0.122, 0.086, 0.055, 8), brass, 0, 0.94, 0);
-      add(new THREE.ConeGeometry(0.155, 0.14, 8), brass, 0, 1.21, 0);
-      const glass = createPainterlyMaterial(this.sharedUniforms, {
-        color: 0xf0c97e, unlitTint: 0xc9b9a2, roughness: 0.32, inkBias: 0.1,
-      });
-      add(new THREE.SphereGeometry(0.105, 10, 8), glass, 0, 1.06, 0);
-      const glow = createPainterlyMaterial(this.sharedUniforms, {
-        color: 0xffe49c, emissive: PALETTE.amberGlow, emissiveStrength: 0.72, alwaysLit: true,
-      });
-      beacon = add(new THREE.SphereGeometry(0.108, 10, 8), glow, 0, 1.06, 0);
-      beacon.castShadow = false;
-    } else if (tile.specialCardId === 'watchfire') {
-      const iron = createPainterlyMaterial(this.sharedUniforms, {
-        color: 0x453d3b, unlitTint: 0x857a75, roughness: 0.76, metalness: 0.45, inkBias: 0.16,
-      });
-      add(new THREE.CylinderGeometry(0.04, 0.046, 0.20, 7), iron, 0, 0.74, 0);
-      const bowl = add(new THREE.CylinderGeometry(0.185, 0.105, 0.12, 8), iron, 0, 0.84, 0);
-      bowl.rotation.y = 0.2;
-      const rim = add(new THREE.TorusGeometry(0.185, 0.02, 6, 12), iron, 0, 0.90, 0);
-      rim.rotation.x = Math.PI / 2;
-      const flameMat = createPainterlyMaterial(this.sharedUniforms, {
-        color: 0xff6e2b, emissive: '#ff7a2f', emissiveStrength: 0.88, alwaysLit: true,
-      });
-      const flameRing = add(new THREE.TorusGeometry(0.125, 0.036, 7, 10), flameMat, 0, 0.92, 0);
-      flameRing.rotation.x = Math.PI / 2;
-      flameRing.castShadow = false;
-      const core = add(new THREE.ConeGeometry(0.095, 0.19, 7), flameMat, 0, 1.02, 0);
-      core.castShadow = false;
-      beacon = flameRing;
-    } else if (tile.specialCardId === 'lookout_tower') {
-      add(new THREE.CylinderGeometry(0.016, 0.022, 0.44, 6), wood, 0.02, 1.21, 0);
-      const shape = new THREE.Shape();
-      shape.moveTo(0, 0);
-      shape.quadraticCurveTo(0.21, 0.045, 0.42, -0.025);
-      shape.lineTo(0.31, -0.082);
-      shape.lineTo(0.41, -0.148);
-      shape.quadraticCurveTo(0.19, -0.108, 0, -0.132);
-      shape.closePath();
-      const cloth = createPainterlyMaterial(this.sharedUniforms, {
-        color: 0x9e342f, unlitTint: 0xc29e93, doubleSided: true, inkBias: 0.1,
-      });
-      const flag = add(new THREE.ShapeGeometry(shape), cloth, 0.02, 1.40, 0);
-      flag.rotation.y = -0.45;
-    } else if (tile.specialCardId === 'briar_hive') {
-      const plum = createPainterlyMaterial(this.sharedUniforms, {
-        color: 0x6e3b7e, unlitTint: 0x9c82a3, roughness: 0.85, inkBias: 0.14,
-      });
-      const thorn = createPainterlyMaterial(this.sharedUniforms, {
-        color: 0x3b2a3f, unlitTint: 0x7d6e82, roughness: 0.88, inkBias: 0.16,
-      });
-      const band = add(new THREE.TorusGeometry(0.215, 0.028, 6, 12), plum, 0, 0.30, 0);
-      band.rotation.x = Math.PI / 2;
-      const collar = add(new THREE.TorusGeometry(0.195, 0.016, 5, 10), thorn, 0, 0.37, 0);
-      collar.rotation.x = Math.PI / 2;
-      for (let i = 0; i < 6; i++) {
-        const a = (i / 6) * Math.PI * 2;
-        const spike = add(new THREE.ConeGeometry(0.022, 0.085, 5), thorn, Math.cos(a) * 0.225, 0.37, Math.sin(a) * 0.225);
-        spike.rotation.z = -Math.PI / 2;
-        spike.rotation.y = -a;
-      }
-    } else if (tile.specialCardId === 'riverside_patch') {
-      const teal = createPainterlyMaterial(this.sharedUniforms, {
-        color: 0x4b99a3, unlitTint: 0x8fb0b5, roughness: 0.42, inkBias: 0.1,
-      });
-      const trough = new THREE.Group();
-      trough.position.set(-0.08, topY + 0.05, -0.24);
-      trough.rotation.y = 0.22;
-      const outer = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.11, 0.18), wood);
-      outer.position.y = 0.055;
-      outer.castShadow = outer.receiveShadow = true;
-      addInkOutline(outer, 0.008);
-      trough.add(outer);
-      const water = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.025, 0.12), teal);
-      water.position.y = 0.105;
-      trough.add(water);
-      for (const x of [-0.23, 0.23]) {
-        const reed = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.015, 0.32, 5), teal);
-        reed.position.set(x, 0.20, -0.05);
-        reed.rotation.z = x * 0.3;
-        trough.add(reed);
-      }
-      group.add(trough);
-    } else if (tile.specialCardId === 'bramble_patch') {
-      const vine = createPainterlyMaterial(this.sharedUniforms, {
-        color: 0x3b5c42, unlitTint: 0x7b8c7e, roughness: 0.9, inkBias: 0.14,
-      });
-      const bud = createPainterlyMaterial(this.sharedUniforms, {
-        color: 0xb83c42, unlitTint: 0xb88b8d, roughness: 0.65, inkBias: 0.08,
-      });
-      for (const ry of [0.35, -0.35]) {
-        const arch = add(new THREE.TorusGeometry(0.28, 0.022, 5, 12, Math.PI), vine, 0, topY + 0.08, -0.02);
-        arch.rotation.y = ry;
-      }
-      for (let i = 0; i < 6; i++) {
-        const t = 0.18 + (i / 5) * 0.64;
-        const a = t * Math.PI;
-        const side = i % 2 === 0 ? 1 : -1;
-        const r = 0.285;
-        add(new THREE.SphereGeometry(0.026, 6, 5), bud, Math.cos(a) * r, topY + 0.08 + Math.sin(a) * r, side * 0.08);
-      }
-    }
-
-    // Run-specific silhouettes
-    if (tile.pathSpecialId === 'prism_post') {
-      const crystal = createPainterlyMaterial(this.sharedUniforms, {
-        color: 0xffd27a, emissive: '#ffbe55', emissiveStrength: 0.78, alwaysLit: true,
-      });
-      const brass = createPainterlyMaterial(this.sharedUniforms, {
-        color: 0xc29342, unlitTint: 0xc8b28d, roughness: 0.42, metalness: 0.45, inkBias: 0.1,
-      });
-      const collar = add(new THREE.TorusGeometry(0.125, 0.018, 6, 12), brass, 0, 0.72, 0);
-      collar.rotation.x = Math.PI / 2;
-      const prism = add(new THREE.OctahedronGeometry(0.135, 0), crystal, 0, 0.90, 0);
-      prism.scale.set(0.95, 1.35, 0.95);
-      prism.castShadow = false;
-      beacon = prism;
-    } else if (tile.pathSpecialId === 'bell_post') {
-      const brass = createPainterlyMaterial(this.sharedUniforms, {
-        color: 0xd9ab4c, unlitTint: 0xc8b48c, roughness: 0.38, metalness: 0.5, inkBias: 0.1,
-      });
-      const arm = add(new THREE.BoxGeometry(0.28, 0.038, 0.038), wood, 0.11, 0.84, 0);
-      arm.rotation.z = 0.08;
-      add(new THREE.ConeGeometry(0.105, 0.135, 10), brass, 0.21, 0.74, 0);
-      add(new THREE.SphereGeometry(0.032, 6, 6), brass, 0.21, 0.65, 0);
-    } else if (tile.pathSpecialId === 'flare_post') {
-      const flare = createPainterlyMaterial(this.sharedUniforms, {
-        color: 0xff9f45, emissive: '#ff6f28', emissiveStrength: 0.9, alwaysLit: true,
-      });
-      const brass = createPainterlyMaterial(this.sharedUniforms, {
-        color: 0xc98d36, unlitTint: 0xc8b08a, roughness: 0.4, metalness: 0.48, inkBias: 0.1,
-      });
-      add(new THREE.CylinderGeometry(0.11, 0.075, 0.16, 8), brass, 0, 0.78, 0);
-      const flame = add(new THREE.ConeGeometry(0.095, 0.24, 8), flare, 0, 0.96, 0);
-      flame.castShadow = false;
-      const halo = add(new THREE.TorusGeometry(0.15, 0.014, 6, 12), brass, 0, 0.84, 0);
-      halo.rotation.x = Math.PI / 2;
-      beacon = flame;
-    } else if (tile.pathSpecialId === 'spark_lantern') {
-      const arcGlow = createPainterlyMaterial(this.sharedUniforms, {
-        color: 0xffe69a, emissive: '#6ad2d8', emissiveStrength: 0.88, alwaysLit: true,
-      });
-      const copper = createPainterlyMaterial(this.sharedUniforms, {
-        color: 0xb8753e, unlitTint: 0xb8a38d, roughness: 0.36, metalness: 0.55, inkBias: 0.1,
-      });
-      for (const y of [0.68, 0.79]) {
-        const coil = add(new THREE.TorusGeometry(0.125, 0.018, 6, 12), copper, 0, y, 0);
-        coil.rotation.x = Math.PI / 2;
-      }
-      const orb = add(new THREE.SphereGeometry(0.105, 10, 8), arcGlow, 0, 0.92, 0);
-      orb.castShadow = false;
-      beacon = orb;
-    } else if (tile.pathSpecialId === 'barricade') {
-      const stakeMat = createPainterlyMaterial(this.sharedUniforms, {
-        color: 0x6e4d33, unlitTint: 0xa8927c, roughness: 0.9, inkBias: 0.16,
-      });
-      for (const sx of [-0.24, 0.24]) {
-        const post = add(new THREE.CylinderGeometry(0.034, 0.044, 0.34, 6), stakeMat, sx, topY + 0.15, 0);
-        post.rotation.z = sx < 0 ? 0.16 : -0.16;
-      }
-      const beam1 = add(new THREE.BoxGeometry(0.68, 0.06, 0.048), stakeMat, 0, topY + 0.18, 0.05);
-      beam1.rotation.z = 0.22;
-      const beam2 = add(new THREE.BoxGeometry(0.68, 0.06, 0.048), stakeMat, 0, topY + 0.18, -0.05);
-      beam2.rotation.z = -0.22;
-    } else if (tile.pathSpecialId === 'bramble_gate') {
-      const vine = createPainterlyMaterial(this.sharedUniforms, {
-        color: 0x3b5c42, unlitTint: 0x7b8c7e, roughness: 0.9, inkBias: 0.16,
-      });
-      const thorn = createPainterlyMaterial(this.sharedUniforms, {
-        color: 0x3b2a3f, unlitTint: 0x7d6e82, roughness: 0.88, inkBias: 0.16,
-      });
-      add(new THREE.TorusGeometry(0.30, 0.036, 6, 14, Math.PI), vine, 0, topY + 0.06, 0);
-      for (let i = 0; i < 5; i++) {
-        const a = Math.PI * (0.16 + i * 0.17);
-        const spk = add(new THREE.ConeGeometry(0.024, 0.10, 5), thorn, Math.cos(a) * 0.31, topY + 0.06 + Math.sin(a) * 0.31, 0);
-        spk.rotation.z = a - Math.PI / 2;
-      }
-    } else if (tile.pathSpecialId === 'lantern_bridge') {
-      const glow = createPainterlyMaterial(this.sharedUniforms, {
-        color: 0xffe49c, emissive: PALETTE.amberGlow, emissiveStrength: 0.78, alwaysLit: true,
-      });
-      for (const side of [-0.31, 0.31]) {
-        add(new THREE.CylinderGeometry(0.024, 0.032, 0.42, 6), wood, side, topY + 0.21, side * 0.45);
-        const bulb = add(new THREE.SphereGeometry(0.062, 8, 6), glow, side, topY + 0.44, side * 0.45);
-        bulb.castShadow = false;
-        beacon = bulb;
-      }
-    } else if (tile.pathSpecialId === 'thorn_orchard') {
-      const thorn = createPainterlyMaterial(this.sharedUniforms, {
-        color: 0x4f324d, unlitTint: 0x7d6b7c, roughness: 0.85, inkBias: 0.14,
-      });
-      const tip = createPainterlyMaterial(this.sharedUniforms, {
-        color: 0xd99242, unlitTint: 0xb99d7a, roughness: 0.55, inkBias: 0.1,
-      });
-      for (const angle of [0, (Math.PI * 2) / 3, (Math.PI * 4) / 3]) {
-        const px = Math.cos(angle) * 0.28;
-        const pz = Math.sin(angle) * 0.28;
-        const spike = add(new THREE.ConeGeometry(0.048, 0.32, 5), thorn, px, topY + 0.18, pz);
-        spike.rotation.z = -Math.cos(angle) * 0.28;
-        spike.rotation.x = Math.sin(angle) * 0.28;
-      }
-      add(new THREE.TorusGeometry(0.24, 0.022, 6, 12), tip, 0, topY + 0.28, 0).rotation.x = Math.PI / 2;
-    } else if (tile.pathSpecialId === 'corner_trap') {
-      const brass = createPainterlyMaterial(this.sharedUniforms, {
-        color: 0xcf9b42, unlitTint: 0xbba47d, roughness: 0.4, metalness: 0.48, inkBias: 0.1,
-      });
-      for (const side of [-0.26, 0.26]) {
-        add(new THREE.CylinderGeometry(0.036, 0.046, 0.38, 6), wood, side, topY + 0.19, 0);
-        add(new THREE.ConeGeometry(0.055, 0.09, 6), brass, side, topY + 0.41, 0);
-      }
-      const chevL = add(new THREE.BoxGeometry(0.32, 0.055, 0.042), brass, -0.09, topY + 0.26, 0);
-      chevL.rotation.z = 0.42;
-      const chevR = add(new THREE.BoxGeometry(0.32, 0.055, 0.042), brass, 0.09, topY + 0.26, 0);
-      chevR.rotation.z = -0.42;
-    }
-
-    // Tier 2 vertical upgrade language (shared crisp gold trim + raised crown, stacks with Special Cards)
-    if (tile.tier === 2) {
-      const gold = createPainterlyMaterial(this.sharedUniforms, {
-        color: 0xebba4f, unlitTint: 0xcab98c, roughness: 0.38, metalness: 0.45, inkBias: 0.08,
-      });
-      const baseRing = add(new THREE.TorusGeometry(0.32, 0.017, 5, 16), gold, 0, topY + 0.028, 0);
-      baseRing.rotation.x = Math.PI / 2;
-      baseRing.castShadow = false;
-
-      if (tile.tileId === 'lantern') {
-        const crown = add(new THREE.TorusGeometry(0.115, 0.017, 5, 12), gold, 0, 0.66, 0);
-        crown.rotation.x = Math.PI / 2;
-      } else if (tile.tileId === 'acorn_tower') {
-        const eaves = add(new THREE.TorusGeometry(0.275, 0.018, 5, 18), gold, 0, 0.82, 0);
-        eaves.rotation.x = Math.PI / 2;
-      } else if (tile.tileId === 'beehive') {
-        const crown = add(new THREE.TorusGeometry(0.210, 0.016, 5, 14), gold, 0, 0.50, 0);
-        crown.rotation.x = Math.PI / 2;
-        const finial = add(new THREE.SphereGeometry(0.032, 7, 6), gold, 0, 0.72, 0);
-        finial.castShadow = false;
-      } else if (tile.tileId === 'berry_patch') {
-        for (const [cx, cz] of [[-0.27, -0.27], [0.27, -0.27], [-0.27, 0.27], [0.27, 0.27]]) {
-          const cap = add(new THREE.CylinderGeometry(0.024, 0.018, 0.14, 6), gold, cx, topY + 0.07, cz);
-          cap.castShadow = false;
-        }
-      }
-    }
-
-    return beacon;
-  }
-
   private addCausewayOverlay(tile: TileNode, parent: THREE.Group): void {
     const topY = Math.max(0.08, tile.elevation || 0.12) + 0.008;
     const stoneMat = createPainterlyMaterial(this.sharedUniforms, {
@@ -1526,7 +1208,7 @@ export class DioramaEngine {
         const lm = this.getLandmarkAt(x, y);
         const bridgeRotKey =
           tile.tileId === 'bridge' ? Math.round(getBridgeRotationY(x, y, grid) * 100) : 0;
-        const key = `${tile.tileId}|${tile.placed ? 1 : 0}|${tile.landmarkId ?? ''}|${tile.specialCardId ?? ''}|${tile.pathSpecialId ?? ''}|${tile.isCliff ? 1 : 0}${tile.isBramble ? 'b' : ''}|${tile.isCauseway ? 1 : 0}|${tile.tier ?? 1}|${bridgeRotKey}`;
+        const key = `${tile.tileId}|${tile.placed ? 1 : 0}|${tile.landmarkId ?? ''}|${tile.isCliff ? 1 : 0}${tile.isBramble ? 'b' : ''}|${tile.isCauseway ? 1 : 0}|${bridgeRotKey}`;
         const cacheId = `${x},${y}`;
         let entry = this.tileCache.get(cacheId);
 
@@ -1542,20 +1224,7 @@ export class DioramaEngine {
           if (tile.isCauseway) {
             this.addCausewayOverlay(tile, visual.group);
           }
-          const beaconGlow = tile.tier === 2 || tile.specialCardId || tile.pathSpecialId
-            ? this.addUpgradeSilhouette(tile, visual.animRefs.hitGroup ?? visual.group)
-            : undefined;
           // Keep empty meadow calm like a watercolor painting — matching spots illuminate when a card is selected.
-          if (tile.tier === 2) {
-            const marker = new THREE.Mesh(
-              new THREE.RingGeometry(0.10, 0.16, 16),
-              new THREE.MeshBasicMaterial({ color: 0xf0be59, side: THREE.DoubleSide, depthWrite: false }),
-            );
-            marker.rotation.x = -Math.PI / 2;
-            marker.position.set(0.30, Math.max(0.08, tile.elevation || 0.12) + 0.035, 0.30);
-            marker.renderOrder = 2;
-            visual.group.add(marker);
-          }
           const world = gridToWorld(x, y);
           visual.group.position.set(world.x, 0, world.z);
           this.tileGroup.add(visual.group);
@@ -1565,7 +1234,6 @@ export class DioramaEngine {
             visual,
             placedAtTime: tile.placedAtTime,
             baseY: 0,
-            beaconGlow,
           };
           this.tileCache.set(cacheId, entry);
 
@@ -1592,7 +1260,6 @@ export class DioramaEngine {
         }
 
         updateTileVisualState(entry.visual, tile, lm, time, this.sim.nightFactor);
-        if (entry.beaconGlow) entry.beaconGlow.visible = tile.isConnectedToFire && !tile.isPutOut;
 
         // Gentle golden halo beneath manned/guarded tiles, or red/amber warning ring beneath broken patches & putOut lanterns during Day Phase
         const isBrokenWarning =
@@ -2194,389 +1861,6 @@ export class DioramaEngine {
     }
   }
 
-  private clearRuleOverlays(): void {
-    while (this.ruleOverlayGroup.children.length > 0) {
-      const child = this.ruleOverlayGroup.children[0];
-      this.ruleOverlayGroup.remove(child);
-      disposeObject3D(child);
-    }
-  }
-
-  private syncRuleOverlays(
-    time: number,
-    selectedCard: TileCard | null,
-    hover: GridPos | null,
-    hoverValid: boolean,
-  ): void {
-    const show = this.sim.phase === 'DAY_PHASE' || this.sim.phase === 'NIGHT_PHASE';
-    this.ruleOverlayGroup.visible = show;
-    if (!show) return;
-
-    const brambles = this.sim.getEmptyPathBrambleTiles?.() ?? [];
-    const burningRoad = this.sim.runRule === 'burning_road' ? (this.sim.getBurningRoadTiles?.() ?? []) : [];
-    const armedKeys = this.sim.armedLanterns ? Array.from(this.sim.armedLanterns).sort() : [];
-    const hoveredTile = hover && isInBounds(hover.x, hover.y) ? this.sim.grid[hover.y][hover.x] : null;
-    const activeRunCard = this.sim.activeCard ?? null;
-    const isBuildingCard = activeRunCard
-      ? activeRunCard.kind !== 'path'
-      : Boolean(selectedCard && selectedCard.tileId !== 'path');
-    const isAcornCard = activeRunCard ? activeRunCard.kind === 'acorn' : selectedCard?.tileId === 'acorn_tower';
-    const isPatchCard = activeRunCard ? activeRunCard.kind === 'patch' : selectedCard?.tileId === 'berry_patch';
-    const isCrossfireRule = this.sim.phase === 'DAY_PHASE' && this.sim.runRule === 'crossfire';
-    const showCrossfireNew =
-      isCrossfireRule &&
-      isAcornCard &&
-      Boolean(hover && hoverValid);
-    const showCrossfirePlaced =
-      isCrossfireRule &&
-      !selectedCard &&
-      !activeRunCard &&
-      Boolean(hover && hoveredTile?.tileId === 'acorn_tower' && hoveredTile.isConnectedToFire && !hoveredTile.isPutOut);
-    const showCrossfire = showCrossfireNew || showCrossfirePlaced;
-
-    const showArmBlast =
-      this.sim.phase === 'DAY_PHASE' &&
-      this.sim.runRule === 'last_light' &&
-      Boolean(
-        hover &&
-          ((this.sim.armingLantern && this.sim.canArmLanternAt?.(hover)) ||
-            (!this.sim.armingLantern &&
-              !activeRunCard &&
-              !selectedCard &&
-              hoveredTile?.tileId === 'lantern' &&
-              hoveredTile.isConnectedToFire &&
-              !hoveredTile.isPutOut)),
-      );
-    const hoverBuildingOnBramble =
-      this.sim.phase === 'DAY_PHASE' &&
-      this.sim.runRule === 'empty_path' &&
-      isBuildingCard &&
-      Boolean(hover && hoverValid) &&
-      Boolean(hover && brambles.some((b) => b.x === hover.x && b.y === hover.y));
-
-    const thornPatches: GridPos[] = [];
-    const greatSwarmHives: GridPos[] = [];
-    if (this.sim.runRule === 'thorn_garden' || this.sim.runRule === 'great_swarm') {
-      for (let gy = 0; gy < GRID_SIZE; gy++) {
-        for (let gx = 0; gx < GRID_SIZE; gx++) {
-          const t = this.sim.grid[gy][gx];
-          if (!t.isConnectedToFire || t.isPutOut) continue;
-          if (
-            this.sim.runRule === 'thorn_garden' &&
-            t.tileId === 'berry_patch' &&
-            !t.wasDamagedThisNight
-          ) {
-            thornPatches.push({ x: gx, y: gy });
-          } else if (this.sim.runRule === 'great_swarm' && t.tileId === 'beehive') {
-            greatSwarmHives.push({ x: gx, y: gy });
-          }
-        }
-      }
-    }
-    const showThornRange =
-      this.sim.phase === 'DAY_PHASE' &&
-      this.sim.runRule === 'thorn_garden' &&
-      Boolean(
-        hover &&
-          ((isPatchCard && hoverValid) ||
-            (!activeRunCard &&
-              !selectedCard &&
-              hoveredTile?.tileId === 'berry_patch' &&
-              hoveredTile.isConnectedToFire &&
-              !hoveredTile.isPutOut &&
-              !hoveredTile.wasDamagedThisNight)),
-      );
-
-    const key = [
-      this.sim.phase,
-      this.sim.runRule ?? '',
-      brambles.map((p) => `${p.x},${p.y}`).join(';'),
-      burningRoad.map((b) => `${b.pos.x},${b.pos.y}:${b.runLen}`).join(';'),
-      thornPatches.map((p) => `${p.x},${p.y}`).join(';'),
-      greatSwarmHives.map((p) => `${p.x},${p.y}`).join(';'),
-      armedKeys.join(';'),
-      showCrossfire && hover ? `cf:${hover.x},${hover.y}` : '',
-      showThornRange && hover ? `tg:${hover.x},${hover.y}` : '',
-      showArmBlast && hover ? `ab:${hover.x},${hover.y}` : '',
-      hoverBuildingOnBramble && hover ? `hb:${hover.x},${hover.y}` : '',
-    ].join('|');
-
-    if (key !== this.lastRuleOverlayKey) {
-      this.lastRuleOverlayKey = key;
-      this.clearRuleOverlays();
-
-      const tileY = (pos: GridPos, offset = 0.042) =>
-        Math.max(0.08, this.sim.grid[pos.y]?.[pos.x]?.elevation || 0.12) + offset;
-
-      const addRing = (
-        pos: GridPos,
-        inner: number,
-        outer: number,
-        color: number,
-        opacity: number,
-        tag: string,
-        yOffset = 0.042,
-        segs = 28,
-      ) => {
-        const w = gridToWorld(pos.x, pos.y);
-        const mesh = new THREE.Mesh(
-          new THREE.RingGeometry(inner, outer, segs),
-          new THREE.MeshBasicMaterial({
-            color,
-            transparent: true,
-            opacity,
-            side: THREE.DoubleSide,
-            depthWrite: false,
-            toneMapped: false,
-          }),
-        );
-        mesh.rotation.x = -Math.PI / 2;
-        mesh.position.set(w.x, tileY(pos, yOffset), w.z);
-        mesh.renderOrder = 6;
-        mesh.raycast = () => {};
-        mesh.userData = { tag, baseOpacity: opacity, phase: pos.x * 0.7 + pos.y * 0.9 };
-        this.ruleOverlayGroup.add(mesh);
-      };
-
-      const addDashedRing = (
-        pos: GridPos,
-        radius: number,
-        thickness: number,
-        color: number,
-        opacity: number,
-        tag: string,
-        dashes = 28,
-        yOffset = 0.048,
-      ) => {
-        const w = gridToWorld(pos.x, pos.y);
-        const y = tileY(pos, yOffset);
-        const inner = Math.max(0.05, radius - thickness * 0.5);
-        const outer = radius + thickness * 0.5;
-        const step = (Math.PI * 2) / dashes;
-        const arc = step * 0.58;
-        const group = new THREE.Group();
-        const mat = new THREE.MeshBasicMaterial({
-          color,
-          transparent: true,
-          opacity,
-          side: THREE.DoubleSide,
-          depthWrite: false,
-          toneMapped: false,
-        });
-        for (let i = 0; i < dashes; i++) {
-          const seg = new THREE.Mesh(new THREE.RingGeometry(inner, outer, 3, 1, i * step, arc), mat);
-          seg.rotation.x = -Math.PI / 2;
-          seg.position.set(w.x, y, w.z);
-          seg.renderOrder = 6;
-          seg.raycast = () => {};
-          group.add(seg);
-        }
-        group.userData = { tag, baseOpacity: opacity, phase: pos.x * 0.5 + pos.y * 0.8, sharedMat: mat };
-        this.ruleOverlayGroup.add(group);
-      };
-
-      const addCrossOut = (pos: GridPos, size: number, color: number, opacity: number, tag: string) => {
-        const w = gridToWorld(pos.x, pos.y);
-        const y = tileY(pos, 0.052);
-        const mat = new THREE.MeshBasicMaterial({
-          color,
-          transparent: true,
-          opacity,
-          side: THREE.DoubleSide,
-          depthWrite: false,
-          toneMapped: false,
-        });
-        for (const rot of [Math.PI / 4, -Math.PI / 4]) {
-          const bar = new THREE.Mesh(new THREE.PlaneGeometry(size, 0.075), mat);
-          bar.rotation.x = -Math.PI / 2;
-          bar.rotation.z = rot;
-          bar.position.set(w.x, y, w.z);
-          bar.renderOrder = 7;
-          bar.raycast = () => {};
-          bar.userData = { tag, baseOpacity: opacity, phase: pos.x * 0.7 + pos.y * 0.9 };
-          this.ruleOverlayGroup.add(bar);
-        }
-      };
-
-      const addCardinalStrip = (
-        origin: GridPos,
-        maxRange: number,
-        color: number,
-        opacity: number,
-        highlightPaths: boolean,
-        tag: string,
-      ) => {
-        const hw = gridToWorld(origin.x, origin.y);
-        const hy = tileY(origin, 0.055);
-        for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-          const maxSteps =
-            dx > 0 ? Math.min(maxRange, GRID_SIZE - 1 - origin.x + 0.45)
-              : dx < 0 ? Math.min(maxRange, origin.x + 0.45)
-                : dz > 0 ? Math.min(maxRange, GRID_SIZE - 1 - origin.y + 0.45)
-                  : Math.min(maxRange, origin.y + 0.45);
-          if (maxSteps <= 0.3) continue;
-          // Soft feathered outer watercolor strip
-          const outerBar = new THREE.Mesh(
-            new THREE.PlaneGeometry(dx !== 0 ? maxSteps : 0.42, dz !== 0 ? maxSteps : 0.42),
-            new THREE.MeshBasicMaterial({
-              color,
-              transparent: true,
-              opacity: opacity * 0.42,
-              side: THREE.DoubleSide,
-              depthWrite: false,
-              toneMapped: false,
-            }),
-          );
-          outerBar.rotation.x = -Math.PI / 2;
-          outerBar.position.set(hw.x + dx * (maxSteps * 0.5), hy - 0.004, hw.z + dz * (maxSteps * 0.5));
-          outerBar.renderOrder = 6;
-          outerBar.raycast = () => {};
-          outerBar.userData = { tag, baseOpacity: opacity * 0.42, phase: 0 };
-          this.ruleOverlayGroup.add(outerBar);
-
-          // Crisp inner lane beam
-          const innerBar = new THREE.Mesh(
-            new THREE.PlaneGeometry(dx !== 0 ? maxSteps : 0.14, dz !== 0 ? maxSteps : 0.14),
-            new THREE.MeshBasicMaterial({
-              color,
-              transparent: true,
-              opacity,
-              side: THREE.DoubleSide,
-              depthWrite: false,
-              toneMapped: false,
-            }),
-          );
-          innerBar.rotation.x = -Math.PI / 2;
-          innerBar.position.set(hw.x + dx * (maxSteps * 0.5), hy, hw.z + dz * (maxSteps * 0.5));
-          innerBar.renderOrder = 7;
-          innerBar.raycast = () => {};
-          innerBar.userData = { tag, baseOpacity: opacity, phase: 0 };
-          this.ruleOverlayGroup.add(innerBar);
-
-          if (highlightPaths) {
-            const tileSteps = Math.floor(maxRange);
-            for (let s = 1; s <= tileSteps; s++) {
-              const px = origin.x + dx * s;
-              const py = origin.y + dz * s;
-              if (!isInBounds(px, py)) break;
-              const pt = this.sim.grid[py][px];
-              if (pt.tileId === 'path' || pt.tileId === 'bridge') {
-                addRing({ x: px, y: py }, 0.16, 0.34, 0xf8d78e, 0.62, tag, 0.056);
-              }
-            }
-          }
-        }
-      };
-
-      const addBeaconArc = (from: GridPos, to: GridPos, color: number, opacity: number, tag: string, lift = 0.55) => {
-        const fw = gridToWorld(from.x, from.y);
-        const tw = gridToWorld(to.x, to.y);
-        const start = new THREE.Vector3(fw.x, tileY(from, 0.36), fw.z);
-        const end = new THREE.Vector3(tw.x, tileY(to, 0.36), tw.z);
-        const mid = start.clone().lerp(end, 0.5);
-        mid.y = Math.max(start.y, end.y) + lift;
-        const curve = new THREE.QuadraticBezierCurve3(start, mid, end);
-        const geo = new THREE.BufferGeometry().setFromPoints(curve.getPoints(24));
-        const mat = new THREE.LineDashedMaterial({
-          color,
-          transparent: true,
-          opacity,
-          dashSize: 0.16,
-          gapSize: 0.1,
-          depthWrite: false,
-        });
-        const line = new THREE.Line(geo, mat);
-        line.computeLineDistances();
-        line.renderOrder = 8;
-        line.raycast = () => {};
-        line.userData = { tag, baseOpacity: opacity, phase: from.x + to.y };
-        this.ruleOverlayGroup.add(line);
-      };
-
-      // 1. Empty Path: inked moss/bramble rings; warm rust cross-out when hovering a Building over one
-      for (const p of brambles) {
-        const replacing = hoverBuildingOnBramble && hover && p.x === hover.x && p.y === hover.y;
-        if (replacing) {
-          addRing(p, 0.22, 0.42, 0xc95532, 0.78, 'armed', 0.044);
-          addCrossOut(p, 0.52, 0xb84324, 0.86, 'armed');
-        } else {
-          addRing(p, 0.25, 0.36, 0x628c4b, 0.46, 'bramble', 0.04);
-        }
-      }
-
-      // 2. Burning Road: subtle ember-char indicator brightening softly on longer straight path runs
-      for (const { pos, runLen } of burningRoad) {
-        const heat = Math.min(1, Math.max(0, (runLen - 2) / 3));
-        const col = new THREE.Color(0x9e5028).lerp(new THREE.Color(0xe88635), heat).getHex();
-        const op = 0.28 + heat * 0.34;
-        addRing(pos, 0.14, 0.32 + heat * 0.06, col, op, 'burning', 0.032, 16);
-      }
-
-      // 3. Thorn Garden: muted sage/plum briar ring on lit undamaged Berry Patches + dashed range on hover
-      for (const p of thornPatches) {
-        addRing(p, 0.30, 0.38, 0x7c5b70, 0.52, 'thorn', 0.038);
-        addDashedRing(p, 0.44, 0.035, 0x668452, 0.44, 'thorn', 16, 0.036);
-      }
-      if (showThornRange && hover) {
-        addDashedRing(hover, RUN_THORN_GARDEN_RANGE, 0.075, 0x7c5b70, 0.62, 'thorn', 32, 0.048);
-      }
-
-      // 4. Great Swarm: soft golden hive-halo rings + subtle shared connected-light beacon arcs
-      for (const p of greatSwarmHives) {
-        addRing(p, 0.28, 0.39, 0xd9a93c, 0.58, 'swarm', 0.04);
-        addDashedRing(p, 0.49, 0.035, 0xe8c468, 0.46, 'swarm', 18, 0.042);
-      }
-      if (greatSwarmHives.length >= 2) {
-        for (let i = 0; i < greatSwarmHives.length - 1; i++) {
-          const a = greatSwarmHives[i];
-          const b = greatSwarmHives[i + 1];
-          const dist = Math.hypot(b.x - a.x, b.y - a.y);
-          addBeaconArc(a, b, 0xe5bc54, 0.38, 'swarm', Math.min(0.9, 0.28 + dist * 0.1));
-        }
-      }
-
-      // 5. Last Light: pulsing ember ring on armed lanterns + thin dashed blast circle
-      for (const k of armedKeys) {
-        const [lx, ly] = k.split(',').map(Number);
-        if (isInBounds(lx, ly)) {
-          addRing({ x: lx, y: ly }, 0.34, 0.47, 0xd9532f, 0.84, 'armed', 0.045);
-        }
-      }
-      if (showArmBlast && hover) {
-        addDashedRing(hover, RUN_LAST_LIGHT_BLAST_RADIUS, 0.09, 0xd9532f, 0.66, 'armed', 36, 0.05);
-      }
-
-      // 6. Crossfire: feathered cardinal lane bars clipped to board bounds + highlighted path intersections
-      if (showCrossfire && hover) {
-        addCardinalStrip(hover, RUN_CROSSFIRE_RANGE, 0xeab04c, 0.56, true, 'crossfire');
-      }
-    }
-
-    // Subtle pulse on armed traps and burning road embers
-    if (!this.reducedMotion) {
-      for (const child of this.ruleOverlayGroup.children) {
-        const { tag, baseOpacity, phase, sharedMat } = child.userData as {
-          tag?: string;
-          baseOpacity?: number;
-          phase?: number;
-          sharedMat?: THREE.Material;
-        };
-        const mat = (sharedMat ?? (child as THREE.Mesh).material) as
-          | THREE.MeshBasicMaterial
-          | THREE.LineDashedMaterial
-          | undefined;
-        if (!mat) continue;
-        if (tag === 'armed') {
-          const pulse = 0.74 + Math.sin(time * 5.6 + (phase ?? 0)) * 0.24;
-          mat.opacity = (baseOpacity ?? 0.6) * pulse;
-        } else if (tag === 'burning' && this.sim.phase === 'NIGHT_PHASE') {
-          const flicker = 0.8 + Math.sin(time * 4.4 + (phase ?? 0)) * 0.2;
-          mat.opacity = (baseOpacity ?? 0.4) * flicker;
-        }
-      }
-    }
-  }
-
   private clearWavePreviewFigures(): void {
     for (const vis of this.previewEnemyVisuals.values()) {
       this.previewEnemyLayer.remove(vis.group);
@@ -2966,14 +2250,13 @@ export class DioramaEngine {
     const activeSpell = this.sim.phase === 'NIGHT_PHASE' && selectedCard?.spellCardId ? selectedCard : null;
 
     const hover = this.sim.hoveredTile;
-    const lanternMode = this.sim.armingLantern;
-    const placementCheck = !lanternMode && this.sim.phase === 'DAY_PHASE' && selectedCard && hover
+    const placementCheck = this.sim.phase === 'DAY_PHASE' && selectedCard && hover
       ? this.checkPlacement(hover, selectedCard)
       : null;
 
     // Use the same proposed network for the dotted links and the pale wash.
     const previewLinks = hover && selectedCard && placementCheck?.valid
-        ? this.sim.getPreviewLinks?.(hover, selectedCard.tileId, selectedCard.specialCardId)
+        ? this.sim.getPreviewLinks?.(hover, selectedCard.tileId)
         : undefined;
     const previewWash = hover && previewLinks?.relayRadius
       ? { ...gridToWorld(hover.x, hover.y), radius: previewLinks.relayRadius }
@@ -3025,7 +2308,7 @@ export class DioramaEngine {
         grid: this.sim.grid,
         landmarks: this.sim.landmarks,
         nightFactor: this.sim.nightFactor,
-        marked: this.sim.phase === 'DAY_PHASE' && (selectedCard || lanternMode) ? this.cachedValidTiles : [],
+        marked: this.sim.phase === 'DAY_PHASE' && selectedCard ? this.cachedValidTiles : [],
         fireHp: this.lastFireHp,
         fireMaxHp: 10,
         reducedMotion: this.reducedMotion,
@@ -3097,11 +2380,10 @@ export class DioramaEngine {
     this.syncWeaveMarks();
     this.syncPlanMarks();
     this.syncPathheadArches(displayWavePlan);
-    this.syncRuleOverlays(this.elapsedTime, selectedCard, hover, Boolean(placementCheck?.valid));
 
     const selectedSquad = this.sim.squads.find((s) => s.id === this.sim.selectedSquadId) ?? null;
     const isArmed = Boolean(selectedSquad && this.sim.armedAbilitySquadId === selectedSquad.id);
-    if (this.sim.phase === 'DAY_PHASE' && (selectedCard || lanternMode)) {
+    if (this.sim.phase === 'DAY_PHASE' && selectedCard) {
       const frontier = Boolean(this.sim.isFrontierMode?.());
       const overlayKey = `${this.placementRevision}|${selectedCard?.tileId}|${this.sim.links.length}|${this.sim.wavePlan.day}|${frontier ? 1 : 0}`;
       if (overlayKey !== this.validTilesCacheKey) {
@@ -3112,12 +2394,6 @@ export class DioramaEngine {
         for (let gy = 0; gy < GRID_SIZE; gy++) {
           for (let gx = 0; gx < GRID_SIZE; gx++) {
             const p = { x: gx, y: gy };
-            if (lanternMode) {
-              if (this.sim.canArmLanternAt?.(p)) {
-                this.cachedValidTiles.push(p);
-              }
-              continue;
-            }
             if (!selectedCard || !this.checkPlacement(p, selectedCard).valid) continue;
             const tile = this.sim.grid[gy][gx];
             if (isRunMode && selectedCard.tileId === 'path') {
@@ -3132,7 +2408,7 @@ export class DioramaEngine {
                 const forecast = this.sim.getTowerWaveForecast?.(selectedCard.tileId, p);
                 if (forecast?.routes.length && tile.isConnectedToFire) this.cachedLinkTiles.push(p);
               } else if (selectedCard.tileId === 'lantern') {
-                const links = this.sim.getPreviewLinks?.(p, selectedCard.tileId, selectedCard.specialCardId);
+                const links = this.sim.getPreviewLinks?.(p, selectedCard.tileId);
                 if (
                   links?.wouldLightLandmarks.length ||
                   (isRunMode && (links?.neighborPositions.length ?? 0) >= 2)
@@ -3152,7 +2428,7 @@ export class DioramaEngine {
               continue;
             }
             const links = this.sim.getPreviewLinks
-              ? this.sim.getPreviewLinks(p, selectedCard.tileId, selectedCard.specialCardId)
+              ? this.sim.getPreviewLinks(p, selectedCard.tileId)
               : { neighborPositions: [], wouldLightLandmarks: [] };
             const isTactical =
               selectedCard.tileId === 'lantern'
@@ -3197,7 +2473,6 @@ export class DioramaEngine {
         LINK_RANGE,
         previewLinks,
         this.sim.landmarks,
-        selectedCard.specialCardId === 'beacon_lantern' ? 3.2 : undefined
       );
       this.effects.updateMoveHover(null, false, this.sim.grid, this.elapsedTime);
     } else {
@@ -3616,7 +2891,7 @@ export class DioramaEngine {
       } catch {
         // ignore capture errors on synthetic events
       }
-      this.touchPlacement = this.sim.phase === 'DAY_PHASE' && Boolean(this.sim.selectedCardUid || this.sim.armingLantern);
+      this.touchPlacement = this.sim.phase === 'DAY_PHASE' && Boolean(this.sim.selectedCardUid);
       this.touchDragged = false;
       this.touchTarget = null;
       // Only the previewed piece drags; a drag anywhere else moves the map.
@@ -3658,14 +2933,7 @@ export class DioramaEngine {
       return 'Meadow';
     }
     if (tile.specialLabel) return tile.specialLabel;
-    if (tile.specialCardId) {
-      const specialName = SPECIAL_CARD_SPECS[tile.specialCardId].name;
-      return tile.tier === 2 ? `${specialName} · Tier 2` : specialName;
-    }
-    const upgrade = tile.tier === 2 && tile.tileId !== 'path'
-      ? BUILDING_UPGRADE_SPECS[tile.tileId as keyof typeof BUILDING_UPGRADE_SPECS]?.name
-      : undefined;
-    return upgrade ?? TILE_SPECS[tile.tileId].name;
+    return TILE_SPECS[tile.tileId].name;
   }
 
   private getTilePower(pos: GridPos): string {

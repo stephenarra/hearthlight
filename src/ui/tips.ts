@@ -1,4 +1,4 @@
-import { RUN_LOOP_FIRE_RATE_BONUS, RUN_LOOP_PATCH_BONUS, RUN_PLAYS_PER_DAY } from '../game/rules';
+import { RUN_LOOP_FIRE_RATE_BONUS, RUN_LOOP_PATCH_BONUS } from '../game/rules';
 import { WEAVE_FLIPS, WEAVE_GROUND_TEXT, WEAVE_PATH_PER_DAY, weaveMap, WEAVE_SPECIAL_ADVICE, WEAVE_SPECIAL_FROM, WEAVE_SPECIAL_NAME } from '../game/weave';
 import type { BossForecast, Snapshot } from '../game/runTypes';
 
@@ -16,7 +16,7 @@ export interface Tip { id: string; text: string }
 /** The one lesson that fits what a new player is looking at right now. */
 export function getTip(s: Snapshot, seen: readonly string[] = []): Tip | null {
   const fresh = (id: string) => !seen.includes(id);
-  if (s.phase !== 'DAY_PHASE' || s.runRuleChoices.length) return null;
+  if (s.phase !== 'DAY_PHASE') return null;
   const card = s.activeCard;
   if (s.day === 1) {
     if (s.playsLeft === 0) return { id: 'w-night', text: 'At the top you can see who gets stopped tonight and who needs more damage. Start the night when you’re ready.' };

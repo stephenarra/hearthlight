@@ -1,14 +1,5 @@
 import {
-  CARDINAL_DIRS,
-  GRID_SIZE,
-  FIRE_POS,
-  HIGH_GROUND_ELEVATION,
-  LINK_RANGE,
-  gridDist,
-  isInBounds,
-  manhattan,
-  sameTile,
-  tileKey,
+  CARDINAL_DIRS, GRID_SIZE, HIGH_GROUND_ELEVATION, LINK_RANGE, gridDist, isInBounds, sameTile, tileKey,
 } from './constants';
 import { previewPlacementLinks } from './network';
 import type { CardTileKind, GridPos, LandmarkNode, SynergyTag, TileNode } from './types';

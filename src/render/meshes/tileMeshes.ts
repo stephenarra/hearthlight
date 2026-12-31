@@ -15,7 +15,7 @@ import {
 import type { GridPos, LandmarkKind, LandmarkNode, TileNode } from '../../game/types';
 import { BRIDGE_HALF_LENGTH, FIRE_PROP_OFFSET, FIRE_LINK_ANCHOR, bridgeDeckHeight, getVillageFootpaths } from '../villageLayout';
 import { drawFind, placeDrawings } from '../woodlandDrawings';
-import { drawFernFrond, drawFlowers, drawGrassTuft, drawStone, paintMeadowWashes } from '../meadowPainting';
+import { drawFernFrond, drawFlowers, drawGrassTuft, paintMeadowWashes } from '../meadowPainting';
 import { traceWaterLayout, type CreekPath } from '../waterLayout';
 import { attachGlbAsset, bumpGlbAttachVersion, getCachedSockets } from './glbLoader';
 import {

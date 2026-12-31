@@ -578,7 +578,7 @@ button.paper-tab:hover, .paper-tab button:hover { color: #9c491b; box-shadow: va
   font-weight: 700;
 }
 .boss-schedule { font-weight: 600; }
-.guide, .hud-perks, .hud-details, .hud-result { text-align: left; }
+.guide, .hud-details, .hud-result { text-align: left; }
 .guide li { margin: 10px 0 0 22px; padding-left: 3px; }
 .shortcuts {
   display: grid;
@@ -594,15 +594,11 @@ button.paper-tab:hover, .paper-tab button:hover { color: #9c491b; box-shadow: va
 .hud-details summary:hover { text-decoration: underline; }
 .hud-details svg { vertical-align: middle; }
 .guide .hud-details { border-bottom: none; padding-bottom: 0; }
-.hud-perks > div, .hud-result, .hud-audio, .hud-audio label, .hud-ledger-row {
+.hud-result, .hud-audio, .hud-audio label, .hud-ledger-row {
   display: flex;
   align-items: center;
   gap: 12px;
 }
-.hud-perks > div + div { margin-top: 12px; }
-.hud-perks strong { display: block; }
-.hud-perks small { display: block; color: var(--ink-soft); font-weight: 700; }
-.hud-perks .ui-watercolor-art { width: 42px; height: 42px; }
 .hud-audio { flex-wrap: wrap; justify-content: space-between; }
 .hud-audio input { width: 100px; accent-color: var(--leaf); cursor: pointer; }
 .hud-stamps { width: 100%; border-collapse: collapse; }

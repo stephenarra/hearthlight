@@ -1,10 +1,10 @@
 import type { WeaveFlip } from './weave';
-import type { BossEnemyKind, DamageSourceId, EnemyKind, GamePhase, GridPos, LandmarkNode, MapArchetype, LightLink, RunRaiderKind, TileKind, WavePlan } from './types';
+import type {
+  BossEnemyKind, EnemyKind, GamePhase, GridPos, LandmarkNode, MapArchetype, LightLink, RunRaiderKind, TileKind, WavePlan,
+} from './types';
 
 export type { RunRaiderKind };
 
-
-export type Rarity = 'common' | 'rare';
 
 export type CardKind =
   | 'path'
@@ -15,45 +15,9 @@ export type CardKind =
 
 export type BossArcId = 'classic' | 'sky' | 'siege';
 
-export type SpecialId =
-  | 'prism_post'
-  | 'millwheel'
-  | 'bramble_gate'
-  | 'briar_hive'
-  | 'watchfire'
-  | 'lookout'
-  | 'lantern_bridge'
-  | 'barricade'
-  | 'bell_post'
-  | 'flare_post'
-  | 'spark_lantern'
-  | 'thorn_orchard'
-  | 'corner_trap';
-
-export type RelicId =
-  | 'winding_curse'
-  | 'crow_berries'
-  | 'golden_link'
-  | 'overgrowth'
-  | 'royal_jelly'
-  | 'bouncing_acorns'
-  | 'ember_berries'
-  | 'loop_power'
-  | 'tidebreaker';
-
-export type RunRuleId =
-  | 'empty_path'
-  | 'crossfire'
-  | 'last_light'
-  | 'burning_road'
-  | 'thorn_garden'
-  | 'great_swarm';
-
 export interface Card {
   uid: string;
   kind: CardKind;
-  specialId?: SpecialId;
-  rarity?: Rarity;
   name: string;
   shortDesc: string;
   /** Berry cost to play this card (0 for Path). */
@@ -61,21 +25,6 @@ export interface Card {
   /** Underlying 3D diorama tile mesh used when placing this card. */
   tileId: Extract<TileKind, 'path' | 'lantern' | 'acorn_tower' | 'beehive' | 'berry_patch'>;
 }
-
-/** Why a draft option is offered: it fits this rule or board, answers tonight's raiders, or opens a new direction. */
-export type DraftRole = 'fits' | 'answers' | 'new';
-
-export type DraftOption = {
-  /** Left out when no offered item matched the reason this slot stands for. */
-  role?: DraftRole;
-  /** What a 'fits' option works with, in words. Left out when there is nothing true to say. */
-  worksWith?: string;
-  /** The plain deck building that taking it removes. */
-  replaces: string | null;
-} & (
-  | { kind: 'card'; specialId: SpecialId; rarity: Rarity; name: string; shortDesc: string; cardKind: CardKind }
-  | { kind: 'relic'; relicId: RelicId; rarity: Rarity; name: string; shortDesc: string }
-);
 
 export interface PathheadState {
   id: string;
@@ -99,16 +48,11 @@ export interface DawnReport {
   creekBonus: number;
   loopBonus: number;
   watermillBonus: number;
-  millwheelBonus: number;
-  crowTitheBonus: number;
-  royalJellyBonus?: number;
-  emberTitheBonus?: number;
   patchesRaided: number;
   patchesUnlit: number;
   patchesPaid: number;
   fireDamage: number;
   damageByEnemyAndPath: Array<{ kind: EnemyKind; pathNumber: number | null; damage: number; count: number }>;
-  damageBySource?: Partial<Record<DamageSourceId, number>>;
   lanternsLost: GridPos[];
   patchesLost: GridPos[];
   fireHealed?: number;
@@ -190,7 +134,6 @@ export interface Snapshot {
   estimatedIncome: number;
   skipCost: number;
   pocketCost: number;
-  draftSkipBonus: number;
   /** Active card currently being placed (top of today's queue / selected hand card). */
   activeCard: Card | null;
   /** Guaranteed daily path card (playable separately from the hand). */
@@ -205,10 +148,6 @@ export interface Snapshot {
   playsMax: number;
   /** Cost in berries to buy +1 extra play today. */
   extraPlayCost: number;
-  /** Chosen run-defining rule (null until chosen before first placement on Day 1). */
-  runRule: RunRuleId | null;
-  /** Opening rule choices awaiting selection before Day 1 begins. */
-  runRuleChoices: RunRuleId[];
   /** Rotating Day 5 / Day 9 boss arc rolled for this run. */
   bossArc: BossArcId;
   /** This run's special raider. */
@@ -217,12 +156,6 @@ export interface Snapshot {
   moleSurfaceTiles: GridPos[];
   /** True after continuing past Night 9 Victory into Endless Nights. */
   isEndless: boolean;
-  /** Armed lantern traps (used by Last Light rule). */
-  armedLanterns: GridPos[];
-  /** Remaining manual lantern arm uses today (Last Light rule). */
-  armLanternsLeft: number;
-  /** True when currently aiming to arm a Lantern trap. */
-  armingLantern: boolean;
   /** Next card peeking behind active card. */
   nextCard: Card | null;
   /** All remaining cards queued after activeCard for today. */
@@ -245,8 +178,6 @@ export interface Snapshot {
   loopCount: number;
   loopBeneficiaries: number;
   putOutLanternCount: number;
-  relics: RelicId[];
-  draftChoices: DraftOption[];
   dawnReport: DawnReport | null;
   defenseSummary: string;
   bossForecast: BossForecast | null;

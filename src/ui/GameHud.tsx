@@ -1,18 +1,12 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import {
-  RUN_BOSS_ARCS,
-  RUN_RULE_SPECS, getEnemyBlurb, getEnemyFireDamage, getEnemyName,
-} from '../game/rules';
-import { RUN_RAIDER_FROM_DAY } from '../game/constants';
+import { getEnemyFireDamage, getEnemyName } from '../game/rules';
 import { WEAVE_FLIPS, WEAVE_RAIDER_TEXT, WEAVE_SPECIAL_ADVICE, WEAVE_SPECIAL_FROM, WEAVE_SPECIAL_NAME, weaveShort } from '../game/weave';
-import type { HitChoice, RunRuleId, Snapshot } from '../game/runTypes';
+import type { HitChoice, Snapshot } from '../game/runTypes';
 import type { EnemyKind } from '../game/types';
 import type { BestRuns } from '../storage';
-import { EnemyGlyph, FireIcon, PauseIcon, PlayIcon, ResetCameraIcon,
-  RunRuleIcon, CompassDotsIcon } from './icons';
+import { EnemyGlyph, FireIcon, PauseIcon, PlayIcon, ResetCameraIcon, CompassDotsIcon } from './icons';
 import { PlanningDock } from './PlanningDock';
-import { bossHit, bossRoute } from './tips';
-import { AfterNight, Menu, Sheet } from './GameSheets';
+import { AfterNight, Menu } from './GameSheets';
 import { Title, SoundButton } from './Title';
 import { boardUi } from '../render/boardView';
 import './GameHud.css';
@@ -25,17 +19,13 @@ export interface GameHudProps {
   onExit?: () => void;
   onPocket: () => void;
   onSkip: () => void;
-  onPickRunRule: (ruleId: RunRuleId) => void;
   onSelectCard: (uid: string) => void;
   onBuyExtraPlay: () => void;
-  onToggleArmLantern: () => void;
   onSelectPath: (index: number | null, redraw?: boolean) => void;
   onLiftPath: () => void;
   onHitView: (view: HitChoice) => void;
   onRingBell: () => void;
   onContinueDawn: () => void;
-  onPickDraft: (index: number) => void;
-  onSkipDraft: () => void;
   onStartEndless: () => void;
   onCancelPlan: () => void;
   onToggleSpeed: () => void;
@@ -162,42 +152,6 @@ function NightStrip({ snap, onTogglePause, onToggleSpeed }: GameHudProps) {
   );
 }
 
-function OpeningRule({ snap, onPickRunRule }: GameHudProps) {
-  const [viewing, setViewing] = useState(false);
-  const arc = RUN_BOSS_ARCS[snap.bossArc];
-  if (viewing) return (
-    <div className="hud-inspect-bar paper">
-      <button className="storybook-btn storybook-btn--bell" onClick={() => setViewing(false)}>Choose a rule</button>
-    </div>
-  );
-  return (
-    <Sheet title="Choose a rule for this run" subtitle={`Day ${snap.day}`}
-      className="has-draft hud-rule-sheet" close={() => setViewing(true)}>
-      <p>This power lasts for the rest of the run.</p>
-      <div className="hud-rule-grid">
-        {snap.runRuleChoices.map(ruleId => {
-          const spec = RUN_RULE_SPECS[ruleId];
-          return (
-            <button key={ruleId} className="ui-tile-card hud-rule-card"
-              style={{ '--accent': spec.accent } as React.CSSProperties} onClick={() => onPickRunRule(ruleId)}>
-              <span className="rule-seal"><RunRuleIcon ruleId={ruleId} size={106} /></span>
-              <strong>{spec.name}</strong>
-              <span>{spec.shortDesc}</span>
-              <small>{spec.pills.join(' · ')}</small>
-            </button>
-          );
-        })}
-      </div>
-      <p className="boss-schedule">
-        <span>Night 5 · {arc.day5.title}</span><span>Night {snap.maxDays} · {arc.day9.title}</span>
-      </p>
-      <div className="hud-sheet-actions">
-        <button className="storybook-btn" onClick={() => setViewing(true)}>View map first</button>
-      </div>
-    </Sheet>
-  );
-}
-
 export function GameHud(props: GameHudProps) {
   const [menu, setMenu] = useState(false);
   const { snap: s } = props;
@@ -250,9 +204,8 @@ export function GameHud(props: GameHudProps) {
               </button>
             </div>
           </header>
-          {!(day && s.runRuleChoices.length) && <MapControls onFit={props.onResetCamera} />}
-          {day ? s.runRuleChoices.length ? <OpeningRule {...props} /> :
-            <PlanningDock key={s.day} {...props} /> : <NightStrip {...props} />}
+          <MapControls onFit={props.onResetCamera} />
+          {day ? <PlanningDock key={s.day} {...props} /> : <NightStrip {...props} />}
           {menu && <Menu {...props} close={() => openMenu(false)} />}
         </>
       ) : <AfterNight key={s.phase} {...props} />}

@@ -7,7 +7,7 @@ import {
 } from '../game/rules';
 import type { Card, Snapshot } from '../game/runTypes';
 import type { GameHudProps } from './GameHud';
-import { SAVE_CARD_DAY, getTip, showPathControls } from './tips';
+import { getTip } from './tips';
 import { WEAVE_MIN_PATH } from '../game/weave';
 import { BellIcon, BerryIcon, TileCardArt } from './icons';
 
@@ -17,41 +17,15 @@ function Cost({ amount }: { amount: number }) {
   return <span className="hud-cost"><BerryIcon size={15} />{amount}<span className="sr-only">{amount === 1 ? ' berry' : ' berries'}</span></span>;
 }
 
-export function CardCostPill({
-  family,
-  cost,
-  left,
-}: {
-  family: CardFamily;
-  cost: number;
-  left?: number;
-}) {
-  const cls = `hud-cost-pill is-${family}`;
-  if (family === 'path') {
-    return <span className={cls} title="Free, doesn’t use a play">{left ? `${left} left` : 'Free'}</span>;
-  }
-  return (
-    <span className={cls} title={`Building · ${cost} ${cost === 1 ? 'berry' : 'berries'}`} aria-label={`${cost} ${cost === 1 ? 'berry' : 'berries'}`}>
-      <BerryIcon size={16} />{cost}
-    </span>
-  );
+export function CardCostPill({ left }: { left: number }) {
+  return <span className="hud-cost-pill is-path" title="Free, doesn’t use a play">{left ? `${left} left` : 'Free'}</span>;
 }
 
-export function CardMetaBadges({
-  family,
-  placement,
-  rare = false,
-}: {
-  family: CardFamily | 'relic';
-  placement?: string;
-  rare?: boolean;
-}) {
-  const familyLabel = family === 'path' ? 'Path' : family === 'building' ? 'Building' : 'Relic';
+export function CardMetaBadges({ family, placement }: { family: CardFamily; placement: string }) {
   return (
     <span className="hud-meta-badges">
-      <span className={`hud-micro-pill is-family is-${family}`}>{familyLabel}</span>
-      {placement && <span className="hud-micro-pill is-target">{placement}</span>}
-      {rare && <span className="hud-micro-pill is-rare">Rare</span>}
+      <span className={`hud-micro-pill is-family is-${family}`}>{family === 'path' ? 'Path' : 'Building'}</span>
+      <span className="hud-micro-pill is-target">{placement}</span>
     </span>
   );
 }
@@ -60,7 +34,7 @@ function CardPicture({ card, size }: { card: Card; size: number }) {
   const family = getCardFamily(card.kind);
   return (
     <span className={`ui-card-art-window hud-art-${card.kind} is-${family}`}>
-      <TileCardArt tileId={card.tileId} specialId={card.specialId} size={size} />
+      <TileCardArt tileId={card.tileId} size={size} />
     </span>
   );
 }
@@ -72,10 +46,6 @@ function instruction(s: Snapshot, card: Card) {
   }
   if (s.activeCardUnplaceable) {
     if (s.selectedPathIndex !== null || s.redrawingPath) return 'No spots here. Try another path.';
-    if (card.specialId === 'lantern_bridge' && s.playsLeft) {
-      const relay = s.handCards.find(c => c.kind === 'lantern');
-      if (relay) return `Try ${relay.name} near the end of a path first.`;
-    }
     if (card.kind === 'path') return 'The path is boxed in. Pick up its end to go another way.';
     return 'No valid spots.';
   }
@@ -128,7 +98,7 @@ function Hand({ snap: s, onSelectCard }: GameHudProps) {
           <button
             className={`ui-tile-card hud-hand-card is-${family}${unavailable ? ' is-unavailable' : ''}`}
             aria-pressed={selected} onClick={() => onSelectCard(c.uid)} title={getCardShortDesc(c, s.flip)}>
-            {family === 'path' && <CardCostPill family={family} cost={0} left={s.pathLeft} />}
+            {family === 'path' && <CardCostPill left={s.pathLeft} />}
             <CardPicture card={c} size={88} />
             <span className="hud-hand-name">{c.name}</span>
           </button>
@@ -141,22 +111,21 @@ function Hand({ snap: s, onSelectCard }: GameHudProps) {
 }
 
 export function PlanningDock(props: GameHudProps) {
-  const { snap: s, onSkip, onPocket, onBuyExtraPlay, onToggleArmLantern, onRingBell, onUndo } = props;
+  const { snap: s, onSkip, onPocket, onBuyExtraPlay, onRingBell, onUndo } = props;
   const card = s.activeCard;
   const saved = s.pocketCard;
   const path = card?.kind === 'path';
   const swapping = saved && card && !path;
-  const mode = s.armingLantern ? 'Choose a Lantern. It explodes when raiders pass and relights at Dawn.' : '';
   const info = s.hoverInfo;
-  const hint = props.enemyInfo || info?.hints.join(' · ') || (s.playsLeft || path || mode ? info?.reason : '') || '';
-  const found = props.tips && !mode ? getTip(s, props.seenTips) : null;
+  const hint = props.enemyInfo || info?.hints.join(' · ') || (s.playsLeft || path ? info?.reason : '') || '';
+  const found = props.tips ? getTip(s, props.seenTips) : null;
   const tip = found && !props.seenTips?.includes(found.id) ? found : null;
   const selectedPath = s.redrawingPath || s.selectedPathIndex !== null;
   const canSkip = false;
   const canLift = s.liftsLeft > 0 && s.pathheads[0]?.tiles.length > WEAVE_MIN_PATH;
   const showPocket = false;
   const extra = false;
-  const urgeBuy = extra && !s.playsLeft && !mode && s.berries >= s.extraPlayCost;
+  const urgeBuy = extra && !s.playsLeft && s.berries >= s.extraPlayCost;
   return (
     <div className="hud-bottom-zone is-planning">
       {(hint || info?.valid) && <div role="status" className={'map-note paper' + (!hint ? ' touch-only' : hint === info?.reason ? ' hud-danger' : '')}>
@@ -170,21 +139,12 @@ export function PlanningDock(props: GameHudProps) {
       <div className="hud-day-dock paper">
         <Hand {...props} />
         <section className="card-detail" aria-label="Selected card">
-          {mode ? <>
-            <strong>Set trap</strong>
-            <p>{mode}</p>
-            <button className="storybook-btn" onClick={props.onCancelPlan}>Cancel</button>
-          </> : <>
             {card && (() => {
               const meta = getCardCategoryMeta(card);
               return <>
                 <div className="card-heading" aria-live="polite">
                   <strong>{card.name}</strong>
-                  <CardMetaBadges
-                    family={meta.family}
-                    placement={meta.placement}
-                    rare={card.rarity === 'rare'}
-                  />
+                  <CardMetaBadges family={meta.family} placement={meta.placement} />
                 </div>
                 <p className="card-desc">{getCardShortDesc(card, s.flip)}</p>
                 <p className={s.activeCardUnplaceable && (path || s.playsLeft > 0) ? 'hud-danger' : 'target-note'}>{instruction(s, card)}</p>
@@ -201,12 +161,11 @@ export function PlanningDock(props: GameHudProps) {
               </button>}
               {canSkip && <button className="storybook-btn" onClick={onSkip} title="Discard for free (S)">Skip</button>}
             </div>
-          </>}
         </section>
         <section className="turn-actions" aria-label="Day controls">
           <div className="play-counter">
             <strong>{s.playsLeft} {s.playsLeft === 1 ? 'play' : 'plays'}<span> left</span></strong>
-            {extra && <button className={'storybook-btn' + (urgeBuy ? ' is-urged' : '')} disabled={!!mode || s.berries < s.extraPlayCost}
+            {extra && <button className={'storybook-btn' + (urgeBuy ? ' is-urged' : '')} disabled={s.berries < s.extraPlayCost}
               onClick={onBuyExtraPlay} title="Buy another hand play for today (E)" aria-label={`Buy one extra play for ${s.extraPlayCost} berries`}><span>Buy</span> +1 <Cost amount={s.extraPlayCost} /></button>}
           </div>
           <div className="day-tools">
@@ -216,11 +175,9 @@ export function PlanningDock(props: GameHudProps) {
               </svg>
               <span>Undo</span>
             </button>
-            {s.armLanternsLeft > 0 && !mode &&
-              <button onClick={onToggleArmLantern} title="Turn a Lantern into a trap for tonight">Set trap ({s.armLanternsLeft})</button>}
           </div>
           <button className="storybook-btn storybook-btn--bell hud-btn-bell"
-            disabled={!!mode} onClick={onRingBell} title="Discard unplayed cards and begin the night (Space)">
+            onClick={onRingBell} title="Discard unplayed cards and begin the night (Space)">
             <BellIcon size={25} />Start night
           </button>
         </section>

@@ -1,16 +1,14 @@
 import { createContext } from 'react';
 import { RULES_VERSION, type RunRecord } from '../game/journal';
 import { RUN_MAX_DAYS } from '../game/rules';
-import type { LossAdvice } from '../game/lossAdvice';
 
 /** Extra run details for the sheets, without widening the HUD's props. */
 export const RunReportContext = createContext<{
-  lossAdvice: LossAdvice | null;
   /** Menu: the run in progress and stored runs. End of run: the run just finished. */
   exportRun: ((scope: 'finished' | 'all') => void) | null;
   /** How a lost run compares with earlier tries on the same map. */
   mapBest: string | null;
-}>({ lossAdvice: null, exportRun: null, mapBest: null });
+}>({ exportRun: null, mapBest: null });
 
 /** `before` is the furthest night reached on this map in earlier runs, 0 if none. */
 export function describeMapBest(day: number, before: number, wonBefore: boolean): string | null {
