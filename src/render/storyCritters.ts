@@ -14,6 +14,8 @@ const STROLL_SPEED = 0.55;
 const HURRY_SPEED = 1.6;
 /** A walk covers a few tiles at most, so they drift toward favorite spots. */
 const WALK_STEPS = 3;
+/** How near a raider has to be before a neighbour turns to watch it. */
+const WATCH_TILES = 5;
 
 /** A side of a tile for each, for gathering round the Fire or squeezing in beside a building. */
 const CORNERS: Record<SquadSpecies, { dx: number; dz: number }> = {
@@ -35,6 +37,8 @@ export interface StoryCritterContext {
   /** Spots currently marked for placement. */
   marked: readonly GridPos[];
   getElevation: (gx: number, gy: number) => number;
+  /** Raiders on the map, in world units. */
+  raiders: readonly { x: number; z: number }[];
 }
 
 interface CritterActor {
@@ -52,6 +56,9 @@ interface CritterActor {
   retry: number;
   hurry: boolean;
   facing: number;
+  /** Tiles a second right now; it speeds up and slows down rather than jumping to it. */
+  pace: number;
+  fear: number;
   hopTimer: number;
   walks: number;
   /** A Lantern that just lit up, which the Hare goes to see. */
@@ -139,11 +146,11 @@ export class StoryCritters {
   private ensureCast(): void {
     if (this.actors.length) return;
     this.actors = SPECIES.map((species) => {
-      const figure = buildCritterFigure(this.shared, species, `neighbor_${species}`, 1);
+      const figure = buildCritterFigure(this.shared, species, `neighbor_${species}`);
       this.group.add(figure.group);
       return {
         species, figure, position: new THREE.Vector3(), tile: null, route: [], onMarked: false, squeezed: false,
-        wait: 0, retry: 0, hurry: false, facing: 0.45, hopTimer: 0, walks: 0, interest: null,
+        wait: 0, retry: 0, hurry: false, facing: 0.45, pace: 0, fear: 0, hopTimer: 0, walks: 0, interest: null,
       };
     });
   }
@@ -164,7 +171,6 @@ export class StoryCritters {
       if (tile.isInLightLoop) score += 1;
       if (a.interest && gridDist(a.interest, pos) <= 1.5) score += 8;
     } else if (a.species === 'otter') {
-      if (tile.tileId === 'bridge') score += 3;
       if (CARDINAL_DIRS.some((d) => grid[pos.y + d.y]?.[pos.x + d.x]?.terrain === 'creek')) score += 2.5;
       if (near('old_watermill')) score += 1.5;
     } else {
@@ -202,7 +208,8 @@ export class StoryCritters {
         }
       }
     }
-    const free = (s: { pos: GridPos }) => isOpen(grid, s.pos, night) && !taken(s.pos);
+    // They may cross the road but never stop on it: the player needs to see it
+    const free = (s: { pos: GridPos }) => isOpen(grid, s.pos, night) && !isTrail(grid[s.pos.y][s.pos.x]) && !taken(s.pos);
     let choices = spots.filter(free);
     // First appearance, or cut off (a new map, or its ground went dark).
     const jump = !choices.length;
@@ -312,7 +319,10 @@ export class StoryCritters {
         const dx = next.point.x - a.position.x;
         const dz = next.point.z - a.position.z;
         const left = Math.hypot(dx, dz);
-        const reach = (a.hurry ? HURRY_SPEED : STROLL_SPEED) * step;
+        const full = a.hurry ? HURRY_SPEED : STROLL_SPEED;
+        const settle = a.route.length === 1 ? Math.min(full, 0.14 + left * 2.2) : full;
+        a.pace += (settle - a.pace) * Math.min(1, step * 6);
+        const reach = a.pace * step;
         if (left <= reach) {
           a.position.x = next.point.x;
           a.position.z = next.point.z;
@@ -326,6 +336,20 @@ export class StoryCritters {
         moving = true;
         heading = Math.atan2(dx, dz);
       }
+      if (!moving) a.pace = 0;
+      // Standing still at night, it keeps an eye on whatever is coming, and shrinks from anything close
+      let fear = 0;
+      if (!moving && !still && night) {
+        let near = WATCH_TILES;
+        for (const r of ctx.raiders) {
+          const far = Math.hypot(r.x - a.position.x, r.z - a.position.z);
+          if (far >= near) continue;
+          near = far;
+          heading = Math.atan2(r.x - a.position.x, r.z - a.position.z);
+        }
+        fear = Math.max(0, 1 - near / 2) * 0.6;
+      }
+      a.fear += (fear - a.fear) * Math.min(1, step * 5);
       // Turn the short way round.
       const turn = Math.atan2(Math.sin(heading - a.facing), Math.cos(heading - a.facing));
       a.facing += turn * (still ? 1 : Math.min(1, step * 8));
@@ -342,7 +366,8 @@ export class StoryCritters {
         moving,
         nightFactor: ctx.nightFactor,
         hop,
-        cower: this.cowerTimer > 0 ? 0.55 : fireLow ? 0.25 : 0,
+        cower: Math.max(a.fear, this.cowerTimer > 0 ? 0.55 : fireLow ? 0.25 : 0),
+        plain: still,
       });
     });
   }

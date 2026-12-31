@@ -1,6 +1,7 @@
 import * as constants from './constants';
 import { COMBAT_STEP_SECONDS, isInBounds } from './constants';
 import * as rules from './rules';
+import * as weave from './weave';
 import { RUN_RULE_IDS } from './rules';
 import type { Sim } from './sim';
 import type { RunRuleId } from './runTypes';
@@ -56,7 +57,7 @@ function fingerprint(...modules: object[]): string {
   for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193);
   return 'r3-' + (hash >>> 0).toString(16).padStart(8, '0');
 }
-export const RULES_VERSION = fingerprint(rules, constants);
+export const RULES_VERSION = fingerprint(rules, constants, weave);
 
 export function nightEntry(sim: Sim): JournalEntry {
   return { type: 'night', fireHp: sim.fireHp, berries: sim.berries };

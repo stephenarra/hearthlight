@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { LANTERN_LIGHT_RADIUS } from '../game/constants';
-import { RUN_DEFAULT_SEEDS } from '../game/rules';
 import { Sim } from '../game/sim';
 import { LightMapField } from './lightmap';
 
@@ -21,9 +20,23 @@ describe('watercolor placement preview', () => {
     field.texture.dispose();
   });
 
+  it('soaks new light outward, and lets a win spread from the Fire past its own light', () => {
+    const painted = (f: LightMapField) => f.data.filter((byte, i) => i % 4 === 0 && byte > 200).length;
+    const field = new LightMapField();
+    const fire = { x: 0, y: 0.5, z: 0, radius: 2, intensity: 1 };
+    field.update([fire], 0, 1 / 60);
+    const small = painted(field);
+    const won = { ...fire, radius: 9 };
+    field.update([fire, won], 0, 1 / 60);
+    expect(painted(field)).toBe(small);
+    for (let i = 0; i < 300; i++) field.update([fire, won], 0, 1 / 60);
+    expect(painted(field)).toBeGreaterThan(small * 8);
+    field.texture.dispose();
+  });
+
   it('shows the Lantern Bridge wash only after a Lantern brings the path within reach', () => {
     // A map whose opening Bridge is out of reach.
-    const sim = new Sim(RUN_DEFAULT_SEEDS[6].seed);
+    const sim = new Sim(701);
     sim.pickRunRule(sim.runRuleChoices[0]);
     const bridge = (sim as any).makeCard('path', 'lantern_bridge');
     sim.pathCard = bridge;

@@ -1,13 +1,14 @@
-import React, { useState, useSyncExternalStore } from 'react';
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   RUN_BOSS_ARCS,
   RUN_RULE_SPECS, getEnemyBlurb, getEnemyFireDamage, getEnemyName,
 } from '../game/rules';
 import { RUN_RAIDER_FROM_DAY } from '../game/constants';
-import type { RunRuleId, Snapshot } from '../game/runTypes';
+import { WEAVE_FLIPS, WEAVE_RAIDER_TEXT, WEAVE_SPECIAL_ADVICE, WEAVE_SPECIAL_FROM, WEAVE_SPECIAL_NAME, weaveShort } from '../game/weave';
+import type { HitChoice, RunRuleId, Snapshot } from '../game/runTypes';
 import type { EnemyKind } from '../game/types';
 import type { BestRuns } from '../storage';
-import { BerryIcon, EnemyGlyph, FireIcon, PauseIcon, PlayIcon, ResetCameraIcon,
+import { EnemyGlyph, FireIcon, PauseIcon, PlayIcon, ResetCameraIcon,
   RunRuleIcon, CompassDotsIcon } from './icons';
 import { PlanningDock } from './PlanningDock';
 import { bossHit, bossRoute } from './tips';
@@ -29,6 +30,8 @@ export interface GameHudProps {
   onBuyExtraPlay: () => void;
   onToggleArmLantern: () => void;
   onSelectPath: (index: number | null, redraw?: boolean) => void;
+  onLiftPath: () => void;
+  onHitView: (view: HitChoice) => void;
   onRingBell: () => void;
   onContinueDawn: () => void;
   onPickDraft: (index: number) => void;
@@ -59,6 +62,7 @@ export interface GameHudProps {
   onViewBoard: (viewing: boolean) => void;
   enemyInfo: string;
   onPostcard: () => void;
+  postcardImage: string | null;
   tips?: boolean;
   seenTips?: string[];
   onDismissTip?: (id: string) => void;
@@ -67,56 +71,41 @@ export interface GameHudProps {
 const ENEMY_ORDER: EnemyKind[] = ['weasel', 'boar', 'mole', 'stoat', 'crow', 'stoat_boss', 'briarback_boss', 'crow_boss', 'gale_boss', 'brute_boss'];
 
 
-function Forecast({ snap: s }: { snap: Snapshot }) {
-  const arc = RUN_BOSS_ARCS[s.bossArc];
-  const boss = s.bossForecast;
-  const tonightBoss = boss?.day === s.day ? boss : null;
-  const soonBoss = boss && !tonightBoss && boss.day - s.day <= 2 ? boss : null;
-  const count = s.wavePlan.bossCount;
-  const entries = ENEMY_ORDER.map(kind => ({
-    kind, count: s.wavePlan.groups.reduce((sum, group) => sum + (group.enemyCounts[kind] ?? 0), 0),
-  })).filter(entry => entry.count > 0);
-  const raider = s.runRaider;
-  const raiderTonight = entries.some(entry => entry.kind === raider);
-  const raiderLater = !raiderTonight && !s.isEndless && s.day < RUN_RAIDER_FROM_DAY;
+function Forecast({ snap: s, onHitView }: GameHudProps) {
+  const { falls, special } = s.weavePlan;
+  const [asked, setAsked] = useState<EnemyKind | null>(null);
+  const name = WEAVE_SPECIAL_NAME[special.kind];
+  const coming = s.day < WEAVE_SPECIAL_FROM;
+  const through = falls.filter(f => !f.at);
+  const loss = through.reduce((sum, f) => sum + f.count * getEnemyFireDamage(f.kind), 0);
   return (
     <div className="hud-forecast paper">
       <button className="forecast-toggle" popoverTarget="tonight">
         <span className="section-label">Tonight</span>
-        <span className="hud-enemies">{entries.map(({ kind, count }) =>
-          <span key={kind}><EnemyGlyph kind={kind} size={30} label={getEnemyName(kind, count)} />×{count}</span>
-        )}</span>
         <svg width="14" height="10" viewBox="0 0 14 10" aria-hidden="true">
           <path d="m2 2 5 5 5-5" stroke="currentColor" fill="none" strokeWidth="2" strokeLinecap="round" />
         </svg>
       </button>
-      {s.armedLanterns.length > 0 &&
-        <button className="forecast-ready" popoverTarget="tonight">Traps ×{s.armedLanterns.length}</button>}
-      {raiderLater && <button className="forecast-raider" popoverTarget="tonight">
-        {getEnemyName(raider)}s from Night {RUN_RAIDER_FROM_DAY}
-      </button>}
-      {(tonightBoss || soonBoss) && <button className="forecast-alert" popoverTarget="tonight">
-        {tonightBoss && <strong>Boss {tonightBoss.paths.length ? 'on ' : ''}{bossRoute(tonightBoss)} · {bossHit(tonightBoss)}</strong>}
-        {soonBoss && <span className="boss-soon">{soonBoss.title} in {soonBoss.day - s.day} {soonBoss.day - s.day === 1 ? 'night' : 'nights'} · {bossRoute(soonBoss)}</span>}
-      </button>}
+      <span className={'forecast-outcome' + (loss ? ' hud-danger' : ' hud-heal')}>{loss ? `Fire will lose ${loss} health` : 'All raiders stopped'}</span>
+      <div className="raider-row">{falls.map(f => {
+        const view = f.kind === special.kind ? 'special' : 'others';
+        const short = weaveShort(f);
+        return <button key={f.kind} aria-pressed={s.hitView === view && asked === f.kind}
+          onClick={() => { if (s.hitView !== view || asked === f.kind) onHitView(view); setAsked(f.kind); }}
+          title={`${getEnemyName(f.kind, f.count)}: show every hit on the map`}>
+          <span><EnemyGlyph kind={f.kind} size={30} label={getEnemyName(f.kind, f.count)} />×{f.count}</span>
+          <small className={short ? 'hud-danger' : 'hud-heal'}>{short ? `Needs ${short} damage` : 'Stopped'}</small>
+        </button>;
+      })}</div>
       <section id="tonight" popover="auto" className="forecast-details paper" aria-label="Tonight’s forecast">
         <button className="close-note" aria-label="Close forecast" popoverTarget="tonight" popoverTargetAction="hide">×</button>
-        <h3>{s.wavePlan.nightTitle}</h3>
-        {entries.map(({ kind: k, count: n }) => <div key={k}>
-          <EnemyGlyph kind={k} size={38} /><strong>×{n}</strong>
-          <p>{k === raider && <b>This run’s raider. </b>}{getEnemyBlurb(k, count)}{k !== 'crow' && <small> −{getEnemyFireDamage(k, count)} Fire health</small>}</p>
+        <h3>{name}s {coming ? `come from Night ${WEAVE_SPECIAL_FROM}` : 'raid this run'}</h3>
+        <p>{WEAVE_SPECIAL_ADVICE[special.kind]}</p>
+        {falls.map(f => <div key={f.kind}>
+          <EnemyGlyph kind={f.kind} size={38} /><strong>×{f.count}</strong>
+          <p><b>{f.hp} health, takes {f.damage}.</b> {WEAVE_RAIDER_TEXT[f.kind]} {f.at ? 'Stopped tonight.' : <span className="hud-danger">Reaches the Fire: −{getEnemyFireDamage(f.kind)} each.</span>}</p>
         </div>)}
-        {raiderLater && <div className="forecast-raider-note">
-          <EnemyGlyph kind={raider} size={38} />
-          <p><strong>This run’s raider: {getEnemyName(raider)}s,</strong> first on Night {RUN_RAIDER_FROM_DAY}. {getEnemyBlurb(raider)}</p>
-        </div>}
-        {!!s.armedLanterns.length && <p>Lantern traps set · {s.armedLanterns.length}</p>}
-        {boss && !tonightBoss && <p className="boss-next"><strong>Next boss, Night {boss.day}:</strong> {boss.blurb} {boss.paths.length ? `Now heading for ${bossRoute(boss)}. ` : ''}{bossHit(boss)}.</p>}
-        {!!boss?.heal && <p className="hud-heal">Survive Night {boss.day} to restore {boss.heal} Fire health.</p>}
-        {!s.isEndless && <footer>
-          {s.day <= 5 && <span>Night 5 · {arc.day5.title}</span>}
-          <span>Night {s.maxDays} · {arc.day9.title}</span>
-        </footer>}
+        <footer><span>Bosses on Nights 5 and 9</span></footer>
       </section>
     </div>
   );
@@ -219,8 +208,21 @@ export function GameHud(props: GameHudProps) {
     props.onMenuChange(open);
   };
 
+  // While the map is being dragged, everything laid over the painting steps aside.
+  const layer = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    let from: { x: number; y: number } | null = null;
+    const set = (looking: boolean) => layer.current?.toggleAttribute('data-looking', looking);
+    const down = (e: PointerEvent) => { from = e.target instanceof HTMLCanvasElement ? { x: e.clientX, y: e.clientY } : null; };
+    const move = (e: PointerEvent) => { if (from && Math.hypot(e.clientX - from.x, e.clientY - from.y) > 14) set(true); };
+    const up = () => { from = null; set(false); };
+    const all = [['pointerdown', down], ['pointermove', move], ['pointerup', up], ['pointercancel', up], ['blur', up]] as const;
+    for (const [type, on] of all) window.addEventListener(type, on as EventListener, true);
+    return () => { for (const [type, on] of all) window.removeEventListener(type, on as EventListener, true); };
+  }, []);
+
   return (
-    <div className={'hud-hud-layer' + (night ? ' is-night' : '')}>
+    <div ref={layer} className={'hud-hud-layer' + (night ? ' is-night' : '')}>
       {s.phase === 'TITLE' ? <Title {...props} /> : day || night ? (
         <>
           <header className="hud-top-bar">
@@ -230,15 +232,17 @@ export function GameHud(props: GameHudProps) {
                 <FireIcon size={26} />
                 <span className="stat"><span className="stat-label">Fire health</span><span>{s.fireHp}<small>/{s.fireMaxHp}</small></span></span>
               </span>
-              <span title="Berries pay for buildings and extra plays">
-                <BerryIcon size={25} />
-                <span className="stat"><span className="stat-label">Berries</span><span>{s.berries}
-                  {day && (s.isEndless || s.day < s.maxDays) && <small className="income">+{s.estimatedIncome}<span className="income-when"> at dawn</span></small>}
-                </span></span>
-              </span>
+              {s.flip && <button className="rule-name" popoverTarget="map-rule" title={WEAVE_FLIPS[s.flip].text}>
+                  <span className="stat"><span className="stat-label">Map rule</span><span>{WEAVE_FLIPS[s.flip].name}</span></span>
+              </button>}
               {s.putOutLanternCount > 0 && <span className="hud-danger">{s.putOutLanternCount} out</span>}
             </div>
-            {day && <Forecast snap={s} />}
+            {s.flip && <section id="map-rule" popover="auto" className="forecast-details paper" aria-label="Map rule">
+              <button className="close-note" aria-label="Close map rule" popoverTarget="map-rule" popoverTargetAction="hide">×</button>
+              <h3>{WEAVE_FLIPS[s.flip].name}</h3>
+              <p>{WEAVE_FLIPS[s.flip].text}</p>
+            </section>}
+            {day && <Forecast {...props} />}
             <div className="hud-tools paper">
               <SoundButton {...props} />
               <button className="hud-menu-btn" onClick={() => openMenu(true)} aria-haspopup="dialog" aria-label="Game menu" title="Game menu">

@@ -1,7 +1,9 @@
+> This describes the game before path weaving. It is not true of the game today.
+
 # Core Experience Metrics
 
 > [!NOTE]
-> **Archived notes** from the legacy `GameSim` / `Expedition` / `Short Campaign` build preserved in git tag `archive/legacy-and-prototypes`. Referenced scripts (`balance:compare`) and terms (`Hearth`, `Charters`, `win-path mix`) belong to that archived version. For the current **Unfaded Wood** harness, see [`docs/metrics.md`](metrics.md) and `npm run balance`.
+> **Archived notes** from the legacy `GameSim` / `Expedition` / `Short Campaign` build preserved in git tag `archive/legacy-and-prototypes`. Referenced scripts (`balance:compare`) and terms (`Hearth`, `Charters`, `win-path mix`) belong to that archived version. For the current **Unfaded Wood** harness, see [`docs/metrics.md`](../metrics.md) and `npm run balance`.
 
 A compact framework for evaluating **simplicity**, **strategic depth**, **pacing & drama**, and **replayability** on every rule change—without chasing raw win rate or adding cognitive clutter.
 
@@ -36,7 +38,7 @@ Use alongside:
 | **Replayability** | Map archetype spread (`max − min`) | `≤ 15pp` | `7.0%` | `30.0%` | Future (`forked_delta` + `lantern-raid`) |
 | **Replayability** | Win-path mix | Balanced paths | `24I / 0H / 22S` | **`93I / 74H / 127S`** | **PASS** (`32% / 25% / 43%`) |
 
-*Final verified snapshot from [comparison-A5VO0G/report.md](../balance-reports/comparison-A5VO0G/report.md) (768 runs, 24 distinct seeds: `152` primary / `142` check wins, fixed non-monoculture bots). Landmark spread: Watermill `46.9%`, Blackberry `41.2%`, Bee House `40.6%`, Hollow Oak `35.5%`, Sunken Bell `30.7%`.*
+*Final verified snapshot from [comparison-A5VO0G/report.md](../../balance-reports/comparison-A5VO0G/report.md) (768 runs, 24 distinct seeds: `152` primary / `142` check wins, fixed non-monoculture bots). Landmark spread: Watermill `46.9%`, Blackberry `41.2%`, Bee House `40.6%`, Hollow Oak `35.5%`, Sunken Bell `30.7%`.*
 
 ---
 
@@ -78,19 +80,19 @@ Zero new cards, buttons, or currencies — both deepen the existing Lantern netw
 | Step | Win Rate | Paired Δ | Charter Spread | Map Spread | Agency Spread | Win Paths (I / H / S) | Clutch | Near-Miss |
 | --- | ---: | ---: | ---: | ---: | ---: | --- | ---: | ---: |
 | Baseline (`comparison-7spynS`) | 40.0% | — | 9.3% | 31.6% | 46.9% | `111 / 93 / 142` | 11.6% | 53.7% |
-| + **Rings of Light** (`lanternLoopsEnabled: true`, [BEO136](../balance-reports/comparison-BEO136/report.md)) | 42.8% | `+27 / −3` | **7.4%** | **29.8%** | 47.9% | `122 / 98 / 150` | 10.3% | 53.8% |
-| + **Mild Lantern Backlash** (`snuffedLanternBurst: true`, [iSPQw1](../balance-reports/comparison-iSPQw1/report.md)) | 45.1% | `+28 / −8` | 9.3% | 31.6% | **51.0%** | **`127 / 102 / 161`** | **11.5%** | **56.3%** |
+| + **Rings of Light** (`lanternLoopsEnabled: true`, [BEO136](../../balance-reports/comparison-BEO136/report.md)) | 42.8% | `+27 / −3` | **7.4%** | **29.8%** | 47.9% | `122 / 98 / 150` | 10.3% | 53.8% |
+| + **Mild Lantern Backlash** (`snuffedLanternBurst: true`, [iSPQw1](../../balance-reports/comparison-iSPQw1/report.md)) | 45.1% | `+28 / −8` | 9.3% | 31.6% | **51.0%** | **`127 / 102 / 161`** | **11.5%** | **56.3%** |
 
-*Parked after testing:* **Orchard Growth** (`patchBuffsTowers`, [7DeydA](../balance-reports/comparison-7DeydA/report.md) & [DVr6n2](../balance-reports/comparison-DVr6n2/report.md)) — even toned down to `+5% × 4`, it dropped agency spread (`47.9% → 46.9%`) and tilted runs toward turtle/Hearthkeeper.
+*Parked after testing:* **Orchard Growth** (`patchBuffsTowers`, [7DeydA](../../balance-reports/comparison-7DeydA/report.md) & [DVr6n2](../../balance-reports/comparison-DVr6n2/report.md)) — even toned down to `+5% × 4`, it dropped agency spread (`47.9% → 46.9%`) and tilted runs toward turtle/Hearthkeeper.
 
 ---
 
 ## Promoted Sharp Roguelite Core (`comparison-H6SiAy`, 864 paired runs / 24 seeds)
 
 Zero new cards, buttons, or currencies — three interlocking rules that make light the core combat rule and break the flat `train + turtle` monoculture:
-- **Hard Darkness** (`enemiesRequireLight: true`, [Wj9rK2](../balance-reports/comparison-Wj9rK2/report.md)): towers and the Hollow Oak only shoot lit raiders; unlit raiders stay cloaked in ink with glowing eyes until revealed by a lantern, lit landmark, or Hare.
-- **Exposed Economy** (`requireLitSafePatchForYield: true`, [vdF1x3](../balance-reports/comparison-vdF1x3/report.md)): Berry Patches pay `0` at Dawn if dark or raided.
-- **Escalating Training Cost** (`squadUpgradeCostStep: 1`, [FdxkXF](../balance-reports/comparison-FdxkXF/report.md)): training costs `3 → 4 → 5` berries (`2 → 3 → 4` in *Path Pack*).
+- **Hard Darkness** (`enemiesRequireLight: true`, [Wj9rK2](../../balance-reports/comparison-Wj9rK2/report.md)): towers and the Hollow Oak only shoot lit raiders; unlit raiders stay cloaked in ink with glowing eyes until revealed by a lantern, lit landmark, or Hare.
+- **Exposed Economy** (`requireLitSafePatchForYield: true`, [vdF1x3](../../balance-reports/comparison-vdF1x3/report.md)): Berry Patches pay `0` at Dawn if dark or raided.
+- **Escalating Training Cost** (`squadUpgradeCostStep: 1`, [FdxkXF](../../balance-reports/comparison-FdxkXF/report.md)): training costs `3 → 4 → 5` berries (`2 → 3 → 4` in *Path Pack*).
 
 | Metric | Before (`iSPQw1`) | **Sharp Core (`H6SiAy`)** | Signal |
 | --- | ---: | ---: | --- |
@@ -107,20 +109,20 @@ Zero new cards, buttons, or currencies — three interlocking rules that make li
 | `beacon_lantern` / `watchfire_post` shrunk Δ | `−0.4pp / −0.8pp` | **`+5.8pp / +4.0pp`** | Light cards earned real power |
 | Peak modifier × specialty lift | `1.43×` | **`1.74×`** | Loadouts drive build choice |
 
-*Parked after testing:* **Landmark Heat** ([1IhIWc](../balance-reports/comparison-1IhIWc/report.md) & [fEAQyi](../balance-reports/comparison-fEAQyi/report.md)) — even at `+1` stoat/landmark from Day 4 onward, it punished *Lamp Keepers* (`85 → 51`) and `light` (`26 → 12`) and spiked charter spread (`5.1% → 15.7%`). **Hearth Light `1.9`** ([fCHX6e](../balance-reports/comparison-fCHX6e/report.md)) raised charter spread (`5.1% → 9.3%`) and early losses (`3.2% → 5.1%`). **Illumination Goal `5`** ([qdZgaJ](../balance-reports/comparison-qdZgaJ/report.md)) held for future playtest if Day-7 cruises still happen.
+*Parked after testing:* **Landmark Heat** ([1IhIWc](../../balance-reports/comparison-1IhIWc/report.md) & [fEAQyi](../../balance-reports/comparison-fEAQyi/report.md)) — even at `+1` stoat/landmark from Day 4 onward, it punished *Lamp Keepers* (`85 → 51`) and `light` (`26 → 12`) and spiked charter spread (`5.1% → 15.7%`). **Hearth Light `1.9`** ([fCHX6e](../../balance-reports/comparison-fCHX6e/report.md)) raised charter spread (`5.1% → 9.3%`) and early losses (`3.2% → 5.1%`). **Illumination Goal `5`** ([qdZgaJ](../../balance-reports/comparison-qdZgaJ/report.md)) held for future playtest if Day-7 cruises still happen.
 
 ---
 
-## Streamlined 2.0: Run Deck + Contested Strongholds + Rich Outer Soil ([mrc4fX](../balance-reports/comparison-mrc4fX/report.md), [JNLdn4](../balance-reports/comparison-JNLdn4/report.md), [FR3N0r](../balance-reports/comparison-FR3N0r/report.md))
+## Streamlined 2.0: Run Deck + Contested Strongholds + Rich Outer Soil ([mrc4fX](../../balance-reports/comparison-mrc4fX/report.md), [JNLdn4](../../balance-reports/comparison-JNLdn4/report.md), [FR3N0r](../../balance-reports/comparison-FR3N0r/report.md))
 
 Unified progression with zero flat stat buttons (`buildingUpgradesEnabled: false`, `trainingEnabled: false`), real deckbuilding (pinned `Lantern Post` + 7-card starter deck + 4 Night Spells + `Prism Post` + unified Dawn Draft on Days `1, 3, 5, 7`), **6 distinct `10×10` map archetypes** with off-center Hearths (`corner_refuge`, `twin_bridges`, `open_clearing`, `winding_creek`, `forked_delta`, `highland_ridge`), **Contested Strongholds** (dark landmarks actively empower raiders), and **`5` Rich Outer Soil** tiles (`+2` Dawn berries):
 
 | Milestone | Report | Map Spread | Charter Spread | Lead Strats | Draft Entropy / HHI | New Builds/Day | Peak Mod × Card Lift |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Static shop (Sharp Core) | [H6SiAy](../balance-reports/comparison-H6SiAy/report.md) | 27.4% | 4.6% | `4` | `2.51 / 0.18` | `1.89` | `1.74×` |
-| + **Unified Run Deck** | [mrc4fX](../balance-reports/comparison-mrc4fX/report.md) | 29.4% | 11.1% | `2` | `2.64 / 0.17` | `1.47` | `1.98×` |
-| + **Streamlined 2.0** (Strongholds, Rich Soil, no Upgrades/Train) | [JNLdn4](../balance-reports/comparison-JNLdn4/report.md) | **`11.1%`** | **`6.9%`** | **`4`** | `2.63 / 0.17` | **`2.79`** | **`2.33×`** |
-| + **Spell-casting bots + Harvest 20 / Repair 2** *(test)* | [FR3N0r](../balance-reports/comparison-FR3N0r/report.md) | 27.3% | 8.8% | **`4`** | **`2.75 / 0.15`** | **`2.95`** | **`2.95×`** |
+| Static shop (Sharp Core) | [H6SiAy](../../balance-reports/comparison-H6SiAy/report.md) | 27.4% | 4.6% | `4` | `2.51 / 0.18` | `1.89` | `1.74×` |
+| + **Unified Run Deck** | [mrc4fX](../../balance-reports/comparison-mrc4fX/report.md) | 29.4% | 11.1% | `2` | `2.64 / 0.17` | `1.47` | `1.98×` |
+| + **Streamlined 2.0** (Strongholds, Rich Soil, no Upgrades/Train) | [JNLdn4](../../balance-reports/comparison-JNLdn4/report.md) | **`11.1%`** | **`6.9%`** | **`4`** | `2.63 / 0.17` | **`2.79`** | **`2.33×`** |
+| + **Spell-casting bots + Harvest 20 / Repair 2** *(test)* | [FR3N0r](../../balance-reports/comparison-FR3N0r/report.md) | 27.3% | 8.8% | **`4`** | **`2.75 / 0.15`** | **`2.95`** | **`2.95×`** |
 
 *Promoted final tuning:* `harvestDawnThreshold: 20` (lifts Harvest wins `5 → 44`) and `TILE_SPECS.lantern_post.maxHp: 45 → 65` (gives players real reaction windows to defend outer chains while keeping `repairCostPerTile: 3`, *Fire Guards* `2`, and `snuffedLanternBurst: false`).
 
@@ -135,7 +137,7 @@ The first dawn forecast called out a lantern raid and offered Briar Hive or Kind
 
 The timing change made both tactics useful in different openings. In the browser, I built Briar Hive on Day 2. On a second playthrough of the same map, Kindle restored light and reclaimed a landmark during Night 5. Keep that visible response when tuning night spells.
 
-Across 576 paired bot runs, maps with two distinct winning openings rose from 24 to 27 and wins fell from 98 to 95. Early losses rose from 4.6% to 5.8%, and recovery fell from 36.6% to 31.3%. The bots favor structures when drafting. Use the campaign comparison to track pacing and opening variety, and use matched spell replays to check the build-versus-bank decision. [Repeatable plan](../balance/draft-next-hand.json) · [Paired report](../balance-reports/comparison-GkTCOR/report.md)
+Across 576 paired bot runs, maps with two distinct winning openings rose from 24 to 27 and wins fell from 98 to 95. Early losses rose from 4.6% to 5.8%, and recovery fell from 36.6% to 31.3%. The bots favor structures when drafting. Use the campaign comparison to track pacing and opening variety, and use matched spell replays to check the build-versus-bank decision. [Repeatable plan](../../balance/draft-next-hand.json) · [Paired report](../../balance-reports/comparison-GkTCOR/report.md)
 
 **Five-minute human check.** Play through Night 2, then use Replay Same Map and try the other kind of draft. Watch whether the draft changes the next berry spend. Ask, “What went into your dawn pick?” Revert the guaranteed draw if players repeatedly skip because it crowds out basic cards they need. Human response is still untested.
 

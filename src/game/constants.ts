@@ -26,11 +26,11 @@ export const COMBAT_STEP_SECONDS = 0.05;
 
 export const LINK_RANGE = 2.5;
 export const STAINED_GLASS_LINK_RANGE = 3.0;
-export const FIRE_LIGHT_RADIUS = 2.3;
+export const FIRE_LIGHT_RADIUS = 1.6; // small, so reaching new ground takes Lanterns
 export const LANTERN_LIGHT_RADIUS = 2.5;
-export const ACORN_TOWER_LIGHT_RADIUS = 1.0;
-export const BEEHIVE_LIGHT_RADIUS = 0.8;
-export const BEEHIVE_RANGE = 2.8;
+export const ACORN_TOWER_LIGHT_RADIUS = 0;
+export const BEEHIVE_LIGHT_RADIUS = 0;
+export const BEEHIVE_RANGE = 1.5; // same as WEAVE_BUILDINGS.hive.reach
 export const BEEHIVE_DAMAGE = 8;
 export const BEEHIVE_CROW_MULT = 3;
 export const BEEHIVE_INTERVAL = 1.15;
@@ -46,6 +46,8 @@ export const APIARY_SPEED_BONUS = 0.15;
 export const FOG_LIGHT_MULTIPLIER = 0.8;
 
 export const PATROL_LEASH_RADIUS = 1.4;
+/** How tall high ground stands, for drawing it and anything on top. */
+export const HILL_TOP = 0.6;
 export const HIGH_GROUND_ELEVATION = 0.26;
 export const HIGH_GROUND_RANGE_BONUS = 1.0;
 export const HIGH_GROUND_SQUIRREL_DAMAGE_MULT = 1.2;
@@ -765,7 +767,7 @@ export const RUN_BOAR_CORNER_SPEED_MULT = 0.7;
 export const RUN_BOAR_SPEED_PER_STRAIGHT_TILE = 0.22;
 export const RUN_BOAR_MAX_SPEED_MULT = 2.2;
 /** Moles come up this many path tiles from the Fire. */
-export const RUN_MOLE_SURFACE_TILES = 4;
+export const RUN_MOLE_SURFACE_TILES = 10;
 
 export const ENEMY_SPECS: Record<EnemyKind, EnemySpec> = {
   weasel: {

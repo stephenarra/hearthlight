@@ -1,7 +1,9 @@
+> This describes the game before path weaving. It is not true of the game today.
+
 # Design Measurements
 
 > [!NOTE]
-> **Archived notes** from the legacy `GameSim` build preserved in git tag `archive/legacy-and-prototypes`. Scripts (`npm run metrics`, `npm run audit`) and files (`src/game/designMetrics.ts`, `src/game/layerAudit.ts`, `src/game/balance.ts`) belong to that archived version. For the current **Unfaded Wood** harness, see [`docs/metrics.md`](metrics.md) and `npm run balance`.
+> **Archived notes** from the legacy `GameSim` build preserved in git tag `archive/legacy-and-prototypes`. Scripts (`npm run metrics`, `npm run audit`) and files (`src/game/designMetrics.ts`, `src/game/layerAudit.ts`, `src/game/balance.ts`) belong to that archived version. For the current **Unfaded Wood** harness, see [`docs/metrics.md`](../metrics.md) and `npm run balance`.
 
 Persistent record of our paired-seed design targets, baseline numbers, and ablation findings so future changes can verify they actually improve the game instead of adding noise.
 
@@ -25,10 +27,10 @@ BALANCE_RUNS=4 npm run balance
 ```
 
 Implementation:
-- Regression runner & targets: [`src/game/designMetrics.ts`](../src/game/designMetrics.ts)
-- Regression test entry point: [`src/game/designMetrics.test.ts`](../src/game/designMetrics.test.ts)
-- System-wide layer audit: [`src/game/layerAudit.ts`](../src/game/layerAudit.ts) / [`src/game/layerAudit.test.ts`](../src/game/layerAudit.test.ts)
-- Baseline balance suite: [`src/game/balance.ts`](../src/game/balance.ts)
+- Regression runner & targets: [`src/game/designMetrics.ts`](../../src/game/designMetrics.ts)
+- Regression test entry point: [`src/game/designMetrics.test.ts`](../../src/game/designMetrics.test.ts)
+- System-wide layer audit: [`src/game/layerAudit.ts`](../../src/game/layerAudit.ts) / [`src/game/layerAudit.test.ts`](../../src/game/layerAudit.test.ts)
+- Baseline balance suite: [`src/game/balance.ts`](../../src/game/balance.ts)
 
 Normal `npm test` stays fast because all Monte Carlo suites only run when `METRICS=1`, `AUDIT=1`, or `BALANCE=1`.
 

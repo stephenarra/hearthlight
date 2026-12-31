@@ -1,4 +1,5 @@
 import { LABEL_LAYER } from './watercolorPass';
+import { paper } from './weaveMarks';
 import * as THREE from 'three';
 
 const drawMark = {
@@ -60,26 +61,19 @@ export function createBoardMark(kind: BoardMark, capacity: number, depthTest = t
 export function createPathLabel(text: string, tone: 'open' | 'closed' | 'boss' | 'selected') {
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d')!;
-  const font = 'bold 40px Georgia, serif';
+  const font = '700 46px Caveat, Georgia, serif';
   ctx.font = font;
   const w = Math.ceil(ctx.measureText(text).width) + 56;
   const h = 72;
   canvas.width = w;
   canvas.height = h;
   const [fill, ink] = {
-    open: ['#fbf1dc', '#2e1d12'],
+    open: ['rgba(251, 240, 213, 0.9)', '#2e1d12'],
     closed: ['#f3eadb', '#4a3a2c'],
     boss: ['rgba(122, 44, 58, 0.96)', '#fbeedd'],
     selected: ['rgba(240, 190, 96, 0.98)', '#3d2a1c'],
   }[tone];
-  ctx.beginPath();
-  ctx.roundRect(5, 5, w - 10, h - 10, 18);
-  ctx.fillStyle = fill;
-  ctx.fill();
-  ctx.strokeStyle = ink;
-  ctx.lineWidth = 4;
-  if (tone === 'closed') ctx.setLineDash([10, 7]);
-  ctx.stroke();
+  paper(ctx, w, h, fill, text.length);
   ctx.font = font;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';

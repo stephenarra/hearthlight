@@ -1,26 +1,28 @@
 # Unfaded Wood
 
-Cozy storybook woodland strategy-roguelite: sculpt incoming enemy paths through an unlit pen-and-ink map, expand lit watercolor terrain with Lanterns and Light Loops, place towers and Berry Patches on lit tiles, and defend the Fire across 9 nights. Shape the paths. Keep the warmth.
+Cozy storybook woodland strategy-roguelite on an ink-and-watercolour map. Keep the Fire lit for 9 nights. Raiders walk your path to reach it. Each day, lay more path and play cards for Lanterns and buildings that hit raiders in the light. Shape the paths. Keep the warmth.
 
 ## Commands
-- `npm test` — Vitest unit, determinism, and rules checks.
-- `npm run build` — TypeScript check and Vite production build.
-- `npm run balance` — do runs ask for different plans? (`-- --quick` while tuning, `-- --full` to decide, `-- --without` to test what each system adds.)
-- `npm run playtest:clarity` — an LLM playing a non-gamer tries the real screen.
-- `npm run replay -- <file>` — replay a run exported from the game.
+- `npm test`: Vitest unit, determinism, and rules checks.
+- `npm run build`: TypeScript check and Vite production build.
+- `npm run balance`: bots compare planning, ignoring the map's rule, and fixed daily routines.
+- `npm run playtest:clarity`: an LLM playing a non-gamer tries the real screen.
+- `npm run replay -- <file>`: replay a run exported from the game.
 
 ## Reviewing and tuning
 Follow [`docs/review-method.md`](docs/review-method.md) for any change to rules, cards, raiders, maps or the day screen, and add the result to its decision log.
 
 ## Principles
-- **End-to-end coherence over isolated wins.** Every rule must work from a fresh Day-1 run, in the UI, and in the metrics—never rely on one-off scenario crutches.
+- **End-to-end coherence over isolated wins.** Every rule must work from a fresh Day-1 run, in the UI, and in the metrics. Never rely on one-off scenario crutches.
 - **Make forecasts actionable.** Give players a chance to respond before the threat arrives. Check whether different responses pay off on different boards.
 - **Protect the visual identity.** Unlit terrain is a crisp pen-and-ink map; light reveals living watercolor. Keep that contrast intact.
-- **Every system earns its place.** Prefer removing or simplifying over adding. The core loop is: lengthen the path, light it, put towers beside it.
+- **Every system earns its place.** Prefer removing or simplifying over adding. The core loop is: weave the path past your buildings, light it, and plan for this run's ground and raider.
+- **One sentence per rule.** Every base rule fits in one sentence, and a map rule changes exactly one of them.
 - **Minimal UI, plain English.** Skip redundant math/preview clutter (players can subtract) and avoid poetic or abstract jargon.
-- **Single source of truth.** Game, HUD, and bots read rules and costs from `src/game/rules.ts` and `src/game/constants.ts`—avoid hardcoding numbers in docs or duplicate logic.
+- **Single source of truth.** Rules and their numbers live in `src/game/weave.ts`, and the map list in `src/game/rules.ts`. Game, HUD, and bots read them from there. Avoid hardcoding numbers in docs or duplicate logic.
 
 ## Archive
+- The game before path weaving is preserved in git tag `archive/before-path-weaving`. Its berries, relics, drafts, Crows, Berry Patches and Light Loops are not in play, but their code stays until the owner decides; relics may return in a new form.
 - Legacy Hearthlight (`GameSim`), `Expedition`, and `Short Campaign` are preserved in git tag `archive/legacy-and-prototypes`.
 - Character and enemy 3D meshes remain in `src/render/meshes/unitMeshes.ts`.
-- Experimentation notes live in `docs/core-metrics.md` and `docs/holistic-metrics.md`.
+- Bot measurements are explained in `docs/metrics.md`. Notes on older games are in `docs/archive/`.

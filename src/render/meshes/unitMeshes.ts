@@ -1,3 +1,4 @@
+import { ANIMAL_SCALE, AnimalMotion, BOSS_SCALE } from '../animalMotion';
 import { LABEL_LAYER } from '../watercolorPass';
 import * as THREE from 'three';
 import { FIRE_POS, PALETTE } from '../../game/constants';
@@ -134,37 +135,20 @@ function updateHpBar(refs: HpBarRefs, hp: number, maxHp: number, visible: boolea
   const h = canvas.height;
   ctx.clearRect(0, 0, w, h);
 
-  // Soft walnut-sepia hand-inked pill frame
-  const r = h * 0.46;
-  ctx.fillStyle = '#34241B';
-  ctx.beginPath();
-  ctx.roundRect(1, 1, w - 2, h - 2, r);
-  ctx.fill();
-
-  ctx.fillStyle = '#533E30';
-  ctx.beginPath();
-  ctx.roundRect(3, 3, w - 6, h - 6, r * 0.78);
-  ctx.fill();
-
-  const innerW = (w - 6) * ratio;
-  if (innerW > 0.5) {
-    let fill = '#6DA35D';
-    if (refs.lastIsSquad) {
-      fill = ratio > 0.55 ? '#72A85C' : ratio > 0.28 ? '#E8A84B' : '#C95443';
-    } else {
-      fill = ratio > 0.45 ? '#D4565E' : '#F47A59';
-    }
-    ctx.fillStyle = fill;
+  // A strip of paper with one brush stroke on it: ink for a raider, moss for a neighbour.
+  const stroke = (from: number, to: number, half: number, color: string) => {
+    const edge = (x: number, side: number) => h / 2 + side * (half + Math.sin(x * 0.31 + side) * 0.7 + Math.sin(x * 0.13) * 0.6);
+    ctx.fillStyle = color;
     ctx.beginPath();
-    ctx.roundRect(3, 3, Math.max(4, innerW), h - 6, r * 0.72);
+    ctx.moveTo(from, h / 2);
+    for (let x = from + 2; x <= to - 1; x += 3) ctx.lineTo(x, edge(x, -1));
+    ctx.lineTo(to, h / 2 - half * 0.3);
+    for (let x = to - 1; x >= from + 2; x -= 3) ctx.lineTo(x, edge(x, 1));
+    ctx.closePath();
     ctx.fill();
-
-    // Gentle paper-cream watercolor sheen on top edge
-    ctx.fillStyle = 'rgba(255, 246, 224, 0.36)';
-    ctx.beginPath();
-    ctx.roundRect(4, 4, Math.max(2, innerW - 2), (h - 8) * 0.42, r * 0.5);
-    ctx.fill();
-  }
+  };
+  stroke(1, w - 1, 6.6, '#F2E8D2');
+  if (ratio > 0) stroke(5, 5 + Math.max(5, (w - 10) * ratio), 3.4, refs.lastIsSquad ? (ratio > 0.3 ? '#6F7848' : '#A85A34') : '#33343F');
 
   refs.texture.needsUpdate = true;
 }
@@ -226,19 +210,24 @@ function makeHitBox(radius: number, height: number, userData: Record<string, unk
   return mesh;
 }
 
+/** The pool of shade an animal stands in. It must reach past the body, or the body hides it. */
 function buildGroundShadowDisc(radius: number, opacity = 0.3): THREE.Mesh {
-  const geo = new THREE.PlaneGeometry(radius * 2.35, radius * 2.35);
+  const geo = new THREE.PlaneGeometry(radius * 3.5, radius * 3.5);
   geo.rotateX(-Math.PI * 0.5);
   const mat = new THREE.MeshBasicMaterial({
     map: getSoftShadowTexture(),
-    color: new THREE.Color('#423024'),
+    color: new THREE.Color('#2B3324'),
     transparent: true,
-    opacity,
+    opacity: Math.min(0.85, opacity * 2.4),
     depthWrite: false,
+    // The painted ground sits a little above a unit's feet; pull the shade out of it
+    polygonOffset: true,
+    polygonOffsetFactor: -6,
+    polygonOffsetUnits: -60,
   });
   mat.userData.sharedTexture = true;
   const disc = new THREE.Mesh(geo, mat);
-  disc.position.y = 0.016;
+  disc.position.y = 0.035;
   disc.renderOrder = 3;
   disc.userData.sharedTexture = true;
   disc.raycast = () => {};
@@ -430,6 +419,7 @@ function attachSquadUnitGlb(
       const rig = createMixerRig(root, animations, jitter.procPhase, jitter);
       if (rig) {
         node.userData.glbRig = rig;
+        node.userData.motion = new AnimalMotion(species, animNodes, jitter.idlePhase);
       }
     },
   });
@@ -520,8 +510,10 @@ function attachEnemyUnitGlb(
 
       const rig = createMixerRig(root, animations, phase);
       if (rig) {
-        // Start enemies right into their walk clip so marching waves feel immediately alive
-        if (rig.actions.walk) {
+        const motion = new AnimalMotion(kind, animNodes, phase / (Math.PI * 2));
+        holder.userData.motion = motion;
+        // Wings beat whether or not they get anywhere; everyone else is walked by AnimalMotion
+        if (motion.flies && rig.actions.walk) {
           rig.actions.idle?.stop();
           rig.actions.walk.play();
           rig.active = 'walk';
@@ -976,7 +968,7 @@ export function buildCritterFigure(
   shared: PainterlyUniforms,
   species: SquadSpecies,
   seedKey: string,
-  scale = 1.0,
+  scale = ANIMAL_SCALE,
   carryLantern = species === 'hare',
 ): CritterFigure {
   const group = new THREE.Group();
@@ -1035,6 +1027,8 @@ export function updateCritterFigure(
     cower?: number;
     pulse?: boolean;
     swimming?: boolean;
+    /** Reduced motion. */
+    plain?: boolean;
   },
 ): void {
   const clampedDt = Math.min(0.1, Math.max(0.001, dt));
@@ -1078,13 +1072,16 @@ export function updateCritterFigure(
     }
     if (rig.attackTimer > 0) {
       rig.attackTimer = Math.max(0, rig.attackTimer - clampedDt);
-    } else {
-      const want: 'walk' | 'idle' = opts.moving ? 'walk' : 'idle';
-      if (rig.active !== want && rig.actions[want]) {
-        playRigLoop(rig, want, 0.18);
-      }
+    } else if (rig.active !== 'idle' && rig.actions.idle) {
+      playRigLoop(rig, 'idle', 0.18);
     }
+    const motion = node.userData.motion as AnimalMotion;
+    motion.restore();
     rig.mixer.update(clampedDt);
+    motion.apply({
+      dt: clampedDt, time, x: fig.group.position.x, z: fig.group.position.z, facing: fig.group.rotation.y,
+      busy: rig.attackTimer > 0, curious: true, plain: opts.plain,
+    });
     return;
   }
 
@@ -2003,7 +2000,8 @@ export function buildEnemyVisual(shared: PainterlyUniforms, source: EnemyState):
   group.add(hpBar.sprite);
   group.userData.hpBar = hpBar;
   group.userData.kind = enemy.kind;
-  group.userData.phase = (enemy.id.charCodeAt(0) * 1.37 + enemy.id.length * 0.83) % (Math.PI * 2);
+  // Every raider starts at its own point in the step, or the whole wave marches in time
+  group.userData.phase = (hashUnitSeed(enemy.id) % 1000) / 1000 * Math.PI * 2;
   group.userData.slowTinted = false;
 
   const hitBox = makeHitBox(size.radius, size.height, {
@@ -2015,6 +2013,13 @@ export function buildEnemyVisual(shared: PainterlyUniforms, source: EnemyState):
   glbHolder.name = `enemy_glb_${enemy.kind}`;
   group.add(glbHolder);
   group.userData.glbHolder = glbHolder;
+
+  // Draw it smaller, but keep the tap target the size it was, and the health bar nearly so
+  const drawn = source.isBoss || source.kind.endsWith('_boss') ? BOSS_SCALE : ANIMAL_SCALE;
+  group.scale.setScalar(drawn);
+  hpBar.sprite.scale.multiplyScalar(0.86 / drawn);
+  hitBox.scale.setScalar(1 / drawn);
+  hitBox.position.y /= drawn;
 
   const flyer = group.userData.crowBody as THREE.Object3D | undefined;
   attachEnemyUnitGlb(
@@ -2290,14 +2295,17 @@ export function updateEnemyVisual(
   enemy: EnemyState,
   time: number,
   dt = 1 / 60,
-  isInLight = true
+  isInLight = true,
+  facing = enemy.facingAngle,
+  plain = false,
 ): void {
   const { group, flashMats, eyeMats, critterNodes } = vis;
   const phase = (group.userData.phase as number) ?? 0;
 
-  group.rotation.y = enemy.facingAngle;
+  group.rotation.y = facing;
 
-  const flash = Math.min(1, Math.max(0, enemy.hitFlashTimer * 6.5));
+  // A pale wash, not a white-out: the flinch has to show through it
+  const flash = Math.min(1, Math.max(0, enemy.hitFlashTimer * 2));
   const isSlowed = enemy.slowTimer > 0;
   const isCloaked = !isInLight;
   const isStunned = Boolean(enemy.stunTimer && enemy.stunTimer > 0);
@@ -2363,9 +2371,10 @@ export function updateEnemyVisual(
   }
   if (rig && glbHolder) {
     const clampedDt = Math.min(0.05, Math.max(0.0, dt));
-    const dizzyZ = isStunned ? Math.sin(time * 11.0 + phase) * 0.24 : 0;
-    const dizzyX = isStunned ? Math.cos(time * 9.0 + phase) * 0.14 : 0;
-    glbHolder.rotation.set(dizzyX, 0, dizzyZ);
+    const motion = glbHolder.userData.motion as AnimalMotion;
+    const lastFlash = (group.userData.lastFlash as number) ?? 0;
+    const hit = enemy.hitFlashTimer > lastFlash + 0.001;
+    group.userData.lastFlash = enemy.hitFlashTimer;
 
     const atkClip = rig.actions.attack;
     if (enemy.attackAnimTimer > 0 && rig.attackTimer <= 0 && atkClip) {
@@ -2377,7 +2386,7 @@ export function updateEnemyVisual(
     } else if (rig.attackTimer > 0) {
       rig.attackTimer = Math.max(0, rig.attackTimer - clampedDt);
     } else {
-      const want: 'walk' | 'idle' = isStunned ? 'idle' : 'walk';
+      const want: 'walk' | 'idle' = motion.flies && !isStunned ? 'walk' : 'idle';
       if (rig.active !== want && rig.actions[want]) {
         rig.actions[rig.active]?.fadeOut(0.18);
         rig.actions[want]?.reset().fadeIn(0.18).play();
@@ -2386,7 +2395,12 @@ export function updateEnemyVisual(
     }
 
     rig.mixer.timeScale = isStunned ? 0.35 : isSlowed ? 0.62 : 1.0;
+    motion.restore();
     rig.mixer.update(clampedDt);
+    motion.apply({
+      dt: clampedDt, time: time + phase, x: group.position.x, z: group.position.z, facing, hit,
+      stunned: isStunned, underground: enemy.burrowed, inLight: isInLight, busy: rig.attackTimer > 0, plain,
+    });
 
     const hpBar = group.userData.hpBar as HpBarRefs | undefined;
     if (hpBar) {

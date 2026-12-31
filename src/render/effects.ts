@@ -138,6 +138,18 @@ interface BerryOrbItem {
   arcH: number;
 }
 
+/** Half a small bird seen from above, as two flicks of a pen: body along z, wing out along x. */
+function createBirdWing(): THREE.BufferGeometry {
+  const wing = new THREE.Shape();
+  wing.moveTo(0, 0.085);
+  wing.quadraticCurveTo(0.020, 0.060, 0.018, 0.035);
+  wing.quadraticCurveTo(0.085, 0.055, 0.165, -0.020);
+  wing.quadraticCurveTo(0.080, 0.002, 0.018, -0.012);
+  wing.lineTo(0.028, -0.085);
+  wing.lineTo(0, -0.060);
+  return new THREE.ShapeGeometry(wing, 5).rotateX(Math.PI / 2);
+}
+
 interface DuskBirdItem {
   group: THREE.Group;
   wingL: THREE.Mesh;
@@ -423,6 +435,50 @@ function createPlacementBrushTexture(): THREE.CanvasTexture {
   tex.colorSpace = THREE.NoColorSpace;
   tex.minFilter = THREE.LinearFilter;
   tex.magFilter = THREE.LinearFilter;
+  return tex;
+}
+
+/** Two footprints in ink, left then right, walking toward the bottom of the canvas. */
+function createTrackTexture(bird: boolean, seed: number): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 192;
+  const ctx = c.getContext('2d')!;
+  let s = seed * 7919 + 17;
+  const rand = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+  ctx.fillStyle = ctx.strokeStyle = '#ffffff';
+  ctx.lineCap = 'round';
+  for (const side of [-1, 1]) {
+    ctx.save();
+    ctx.translate(64 + side * 27 + (rand() - 0.5) * 6, side < 0 ? 52 : 142);
+    ctx.rotate(side * -0.10 + (rand() - 0.5) * 0.2);
+    // Some feet are wetter than others
+    ctx.globalAlpha = 0.72 + rand() * 0.28;
+    if (bird) {
+      ctx.lineWidth = 6;
+      for (const a of [-0.62, 0, 0.62, Math.PI]) {
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(Math.sin(a) * 28, Math.cos(a) * (a > 3 ? 18 : 30));
+        ctx.stroke();
+      }
+    } else {
+      const pad = (x: number, y: number, rx: number, ry: number, turn: number) => {
+        ctx.beginPath();
+        ctx.ellipse(x, y, rx * (0.92 + rand() * 0.16), ry * (0.92 + rand() * 0.16), turn, 0, Math.PI * 2);
+        ctx.fill();
+      };
+      pad(0, -6, 17, 14, 0);
+      pad(-20, 9, 6.5, 9, 0.5);
+      pad(-7.5, 19, 7, 10, 0.12);
+      pad(7.5, 19, 7, 10, -0.12);
+      pad(20, 9, 6.5, 9, -0.5);
+    }
+    ctx.restore();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
   return tex;
 }
 
@@ -1161,7 +1217,7 @@ export class EffectsManager {
   private fireflyGeo = new THREE.SphereGeometry(0.032, 6, 5);
   private pollenGeo = new THREE.SphereGeometry(0.028, 5, 4);
   private berryOrbGeo = new THREE.SphereGeometry(0.075, 8, 7);
-  private birdWingGeo = new THREE.BoxGeometry(0.11, 0.012, 0.045);
+  private birdWingGeo = createBirdWing();
   private acornBodyGeo = new THREE.SphereGeometry(0.068, 7, 6);
   private acornCapGeo = new THREE.CylinderGeometry(0.072, 0.052, 0.04, 7);
   private pathBeadGeo = new THREE.SphereGeometry(0.026, 5, 4);
@@ -1189,6 +1245,8 @@ export class EffectsManager {
     createWatercolorDashTexture(11.4),
     createWatercolorDashTexture(15.9),
   ];
+  private pawTexs = [1, 2, 3].map((n) => createTrackTexture(false, n));
+  private birdTexs = [4, 5].map((n) => createTrackTexture(true, n));
   private routeChevronTex = createWatercolorChevronTexture();
   private routeWashStripTex = createWatercolorWashStripTexture();
 
@@ -1241,6 +1299,7 @@ export class EffectsManager {
     depthWrite: false,
   });
   private birdMat = new THREE.MeshBasicMaterial({
+    side: THREE.DoubleSide,
     color: new THREE.Color('#2B1E16'),
     transparent: true,
     opacity: 0.92,
@@ -1518,7 +1577,7 @@ export class EffectsManager {
   public updateLinks(links: LightLink[], grid: TileNode[][], simTime: number, nightFactor: number, networkVisible = false): void {
     this.currentGrid = grid;
     this.isNight = nightFactor > 0.4;
-    this.ropeMat.opacity = networkVisible ? 0.94 : 0.62;
+    this.ropeMat.opacity = networkVisible ? 0.94 : 0.34;
     this.ropeMat.color.set(networkVisible ? '#A36721' : '#4E3927');
     const activeIds = new Set<string>();
     const prismFlicker = 0.88 + Math.sin(simTime * 8.5) * 0.08 + Math.sin(simTime * 14.3) * 0.04;
@@ -1594,9 +1653,9 @@ export class EffectsManager {
               : '#FFD466'
           : '#6B5B4E';
         vis.bulbMat.color.set(glowColor);
-        vis.bulbMat.opacity = edge.isLit ? (networkVisible ? 1 : 0.88 + nightFactor * 0.12) : 0.52;
+        vis.bulbMat.opacity = edge.isLit ? (networkVisible ? 1 : 0.55 + nightFactor * 0.45) : 0.52;
 
-        const bulbScale = vis.isPrism ? 1.20 : vis.atFire ? 0.92 : 1.05;
+        const bulbScale = (vis.isPrism ? 1.20 : vis.atFire ? 0.92 : 1.05) * (networkVisible ? 1 : 0.55 + nightFactor * 0.35);
         const baseHalo = edge.isLit ? (0.16 + nightFactor * 0.24) * (vis.atFire ? 0.75 : 1) : 0;
         const haloStrength = vis.isPrism && edge.isLit ? Math.min(1, Math.max(0.32, baseHalo * 1.48)) : baseHalo;
         for (let i = 0; i < vis.bulbs.length; i++) {
@@ -1810,10 +1869,9 @@ export class EffectsManager {
   // ---------------------------------------------------------------------------
 
   private waveRouteColor(kind: EnemyKind): string {
-    if (kind === 'stoat_boss') return '#8E2B4E';
-    if (kind === 'briarback_boss') return '#5B2B78';
-    if (kind === 'crow') return '#6F417D';
-    return '#B24232';
+    // The route is a trail of ink, like the raiders who will walk it; bosses leave a wetter one
+    if (kind === 'crow') return '#6C7A88';
+    return kind.endsWith('_boss') ? '#2E2F3C' : '#3F3C3A';
   }
 
   private drawTintedBrushTexture(
@@ -1996,7 +2054,8 @@ export class EffectsManager {
           this.activeEdgeBadgeAnchors.push({ pos: badgeBase.clone(), normal: markerOutward.clone() });
         }
         const sideways = new THREE.Vector3(-markerOutward.z, 0, markerOutward.x);
-        entries.forEach((entry, index) => {
+        // The Tonight panel and fall tags already say who is coming.
+        entries.slice(0, 0).forEach((entry, index) => {
           const offset = (index - (entries.length - 1) / 2) * 1.7;
           const figureX = badgeBase.x + sideways.x * offset;
           const figureZ = badgeBase.z + sideways.z * offset;
@@ -2126,7 +2185,7 @@ export class EffectsManager {
           const dormantOpacityScale = isDormant ? 0.62 : 1.0;
           const seedBase = grp.spawnTile.x * 3.7 + grp.spawnTile.y * 1.9 + kIdx * 5.3;
 
-          const ribbonW = isBoss ? 0.50 : isCrow ? 0.36 : 0.43;
+          const ribbonW = isBoss ? 0.34 : isCrow ? 0.24 : 0.26;
           const ribbonSegs = Math.max(22, Math.round(totalLen * 6.0));
           // Outer translucent wet-on-wet watercolor bleed halo slightly offset sideways
           const bleedGeo = buildPathRibbonGeometry(curve, ribbonW * 1.56, ribbonSegs, seedBase + 11.7);
@@ -2134,7 +2193,7 @@ export class EffectsManager {
             map: this.routeWashStripTex,
             color: bleedColor,
             transparent: true,
-            opacity: (isBoss ? 0.19 : isCrow ? 0.17 : 0.19) * dormantOpacityScale,
+            opacity: 0.09 * dormantOpacityScale,
             side: THREE.DoubleSide,
             depthWrite: false,
           });
@@ -2151,7 +2210,7 @@ export class EffectsManager {
             map: this.routeWashStripTex,
             color: litColor,
             transparent: true,
-            opacity: (isBoss ? 0.27 : isCrow ? 0.21 : 0.24) * dormantOpacityScale,
+            opacity: 0.14 * dormantOpacityScale,
             side: THREE.DoubleSide,
             depthWrite: false,
           });
@@ -2170,15 +2229,17 @@ export class EffectsManager {
             return prng / 4294967296;
           };
 
-          const baseW = isBoss ? 0.40 : isCrow ? 0.30 : 0.35;
-          const baseLen = isBoss ? 1.72 : isCrow ? 1.48 : 1.62;
-          const maxLat = isCrow ? 0.06 : 0.085;
+          // The route is where they will walk, so it is drawn as their footprints
+          const baseW = isBoss ? 0.30 : 0.21;
+          const baseLen = baseW * 1.5;
+          const maxLat = 0.05;
+          const tracks = isCrow ? this.birdTexs : this.pawTexs;
 
           let dist = rand() * 0.14;
           let strokeIdx = 0;
           let prevLat = (rand() - 0.5) * maxLat;
           while (dist < totalLen - 0.25) {
-            const strokeLen = Math.min(totalLen - dist, baseLen * (0.78 + rand() * 0.46));
+            const strokeLen = Math.min(totalLen - dist, baseLen);
             const dStart = dist;
             const dEnd = dist + strokeLen;
             const latStart = prevLat * 0.6 + (rand() - 0.5) * maxLat * 0.55;
@@ -2186,11 +2247,10 @@ export class EffectsManager {
             prevLat = latEnd;
 
             const segs = Math.max(8, Math.round(strokeLen * 10));
-            const wScale = 0.84 + rand() * 0.38;
-            const texIdx = Math.floor(rand() * this.routeDashTexs.length);
-            const dashTex = this.routeDashTexs[texIdx];
+            const wScale = 0.94 + rand() * 0.12;
+            const dashTex = tracks[Math.floor(rand() * tracks.length)];
             // Translucent strokes let overlapping routes and washes mingle like wet pigment.
-            const baseOpacity = (isBoss ? 0.53 : isCrow ? 0.43 : 0.50) * dormantOpacityScale;
+            const baseOpacity = (isBoss ? 0.86 : isCrow ? 0.72 : 0.82) * dormantOpacityScale;
             const opacity = baseOpacity * (0.76 + rand() * 0.24);
 
             const fillMat = new THREE.MeshBasicMaterial({
@@ -2222,8 +2282,7 @@ export class EffectsManager {
             this.waveRibbonMats.push(fillMat);
             this.waveRibbonMeta.push({ mesh: dashMesh, pathT: (dStart + dEnd) * 0.5 / totalLen, isCrow, isBoss });
 
-            // Overlap the translucent ends so neighboring dabs blend into a continuous wash.
-            dist += strokeLen * (0.62 + rand() * 0.18);
+            dist += strokeLen * (1.75 + rand() * 0.06);
             strokeIdx++;
           }
         }
@@ -2377,7 +2436,7 @@ export class EffectsManager {
       this.clearGroup(this.previewLinkGroup);
 
       const radius = cardTileId === 'lantern' ? lanternRadius
-        : cardTileId === 'beehive' ? BEEHIVE_RANGE
+        : cardTileId === 'beehive' ? getTowerRange(grid[pos.y][pos.x].elevation, 'hive')
         : cardTileId === 'acorn_tower' ? getTowerRange(grid[pos.y][pos.x].elevation)
         : 0;
       if (radius > 0) {
@@ -2532,7 +2591,7 @@ export class EffectsManager {
     }
 
     const radius = tile.tileId === 'acorn_tower' ? getTowerRange(tile.elevation)
-      : tile.tileId === 'beehive' ? BEEHIVE_RANGE
+      : tile.tileId === 'beehive' ? getTowerRange(tile.elevation, 'hive')
       : tile.landmarkId === 'hollow_oak' ? OAK_RANGE
       : tile.landmarkId === 'sunken_bell' ? SHRINE_STUN_RADIUS
       : tile.tileId === 'lantern' ? LANTERN_LIGHT_RADIUS
@@ -3220,7 +3279,7 @@ export class EffectsManager {
         continue;
       }
       bird.group.position.addScaledVector(bird.vel, realDt);
-      const flap = Math.sin(time * bird.flapSpeed + bird.phase) * 0.55;
+      const flap = Math.sin(time * bird.flapSpeed + bird.phase) * 0.75;
       bird.wingL.rotation.z = flap;
       bird.wingR.rotation.z = -flap;
       const sc = 1 - Math.max(0, (bird.age / bird.life - 0.65) / 0.35);
@@ -3395,8 +3454,7 @@ export class EffectsManager {
       const group = new THREE.Group();
       const wingL = new THREE.Mesh(this.birdWingGeo, this.birdMat);
       const wingR = new THREE.Mesh(this.birdWingGeo, this.birdMat);
-      wingL.position.x = -0.055;
-      wingR.position.x = 0.055;
+      wingL.scale.x = -1;
       wingL.userData.sharedGeometry = true;
       wingL.userData.sharedMaterial = true;
       wingR.userData.sharedGeometry = true;
@@ -3417,7 +3475,7 @@ export class EffectsManager {
         vel: new THREE.Vector3(Math.cos(angle) * spd, 1.8 + Math.random() * 0.8, Math.sin(angle) * spd),
         age: 0,
         life: 1.9 + Math.random() * 0.7,
-        flapSpeed: 18 + Math.random() * 6,
+        flapSpeed: 13 + Math.random() * 5,
         phase: Math.random() * Math.PI * 2,
       });
     }
@@ -3695,22 +3753,26 @@ export class EffectsManager {
     renderer.autoClear = autoClear;
   }
 
-  public spawnFloatingText(pos: { x: number; y: number; z: number }, text: string, _color = '#FFF1C9'): void {
+  public spawnFloatingText(pos: { x: number; y: number; z: number }, text: string, color = '#FFF1C9'): void {
     if (/^lit[!.]?$/i.test(text.trim())) return;
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d')!;
-    const font = 'bold 48px "Crimson Pro", Georgia, serif';
+    const font = '600 40px "Crimson Pro", Georgia, serif';
     ctx.font = font;
     canvas.width = Math.min(920, Math.ceil(ctx.measureText(text).width) + 52);
     canvas.height = 80;
     ctx.font = font;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = this.isNight ? 'rgba(31,32,62,.95)' : 'rgba(255,245,217,.96)';
-    ctx.beginPath();
-    ctx.roundRect(3, 4, canvas.width - 6, 72, [24, 14, 25, 19]);
-    ctx.fill();
-    ctx.fillStyle = this.isNight ? '#FFF3DA' : '#482F22';
+    // Brushed lettering: pigment with a wet halo, not a box
+    ctx.lineJoin = 'round';
+    ctx.shadowColor = this.isNight ? 'rgba(35,36,44,.7)' : 'rgba(255,247,224,1)';
+    ctx.shadowBlur = 12;
+    ctx.strokeStyle = this.isNight ? 'rgba(35,36,44,.82)' : 'rgba(255,247,224,.96)';
+    ctx.lineWidth = 7;
+    ctx.strokeText(text, canvas.width * 0.5, 42, canvas.width - 24);
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = this.isNight ? `#${new THREE.Color(color).lerp(new THREE.Color('#F2E8D2'), 0.55).getHexString()}` : '#482F22';
     ctx.fillText(text, canvas.width * 0.5, 42, canvas.width - 24);
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
@@ -3826,7 +3888,7 @@ export class EffectsManager {
       mat.dispose();
     }
     this.smokeDabTex.dispose();
-    for (const tex of this.routeDashTexs) {
+    for (const tex of [...this.routeDashTexs, ...this.pawTexs, ...this.birdTexs]) {
       tex.dispose();
     }
     this.routeChevronTex.dispose();

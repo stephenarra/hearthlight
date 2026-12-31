@@ -5,10 +5,12 @@ import {
   BEEHIVE_DAMAGE,
   ENEMY_SPECS,
   HIGH_GROUND_ELEVATION,
+  HILL_TOP,
   HIGH_GROUND_RANGE_BONUS,
   RUN_MOLE_SURFACE_TILES,
   gridDist,
 } from './constants';
+import { WEAVE_BUILDINGS, weaveReach, type WeaveBuilding, WEAVE_FLIPS_IN_PLAY, type WeaveFlip } from './weave';
 import type { GridPos } from './types';
 import type {
   BossArcId,
@@ -26,8 +28,8 @@ export const GAME_TAGLINE = 'Shape the paths. Keep the warmth.';
 export const RUN_MAX_DAYS = 9;
 export const RUN_STARTING_FIRE_HP = 10;
 export const RUN_STARTING_BERRIES = 5;
-export const RUN_BUILD_COST = 2;
-export const RUN_LANTERN_BUILD_COST = 1;
+export const RUN_BUILD_COST = 0;
+export const RUN_LANTERN_BUILD_COST = 0;
 /** Day 1 teaches the basics. The run rule is chosen once the player has seen a night. */
 export const RUN_RULE_CHOICE_DAY = 2;
 export const RUN_DRAFT_DAYS: readonly number[] = [2, 3, 5, 7];
@@ -193,18 +195,11 @@ export const RUN_LOOKOUT_SHOT_MULT = 0.7;
 /** Acorn Tower damage on high ground. */
 export const RUN_HIGH_GROUND_DAMAGE_MULT = 1.15;
 
-export const RUN_DEFAULT_SEEDS: readonly { seed: number; label: string; note: string }[] = [
-  { seed: 1, label: 'Winding Creek', note: 'One bending creek.' },
-  { seed: 12, label: 'Forked Delta', note: 'Bridges & rich mud.' },
-  { seed: 14, label: 'Highland Ridge', note: 'High ground sniper cliffs.' },
-  { seed: 2, label: 'Corner Refuge', note: 'Tight corner bastion.' },
-  { seed: 9021, label: 'Twin Bridges', note: 'Dual river crossings.' },
-  { seed: 9003, label: 'Open Clearing', note: 'Space for big loops.' },
-  { seed: 701, label: 'Twin Isles', note: 'Three bands, scarce bridges.' },
-  { seed: 702, label: 'Stone Gorge', note: 'Narrow cliff firing lanes.' },
-  { seed: 703, label: 'Ancient Causeway', note: 'Stone road grants +1 path step.' },
-  { seed: 704, label: 'Mire Pools', note: 'Interior ponds & islands.' },
-  { seed: 705, label: 'Third Path', note: 'Path 3 wakes on Day 7.' },
+export const RUN_DEFAULT_SEEDS: readonly { seed: number; label: string; note: string; flip: WeaveFlip | null }[] = [
+  { seed: 14, label: 'Bramble Hollow', note: 'Mostly brambles. Moles raid here.', flip: null },
+  { seed: 1, label: 'Stone Ledges', note: 'Mostly high ground. Boars raid here.', flip: null },
+  { seed: 12, label: 'Thorny Delta', note: 'Mostly brambles. Boars raid here.', flip: 'thorn' },
+  { seed: 9003, label: 'High Clearing', note: 'Mostly high ground. Moles raid here.', flip: 'bees' },
 ];
 
 /** A starting deck entry: a plain building, or a special card. */
@@ -403,25 +398,25 @@ export const RUN_CARD_SPECS: Record<
   path: {
     kind: 'path',
     name: 'Path',
-    shortDesc: 'Longer paths give your towers more time to shoot raiders.',
+    shortDesc: 'Weave it in and out of reach so buildings hit more than once.',
     tileId: 'path',
   },
   lantern: {
     kind: 'lantern',
     name: 'Lantern',
-    shortDesc: 'Lights more ground. Towers only hit raiders in light.',
+    shortDesc: 'Lights more ground. Buildings only hit raiders in light.',
     tileId: 'lantern',
   },
   acorn: {
     kind: 'acorn',
     name: 'Acorn Tower',
-    shortDesc: `Shoots raiders in light (${ACORN_TOWER_DAMAGE} damage).`,
+    shortDesc: `Long reach. Hits for ${WEAVE_BUILDINGS.acorn.damage} each time raiders walk into reach.`,
     tileId: 'acorn_tower',
   },
   hive: {
     kind: 'hive',
     name: 'Beehive',
-    shortDesc: `Stings Crows (${BEEHIVE_DAMAGE * BEEHIVE_CROW_MULT} damage) and walkers (${Math.round(BEEHIVE_DAMAGE * RUN_BEEHIVE_GROUND_MULT)}). Twice by a Berry Patch.`,
+    shortDesc: `Short reach. Hits for ${WEAVE_BUILDINGS.hive.damage} each time raiders walk into reach.`,
     tileId: 'beehive',
   },
   patch: {
@@ -588,6 +583,14 @@ export function rollRunRaider(seed: number): RunRaiderKind {
   return RUN_RAIDER_KINDS[((s ^ (s >>> 15)) >>> 0) % RUN_RAIDER_KINDS.length];
 }
 
+const FLIP_ROLL: readonly (WeaveFlip | null)[] = [null, ...WEAVE_FLIPS_IN_PLAY];
+/** The rule a map changes, if any. */
+export function flipFor(seed: number): WeaveFlip | null {
+  const known = RUN_DEFAULT_SEEDS.find((m) => m.seed === seed);
+  if (known) return known.flip;
+  return FLIP_ROLL[((Math.imul((seed ^ 0x3c6ef372) >>> 0, 0x9e3779b1) >>> 0) >>> 16) % FLIP_ROLL.length];
+}
+
 export const RUN_BOSS_ARC_IDS: BossArcId[] = ['classic', 'sky', 'siege'];
 
 export function rollBossArc(seed: number): BossArcId {
@@ -734,7 +737,10 @@ export function getCardCategoryMeta(input: { kind: CardKind }): CardCategoryMeta
   return { family, familyLabel: 'Building', placement: input.kind === 'lantern' ? 'Near your light' : 'In light' };
 }
 
-export function getCardShortDesc(card: Card): string {
+/** What a card does. A map's rule can change it. */
+export function getCardShortDesc(card: Card, flip: WeaveFlip | null = null): string {
+  if (flip === 'bees' && card.kind === 'hive') return `Short reach. Only stings in the dark, for ${WEAVE_BUILDINGS.hive.damage} each time raiders walk into reach.`;
+  if (flip === 'bees' && card.kind === 'lantern') return 'Lights more ground. Acorn Towers need light. Beehives need the dark.';
   if (card.specialId && RUN_SPECIAL_SPECS[card.specialId]) {
     return RUN_SPECIAL_SPECS[card.specialId].shortDesc;
   }
@@ -759,8 +765,8 @@ export function getSkipCost(skipsToday: number): number {
   return RUN_SKIP_BASE_COST + Math.max(0, skipsToday);
 }
 
-export function getTowerRange(elevation: number): number {
-  return ACORN_TOWER_RANGE + (elevation >= HIGH_GROUND_ELEVATION ? HIGH_GROUND_RANGE_BONUS : 0);
+export function getTowerRange(elevation: number, kind: WeaveBuilding = 'acorn'): number {
+  return weaveReach(kind, elevation >= HILL_TOP);
 }
 
 export function isWithinTowerRange(from: GridPos, to: GridPos, range: number): boolean {

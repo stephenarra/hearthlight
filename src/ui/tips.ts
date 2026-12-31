@@ -1,4 +1,5 @@
 import { RUN_LOOP_FIRE_RATE_BONUS, RUN_LOOP_PATCH_BONUS, RUN_PLAYS_PER_DAY } from '../game/rules';
+import { WEAVE_FLIPS, WEAVE_GROUND_TEXT, WEAVE_PATH_PER_DAY, weaveMap, WEAVE_SPECIAL_ADVICE, WEAVE_SPECIAL_FROM, WEAVE_SPECIAL_NAME } from '../game/weave';
 import type { BossForecast, Snapshot } from '../game/runTypes';
 
 /** Secondary controls stay out of the way while a player learns the basics. */
@@ -13,25 +14,25 @@ export const showPathControls = (s: Snapshot) =>
 export interface Tip { id: string; text: string }
 
 /** The one lesson that fits what a new player is looking at right now. */
-export function getTip(s: Snapshot): Tip | null {
+export function getTip(s: Snapshot, seen: readonly string[] = []): Tip | null {
+  const fresh = (id: string) => !seen.includes(id);
   if (s.phase !== 'DAY_PHASE' || s.runRuleChoices.length) return null;
   const card = s.activeCard;
-  const canBuy = s.handCards.length > s.playsLeft && s.berries >= s.extraPlayCost;
-
   if (s.day === 1) {
-    if (s.playsLeft === 0) return { id: 'night', text: 'You’re ready. Start the night and watch your defenses work.' };
-    if (card?.kind === 'path' && s.playsLeft === s.playsMax) {
-      return { id: 'goal', text: `Keep the Fire lit for ${s.maxDays} nights. Raiders walk the paths to reach it. Start by making their path longer, so towers get more time to shoot.` };
-    }
-    if (s.playsLeft === s.playsMax) return { id: 'build', text: `Now play ${RUN_PLAYS_PER_DAY} cards on colored ground. Color shows your light. An Acorn Tower beside the path stops raiders.` };
+    if (s.playsLeft === 0) return { id: 'w-night', text: 'At the top you can see who gets stopped tonight and who needs more damage. Start the night when you’re ready.' };
+    if (card?.kind === 'path' && s.playsLeft === s.playsMax && s.pathLeft === WEAVE_PATH_PER_DAY && fresh('w-goal')) return { id: 'w-goal', text: `Raiders walk this path to your Fire. Lay ${s.pathLeft} more path tiles, then add buildings beside it.` };
+    if (s.flip && fresh(`w-flip-${s.flip}`)) return { id: `w-flip-${s.flip}`, text: `This map’s rule is ${WEAVE_FLIPS[s.flip].name}. ${WEAVE_FLIPS[s.flip].text}` };
+    const ground = weaveMap(s.seed);
+    if (card?.kind === 'path' && fresh(`w-ground-${ground}`)) return { id: `w-ground-${ground}`, text: ground === 'bramble' ? WEAVE_GROUND_TEXT.bramble : WEAVE_GROUND_TEXT.high };
+    const id = `w-${s.runRaider}`;
+    if (fresh(id)) return { id, text: `${WEAVE_SPECIAL_NAME[s.runRaider]}s come from Night ${WEAVE_SPECIAL_FROM}. ${WEAVE_SPECIAL_ADVICE[s.runRaider]}` };
+    return { id: 'w-hit', text: 'A building hits each raider once when it walks into reach. If the path leaves and comes back, it hits again.' };
   }
-  if (s.day <= 4) {
-    if (s.playsLeft === 0 && canBuy) return { id: 'extra', text: 'Spare berries buy extra plays. Use them to build more before night.' };
-    if (card?.kind === 'lantern') return { id: 'light', text: 'Colored ground is lit. You can only build in light, and towers only hit raiders in light.' };
-    if (card?.kind === 'path' && s.day === PATH_CONTROLS_DAY) return { id: 'redraw', text: 'New: Redraw lets you move the end of a path instead of extending it.' };
-    if (s.day === 2 && card?.kind === 'path') return { id: 'forecast', text: 'Open “Tonight” at the top to see what each raider does.' };
-  }
-  if (s.lightCount >= 3 && s.stats.loopsBuilt === 0 && card?.kind === 'lantern') return { id: 'loops', text: LOOP_HELP };
+  if (s.day === 2 && fresh('w-ground-bramble')) return { id: 'w-ground-bramble', text: WEAVE_GROUND_TEXT.bramble };
+  if (s.day === 2 && fresh('w-ground-cliff')) return { id: 'w-ground-cliff', text: WEAVE_GROUND_TEXT.high };
+  if (fresh('w-view')) return { id: 'w-view', text: 'Pick a raider at the top to see every hit it takes along the path.' };
+  if (s.liftsLeft > 0 && s.flip !== 'thorn' && fresh('w-lift')) return { id: 'w-lift', text: 'Click the ring on the end of the path to pick it up, then lay it somewhere better. Bring it back past your buildings for more hits.' };
+  if (fresh('w-mix')) return { id: 'w-mix', text: 'The same kind of building twice in a row does half damage. Pick a raider at the top to check: small, pale marks are half hits.' };
   return null;
 }
 

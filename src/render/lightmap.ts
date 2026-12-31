@@ -12,6 +12,9 @@ interface BloomRipple {
   maxRadius: number;
 }
 
+const stillPicture = (): boolean =>
+  typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 /**
  * Baked 128×128 RGBA light & watercolor-bloom field updated on CPU once per frame.
  * Replaces the expensive MAX_LIGHTS=32 GLSL loop with a single texture fetch per pixel,
@@ -21,13 +24,18 @@ interface BloomRipple {
  *   R — Watercolor paintFactor (0 = bare dip-pen sketch, 1 = full watercolor wash)
  *   G — Warm amber gouache bounce / lantern candle pool
  *   B — Transient wet-bloom ripple ring intensity (when lights ignite or tiles drop)
- *   A — 255
+ *   A — 128 at rest, above where paint is arriving, below where ink is coming back
  */
 export class LightMapField {
   public readonly texture: THREE.DataTexture;
   public readonly data: Uint8Array<ArrayBuffer>;
   private readonly data32: Uint32Array<ArrayBuffer>;
   private ripples: BloomRipple[] = [];
+  /** How far each light's pigment has soaked out so far. Null until the first picture is laid down. */
+  private washes: { x: number; z: number; r: number }[] | null = null;
+  private readonly was = new Uint8Array(LIGHTMAP_SIZE * LIGHTMAP_SIZE);
+  private readonly wet = new Float32Array(LIGHTMAP_SIZE * LIGHTMAP_SIZE);
+  private settled = false;
 
   constructor() {
     const buffer = new ArrayBuffer(LIGHTMAP_SIZE * LIGHTMAP_SIZE * 4);
@@ -57,10 +65,37 @@ export class LightMapField {
     }
   }
 
+  /** Wet pigment runs out from a new light and slows as it dries. Only the picture lags; the rules never do. */
+  private soak(lights: LightSource[], dt: number): { x: number; z: number; r: number }[] {
+    // Two lights can share a spot (a won run paints out from the Fire), so each wash is claimed once
+    const before = this.washes && [...this.washes];
+    const step = 1 - Math.exp(-dt * 1.9);
+    const ebb = Math.exp(-dt * 1.5);
+    const next = lights.map((l) => {
+      const target = l.radius * l.intensity;
+      if (!before || dt <= 0) return { x: l.x, z: l.z, r: target };
+      const at = before.findIndex((w) => Math.hypot(w.x - l.x, w.z - l.z) < 0.5);
+      const was = at < 0 ? undefined : before.splice(at, 1)[0];
+      const from = was ? was.r : Math.min(0.35, target);
+      const r = from >= target ? target + (from - target) * ebb : Math.min(target, from + (target - from) * step + dt * 0.12);
+      return { x: l.x, z: l.z, r };
+    });
+    // A light that goes out does not vanish: the ink closes in on it from the edge
+    if (before && dt > 0) {
+      for (const w of before) {
+        const r = w.r * Math.exp(-dt * 0.55) - dt * 1.15;
+        if (r > 0.05) next.push({ x: w.x, z: w.z, r });
+      }
+    }
+    this.washes = next;
+    return next;
+  }
+
   /** Update light pool & ripple channels using tight bounding boxes (very fast on mobile). */
   public update(
     lights: LightSource[], time: number, realDt: number,
     preview?: Pick<LightSource, 'x' | 'z' | 'radius'>,
+    darkSpots: readonly { x: number; z: number; strength?: number }[] = [],
   ): void {
     const size = LIGHTMAP_SIZE;
     const half = LIGHTMAP_WORLD_HALF;
@@ -75,14 +110,16 @@ export class LightMapField {
     // Clear RGB in one native memset; keep A = 255 (little-endian RGBA)
     this.data32.fill(0xff000000);
 
+    const soaked = this.soak(lights, stillPicture() ? 0 : realDt);
+
     // Stamp each light source with soft painterly falloff and gentle candle flicker
-    const count = lights.length + (preview ? 1 : 0);
+    const count = soaked.length + (preview ? 1 : 0);
     for (let li = 0; li < count; li++) {
-      const isPreview = li === lights.length;
-      const l = isPreview ? preview! : lights[li];
+      const isPreview = li === soaked.length;
+      const l = isPreview ? preview! : soaked[li];
       // Dilute the pigment, keeping the radius and existing pools intact.
       const pigment = isPreview ? 108 : 255;
-      const rBase = l.radius * (isPreview ? 1 : lights[li].intensity);
+      const rBase = isPreview ? preview!.radius : soaked[li].r;
       if (rBase <= 0.01) continue;
 
       const outerEnd = rBase + 0.84;
@@ -144,6 +181,23 @@ export class LightMapField {
       }
     }
 
+    // Ground that raiders darkened loses its colour, back to bare ink.
+    for (const spot of darkSpots) {
+      const reach = 0.86;
+      const core = 0.42;
+      const minX = Math.max(0, Math.floor((spot.x - reach + half) * invStepSize));
+      const maxX = Math.min(size - 1, Math.ceil((spot.x + reach + half) * invStepSize));
+      const minZ = Math.max(0, Math.floor((spot.z - reach + half) * invStepSize));
+      const maxZ = Math.min(size - 1, Math.ceil((spot.z + reach + half) * invStepSize));
+      for (let gz = minZ; gz <= maxZ; gz++) for (let gx = minX; gx <= maxX; gx++) {
+        const d = Math.hypot(worldStart + gx * step - spot.x, worldStart + gz * step - spot.z);
+        const keep = 1 - (spot.strength ?? 1) * (1 - Math.min(1, Math.max(0, (d - core) / (reach - core))));
+        const idx = gz * rowStride + gx * 4;
+        data[idx] = data[idx] * keep;
+        data[idx + 1] = data[idx + 1] * keep;
+      }
+    }
+
     // Advance & stamp expanding wet-edge bloom ripples
     const dt = realDt > 0 ? realDt : 0;
     for (let ri = this.ripples.length - 1; ri >= 0; ri--) {
@@ -193,7 +247,22 @@ export class LightMapField {
       }
     }
 
+    this.dampen(dt, !!preview);
     this.texture.needsUpdate = true;
+  }
+
+  /** Remember where the picture has just changed. It dries over a second or two. */
+  private dampen(dt: number, preview: boolean): void {
+    const { data, was, wet } = this;
+    const still = dt <= 0 || preview || !this.settled || stillPicture();
+    const dry = Math.exp(-dt * 1.7);
+    for (let i = 0, p = 0; i < wet.length; i++, p += 4) {
+      const moved = data[p] - was[i];
+      wet[i] = Math.max(-127, Math.min(127, wet[i] * dry + (still || Math.abs(moved) < 1 ? 0 : moved * 1.5)));
+      if (!preview) was[i] = data[p];
+      data[p + 3] = dt <= 0 ? 128 : 128 + Math.round(wet[i]);
+    }
+    if (dt > 0) this.settled = true;
   }
 
   public dispose(): void {

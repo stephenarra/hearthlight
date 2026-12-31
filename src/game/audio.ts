@@ -258,11 +258,13 @@ export class AudioEngine {
 
   public setState(next: AudioStateInput): void {
     this.state = next;
+    this.listenForPresses();
     if (!this.ctx) return;
     this.applyStateMix();
   }
 
   public setVolumes(effects: number, ambience: number): void {
+    this.listenForPresses();
     if (Number.isFinite(effects)) this.effectsVolume = Math.max(0, Math.min(1, effects));
     if (Number.isFinite(ambience)) this.ambienceVolume = Math.max(0, Math.min(1, ambience));
     if (!this.ctx) return;
@@ -295,6 +297,8 @@ export class AudioEngine {
   }
 
   public dispose(): void {
+    if (this.pressHandler) window.removeEventListener('pointerdown', this.pressHandler, true);
+    this.pressHandler = null;
     if (this.ambientTimer !== null && typeof window !== 'undefined') {
       window.clearInterval(this.ambientTimer);
       this.ambientTimer = null;
@@ -396,6 +400,22 @@ export class AudioEngine {
 
     src.start(start, offset, duration + 0.02);
     src.stop(start + duration + 0.025);
+  }
+
+  private pressHandler: ((event: PointerEvent) => void) | null = null;
+
+  /** Every button answers the finger going down; what the press did is heard on release. */
+  private listenForPresses(): void {
+    if (this.pressHandler || typeof window === 'undefined' || !window.addEventListener) return;
+    this.pressHandler = (event) => {
+      const button = event.target instanceof Element ? event.target.closest('button, summary') : null;
+      if (!button || button.matches(':disabled, [aria-disabled="true"]') || this.muted) return;
+      const j = this.jitter(0.08);
+      // A fingertip on thick paper
+      this.playNoise(0.035, 900 * j, 0.10, 0, 'lowpass', 0.8);
+      this.playTone(170 * j, 0.05, 'sine', 0.09, 0, 120 * j);
+    };
+    window.addEventListener('pointerdown', this.pressHandler, true);
   }
 
   public playUi(kind: UiSoundKind): void {
@@ -513,12 +533,19 @@ export class AudioEngine {
         this.playTone(1013, 1.2, 'sine', 0.045);
         this.playTone(1021, 1.05, 'sine', 0.032);
         this.playTone(1687, 0.32, 'sine', 0.032);
+        // Ink soaking in from the woods
+        this.playNoise(1.5, 300, 0.10, 0.2, 'lowpass', 0.6);
+        this.playNoise(1.4, 210, 0.09, 1.1, 'lowpass', 0.6);
         break;
 
       case 'DAWN_CHIME': {
         const chord = [523.25, 659.25, 783.99, 987.77, 1046.5];
         chord.forEach((n, idx) => {
           this.playTone(n, 0.45, 'triangle', 0.11, idx * 0.075);
+        });
+        // Three loaded brushstrokes, each wider than the last
+        [0.1, 0.6, 1.2].forEach((delay, idx) => {
+          this.playNoise(0.5 + idx * 0.18, 1500 - idx * 260, 0.05, delay, 'bandpass', 0.7);
         });
         break;
       }
@@ -649,6 +676,10 @@ export class AudioEngine {
         dirge.forEach((n, idx) => {
           this.playTone(n, 0.55, 'sine', 0.14, idx * 0.18);
         });
+        // Ink closing in, then the Fire hissing out under it
+        this.playNoise(1.5, 240, 0.11, 0.3, 'lowpass', 0.6);
+        this.playNoise(1.5, 180, 0.11, 1.4, 'lowpass', 0.6);
+        this.playNoise(0.9, 3200, 0.05, 2.5, 'bandpass', 0.8);
         break;
       }
 

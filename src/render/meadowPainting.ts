@@ -52,7 +52,7 @@ export function paintWash(
   ctx.restore();
 }
 
-const MEADOW_WASHES = ['#D2D2A8', '#BDC79A', '#E6D3A4', '#C2CFB2', '#CDC499', '#AFC09A', '#E9DCB8'] as const;
+const MEADOW_WASHES = ['#C3CB8C', '#9FB277', '#E2CB8C', '#9DBB9A', '#C2B87A', '#86A472', '#E6D6A4'] as const;
 
 /** Overlapping olive, moss and ochre washes, laid big to small. */
 export function paintMeadowWashes(ctx: Ctx, rng: Rng, reach: number): void {
@@ -65,7 +65,14 @@ export function paintMeadowWashes(ctx: Ctx, rng: Rng, reach: number): void {
   }
   for (let i = 0; i < 90; i++) {
     const [x, y] = spot(0.4);
-    paintWash(ctx, rng, x, y, 0.22 + rng() * rng() * 1.1, pick(rng, MEADOW_WASHES), 0.24 + rng() * 0.26, 0.3 + rng() * 0.7);
+    paintWash(ctx, rng, x, y, 0.22 + rng() * rng() * 1.1, pick(rng, MEADOW_WASHES), 0.12 + rng() * 0.14, 0.3 + rng() * 0.4);
+  }
+  // Deep moss gathers in a few big shapes and leaves sunny gaps between them
+  for (let i = 0; i < 11; i++) {
+    const [x, y] = spot(0.2);
+    for (let k = 0; k < 2; k++) {
+      paintWash(ctx, rng, x + (rng() - 0.5) * 1.1, y + (rng() - 0.5) * 1.1, 0.55 + rng() * 0.75, pick(rng, ['#8FA96C', '#82A488', '#A0AA62'] as const), 0.12 + rng() * 0.08, 0.4);
+    }
   }
   // Dry-brush: short upright flicks that break the washes into grass
   ctx.save();
@@ -74,8 +81,9 @@ export function paintMeadowWashes(ctx: Ctx, rng: Rng, reach: number): void {
     const [x, y] = spot(0.4);
     const len = 0.06 + rng() * 0.11;
     const lean = (rng() - 0.5) * 0.05;
-    ctx.globalAlpha = 0.22 + rng() * 0.34;
-    ctx.strokeStyle = rng() < 0.62 ? '#7C8648' : '#EFE8BE';
+    const shade = rng() < 0.7;
+    ctx.globalAlpha = shade ? 0.16 + rng() * 0.24 : 0.10 + rng() * 0.10;
+    ctx.strokeStyle = shade ? '#7C8648' : '#E3DEAE';
     ctx.lineWidth = 0.012 + rng() * 0.014;
     ctx.beginPath();
     ctx.moveTo(x, y);

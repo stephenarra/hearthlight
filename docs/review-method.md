@@ -8,9 +8,9 @@ What each metric means, and how far to trust it: [metrics.md](metrics.md). Past 
 
 | Question | Evidence | Goal |
 | --- | --- | --- |
-| Must the player adapt? | **Adaptation gap**: adapting bot minus the best single plan used every run | About +15 points |
-| Do draft picks matter? | **Draft gap**: good picks minus always skipping | About +15 points |
-| Is the map fair? | Win rate per map | 30–60% each |
+| Must the player plan? | **Adaptation gap**: the planning bot minus the best fixed daily routine | About +15 points |
+| Does a map rule change the plan? | The planning bot against the same bot ignoring the rule | Ignoring it clearly loses |
+| Are maps about as hard as each other? | Planning bot's win rate for each map rule and menu map | Close together |
 | Does each system earn its place? | Switch it off and compare (step 3) | See step 3 |
 | Is it clear to a new player? | `npm run playtest:clarity` and watching a person | Can say the goal, the threat and their next step |
 | Does it hold up with people? | Exported runs, `npm run replay -- <file>` | Players change plans between runs |
@@ -20,20 +20,20 @@ Overall win rate is a warning light, not a goal. Above 75% or below 25%, the gap
 ## The steps
 
 1. **Play it and look at it.** Play a fresh Day-1 run. Take screenshots of Day 1, Day 9, a phone and a night. Write down what you had to read twice.
-2. **Measure before changing anything.** `npm run balance`. Save the output and the code fingerprint it prints.
-3. **List every system and control, then cut.** For each one, record what the player must learn, what it adds to the screen, and what happens without it: `npm run balance -- --without`.
+2. **Measure before changing anything.** `npm run balance`. Save the output and note which code it ran on.
+3. **List every system and control, then cut.** For each one, record what the player must learn, what it adds to the screen, and what happens without it: switch it off in a private copy, or give the bot a plan that ignores it.
 4. **Write down the prediction.** Say which number should move, by about how much, and what result would make you drop the idea.
 5. **Change one thing at a time.** Use a private copy of the project when others are editing.
-6. **Tune on some maps, judge on others.** Try few versions and count them. Use `--quick` to discard bad ideas, never to confirm good ones.
-7. **Confirm on maps nobody has used** (`--offset N`), using the longer run.
+6. **Tune on some maps, judge on others.** Try few versions and count them. Use a few maps to discard bad ideas, never to confirm good ones.
+7. **Confirm on maps nobody has used** (a new map offset), using more maps.
 8. **Check clarity.** Run the clarity playtest in both styles (`jumper`, `reader`), then ask a person.
 9. **Finish.** `npm test`, `npm run build`, one real run in the browser. Add a line to the decision log.
 
 ## Deciding whether to keep a system
 
-The core loop is: **lengthen the path, light it, put towers beside it.** Ask of each system:
+The core loop is: **weave the path past your buildings, light it, and plan for this run's ground and raider.** Every base rule fits in one sentence, and a map rule changes exactly one of them. Ask of each system:
 
-1. Does it change *where* the player builds a path, light or tower?
+1. Does it change *where* the player lays path, Lanterns or buildings?
 2. Does a different map, rule or raider change the right way to use it?
 3. Could a new player explain it after one use?
 4. Does it need its own area, counter, mode or exception on screen?
@@ -51,7 +51,7 @@ How to read the on/off test:
 - **The adaptation gap shrinks without it:** it is doing its job. Keep it.
 - **The adaptation gap grows without it:** it helps the player who never adapts. Change or cut it.
 
-Bots never redraw paths, save cards or choose between offered rules. For those, only people can answer.
+Bots never undo, never get confused and know tomorrow's raiders. For what people notice and understand, only people can answer.
 
 ## Measuring fairly
 
@@ -61,7 +61,7 @@ Bots never redraw paths, save cards or choose between offered rules. For those, 
 - Write the bot plans first, then tune the game. Never improve a bot to make a gap look better.
 - Compare against the *strongest* simple plan, not a weak one.
 - If the interval includes zero, say "can't tell".
-- Don't trust numbers if `src/game` changed during the run. The script warns about this.
+- The bots build the game code once, when they start. Note which code that was, and don't compare runs across different code without saying so.
 - Bots show which plans *can* win. They don't show what is fun, clear or noticed.
 
 ## Watching a person play
@@ -99,6 +99,8 @@ Newest first. Include ideas that failed.
 
 | Date | Decision | Evidence | Would change our mind |
 | --- | --- | --- | --- |
+| 2026-12-31 | Path weaving is now the main game, on the `path-weaving` branch. Old systems are unreachable but not deleted yet | 139 tests, type check and build pass; bots play every map rule with the forecast matching each night; two maps looked at in the real screen | The owner finds it worse to play than the tagged game `archive/before-path-weaving` |
+| 2026-12-31 | Relics can come back as one pick after Night 5 that breaks a rule. Best so far: Glowing Thorns (brambles light the tiles beside them) and Hot Lanterns (Lanterns also hit). Far Lanterns (place them anywhere) is a maybe. Nothing built yet | Forked runs on 192 new boards, two difficulties (`balance-reports/relic-test-2026-12-31`): no relic 41% wins, Glowing Thorns 60% (37% if you play as before), Hot Lanterns 65% (49%), Far Lanterns 51%. Choosing between the first two by board gives at most 8 points over always taking the stronger. Dropped: build anywhere 96% (too strong), third-in-a-row doubles (free power), same-kind streaks (95% on Night Bees, a trap elsewhere), Loose Stones, Climbing Rope and moving buildings (little change to the plan) | People always take the same one, or can't say why they picked it |
 | 2026-12-31 | Path-weaving copy, ready for a first playtest: Goat Path parked, Stone Ledges plays the base rules, tips and the rule panel state rules without giving the plan, and "stopped" labels no longer cover each other | Goat Path: planning around it beat ignoring it by only 11 points (64 runs each); raiders on ledges visible in the dark, with or without the extra reach, gave 6 to 13 | A version where ignoring it clearly loses |
 | 2026-12-31 | Failed with bots: rules to pull buildings away from the Fire (`balance-reports/spread-test-2026-12-31`). Lanterns anywhere, no buildings side by side, none beside the Fire | Buildings average 2.3 tiles from the Fire today. Lanterns anywhere: 2.5 to 2.8. With no side-by-side buildings as well: about 3, but planning beats the best routine by 9 points instead of 38 (56 runs each). None beside the Fire: 3.3, at a much lower raider health, with boards about as alike as before | Players' boards crowding the Fire and feeling the same |
 | 2026-12-31 | Path-weaving copy: built the smaller base and one rule flip per map, waiting on a playtest. No berries, darkened ground or bonus beside high ground. Menu maps: Bramble Hollow (no flip), Stone Ledges (Goat Path), Thorny Delta (Thorn Trail), High Clearing (Night Bees). Each flip has its own raider health | Bots in the final build, 64 unseen runs per row. Planner: no flip 91%, Night Bees 86%, Thorn Trail 95%, Goat Path 86%. Ignoring the flip: 36%, 59%, 77%. One Lantern and one building a day without moving the path: 31%, 64%, 14%, 39%. On the four menu maps themselves, ignoring the flip can still win | The owner building the same way on every map |

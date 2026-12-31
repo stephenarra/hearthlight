@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { GAME_TAGLINE, GAME_TITLE, RUN_DEFAULT_SEEDS, RUN_MAX_DAYS } from '../game/rules';
+import { GAME_TAGLINE, GAME_TITLE, RUN_DEFAULT_SEEDS, RUN_MAX_DAYS, flipFor } from '../game/rules';
+import { WEAVE_FLIPS } from '../game/weave';
 import type { GameHudProps } from './GameHud';
 import { Guide, Sheet } from './GameSheets';
 import { JournalIcon, PlayIcon, SoundOffIcon, SoundOnIcon } from './icons';
@@ -25,6 +26,7 @@ export function Title(props: GameHudProps) {
   const label = daily ? 'Daily map' : selectedSeed === null ? 'Random map' : maps[index]?.label ?? 'Shared map';
   const note = daily ? dailyLabel + (dailyBest ? ' · Best day ' + dailyBest : '') :
     maps[index]?.note ?? (selectedSeed === null ? 'A surprise woodland.' : 'Seed ' + selectedSeed);
+  const flip = selectedSeed === null ? null : flipFor(selectedSeed);
   const close = () => setPage(null);
 
   return (
@@ -42,6 +44,7 @@ export function Title(props: GameHudProps) {
             <button aria-label="Next map" onClick={() => cycleMap(1)}>›</button>
           </div>
           <p>{note}</p>
+          {flip && <p><strong>{WEAVE_FLIPS[flip].name}.</strong> {WEAVE_FLIPS[flip].text}</p>}
           <div className="map-links">
             <button aria-pressed={selectedSeed === null} onClick={() => onSelectSeed(null)}>Random</button>
             <button aria-pressed={daily} onClick={() => onSelectSeed(dailySeed)}>Daily</button>
@@ -115,7 +118,7 @@ export function Title(props: GameHudProps) {
           <p>Starting over will erase your progress with {props.resumeLabel}.</p>
           <div className="hud-sheet-actions">
             <button className="storybook-btn" onClick={close}>Keep save</button>
-            <button className="storybook-btn storybook-btn--bell" onClick={props.onPlay}>Start new run</button>
+            <button className="storybook-btn" onClick={props.onPlay}>Start new run</button>
           </div>
         </Sheet>
       )}

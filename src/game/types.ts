@@ -164,7 +164,10 @@ export interface TileNode {
   fireCooldown: number; // used by acorn_tower
   placedAtTime: number; // simulation/visual timestamp for drop-in bounce
   landmarkId?: LandmarkKind;
+  /** High ground: the path goes around it, buildings can stand on it. */
   isCliff?: boolean;
+  /** Thorns. Only the path can cross them. */
+  isBramble?: boolean;
   tier?: 1 | 2;
   variant: number; // deterministic 0..1 visual seed
   specialCardId?: SpecialCardId;

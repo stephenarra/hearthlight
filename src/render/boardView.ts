@@ -205,10 +205,15 @@ export function getBoardBounds(
       addFootprint(points, tile.gridPos, TILE_SIZE * 0.76, 0.55);
     }
   }
+  // Ground worth steering for, as far as the path could go in the next few days.
+  const fire = grid.flat().find((t) => t.tileId === 'fire')?.gridPos;
+  if (fire) for (const { isCliff, isBramble, gridPos: p } of grid.flat()) {
+    if ((isCliff || isBramble) && Math.hypot(p.x - fire.x, p.y - fire.y) <= 5) addFootprint(points, p, TILE_SIZE * 0.76, 0.55);
+  }
   for (const head of pathheads) {
     if (head.active && head.tiles[0]) addFootprint(points, head.tiles[0], TILE_SIZE * 0.92, 1.55);
   }
-  for (const group of wave.groups) {
+  for (const group of [] as typeof wave.groups) {
     if (group.dormantUntilDay !== undefined) continue;
     const kinds = (Object.entries(group.enemyCounts) as [EnemyKind, number][])
       .filter(([kind, count]) => count > 0 && !ENEMY_SPECS[kind].isFlying).length;

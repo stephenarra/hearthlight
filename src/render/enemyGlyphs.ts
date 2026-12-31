@@ -18,7 +18,42 @@ export interface EnemyGlyphSpec {
  * Built for instant silhouette readability from afar — distinct from
  * the muted full-bust portraits in public/art/enemies/portraits/.
  */
-const BASE_GLYPHS: Record<Exclude<EnemyKind, 'boar' | 'mole'>, EnemyGlyphSpec> = {
+const BASE_GLYPHS: Record<EnemyKind, EnemyGlyphSpec> = {
+  // Boar: heavy head seen from the front, bristled crest, broad snout and upturned tusks.
+  boar: {
+    viewBox: '0 0 64 64',
+    layers: [
+      { d: 'M14 22 L6 6 L23 14 Z M50 22 L58 6 L41 14 Z', fill: '#4A2E22' },
+      { d: 'M13.5 18 L10 10 L19 14.5 Z M50.5 18 L54 10 L45 14.5 Z', fill: '#B98A6A' },
+      { d: 'M20 14 L23 5 L27 11 L30 2 L33 10 L37 3 L39 11 L43 6 L45 15 Z', fill: '#2C1B15' },
+      { d: 'M11 31 C11 18 20 10 32 10 C44 10 53 18 53 31 C53 42 47 55 32 58 C17 55 11 42 11 31 Z', fill: '#5C3A2A' },
+      { d: 'M15 30 C16 20 23 14 32 13 C25 19 22 27 22 38 C18 37 15 34 15 30 Z', fill: '#7D5440' },
+      { d: 'M17 24 L29 29 L27 33 C22 33 18 30 17 24 Z M47 24 L35 29 L37 33 C42 33 46 30 47 24 Z', fill: '#2A1812' },
+      { d: 'M21.5 27.5 L27.5 30 L25.5 32 C23.5 31.5 22 30 21.5 27.5 Z M42.5 27.5 L36.5 30 L38.5 32 C40.5 31.5 42 30 42.5 27.5 Z', fill: '#F0B94E' },
+      { d: 'M20 45 C20 38 25 35.5 32 35.5 C39 35.5 44 38 44 45 C44 51 39 54 32 54 C25 54 20 51 20 45 Z', fill: '#B27F66' },
+      { d: 'M25 44 C25 41 28.5 41 28.5 44.5 C28.5 48 25 47.5 25 44 Z M39 44 C39 41 35.5 41 35.5 44.5 C35.5 48 39 47.5 39 44 Z', fill: '#2F1A14' },
+      { d: 'M21 52 C14 51 9 45 10 35 C13 42 17 45 23 46 Z M43 52 C50 51 55 45 54 35 C51 42 47 45 41 46 Z', fill: '#F6E7C6', stroke: '#5A3E28', strokeWidth: 1.2 },
+    ],
+  },
+
+  // Mole: rounded velvet head, pink pointed nose and big digging claws over a heap of earth.
+  mole: {
+    viewBox: '0 0 64 64',
+    layers: [
+      { d: 'M12 50 C10 26 17 8 32 8 C47 8 54 26 52 50 Z', fill: '#3B3644' },
+      { d: 'M17 40 C16 24 22 13 31 12 C25 20 23 30 24 42 Z', fill: '#5E5869' },
+      { d: 'M23 30 C23 25 27 22 32 22 C37 22 41 25 41 30 C41 36 36 40 32 41 C28 40 23 36 23 30 Z', fill: '#77707F' },
+      { d: 'M27 30 C27 26 37 26 37 30 C37 33.5 34 36 32 36 C30 36 27 33.5 27 30 Z', fill: '#E79C93', stroke: '#6B3A3A', strokeWidth: 1 },
+      { d: 'M21 22 C22 20 25 20 26 22 C25 24 22 24 21 22 Z M43 22 C42 20 39 20 38 22 C39 24 42 24 43 22 Z', fill: '#F0B94E' },
+      { d: 'M29 41 L35 41 L34.4 46 L32 45 L29.6 46 Z', fill: '#FFF4DC' },
+      { d: 'M23 34 L11 31 M23 36 L11 37 M41 34 L53 31 M41 36 L53 37', fill: 'none', stroke: '#1F1A26', strokeWidth: 1 },
+      { d: 'M2 60 C6 51 17 47 32 47 C47 47 58 51 62 60 Z', fill: '#7A5636' },
+      { d: 'M8 57 C14 51 22 50 30 50 C24 53 18 55 14 59 Z', fill: '#9C7148' },
+      { d: 'M7 47 C7 41 12 39 17 41 C21 43 21 48 19 51 C14 53 8 52 7 47 Z M57 47 C57 41 52 39 47 41 C43 43 43 48 45 51 C50 53 56 52 57 47 Z', fill: '#D98E84' },
+      { d: 'M8 49 L6 57 L11 52 L11 60 L15 52 L17 59 L19 50 Z M56 49 L58 57 L53 52 L53 60 L49 52 L47 59 L45 50 Z', fill: '#FBEBCB', stroke: '#5A3E28', strokeWidth: 0.9 },
+    ],
+  },
+
   // Cunning weasel head in 3/4 profile (tall sharp ears, long tapered snout, sly amber eye).
   weasel: {
     viewBox: '0 0 64 64',
@@ -433,12 +468,7 @@ const BASE_GLYPHS: Record<Exclude<EnemyKind, 'boar' | 'mole'>, EnemyGlyphSpec> =
   },
 };
 
-/** Boar and Mole reuse the Raccoon and Weasel emblems until they get their own. */
-export const ENEMY_GLYPHS: Record<EnemyKind, EnemyGlyphSpec> = {
-  ...BASE_GLYPHS,
-  boar: BASE_GLYPHS.stoat,
-  mole: BASE_GLYPHS.weasel,
-};
+export const ENEMY_GLYPHS = BASE_GLYPHS;
 
 let grainPatternCanvas: HTMLCanvasElement | null = null;
 function getInkGrainCanvas(): HTMLCanvasElement {

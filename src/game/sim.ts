@@ -9,6 +9,7 @@ import {
   ENEMY_SPECS,
   GRID_SIZE,
   HIGH_GROUND_ELEVATION,
+  HILL_TOP,
   LANTERN_LIGHT_RADIUS,
   NEIGHBOR_8_DIRS,
   OAK_RANGE,
@@ -158,6 +159,7 @@ import {
   getTowerRange,
   isWithinTowerRange,
   rollBossArc,
+  flipFor,
   rollRunRaider,
   rollRunRuleChoices,
   RUN_DRAFT_OPTION_TAGS,
@@ -175,6 +177,7 @@ import type {
   Card,
   CardKind,
   DawnReport,
+  HitChoice,
   DraftOption,
   DraftRole,
   HoverInfo,
@@ -210,6 +213,12 @@ import type {
 } from './types';
 import type { DioramaSim } from '../render/DioramaEngine';
 
+import {
+  WEAVE_CLIMB_REACH, WEAVE_DECK, type WeaveFlip, WEAVE_LIFTS_PER_DAY, WEAVE_MIN_PATH, WEAVE_PATH_PER_DAY,
+  WEAVE_SPECIAL_NAME, WEAVE_BRAMBLE_DAMAGE, WEAVE_PATCHES, buildPlan, moleTunnel, weaveMap, weaveShort, type WeaveGround, planHits, weaveWave,
+  type PlacedBuilding, type WeaveHit, type WeavePlan,
+} from './weave';
+
 interface PendingSpawn {
   time: number;
   kind: EnemyKind;
@@ -223,6 +232,8 @@ const BELFRY_FIRE_INTERVAL = 1.05;
 const OAK_FIRE_INTERVAL = 1.25;
 const SHRINE_INTERVAL = 8.0;
 const STOAT_LANTERN_SEEK_RANGE = 1.4;
+const HIT_BEAT = 0.2;
+const WEAVE_WALK_SPEED: Record<string, number> = { weasel: 2.4, stoat: 2.0, boar: 1.7, mole: 1.9, briarback_boss: 1.4, brute_boss: 1.3 };
 const ENEMY_RADIUS_EPS = RUN_TARGET_RANGE_EPS;
 
 function countCorners(tiles: GridPos[]): number {
@@ -352,6 +363,22 @@ export class Sim implements DioramaSim {
     lanternsPutOut: 0,
   };
 
+  /** Prototype switch: raiders darken the ground where they fall. */
+  pathLeft = WEAVE_PATH_PER_DAY;
+  liftsLeft = WEAVE_LIFTS_PER_DAY;
+  /** Hits and falls for tonight, including whatever card is being hovered. */
+  weavePlan: WeavePlan = { hits: [], falls: [], damage: 0, special: { kind: 'boar', hits: [], damage: 0 } };
+  /** Tests can fix the special raider. Otherwise the map's seed picks it. */
+  forceRaider: RunRaiderKind | null = null;
+  /** The base rule this run changes. The map decides it, unless a test fixes it. */
+  flip: WeaveFlip | null = null;
+  forceFlip: WeaveFlip | 'none' | null = null;
+  /** Whose hits the map marks show. null picks this run's special raider on nights it comes. */
+  hitView: HitChoice = 'none';
+  private nightHits: WeaveHit[] = [];
+  private specialHits: WeaveHit[] = [];
+  private hitQueues = new Map<string, { hits: WeaveHit[]; wait: number }>();
+
   // Internal state
   private rng = createRng(1);
   private draftRng = createRng(1);
@@ -476,7 +503,8 @@ export class Sim implements DioramaSim {
     this.day = 1;
     this.fireHp = RUN_STARTING_FIRE_HP;
     this.fireMaxHp = RUN_STARTING_FIRE_HP;
-    this.berries = RUN_STARTING_BERRIES;
+    this.berries = 0;
+    this.hitQueues.clear();
     this.squads = [];
     this.enemies = [];
     this.projectiles = [];
@@ -494,7 +522,8 @@ export class Sim implements DioramaSim {
     this.runRule = null;
     this.runRuleChoices = [];
     this.bossArc = rollBossArc(this.seed);
-    this.runRaider = rollRunRaider(this.seed);
+    this.flip = this.forceFlip === 'none' ? null : this.forceFlip ?? flipFor(this.seed);
+    this.runRaider = this.forceRaider ?? rollRunRaider(this.seed);
     this.isEndless = false;
     this.armedLanterns.clear();
     this.armLanternsLeft = 0;
@@ -543,7 +572,8 @@ export class Sim implements DioramaSim {
     // 1. Generate base map from mapGen for rich terrain (creeks, cliffs, high ground, landmarks, rich soil).
     const generated = generateMap(this.seed);
     this.grid = generated.grid;
-    this.landmarks = generated.landmarks;
+    this.landmarks = [];
+    for (const row of this.grid) for (const t of row) { t.landmarkId = undefined; t.isCauseway = false; }
     this.mapArchetype = generated.mapArchetype;
     this.firePos = { ...generated.firePos };
 
@@ -579,20 +609,62 @@ export class Sim implements DioramaSim {
     this.initPathheads();
 
     // 3. Ensure Fire is lit and place 1 starter Berry Patch on a valid lit empty dry tile next to Fire.
-    this.recomputePathNetwork(true);
-    this.placeStarterBerryPatch();
+    // One path only.
+    for (const extra of this.pathheads.splice(1)) {
+      for (const t of extra.tiles) this.clearPlacedTile(this.grid[t.y][t.x]);
+    }
+    this.layGround();
     this.recomputePathNetwork(true);
 
     // 4. Build the starting deck.
-    const starter = RUN_STARTING_DECK.map((id) =>
-      id === 'lantern' || id === 'acorn' || id === 'hive' || id === 'patch'
-        ? this.makeCard(id)
-        : this.makeCard(RUN_SPECIAL_SPECS[id].cardKind, id));
+    const starter = WEAVE_DECK.map((id) => this.makeCard(id));
     this.deck = this.shuffle(starter);
     this.discard = [];
 
     // 5. Start Day 1 queue & wave plan.
     this.beginDay(1);
+  }
+
+  groundAt = (p: GridPos): WeaveGround | null => {
+    const t = this.grid[p.y]?.[p.x];
+    return t?.isCliff ? 'high' : t?.isBramble ? 'bramble' : null;
+  };
+
+  /** Patches of high ground and brambles, clear of the Fire and the start of the path. */
+  private layGround(): void {
+    const rng = createRng((this.seed ^ 0x51a7c0de) >>> 0);
+    const start = this.pathheads[0].tiles;
+    const free = (p: GridPos) => isInBounds(p.x, p.y) && this.isEmptyBuildable(p) && !this.groundAt(p) && !this.isPathTile(p) &&
+      gridDist(p, this.firePos) > 1.6 && gridDist(p, start[0]) > 1.1;
+    const lay = (p: GridPos, kind: WeaveGround) => {
+      const t = this.grid[p.y][p.x];
+      if (kind === 'high') t.isCliff = true; else t.isBramble = true;
+    };
+    for (const kind of ['high', 'bramble'] as const) {
+      const { patches, size } = WEAVE_PATCHES[weaveMap(this.seed)][kind];
+      for (let n = 0; n < patches; n++) {
+        const tiles = this.grid.flat().map((t) => t.gridPos);
+        const open = tiles.filter(free);
+        if (!open.length) break;
+        const same = tiles.filter((p) => this.groundAt(p) === kind);
+        const apart = (p: GridPos) => Math.min(9, ...same.map((q) => gridDist(p, q)));
+        // The best of four random spots, so patches spread out.
+        const spots = Array.from({ length: 4 }, () => open[Math.floor(rng() * open.length)]).sort((a, b) => apart(b) - apart(a));
+        const patch = [spots[0]];
+        lay(patch[0], kind);
+        while (patch.length < size) {
+          const next = patch.flatMap((p) => CARDINAL_DIRS.map((d) => ({ x: p.x + d.x, y: p.y + d.y }))).filter(free);
+          if (!next.length) break;
+          patch.push(next[Math.floor(rng() * next.length)]);
+          lay(patch[patch.length - 1], kind);
+        }
+      }
+    }
+    // Only ground that does something stands up.
+    for (const t of this.grid.flat()) {
+      if (t.isCliff) t.elevation = HILL_TOP;
+      else if (t.elevation >= HIGH_GROUND_ELEVATION) t.elevation = 0.12;
+    }
   }
 
   private initPathheads(): void {
@@ -932,7 +1004,7 @@ export class Sim implements DioramaSim {
   private isValidPathPlacementRaw(pos: GridPos, removed?: GridPos): boolean {
     if (!isInBounds(pos.x, pos.y)) return false;
     const t = this.grid[pos.y][pos.x];
-    if (t.isCliff || t.landmarkId) return false;
+    if ((t.isCliff && this.flip !== 'goat') || t.landmarkId) return false;
     const vacant = removed && sameTile(pos, removed);
     if (!vacant && (
       t.tileId === 'fire' ||
@@ -1006,9 +1078,6 @@ export class Sim implements DioramaSim {
       const head = th.tiles[redraw ? 1 : 0];
       if (Math.abs(head.x - pos.x) + Math.abs(head.y - pos.y) !== 1) continue;
       if (this.isValidPathPlacementRaw(pos, removed)) return { pathIndex, removed };
-    }
-    if (!redraw && this.allPathheadsSealed() && this.isValidPathPlacementRaw(pos)) {
-      return this.findBranchSource(pos, selected);
     }
     return null;
   }
@@ -1164,7 +1233,6 @@ export class Sim implements DioramaSim {
     this.extraPlaysToday = 0;
     this.playsLeft = RUN_PLAYS_PER_DAY;
     this.playsMax = RUN_PLAYS_PER_DAY;
-    if (!this.runRule && day >= RUN_RULE_CHOICE_DAY) this.runRuleChoices = rollRunRuleChoices(this.seed, 3);
     this.armedLanterns.clear();
     this.armLanternsLeft = this.runRule === 'last_light' ? getLastLightArmsForDay(day) : 0;
     this.armingLantern = false;
@@ -1204,7 +1272,10 @@ export class Sim implements DioramaSim {
     }
 
     // Separate guaranteed Path card (free to play anytime) + 4-card Hand (choose 2 plays).
-    this.pathCard = this.drawCardForSlot0();
+    this.hitView = 'none';
+    this.pathLeft = WEAVE_PATH_PER_DAY;
+    this.liftsLeft = WEAVE_LIFTS_PER_DAY;
+    this.pathCard = this.makeCard('path');
     const hand: Card[] = [];
 
     // Put any drafted non-path cards into today's hand first (up to RUN_HAND_SIZE).
@@ -1488,7 +1559,7 @@ export class Sim implements DioramaSim {
         return { valid: true, willAutoBridge: tile.terrain === 'creek' };
       }
       if (!this.isValidPathPlacementRaw(pos)) {
-        if (tile.isCliff) return { valid: false, reason: 'Can’t build on cliffs' };
+        if (tile.isCliff) return { valid: false, reason: 'The path can’t climb high ground' };
         if (tile.landmarkId) return { valid: false, reason: 'Can’t build on a landmark' };
         if (this.isPathTile(pos)) return { valid: false, reason: 'Already a path' };
         if (tile.terrain === 'creek') {
@@ -1509,7 +1580,8 @@ export class Sim implements DioramaSim {
 
     // Structures & lanterns cannot go on creeks, cliffs, landmarks, causeways, fire, paths, or occupied tiles.
     if (tile.terrain === 'creek') return { valid: false, reason: 'Can’t build in the creek' };
-    if (tile.isCliff) return { valid: false, reason: 'Can’t build on cliffs' };
+    if (tile.isCliff && this.flip === 'goat') return { valid: false, reason: 'Goat Path: only the path can go up here' };
+    if (tile.isBramble) return { valid: false, reason: 'Only the path can cross brambles' };
     if (tile.landmarkId) return { valid: false, reason: 'Can’t build on a landmark' };
     if (tile.isCauseway) return { valid: false, reason: 'Ancient road — build beside it' };
     if (tile.tileId !== 'meadow' || this.isPathTile(pos)) {
@@ -1644,7 +1716,8 @@ export class Sim implements DioramaSim {
 
     // Consume from path slot (free play!) or from hand (spends 1 play).
     if (isPathSlot) {
-      this.pathCard = null;
+      this.pathLeft--;
+      this.pathCard = this.pathLeft > 0 ? this.makeCard('path') : null;
     } else if (handIdx !== -1) {
       this.handCards.splice(handIdx, 1);
       this.playsLeft = Math.max(0, this.playsLeft - 1);
@@ -1665,7 +1738,7 @@ export class Sim implements DioramaSim {
         this.selectedCardUid = bonusCard.uid;
       }
     } else {
-      this.selectedCardUid = this.nextSelection();
+      this.selectedCardUid = isPathSlot && this.pathCard ? this.pathCard.uid : this.nextSelection();
     }
     this.recomputePathheadStats();
     this.recomputePathNetwork(false);
@@ -1799,7 +1872,7 @@ export class Sim implements DioramaSim {
   private isEmptyBuildable(pos: GridPos): boolean {
     if (!isInBounds(pos.x, pos.y)) return false;
     const tile = this.grid[pos.y][pos.x];
-    return tile.terrain !== 'creek' && !tile.isCliff && !tile.landmarkId && tile.tileId === 'meadow';
+    return tile.terrain !== 'creek' && !tile.isBramble && !tile.landmarkId && tile.tileId === 'meadow';
   }
 
   private isTower(tile: TileNode): boolean {
@@ -1866,6 +1939,10 @@ export class Sim implements DioramaSim {
       if (lm.landmarkId === 'sunken_bell') lm.shrineReady = true;
     }
 
+    const open = (p: GridPos) => this.isLitForPlanning(p);
+    this.nightHits = planHits(this.pathheads[0].tiles, this.getWeaveBuildings(), open, undefined, this.groundAt, this.flip);
+    this.specialHits = planHits(this.pathheads[0].tiles, this.getWeaveBuildings(), open, this.runRaider, this.groundAt, this.flip);
+    this.hitQueues.clear();
     this.pendingSpawns = this.buildSpawnSchedule(this.day);
     this.wavePlan = this.buildWavePlan(this.day, this.pathheads, this.pendingSpawns);
     this.enemiesTotal = this.pendingSpawns.length;
@@ -1885,119 +1962,13 @@ export class Sim implements DioramaSim {
     title: string;
     flavor: string;
   } {
-    const activeCount = this.pathheads.filter((th) => th.activatesOnDay <= day).length;
-    const openingCount = this.pathheads.filter((th) => th.activatesOnDay === day).length;
-    const pathsWord = activeCount >= 3 ? `all ${activeCount} paths` : activeCount === 2 ? 'both paths' : 'the path';
-
-    let base: {
-      weasels: number;
-      stoats: number;
-      crows: number;
-      boss?: BossEnemyKind;
-      bossCount?: number;
-      title: string;
-      flavor: string;
+    const n = (kind: string) => weaveWave(day, this.runRaider, this.flip).find((g) => g.kind === kind)?.count ?? 0;
+    const boss = weaveWave(day, this.runRaider, this.flip).find((g) => g.kind.endsWith('_boss'))?.kind as BossEnemyKind | undefined;
+    return {
+      weasels: n('weasel'), stoats: n('stoat'), crows: 0, raiders: n(this.runRaider),
+      boss, bossCount: boss ? 1 : undefined,
+      title: boss ? ENEMY_SPECS[boss].name : `Night ${day}`, flavor: '',
     };
-    if (day > RUN_MAX_DAYS) {
-      const extra = day - RUN_MAX_DAYS;
-      const isBossNight = extra % 4 === 0;
-      const cycle: BossEnemyKind[] = ['stoat_boss', 'crow_boss', 'briarback_boss', 'gale_boss', 'brute_boss'];
-      const boss = isBossNight ? cycle[(Math.floor(extra / 4) - 1) % cycle.length] : undefined;
-      const title = boss ? ENEMY_SPECS[boss].name : `Endless Night ${day}`;
-      base = {
-        weasels: 14 + Math.floor(extra * 1.5),
-        stoats: 3 + Math.floor(extra * 0.5),
-        crows: 5 + Math.floor(extra * 0.6),
-        boss,
-        bossCount: boss ? 1 : undefined,
-        title,
-        flavor: boss ? `Endless boss pushes ${pathsWord}!` : `The dark deepens across ${pathsWord}.`,
-      };
-    } else {
-      switch (day) {
-        case 1:
-          base = { weasels: 2, stoats: 0, crows: 0, title: 'First Footsteps', flavor: 'Weasels test the path.' };
-          break;
-        case 2:
-          base = { weasels: 3, stoats: 0, crows: 2, title: 'Early Wings', flavor: 'Crows fly straight for berries tonight.' };
-          break;
-        case 3:
-          base = { weasels: 4, stoats: 1, crows: 0, title: 'Lantern Scout', flavor: 'A Raccoon hunts your Lanterns tonight.' };
-          break;
-        case 4:
-          base = {
-            weasels: 8,
-            stoats: 1,
-            crows: 3,
-            title: openingCount > 0 ? 'Second Path Opens' : 'Crow & Raccoon Pack',
-            flavor: openingCount > 0
-              ? `Path ${activeCount} opens (${pathsWord} active). Crows and a Raccoon join the pack.`
-              : 'Crows and a Raccoon join the pack.',
-          };
-          break;
-        case 5: {
-          const b5 = RUN_BOSS_ARCS[this.bossArc].day5;
-          base = {
-            weasels: 6,
-            stoats: 1,
-            crows: 3,
-            boss: b5.kind,
-            bossCount: b5.count,
-            title: b5.title,
-            flavor: b5.kind === 'crow_boss' ? 'The skies turn dark!' : b5.count > 1 ? 'Twin bosses strike together!' : 'Protect your Lanterns!',
-          };
-          break;
-        }
-        case 6:
-          base = { weasels: 10, stoats: 3, crows: 4, title: 'Rising Pack', flavor: `Raiders push down ${pathsWord}.` };
-          break;
-        case 7:
-          base = {
-            weasels: 14,
-            stoats: 3,
-            crows: 5,
-            title: openingCount > 0 ? 'Third Path Opens' : 'Dark Tide',
-            flavor: openingCount > 0
-              ? `A new path opens — hold ${pathsWord}!`
-              : `Hold the line across ${pathsWord}!`,
-          };
-          break;
-        case 8:
-          base = { weasels: 15, stoats: 4, crows: 5, title: 'Before the Finale', flavor: 'One night left after this.' };
-          break;
-        default: {
-          const b9 = RUN_BOSS_ARCS[this.bossArc].day9;
-          base = {
-            weasels: 13,
-            stoats: 3,
-            crows: 5,
-            boss: b9.kind,
-            bossCount: b9.count,
-            title: b9.title,
-            flavor: 'Final night!',
-          };
-          break;
-        }
-      }
-    }
-    // The run raider takes over a share of the Weasels' threat, so it is the thing to plan for.
-    let raiders = 0;
-    if (day >= RUN_RAIDER_FROM_DAY) {
-      const worth = this.runRaider === 'boar' ? RUN_BOAR_WEASEL_EQUIVALENT : RUN_MOLE_WEASEL_EQUIVALENT;
-      raiders = day === RUN_RAIDER_FROM_DAY
-        ? RUN_RAIDER_INTRO_COUNT
-        : Math.max(1, Math.round((base.weasels * RUN_RAIDER_THREAT_SHARE) / worth));
-      base.weasels = Math.max(0, base.weasels - Math.round(raiders * worth));
-      base.flavor += this.runRaider === 'boar'
-        ? ' Boars charge down straight paths — add corners.'
-        : ' Moles tunnel in — defend close to the Fire.';
-    }
-    if (base.boss) {
-      if (ENEMY_SPECS[base.boss].isFlying) base.flavor += ' Flies straight for the Fire.';
-      else if ((base.bossCount ?? 1) > 1) base.flavor += ' Splits across paths.';
-      else base.flavor += ' Takes the shortest path.';
-    }
-    return { ...base, raiders };
   }
 
   private getNextNightComposition() {
@@ -2173,7 +2144,8 @@ export class Sim implements DioramaSim {
       ps.kind === 'gale_boss' ||
       ps.kind === 'brute_boss';
     const twinScale = isBoss && (this.wavePlan?.bossCount ?? 1) > 1 ? RUN_TWIN_BOSS_HP_SCALE : 1;
-    const maxHp = Math.max(12, Math.round(spec.hp * RUN_ENEMY_HP_MULT[ps.kind] * hpScale * twinScale));
+    const maxHp = weaveWave(this.day, this.runRaider, this.flip).find((g) => g.kind === ps.kind)?.hp
+      ?? Math.max(12, Math.round(spec.hp * RUN_ENEMY_HP_MULT[ps.kind] * hpScale * twinScale));
 
     const id = this.nextUid('enemy');
     let path: GridPos[];
@@ -2223,8 +2195,8 @@ export class Sim implements DioramaSim {
       enemy.surfaceIndex = this.getMoleSurfaceIndex(path.length - 1);
       enemy.burrowed = enemy.pathIndex <= enemy.surfaceIndex;
     }
-    if (ps.kind === 'boar') enemy.straightTiles = 0;
     this.enemies.push(enemy);
+    this.queueHits(enemy, 0);
     if (!this.firstEnemyShown && this.day <= 2) {
       this.firstEnemyShown = true;
       this.events.push({ type: 'ENEMY_REVEALED', kind: enemy.kind, pos: { ...ps.spawnPos } });
@@ -2245,15 +2217,16 @@ export class Sim implements DioramaSim {
   }
 
   private towerCovers(tileId: TileNode['tileId'], from: GridPos, to: GridPos): boolean {
+    const climb = this.groundAt(to) === 'high' ? WEAVE_CLIMB_REACH : 0;
     if (tileId === 'beehive') {
-      return this.runRule === 'great_swarm' || isWithinTowerRange(from, to, BEEHIVE_RANGE);
+      return this.runRule === 'great_swarm' || isWithinTowerRange(from, to, getTowerRange(this.grid[from.y][from.x].elevation, 'hive') + climb);
     }
     const elevation = this.grid[from.y][from.x].elevation;
     if (this.runRule === 'crossfire') {
       const range = RUN_CROSSFIRE_RANGE + (elevation >= HIGH_GROUND_ELEVATION ? 1 : 0);
       return (from.x === to.x || from.y === to.y) && gridDist(from, to) <= range + RUN_TARGET_RANGE_EPS;
     }
-    return isWithinTowerRange(from, to, getTowerRange(elevation));
+    return isWithinTowerRange(from, to, getTowerRange(elevation) + climb);
   }
 
   private isLitForPlanning(p: GridPos): boolean {
@@ -2262,7 +2235,8 @@ export class Sim implements DioramaSim {
 
   /** Path tiles a tower at `from` could hit: inside its range and inside light. */
   getTowerCoverage(tileId: TileNode['tileId'], from: GridPos, activeOnly = false): GridPos[] {
-    return this.uniquePathTiles(activeOnly).filter((p) => this.isLitForPlanning(p) && this.towerCovers(tileId, from, p));
+    return this.uniquePathTiles(activeOnly).filter((p) =>
+      this.isLitForPlanning(p) !== (this.flip === 'bees' && tileId === 'beehive') && this.towerCovers(tileId, from, p));
   }
 
   private uniquePathTiles(activeOnly = false): GridPos[] {
@@ -2307,7 +2281,7 @@ export class Sim implements DioramaSim {
 
   /** Index on a path of `length` tiles where Moles come up (0 = the whole path is exposed). */
   private getMoleSurfaceIndex(length: number): number {
-    return Math.max(0, length - RUN_MOLE_SURFACE_TILES);
+    return moleTunnel(length);
   }
 
   /** Alive, still attacking and above ground. */
@@ -2329,9 +2303,13 @@ export class Sim implements DioramaSim {
   }
 
   isEnemyLit = (enemy: EnemyState): boolean => {
-    if (enemy.burrowed) return false;
     return isPointLit(this.grid, this.landmarks, undefined, enemy.pos.x, enemy.pos.y);
   };
+
+  /** The night runs in fixed steps, fewer than the screen draws. Which step this is, and how far on to the next. */
+  get nightStep(): { count: number; toNext: number } {
+    return { count: Math.round(this.nightElapsed / COMBAT_STEP_SECONDS), toNext: Math.min(1, this.combatAccumulator / COMBAT_STEP_SECONDS) };
+  }
 
   step(realDt: number): void {
     const dt = Math.max(0, Math.min(0.1, realDt));
@@ -2378,13 +2356,11 @@ export class Sim implements DioramaSim {
     this.updatePrismWires(dt);
 
     // 3. Towers, Watchfires, and Landmarks attack lit enemies.
-    this.updateDefenses(dt);
-
-    // 4. Advance projectiles.
+    // 4. Advance projectiles (for show: hits land from the plan).
     this.updateProjectiles(dt);
 
-    // 5. Move & resolve enemies.
-    this.updateEnemies(dt);
+    // 5. Move raiders and land the planned hits.
+    this.updateWeave(dt);
 
     // 6. Check Night end / Victory / Defeat.
     if (this.fireHp <= 0) {
@@ -2392,7 +2368,7 @@ export class Sim implements DioramaSim {
       this.phase = 'GAME_OVER';
       const last = this.breaches[this.breaches.length - 1];
       const cause = last
-        ? `${this.enemyName(last.kind)}${last.pathNumber !== null ? ` on Path ${last.pathNumber}` : ''} broke the Fire on Night ${this.day}.`
+        ? `${this.enemyName(last.kind)} broke the Fire on Night ${this.day}.`
         : `The Fire went out on Night ${this.day}.`;
       this.defenseSummary = cause;
       this.resultSummary = cause;
@@ -3207,6 +3183,78 @@ export class Sim implements DioramaSim {
     }
   }
 
+  private queueHits(e: EnemyState, step: number): void {
+    const hits = (e.kind === this.runRaider ? this.specialHits : this.nightHits).filter((h) => h.step === step);
+    if (hits.length) this.hitQueues.set(e.id, { hits, wait: 0 });
+  }
+
+  /** Raiders stop for a beat on each tile where something hits them, so every hit can be read. */
+  private updateWeave(dt: number): void {
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      const e = this.enemies[i];
+      if (e.hitFlashTimer > 0) e.hitFlashTimer -= dt;
+      const queue = this.hitQueues.get(e.id);
+      if (queue) {
+        if (queue.wait <= 0) {
+          if (queue.hits[0].kind !== 'bramble') this.launchHit(e, queue.hits[0]);
+          queue.wait = HIT_BEAT;
+        }
+        queue.wait -= dt;
+        if (queue.wait <= 0) {
+          const hit = queue.hits[0];
+          this.damageEnemy(e, hit.damage, hit.kind === 'acorn' ? 'towers' : hit.kind === 'hive' ? 'hives' : 'traps');
+          this.events.push({
+            type: 'FLOATING_TEXT', pos: { x: e.pos.x, y: e.pos.y }, text: `${hit.damage}`,
+            color: hit.kind === 'bramble' ? '#C4574F' : hit.half ? '#B9A58C' : hit.kind === 'acorn' ? '#F2C08A' : '#F7D65A',
+          });
+          queue.hits = queue.hits.slice(1);
+          if (e.hp <= 0) {
+            this.hitQueues.delete(e.id);
+            this.enemies.splice(i, 1);
+            continue;
+          }
+          if (!queue.hits.length) this.hitQueues.delete(e.id);
+        }
+        continue;
+      }
+      const wp = e.path[e.pathIndex];
+      if (!wp) {
+        const damage = getEnemyFireDamage(e.kind);
+        this.fireHp = Math.max(0, this.fireHp - damage);
+        this.fireDamageTonight += damage;
+        this.breaches.push({
+          kind: e.kind, pathNumber: 1, damage, path: e.path.map((p) => ({ ...p })),
+          lastCovered: null, healthLeft: Math.max(0, e.hp / e.maxHp),
+        });
+        if (e.isBoss) this.bossOutcome = `${this.enemyName(e.kind)} reached the Fire.`;
+        this.events.push({ type: 'FIRE_DAMAGED', hp: this.fireHp, maxHp: this.fireMaxHp, pos: { ...this.firePos } });
+        this.events.push({ type: 'CAMERA_SHAKE', intensity: 0.3, duration: 0.25 });
+        this.enemies.splice(i, 1);
+        continue;
+      }
+      const dx = wp.x - e.pos.x;
+      const dy = wp.y - e.pos.y;
+      const dist = Math.hypot(dx, dy);
+      const stepDist = WEAVE_WALK_SPEED[e.kind] * dt;
+      if (dist > 1e-4) e.facingAngle = Math.atan2(dx, dy);
+      if (dist <= stepDist) {
+        e.pos.x = wp.x;
+        e.pos.y = wp.y;
+        if (e.burrowed) e.burrowed = e.pathIndex < (e.surfaceIndex ?? 0);
+        this.queueHits(e, e.pathIndex);
+        e.pathIndex++;
+      } else {
+        e.pos.x += (dx / dist) * stepDist;
+        e.pos.y += (dy / dist) * stepDist;
+      }
+    }
+  }
+
+  private launchHit(e: EnemyState, hit: WeaveHit): void {
+    if (hit.kind === 'acorn') this.fireAcorn(hit.from, e, 0);
+    else this.events.push({ type: 'APIARY_STING', from: { ...hit.from }, to: { x: e.pos.x, y: e.pos.y }, kind: 'bee' });
+  }
+
   private triggerOncePerTile(
     enemy: EnemyState,
     key: string,
@@ -3300,7 +3348,7 @@ export class Sim implements DioramaSim {
       }, new Map<string, { kind: EnemyKind; pathNumber: number | null; damage: number; count: number }>()).values(),
     );
 
-    const baseIncome = RUN_BASE_DAWN_INCOME;
+    const baseIncome = 0;
     const totalEarned =
       baseIncome + patchYield + creekBonus + loopBonus + watermillBonus + millwheelBonus;
 
@@ -3350,7 +3398,7 @@ export class Sim implements DioramaSim {
       fireHealed = 1;
     }
     let bossHealed = 0;
-    if (this.day === RUN_MIDBOSS_DAY) {
+    if (this.day === -1) {
       bossHealed = Math.min(RUN_MIDBOSS_HEAL, this.fireMaxHp - this.fireHp);
       this.fireHp += bossHealed;
     }
@@ -3373,7 +3421,7 @@ export class Sim implements DioramaSim {
 
     if (breakdown.fireDamage > 0) {
       const firstHit = breakdown.damageByEnemyAndPath[0];
-      this.defenseSummary = `Lost ${breakdown.fireDamage} Fire health${firstHit ? ` (${this.enemyName(firstHit.kind)}${firstHit.pathNumber !== null ? ` on Path ${firstHit.pathNumber}` : ''})` : ''}.`;
+      this.defenseSummary = `Lost ${breakdown.fireDamage} Fire health${firstHit ? ` (${this.enemyName(firstHit.kind)})` : ''}.`;
     } else if (this.lanternsPutOutTonight > 0) {
       this.defenseSummary = `Fire safe · ${this.lanternsPutOutTonight} Lantern${this.lanternsPutOutTonight === 1 ? '' : 's'} lost.`;
     } else {
@@ -3388,7 +3436,7 @@ export class Sim implements DioramaSim {
     }
 
     // Populate 3 draft choices on draft days [1, 3, 5, 7], or every odd day in Endless Nights.
-    const shouldDraft = this.isEndless ? this.day % 2 === 1 : RUN_DRAFT_DAYS.includes(this.day);
+    const shouldDraft = false;
     if (shouldDraft) {
       this.draftChoices = this.rollDraftChoices();
     } else {
@@ -3747,6 +3795,7 @@ export class Sim implements DioramaSim {
       return this.armLanternAt(pos);
     }
 
+    if (this.canLiftPath(pos)) return this.liftPath();
     if (this.redrawingPath) return this.placeActiveCardAt(pos);
     if (this.activeCard && this.placeActiveCardAt(pos)) return true;
     this.selectTile(pos);
@@ -3757,6 +3806,78 @@ export class Sim implements DioramaSim {
     const wasAiming = !!(this.redrawingPath || this.selectedPathIndex !== null);
     this.handleEscape();
     return wasAiming;
+  }
+
+  canLiftPath(pos: GridPos): boolean {
+    const tiles = this.pathheads[0]?.tiles;
+    return this.phase === 'DAY_PHASE' && this.liftsLeft > 0 && !!tiles && tiles.length > WEAVE_MIN_PATH && sameTile(pos, tiles[0]);
+  }
+
+  /** Pick up the end of the path. The tile goes back to today's supply, or grows into brambles on Thorn Trail. */
+  private liftPath(): boolean {
+    const th = this.pathheads[0];
+    const [tip, ...rest] = th.tiles;
+    this.clearPlacedTile(this.grid[tip.y][tip.x]);
+    this.pathheads = [{ ...th, tiles: rest }];
+    this.liftsLeft--;
+    if (this.flip === 'thorn') {
+      const t = this.grid[tip.y][tip.x];
+      if (t.terrain !== 'creek' && !t.isCliff) t.isBramble = true;
+    } else {
+      this.pathLeft++;
+      this.pathCard ??= this.makeCard('path');
+    }
+    if (this.pathCard) this.selectedCardUid = this.pathCard.uid;
+    this.cancelPlanningModes();
+    this.recomputePathheadStats();
+    this.recomputePathNetwork(false);
+    this.wavePlan = this.buildWavePlan(this.day);
+    this.syncHandAndSelection();
+    return true;
+  }
+
+  private getWeaveBuildings(): PlacedBuilding[] {
+    return this.grid.flat().filter((t) => this.isTower(t)).map((t) => ({
+      pos: t.gridPos, kind: t.tileId === 'acorn_tower' ? 'acorn' as const : 'hive' as const,
+    }));
+  }
+
+  /** Tonight as the board stands, or as it would be with `card` placed at `pos`. */
+  planWeave(pos?: GridPos, card?: Card): WeavePlan {
+    let path = this.pathheads[0].tiles;
+    const buildings = this.getWeaveBuildings();
+    let glow = 0;
+    if (pos && card?.kind === 'path') {
+      const placement = this.getPathPlacement(pos);
+      if (placement) path = this.getProposedPathheads(pos, placement)[0].tiles;
+    } else if (pos && card?.kind === 'lantern') {
+      glow = LANTERN_LIGHT_RADIUS;
+    } else if (pos && (card?.kind === 'acorn' || card?.kind === 'hive')) {
+      buildings.push({ pos, kind: card.kind });
+      glow = TILE_SPECS[card.tileId].baseLightRadius;
+    }
+    const lit = (p: GridPos) => {
+      return (!!pos && glow > 0 && gridDist(p, pos) <= glow) || isPointLit(this.grid, this.landmarks, undefined, p.x, p.y);
+    };
+    return buildPlan(path, buildings, lit, weaveWave(this.day, this.runRaider, this.flip), this.runRaider, this.groundAt, this.flip);
+  }
+
+  /** Asking for the same raider again puts the marks away. */
+  setHitView(view: HitChoice): void {
+    this.hitView = this.hitView === view ? 'none' : view;
+  }
+
+  /** Moles matter on the map once they raid, or when the player asks about them. */
+  private get showsMoles(): boolean {
+    return this.phase === 'DAY_PHASE' && this.runRaider === 'mole'
+      && (this.hitView === 'special' || this.weavePlan.falls.some((f) => f.kind === 'mole'));
+  }
+
+  /** Path tiles where Moles are still underground, while the marks show their view. */
+  getTunnelTiles(): GridPos[] {
+    if (!this.showsMoles) return [];
+    const tiles = this.pathheads[0].tiles;
+    return tiles.slice(0, moleTunnel(tiles.length));
   }
 
   private cancelPlanningModes(): void {
@@ -3789,239 +3910,50 @@ export class Sim implements DioramaSim {
   }
 
   private updateHoverInfo(): void {
+    this.hoverInfo = null;
+    if (this.phase !== 'DAY_PHASE' || !this.pathheads[0]) return;
+    this.weavePlan = this.planWeave();
     const pos = this.hoveredTile;
-    if (!pos || !isInBounds(pos.x, pos.y) || this.phase !== 'DAY_PHASE') {
-      this.hoverInfo = null;
-      return;
-    }
-
-    const tile = this.grid[pos.y][pos.x];
-    const hints: string[] = [];
-
-    if (this.armingLantern) {
-      const valid = this.canArmLanternAt(pos);
-      this.hoverInfo = {
-        pos: { ...pos },
-        valid,
-        reason: valid ? undefined : 'Pick a Lantern to turn into a trap',
-        hints: valid ? [`Set trap: explodes for ${RUN_LAST_LIGHT_BLAST_DAMAGE} damage tonight`] : [],
-      };
-      return;
-    }
-
+    if (!pos || !isInBounds(pos.x, pos.y)) return;
     const active = this.activeCard;
+    const hints: string[] = [];
+    if (this.canLiftPath(pos)) {
+      this.hoverInfo = { pos: { ...pos }, valid: true, hints: [this.flip === 'thorn' ? 'Click to turn this end of the path into brambles. You don’t get the tile back' : 'Click to pick this end of the path back up'] };
+      return;
+    }
     if (!active) {
-      if (tile.landmarkId) {
-        const lm = this.landmarks.find((l) => l.landmarkId === tile.landmarkId);
-        if (lm) {
-          const benefit = this.landmarkHoverBenefit(lm.name);
-          hints.push(`${lm.name} (${lm.isLit ? 'lit' : 'unlit'})${benefit ? ` · ${benefit}` : ''}`);
-        }
-      } else if (tile.tileId === 'acorn_tower' || tile.tileId === 'beehive') {
-        const range = getTowerRange(tile.elevation);
-        hints.push(`${tile.tileId === 'beehive' ? 'Beehive' : 'Acorn Tower'} · Range ${range.toFixed(1)}${tile.isInLightLoop ? ' · Loop bonus' : ''}`);
-      } else if (tile.tileId === 'berry_patch') {
-        hints.push(`Berry Patch${tile.isConnectedToFire ? '' : ' (unlit)'}${tile.isInLightLoop ? ' · Loop bonus' : ''}`);
-      }
       this.hoverInfo = { pos: { ...pos }, valid: false, hints };
       return;
     }
-
     const check = this.canPlaceCard(pos, active);
     if (check.valid) {
+      const before = this.weavePlan;
+      const after = this.planWeave(pos, active);
+      this.weavePlan = after;
+      const same = after.damage === before.damage && after.special.damage === before.special.damage;
+      if (same && active.kind === 'path' && this.getWeaveBuildings().length) hints.push('No new hits here');
+      else if (!same) {
+        // Say what changes tonight, raider by raider
+        const news = after.falls.flatMap((f) => {
+          const was = before.falls.find((b) => b.kind === f.kind);
+          const name = getEnemyName(f.kind, f.count);
+          if (!was || (weaveShort(was) === weaveShort(f))) return [];
+          return weaveShort(f) ? [`${name}: ${weaveShort(f)} more damage needed`] : [`Stops the ${name}`];
+        });
+        hints.push(...(news.length ? news : ['More damage, but nothing changes tonight']));
+      }
       if (active.kind === 'path') {
-        if (tile.isCauseway && !this.usedCausewayTiles.has(tileKey(pos.x, pos.y))) {
-          hints.push('Ancient road: +1 bonus Path step');
-        }
-        const thIdx = this.pathheads.findIndex(
-          (th) => Math.abs(th.tiles[0].x - pos.x) + Math.abs(th.tiles[0].y - pos.y) === 1,
-        );
-        if (thIdx >= 0) {
-          const th = this.pathheads[thIdx];
-          if (!th.active && this.day < th.activatesOnDay) {
-            hints.push(`Path ${thIdx + 1} (opens Day ${th.activatesOnDay})`);
-          } else {
-            hints.push(`Extends Path ${thIdx + 1}`);
-          }
-          if (th.tiles.length >= 2) {
-            const a = th.tiles[1];
-            const b = th.tiles[0];
-            if (b.x - a.x !== pos.x - b.x || b.y - a.y !== pos.y - b.y) {
-              if (this.hasRelic('winding_curse')) hints.push(`Corner slows raiders ${Math.round(RUN_WINDING_CORNER_SLOW * 100)}%`);
-              else if ([...this.pathSpecials.values(), active.specialId].includes('corner_trap')) hints.push('Corner powers up Corner Trap');
-            }
-          }
-        } else if (this.allPathheadsSealed()) {
-          const branch = this.findBranchSource(pos, this.selectedPathIndex);
-          if (branch) {
-            const th = this.pathheads[branch.pathIndex];
-            hints.push('All path ends blocked. Starts a new branch');
-            if (!th.active && this.day < th.activatesOnDay) {
-              hints.push(`Opens Day ${th.activatesOnDay}`);
-            }
-          }
-        }
-        if (this.runRule === 'empty_path') {
-          const brambles = this.getPathTileBrambleCount(pos);
-          if (brambles > 0) hints.push(`Brambles hit raiders for ${brambles * RUN_EMPTY_PATH_BRAMBLE_DPS} damage/sec`);
-          const weakened = CARDINAL_DIRS.filter((d) => {
-            const x = pos.x + d.x;
-            const y = pos.y + d.y;
-            if (!isInBounds(x, y)) return false;
-            const tileId = this.grid[y][x].tileId;
-            return (tileId === 'acorn_tower' || tileId === 'beehive') && !this.isBesidePath({ x, y });
-          }).length;
-          if (weakened > 0) {
-            hints.push(`${weakened} ${weakened === 1 ? 'tower' : 'towers'} beside it: ${describeDamageCut(RUN_EMPTY_PATH_BESIDE_PATH_DAMAGE_MULT)}`);
-          }
-        }
-        if (this.runRule === 'burning_road') {
-          const placement = this.getPathPlacement(pos);
-          if (placement) {
-            const proposedMap = this.computeBurningRoadMap(this.getProposedPathheads(pos, placement));
-            const runLen = proposedMap.get(tileKey(pos.x, pos.y)) ?? 0;
-            if (runLen >= 2) {
-              hints.push(`Burning road: ${this.getBurningRoadDps(runLen)} damage/sec`);
-            } else {
-              hints.push('This spot won’t burn');
-            }
-          }
-        }
-      }
-      if (check.willAutoBridge) hints.push(`Builds Bridge (slows raiders ${Math.round((1 - RUN_BRIDGE_SPEED_MULT) * 100)}%)`);
-      if (active.kind !== 'path' && this.runRule === 'empty_path' && this.isEmptyBrambleCandidate(pos)) {
-        hints.push('Replaces 1 bramble');
-      }
-      if ((active.kind === 'acorn' || active.kind === 'hive') && this.runRule === 'empty_path' && this.isBesidePath(pos)) {
-        hints.push(`Beside a path: ${describeDamageCut(RUN_EMPTY_PATH_BESIDE_PATH_DAMAGE_MULT)}`);
-      }
-      if (active.kind === 'patch') {
-        if (this.isAdjacentToWater(pos)) {
-          const bonus: number = RUN_PATCH_CREEK_BONUS;
-          hints.push(`+${bonus} extra ${bonus === 1 ? 'berry' : 'berries'} (creek)`);
-        }
-        if (tile.isInLightLoop) {
-          hints.push(`+${RUN_LOOP_PATCH_BONUS} extra berry (Light Loop)`);
-        }
-        if (this.runRule === 'thorn_garden') {
-          hints.push(`Shoots thorns (${RUN_THORN_GARDEN_DAMAGE} damage, −${RUN_THORN_GARDEN_YIELD_PENALTY} berry if it shoots)`);
-        }
-      } else if (active.kind === 'hive') {
-        if (this.isAdjacentToPatch8(pos)) hints.push('Next to Patch: stings twice');
-        if (this.runRule === 'great_swarm') hints.push('Great Swarm: hits any raider in light');
-      } else if (active.kind === 'acorn') {
-        if (this.runRule === 'crossfire') {
-          const laneHits = this.getCrossfireLaneCount(pos);
-          hints.push(`Crossfire hits ${laneHits} path ${laneHits === 1 ? 'tile' : 'tiles'} in line`);
-        } else if (tile.elevation >= HIGH_GROUND_ELEVATION) {
-          hints.push('High ground: shoots farther');
-        }
-        if (active.specialId === 'lookout' && this.isAdjacentToPathCorner8(pos)) {
-          hints.push('Next to corner: shoots twice');
-        }
-      } else if (active.kind === 'lantern') {
-        const preview = this.getPreviewLinks(pos, 'lantern');
-        if (preview.wouldLightLandmarks.length > 0) {
-          const labels = preview.wouldLightLandmarks.map((name) => {
-            const benefit = this.landmarkHoverBenefit(name);
-            return benefit ? `${name} (${benefit})` : name;
-          });
-          hints.push(`Lights ${labels.join(', ')}`);
-        }
-        if (preview.neighborPositions.length >= 2) {
-          const newLoops = preview.neighborPositions.length - 1;
-          const beneficiaries = preview.loopBeneficiaries?.length ?? 0;
-          if (beneficiaries > 0) {
-            hints.push(
-              newLoops === 1
-                ? `Closes a Light Loop (boosts ${beneficiaries})`
-                : `Closes ${newLoops} Light Loops (boosts ${beneficiaries})`,
-            );
-          } else {
-            hints.push('Closes a Light Loop (no towers or Patches inside yet)');
-          }
-        }
-        if (this.runRule === 'last_light') {
-          hints.push(`Explodes if lost (${RUN_LAST_LIGHT_BLAST_DAMAGE} damage)`);
-        }
-        if (active.specialId === 'bell_post') {
-          let nearbyTowers = 0;
-          for (let ty = 0; ty < GRID_SIZE; ty++) {
-            for (let tx = 0; tx < GRID_SIZE; tx++) {
-              const tt = this.grid[ty][tx];
-              if (
-                (tt.tileId === 'acorn_tower' || tt.tileId === 'beehive') &&
-                Math.hypot(tx - pos.x, ty - pos.y) <= RUN_BELL_POST_RANGE + ENEMY_RADIUS_EPS
-              ) {
-                nearbyTowers++;
-              }
-            }
-          }
-          if (nearbyTowers > 0) {
-            hints.push(`${nearbyTowers} ${nearbyTowers === 1 ? 'tower shoots' : 'towers shoot'} ${Math.round(RUN_BELL_POST_FIRE_RATE_BONUS * 100)}% faster`);
-          }
-        }
-      }
+        if (this.groundAt(pos) === 'bramble') hints.unshift(`Brambles: ${WEAVE_BRAMBLE_DAMAGE} damage, even in the dark`);
+        else if (this.groundAt(pos) === 'high') hints.unshift(`High ground: raiders can be hit from ${WEAVE_CLIMB_REACH} tile farther`);
+      } else if (active.kind !== 'lantern' && this.groundAt(pos) === 'high') hints.unshift('High ground: reaches 1 tile farther');
+      if (active.kind === 'path' && !this.getValidHeadExtensions(pos).some((p) => !sameTile(p, pos))) hints.push('Dead end: the path can’t go on from here');
     }
-
-    let covered: GridPos[] = [];
-    if (check.valid) {
-      const tiles = (n: number) => `${n} path ${n === 1 ? 'tile' : 'tiles'}`;
-      if (active.kind === 'acorn' || active.kind === 'hive') {
-        covered = this.getTowerCoverage(active.tileId, pos);
-        const shown = (active.kind === 'acorn' && this.runRule === 'crossfire') || (active.kind === 'hive' && this.runRule === 'great_swarm');
-        if (!shown) hints.unshift(covered.length ? `Covers ${tiles(covered.length)}` : 'Covers no path');
-      } else if (active.kind === 'lantern') {
-        covered = this.getLanternCoverageGain(pos);
-        if (covered.length) hints.unshift(`Towers cover ${covered.length} more path ${covered.length === 1 ? 'tile' : 'tiles'}`);
-      } else if (active.kind === 'path' && this.grid.some((row) => row.some((t) => this.isTower(t)))) {
-        const towers = this.isLitForPlanning(pos) ? this.countTowersCovering(pos) : 0;
-        if (towers) {
-          covered = [{ ...pos }];
-          hints.push(`In range of ${towers} ${towers === 1 ? 'tower' : 'towers'}`);
-        }
-      }
-    }
-
-    const blockedTips: GridPos[] = [];
-    let exits: GridPos[] | undefined;
-    if (check.valid && active.kind === 'path') {
-      const placement = this.getPathPlacement(pos);
-      if (placement) {
-        exits = this.getValidHeadExtensions(pos, placement.removed).filter((p) => !sameTile(p, pos));
-      }
-    } else if (check.valid && active.kind !== 'path') {
-      for (const th of this.pathheads) {
-        const before = this.getValidHeadExtensions(th.tiles[0]);
-        if (before.length === 1 && sameTile(before[0], pos)) {
-          blockedTips.push({ ...th.tiles[0] });
-        }
-      }
-      if (blockedTips.length > 0) hints.push('Blocks the last spot to extend this path');
-    }
-
-    if (!check.valid && tile.landmarkId) {
-      const lm = this.landmarks.find((l) => l.landmarkId === tile.landmarkId);
-      if (lm) {
-        const benefit = this.landmarkHoverBenefit(lm.name);
-        hints.push(`${lm.name} (${lm.isLit ? 'lit' : 'unlit'})${benefit ? ` · ${benefit}` : ''}`);
-      }
-    }
-
-    this.hoverInfo = {
-      pos: { ...pos },
-      valid: check.valid,
-      reason: check.reason,
-      hints,
-      ...(blockedTips.length > 0 ? { blockedTips } : {}),
-      ...(exits && exits.length > 0 ? { exits } : {}),
-      ...(covered.length > 0 ? { covered } : {}),
-    };
+    this.hoverInfo = { pos: { ...pos }, valid: check.valid, reason: check.reason, hints };
   }
 
   /** Where Moles come up on each open path; empty unless the run raider is the Mole. */
   getMoleSurfaceTiles(): GridPos[] {
-    if (this.runRaider !== 'mole') return [];
+    if (!this.showsMoles) return [];
     const seen = new Map<string, GridPos>();
     for (const th of this.pathheads) {
       if (th.activatesOnDay > this.day) continue;
@@ -4043,6 +3975,11 @@ export class Sim implements DioramaSim {
       armedLanterns.push({ x: lx, y: ly });
     }
     return {
+      flip: this.flip,
+      pathLeft: this.pathLeft,
+      liftsLeft: this.liftsLeft,
+      weavePlan: this.weavePlan,
+      hitView: this.hitView,
       phase: this.phase,
       day: this.day,
       maxDays: RUN_MAX_DAYS,

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { RUN_MOLE_SURFACE_TILES } from './constants';
 import { getLossAdvice } from './lossAdvice';
 import type { Breach } from './runTypes';
 import { Sim } from './sim';
@@ -75,9 +76,9 @@ describe('loss advice', () => {
   it('only talks about the surfaced stretch for Moles', () => {
     const sim = board();
     const head = sim.pathheads[0];
-    head.tiles = Array.from({ length: 8 }, (_, i) => ({ x: head.tiles[0].x, y: i }));
+    head.tiles = Array.from({ length: RUN_MOLE_SURFACE_TILES + 2 }, (_, i) => ({ x: head.tiles[0].x, y: i }));
     sim.breaches = [breach(sim, 'mole', 1)];
-    expect(getLossAdvice(sim)!.suggestion).toContain('No tower covers the last 4 tiles.');
+    expect(getLossAdvice(sim)!.suggestion).toContain(`No tower covers the last ${RUN_MOLE_SURFACE_TILES} tiles.`);
   });
 
   it('gives no advice about a minor leak while the main one has none', () => {

@@ -1,6 +1,5 @@
 import React, { useLayoutEffect, useRef } from 'react';
 import {
-  getCardBerryCost,
   getCardCategoryMeta,
   getCardFamily,
   getCardShortDesc,
@@ -9,6 +8,7 @@ import {
 import type { Card, Snapshot } from '../game/runTypes';
 import type { GameHudProps } from './GameHud';
 import { SAVE_CARD_DAY, getTip, showPathControls } from './tips';
+import { WEAVE_MIN_PATH } from '../game/weave';
 import { BellIcon, BerryIcon, TileCardArt } from './icons';
 
 export { getCardFamily, type CardFamily };
@@ -20,13 +20,15 @@ function Cost({ amount }: { amount: number }) {
 export function CardCostPill({
   family,
   cost,
+  left,
 }: {
   family: CardFamily;
   cost: number;
+  left?: number;
 }) {
   const cls = `hud-cost-pill is-${family}`;
   if (family === 'path') {
-    return <span className={cls} title="Free, doesn’t use a play">Free</span>;
+    return <span className={cls} title="Free, doesn’t use a play">{left ? `${left} left` : 'Free'}</span>;
   }
   return (
     <span className={cls} title={`Building · ${cost} ${cost === 1 ? 'berry' : 'berries'}`} aria-label={`${cost} ${cost === 1 ? 'berry' : 'berries'}`}>
@@ -65,21 +67,22 @@ function CardPicture({ card, size }: { card: Card; size: number }) {
 
 function instruction(s: Snapshot, card: Card) {
   if (card.kind !== 'path' && !s.playsLeft) {
-    if (s.pathCard) return 'You still have a free path tile.';
+    if (s.pathCard) return 'You still have path tiles to lay.';
     return 'Out of plays. Unused cards go back to your deck.';
   }
   if (s.activeCardUnplaceable) {
-    if (s.berries < getCardBerryCost(card)) return 'Not enough berries.';
     if (s.selectedPathIndex !== null || s.redrawingPath) return 'No spots here. Try another path.';
     if (card.specialId === 'lantern_bridge' && s.playsLeft) {
-      const relay = s.handCards.find(c => c.kind === 'lantern' && s.berries >= getCardBerryCost(c));
+      const relay = s.handCards.find(c => c.kind === 'lantern');
       if (relay) return `Try ${relay.name} near the end of a path first.`;
     }
-    return 'No valid spots. Skip for free.';
+    if (card.kind === 'path') return 'The path is boxed in. Pick up its end to go another way.';
+    return 'No valid spots.';
   }
   if (s.redrawingPath) return 'Move the end of the path to a marked spot.';
-  if (card.kind === 'path') return s.selectedPathIndex === null ? 'Pick a marked spot at the end of a path.' : `Extend Path ${s.selectedPathIndex + 1}.`;
+  if (card.kind === 'path') return 'Pick a marked spot at the end of the path.';
   if (card.kind === 'lantern') return 'Place near the Fire or another Lantern.';
+  if (s.flip === 'bees' && card.kind === 'hive') return 'Place on colored ground, near dark path.';
   return 'Place on colored ground.';
 }
 
@@ -119,14 +122,13 @@ function Hand({ snap: s, onSelectCard }: GameHudProps) {
     {cards.map((c, idx) => {
       const selected = s.activeCard?.uid === c.uid;
       const family = getCardFamily(c.kind);
-      const cost = getCardBerryCost(c);
-      const unavailable = s.berries < cost || (family !== 'path' && !s.playsLeft);
+      const unavailable = family !== 'path' && !s.playsLeft;
       return (
         <React.Fragment key={c.uid}>
           <button
             className={`ui-tile-card hud-hand-card is-${family}${unavailable ? ' is-unavailable' : ''}`}
-            aria-pressed={selected} onClick={() => onSelectCard(c.uid)} title={getCardShortDesc(c)}>
-            <CardCostPill family={family} cost={cost} />
+            aria-pressed={selected} onClick={() => onSelectCard(c.uid)} title={getCardShortDesc(c, s.flip)}>
+            {family === 'path' && <CardCostPill family={family} cost={0} left={s.pathLeft} />}
             <CardPicture card={c} size={88} />
             <span className="hud-hand-name">{c.name}</span>
           </button>
@@ -147,12 +149,13 @@ export function PlanningDock(props: GameHudProps) {
   const mode = s.armingLantern ? 'Choose a Lantern. It explodes when raiders pass and relights at Dawn.' : '';
   const info = s.hoverInfo;
   const hint = props.enemyInfo || info?.hints.join(' · ') || (s.playsLeft || path || mode ? info?.reason : '') || '';
-  const found = props.tips && !mode ? getTip(s) : null;
+  const found = props.tips && !mode ? getTip(s, props.seenTips) : null;
   const tip = found && !props.seenTips?.includes(found.id) ? found : null;
   const selectedPath = s.redrawingPath || s.selectedPathIndex !== null;
-  const canSkip = s.activeCardUnplaceable && !selectedPath && (path || s.playsLeft > 0);
-  const showPocket = saved || (card && !path && s.day >= SAVE_CARD_DAY);
-  const extra = s.handCards.length > s.playsLeft && (s.day > 1 || !s.playsLeft);
+  const canSkip = false;
+  const canLift = s.liftsLeft > 0 && s.pathheads[0]?.tiles.length > WEAVE_MIN_PATH;
+  const showPocket = false;
+  const extra = false;
   const urgeBuy = extra && !s.playsLeft && !mode && s.berries >= s.extraPlayCost;
   return (
     <div className="hud-bottom-zone is-planning">
@@ -183,13 +186,14 @@ export function PlanningDock(props: GameHudProps) {
                     rare={card.rarity === 'rare'}
                   />
                 </div>
-                <p className="card-desc">{getCardShortDesc(card)}</p>
+                <p className="card-desc">{getCardShortDesc(card, s.flip)}</p>
                 <p className={s.activeCardUnplaceable && (path || s.playsLeft > 0) ? 'hud-danger' : 'target-note'}>{instruction(s, card)}</p>
               </>;
             })()}
             {!card && <strong>Ready for night</strong>}
             <div className="card-options">
-              {path && showPathControls(s) && <PathControls {...props} />}
+              {canLift && <button className="storybook-btn" onClick={props.onLiftPath}
+                title={s.flip === 'thorn' ? `Turn the last tile of the path into brambles. You don’t get it back (${s.liftsLeft} left today)` : `Take back the last tile of the path (${s.liftsLeft} left today)`}>{s.flip === 'thorn' ? 'Grow brambles' : 'Pick up end'}</button>}
               {selectedPath && <button className="hud-text cancel-path" onClick={props.onCancelPlan} aria-label="Cancel path selection"><span>Cancel</span></button>}
               {showPocket && <button className="storybook-btn" disabled={!saved && s.berries < s.pocketCost}
                 onClick={onPocket} title={saved ? 'Return the saved card to your hand (P)' : 'Keep this card for tomorrow. Others go back in your deck (P)'}>

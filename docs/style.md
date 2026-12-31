@@ -1,0 +1,61 @@
+# Style guide
+
+**Ink is coming. Home is watercolour.**
+
+The wood is a pen drawing nobody has coloured in. The Fire paints the part we live in. Raiders are made of ink, and at night they walk in to wash the colour away.
+
+## Two materials
+| | Ink | Watercolour |
+|---|---|---|
+| Who | Raiders, the unlit wood, night, the route, danger | Critters, buildings, everything the light touches |
+| Marks | Pen line, hatching, wet blots, bare paper | Soft washes, pooled edges, paper showing through |
+| Movement | Still | Sways, drifts, breathes |
+
+When a raider steps into the light the ink runs off it and an ordinary animal is left underneath.
+
+## Paintbox
+`src/render/pigments.ts` mixes the whole picture from five pigments. Don't fight it with new colours.
+- **Ink**: warm brown pen by day, slate by night.
+- **Moss**: grass and leaves. Fresh green, never lime.
+- **Straw**: firelight, thatch, sand.
+- **Rust**: roofs, brick, squirrels, toadstools. The one strong accent. Also warnings, always with words or a number.
+- **Slate**: water, night, footprints, spilled ink.
+
+No blood red or purple.
+
+Colour belongs to the light. Lit things can be rich; the unlit wood stays almost colourless, so home stands out.
+
+## The ink world
+- Outside the light a raider is a black shape with ember eyes, against a little cold mist. In the light it is an ordinary animal in colour.
+- A stopped raider melts and leaves a blot that dries away (`src/render/inkworld.ts`).
+- Nothing out there glows except eyes.
+
+## How animals move
+- They are drawn a fifth smaller than their models (`src/render/animalMotion.ts`), so the road and buildings read first.
+- Steps come from distance covered, never a clock. Feet don't slide, and a stopped animal stands still.
+- Each has its own step: the weasel bounds, the boar canters, the raccoon and mole waddle, the deer stalks, the bear rolls its shoulders, the hare and squirrel hop.
+- No two raiders step in time. They follow the road's curve and lean into it.
+- In the dark they creep, low. Stepping into the light, they shake the ink off.
+- A hit is a flinch and a pale wash, never a white-out.
+
+## Wet edges
+- Light arrives as wet paint: a dark honey-coloured edge runs outward, then dries.
+- Light leaves as ink: it closes in from the outside, darkest at the front, then fades to bare paper.
+- At night the dark laps slowly at the edge of the light.
+
+## Keep it clear
+- What to notice, in order: road, then buildings and the Fire, then river, brambles and ledges, then everything else.
+- The road is a slender worn earth path with no outline and no streaks. It is mixed from the same warm ink and paper as the rest of the map, in two flat overlapping washes like the grass. It wanders a little and its bends are curves. The washes stay close in tone, so it still reads as one line. It is clearly narrower than the river. Ordinary grass leans over its edges. In the light it is paler than the grass; outside the light it is darker than the paper.
+- No cool grey on the map by day. Beside cream paper it looks blue and does not belong.
+- Say what happens in plain words ("Stopped", "Needs 10 damage"). Show hits on the map only for a raider the player picked.
+- Each kind of thing has one shape and one colour: earth road, blue river, dark green thickets, pale ledges.
+- Nothing decorative stands on the road. Animals may cross it but not stop on it.
+- Test: take away the colour and blur the picture. The road should still be the clearest line.
+- The ground is painted loosely. Anything standing on it is drawn sharply, with dark pen lines and a sliver of bare paper round it.
+- River edges are thin brown pen lines. The road has none. No red edges or bleeding colour.
+
+## Keep it calm
+- Leave most of the page as bare paper.
+- One warm place to look: the Fire.
+- Only lit things move, and slowly.
+- Marks on the map look like something from the wood (footprints, blots), not interface.

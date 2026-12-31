@@ -13,15 +13,15 @@
   --ink-brown: #34251d;
   --ink-body: #3e2b20;
   --ink-soft: #635147;
-  --ink-sumi: #1e1726;
+  --ink-sumi: #23232c;
 
   --amber-glow: #f5b856;
   --amber-deep: #c96f34;
   --sage-ui: #86b3a3;
   --sage-light: #b5d5c9;
   --sage-dark: #476241;
-  --berry-red: #8b3d37;
-  --twilight-indigo: #29253e;
+  --berry-red: #8f4a2f;
+  --twilight-indigo: #2c323e;
   --leaf-green: #6e8f48;
   --river-teal: #38616c;
 
@@ -53,7 +53,7 @@
     linear-gradient(169deg, #f3d697, #dbad61);
   --indigo-wash:
     radial-gradient(ellipse at 22% 8%, rgba(242, 194, 118, 0.14) 0%, rgba(242, 194, 118, 0) 64%),
-    linear-gradient(174deg, rgba(48, 40, 62, 0.94) 0%, rgba(34, 29, 46, 0.94) 100%);
+    linear-gradient(174deg, rgba(56, 64, 76, 0.95) 0%, rgba(38, 43, 54, 0.95) 100%);
   --night-ink: #fff0d1;
 
   --dry-brush-edge: polygon(
@@ -255,8 +255,25 @@ button {
 }
 
 .storybook-btn:active:not(:disabled) {
-  transform: translateY(1px);
-  box-shadow: none;
+  transform: translateY(3px) scale(0.985);
+  box-shadow: inset 0 2px 4px #4a362838;
+  transition-duration: 0.04s;
+}
+
+/* Everything else you can press gives a little too */
+.hud-hud-layer button:active:not(:disabled, .storybook-btn, .hud-hand-card, .hud-map-arrow) {
+  transform: translateY(2px) scale(0.97);
+}
+.hud-hud-layer .hud-hand-card:active { transform: translateY(1px) scale(0.98); transition-duration: 0.04s; }
+
+/* Icons drawn in walnut ink turn to moonlit ink after dark */
+.is-night :is(.hud-menu-btn, .hud-zoom) svg [stroke='#34241B'] { stroke: var(--night-ink); }
+.is-night .hud-menu-btn svg [fill='#34241B'] { fill: var(--night-ink); }
+
+/* The tower was painted on tan paper; lift that paper out and feather the sheet's edge */
+img.ui-watercolor-art[src*='acorn_tower'] {
+  filter: brightness(1.17) contrast(1.12);
+  mask-image: radial-gradient(closest-side, #000 78%, transparent);
 }
 
 .storybook-btn:disabled {
@@ -309,8 +326,9 @@ button {
 }
 
 .storybook-btn--bell:active:not(:disabled) {
-  transform: translateY(1px);
-  filter: drop-shadow(1px 2px 0 #9c775436) drop-shadow(1px 3px 3px #38261e22);
+  transform: translateY(4px) scale(0.975);
+  box-shadow: none;
+  filter: drop-shadow(0 1px 0 #9c775460) brightness(0.93);
 }
 
 .storybook-btn--bell:disabled {
@@ -503,3 +521,52 @@ button {
   box-shadow: none;
 }
 
+
+/* A berry lands in the count: a quick squash, then it settles */
+.berry-count { display: inline-block; font: inherit; }
+@media (prefers-reduced-motion: no-preference) {
+  .berry-count { animation: berry-land 0.24s cubic-bezier(0.3, 1.6, 0.5, 1); }
+  @keyframes berry-land { from { transform: translateY(-5px) scale(1.4); color: #a85a34; } }
+}
+
+/* The painting comes first: controls take as little of it as they can */
+.hud-hud-layer > * { transition: opacity 0.25s ease; }
+.hud-hud-layer[data-looking] > * { opacity: 0.12; }
+.hud-day-dock .card-heading .hud-meta-badges { display: none; }
+/* The card's one extra action sits on its title line instead of adding a row */
+.hud-day-dock .card-detail:has(.card-options:not(:empty)) { display: grid; grid-template-columns: 1fr auto; align-content: center; align-items: center; column-gap: 8px; }
+.hud-day-dock .card-detail > * { grid-column: 1 / -1; }
+.hud-day-dock .card-detail:has(.card-options:not(:empty)) > .card-heading { grid-column: 1; grid-row: 1; }
+.hud-day-dock .card-detail > .card-options { grid-column: 2; grid-row: 1; margin: 0; }
+@media (min-width: 946px) {
+  .hud-hud-layer .hud-bottom-zone.is-planning { width: min(100%, 1040px); }
+  .hud-hud-layer .hud-day-dock .hud-hand-card { height: 102px; }
+  .hud-hud-layer .hud-day-dock .hud-hand-list { padding-block: 9px 6px; }
+}
+@media (max-width: 640px) and (orientation: portrait) {
+  /* Pinch zooms; only the way back to the whole map needs a button */
+  .hud-hud-layer .hud-zoom button:not(:last-child) { display: none; }
+  .hud-hud-layer .hud-day-dock .hud-hand-card { height: 80px; }
+  /* A tip already says what to do, so the card's own words wait their turn */
+  .is-planning:has(.hud-tip) .card-desc, .is-planning:has(.hud-tip) .target-note { display: none; }
+}
+
+/* A run ends with the painting it made */
+.run-painting { min-height: 0; aspect-ratio: 1.4; max-height: 34vh; margin-inline: auto; display: grid; place-items: center; }
+.run-painting img {
+  max-width: 100%;
+  max-height: 34vh;
+  rotate: -1.2deg;
+  background: #f7edda;
+  box-shadow: 0 1px 2px #4a362855, 0 8px 20px #4a362840;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .run-painting img { animation: painting-dry 1.1s ease-out; }
+  @keyframes painting-dry { from { opacity: 0; filter: blur(5px) saturate(0.2); scale: 1.04; } }
+}
+
+/* The sunrise is seen before the page about it */
+.hud-hud-layer .hud-sheet.is-waiting { opacity: 0; animation: none; }
+.hud-hud-layer .hud-sheet.is-waiting, .hud-hud-layer .hud-sheet.is-waiting * { pointer-events: none; }
+.hud-hud-layer .hud-sheet::backdrop { transition: background 0.4s ease; }
+.hud-hud-layer .hud-sheet.is-waiting::backdrop { background: transparent; }

@@ -1,7 +1,9 @@
+> This describes the game before path weaving. It is not true of the game today.
+
 # Playable berry-card system: holistic measurement
 
 > [!NOTE]
-> **Archived notes** from the legacy `GameSim` / `Short Campaign` build preserved in git tag `archive/legacy-and-prototypes`. Commands like `npm run balance:compare` and files under `balance/` belong to that archived version. For the current **Unfaded Wood** harness, see [`docs/metrics.md`](metrics.md) and `npm run balance`.
+> **Archived notes** from the legacy `GameSim` / `Short Campaign` build preserved in git tag `archive/legacy-and-prototypes`. Commands like `npm run balance:compare` and files under `balance/` belong to that archived version. For the current **Unfaded Wood** harness, see [`docs/metrics.md`](../metrics.md) and `npm run balance`.
 
 Use the comparison command for tuneable rules. It runs two profiles through the same playable simulator with the same seeds, charters and policies.
 
@@ -13,7 +15,7 @@ npm run balance:compare -- balance/my-change.json
 npm run balance:compare -- balance-reports/comparison-EXAMPLE/plan.json
 ```
 
-The [default plan](../balance/compare.json) runs the live rules against a 10-berry opening on 12 distinct autumn seeds, four charters and six strategies. Each named seed set lists either explicit `seeds` or a `baseSeed` and `count` (seeds are 7,919 apart). Copy the plan to try another budget, individual building or special prices, training or repair cost, Feast size and victory target, patch income, special-card availability, or wave arrival timing. `midgameSpawnCompressionPercent` compresses the arrival window from night 3 onward in campaign runs and keeps enemy counts and lanes fixed. Every rule can be omitted to use the app default. Use `startingBerries: null` to keep the charter's starting budget. Use subsets of `charters` and `strategies` for faster checks. The current seasons are cosmetic, so running the same seed under multiple seasons repeats its gameplay.
+The [default plan](../../balance/compare.json) runs the live rules against a 10-berry opening on 12 distinct autumn seeds, four charters and six strategies. Each named seed set lists either explicit `seeds` or a `baseSeed` and `count` (seeds are 7,919 apart). Copy the plan to try another budget, individual building or special prices, training or repair cost, Feast size and victory target, patch income, special-card availability, or wave arrival timing. `midgameSpawnCompressionPercent` compresses the arrival window from night 3 onward in campaign runs and keeps enemy counts and lanes fixed. Every rule can be omitted to use the app default. Use `startingBerries: null` to keep the charter's starting budget. Use subsets of `charters` and `strategies` for faster checks. The current seasons are cosmetic, so running the same seed under multiple seasons repeats its gameplay.
 
 Each run writes a new folder under `balance-reports/` (or the directory supplied with `--out`). `report.md` shows the paired gains and losses, pacing and economy metrics, and splits by seed set, charter, strategy, season and map archetype. `report.json` includes the underlying pairs with per-day metrics, the source commit and whether the checkout had local changes. The resolved `plan.json` can be fed back to the command. Keep the source revision alongside it for an exact repeat. For structural changes such as new wave logic, run the same saved plan at both revisions and compare the reports.
 
@@ -21,13 +23,13 @@ Use `npm test` for fast correctness checks. Run the comparison to review outcome
 
 ## Midgame pressure
 
-Use [the patch-yield comparison](../balance/midgame-pressure.json) to reproduce the change from two guaranteed berries per patch to one. Light, creek and Riverside bonuses continue to reward site choice. The base Feast victory target drops from 90 to 75 so the harvest route can work with lower income. The first two metrics to check are placed tiles at dusk on day 7 and how often training and a building compete for the same berries on days 4–7.
+Use [the patch-yield comparison](../../balance/midgame-pressure.json) to reproduce the change from two guaranteed berries per patch to one. Light, creek and Riverside bonuses continue to reward site choice. The base Feast victory target drops from 90 to 75 so the harvest route can work with lower income. The first two metrics to check are placed tiles at dusk on day 7 and how often training and a building compete for the same berries on days 4–7.
 
 Day 7 placement counts include the starting structures and paths. The report shows how many runs reach day 7 and gives a separate placement change for pairs where both runs made it that far. Night damage uses Hearth HP before and after combat, with defeats included in the count of nights ending at 30% HP or lower. Check win paths and distinct winning openings alongside these metrics. Higher pressure can narrow the range of viable plans.
 
 ## Wave threats
 
-The [wave comparison](../balance/wave-threats.json) holds the economy, wave rosters, spawn edges, and timing fixed while switching targeting rules. From night 3, Weasel Packs and Two-Side Attacks send their whole roster toward the Hearth. On Lantern Attacks, weasels join stoats at lit lanterns. Crow Flocks move from patch to patch. Each successful raider strips one patch's dawn yield and flies back to its entry edge. Crows without an available patch still head to the Hearth. The forecast draws each group's first path using the same target selection as combat.
+The [wave comparison](../../balance/wave-threats.json) holds the economy, wave rosters, spawn edges, and timing fixed while switching targeting rules. From night 3, Weasel Packs and Two-Side Attacks send their whole roster toward the Hearth. On Lantern Attacks, weasels join stoats at lit lanterns. Crow Flocks move from patch to patch. Each successful raider strips one patch's dawn yield and flies back to its entry edge. Crows without an available patch still head to the Hearth. The forecast draws each group's first path using the same target selection as combat.
 
 Read the matched-night section to see where losses move between the Hearth, lanterns, and patches. Campaign builds and resources can diverge after the first changed wave. The practice runs below compare specific card and site choices starting from a fixed board.
 
@@ -135,7 +137,7 @@ Across three named strategies and the same 480 seed/charter/strategy scenarios, 
 
 The pooled charter results ranged from 47/200 wins for Foragers to 92/200 for Hearthwardens. Different strategies and the same 40 maps contribute to those totals; investigate the causes with more seeds and player data before interpreting it as a stable charter ranking. The five building-card types all appeared (effective aggregate card-type count 4.74/5), but that metric ignores draw frequency and usefulness.
 
-Candidate follow-up experiments: cap or diminish *income growth* rather than add a universal card surcharge; test a less automatic first training decision; clarify whether repeated repair is intended; and improve Feast and map-placement policies. Compare them with paired seeds before changing the playable balance. See [playtest-notes-template.md](playtest-notes-template.md) for recording human observations without automatic analytics.
+Candidate follow-up experiments: cap or diminish *income growth* rather than add a universal card surcharge; test a less automatic first training decision; clarify whether repeated repair is intended; and improve Feast and map-placement policies. Compare them with paired seeds before changing the playable balance. See [playtest-notes-template.md](../playtest-notes-template.md) for recording human observations without automatic analytics.
 
 ## Special-card experiment
 
@@ -166,7 +168,7 @@ Gridpop’s use of spatial synergies and varied rewards is a reference for terra
 
 The variant chose a tower in 84 of 160 pairs. In those 84, both branches reached the second dawn. Average Hearth HP was 9.46 with the forecast placement and 8.93 with the baseline. The branches won 33 and 28 runs respectively, with 15 wins gained and 10 lost. Across all 160 pairs, wins were 60 versus 55. The intervention changes both what the bot buys and where it builds. It shows that the wave information can change outcomes and leaves player enjoyment and the effect of each component open.
 
-In the game, **Dusk forecast** shows current entry lanes and first targets. A selected tower marks powered placement tiles that reach at least one projected route. Select an animal to see its exact HP and damage after training. Use the [playtest notes](playtest-notes-template.md) to capture whether the forecast gives players a reason to change their spending or replay with a different plan.
+In the game, **Dusk forecast** shows current entry lanes and first targets. A selected tower marks powered placement tiles that reach at least one projected route. Select an animal to see its exact HP and damage after training. Use the [playtest notes](../playtest-notes-template.md) to capture whether the forecast gives players a reason to change their spending or replay with a different plan.
 
 ### Purchase versus placement
 

@@ -5,6 +5,7 @@ import {
   GUARD_CREW_RADIUS,
   FIRE_POS,
   HIGH_GROUND_ELEVATION,
+  HILL_TOP,
   MAX_LIGHTS,
   PALETTE,
   PATROL_LEASH_RADIUS,
@@ -42,7 +43,7 @@ import type {
   TileNode,
   WavePlan,
 } from '../game/types';
-import type { Card, NetworkPreview, PathheadState } from '../game/runTypes';
+import type { Card, HitChoice, NetworkPreview, PathheadState } from '../game/runTypes';
 import {
   RUN_CROSSFIRE_RANGE,
   RUN_LAST_LIGHT_BLAST_RADIUS,
@@ -51,7 +52,10 @@ import {
 } from '../game/rules';
 import type { Sim } from '../game/sim';
 import { playPerfNight } from './perfScenario';
+import { DROWN_SECONDS, TURN_SECONDS, type LightTurn } from './turnPass';
 import { createBoardMark, createPathLabel } from './boardMarks';
+import { createFallTag, createHitPips, createInkMark } from './weaveMarks';
+import type { WeavePlan } from '../game/weave';
 import { buildPathheadArch } from './pathheadArch';
 import {
   GROUND_Y,
@@ -71,8 +75,11 @@ import {
   type BoardControls,
   type Box,
 } from './boardView';
+import { getGrassTexture } from './textures';
 import { getLedgeRim, makeWoodlandLedge } from './woodlandLedge';
-import { buildPainterlyCliffGroup, getCliffLayoutKey } from './painterlyCliffs';
+import { addBrambles } from './brambles';
+import { InkWorld } from './inkworld';
+import { buildPainterlyCliffGroup, getCliffLayoutKey, cliffHeightAt } from './painterlyCliffs';
 import { EffectsManager } from './effects';
 import { createPainterlyEnvMaps, type PainterlyEnvMaps } from './envMap';
 import { LIGHTMAP_WORLD_HALF, LightMapField } from './lightmap';
@@ -80,6 +87,7 @@ import { PostProcessPipeline, type QualityTier } from './PostProcessPipeline';
 import { ShadowMapPass } from './ShadowMapPass';
 import { FIRE_PROP_OFFSET, bridgeDeckHeight, getSquadStandingPoint, getStructureGathering, structureClearance } from './villageLayout';
 import { StoryCritters } from './storyCritters';
+import { between, onRoad, type AnimalMotion, type Trail } from './animalMotion';
 import { clearSharedGlbMaterials, getGlbAttachVersion, waitForPendingGlbLoads } from './meshes/glbLoader';
 import {
   buildDioramaBase,
@@ -106,11 +114,14 @@ import {
   bindInkLightMap,
   createSharedUniforms,
   disposeOutlineMaterials,
-  setInkNightFactor,
   type PainterlyUniforms,
 } from './shaders/painterlyShader';
 
 export interface DioramaSim {
+  weavePlan?: WeavePlan;
+  hitView?: HitChoice;
+  getTunnelTiles?(): GridPos[];
+  canLiftPath?(pos: GridPos): boolean;
   firePos?: GridPos;
   pathheads?: PathheadState[];
   breaches?: { path: GridPos[]; lastCovered?: GridPos | null }[];
@@ -136,6 +147,7 @@ export interface DioramaSim {
   links: LightLink[];
   squads: SquadState[];
   enemies: EnemyState[];
+  nightStep: { count: number; toNext: number };
   projectiles: Projectile[];
   wavePlan: WavePlan;
   simTime: number;
@@ -213,6 +225,9 @@ type LightMapUniforms = PainterlyUniforms & {
   uLightMapWorldHalf?: { value: number };
 };
 
+/** 'out' is a lost run: the Fire is dead and the ink has closed over it. */
+type Look = 'day' | 'night' | 'out';
+
 export class DioramaEngine {
   private container: HTMLElement;
   private sim: DioramaSim;
@@ -231,7 +246,7 @@ export class DioramaEngine {
   private lowDprCap = 1.0;
   private frameEmaMs = 16.6;
   private slowFrameStreak = 0;
-  private governorWarmup = 1.5;
+  private governorWarmup = 4.0;
   private shadowFrameCounter = 0;
   private motionPreference: MediaQueryList | undefined;
   private reducedMotion = false;
@@ -241,8 +256,19 @@ export class DioramaEngine {
   private tileGroup = new THREE.Group();
   private unitGroup = new THREE.Group();
   private storyCritters: StoryCritters;
+  private nightShown = 0;
+  private look: Look = 'day';
+  private inspecting = false;
+  private lampsOut = false;
+  private lamps: THREE.Object3D[] = [];
+  private readonly noLight = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
+  private turn: LightTurn | null = null;
   private victoryWashRadius = 0;
   private effects: EffectsManager;
+  private weaveLayer = new THREE.Group();
+  private hillMarks: ReturnType<typeof createInkMark>[] = [];
+  private grip: ReturnType<typeof createInkMark> | null = null;
+  private lastWeaveKey = '';
   private markLayer = new THREE.Group();
   private pathLabelLayer = new THREE.Group();
   private lastPathLabelKey = '';
@@ -273,6 +299,8 @@ export class DioramaEngine {
   private lastTerrainSeed: number | null = null;
   private squadVisuals = new Map<string, SquadVisual>();
   private enemyVisuals = new Map<string, CritterVisual>();
+  private fallen = new Map<string, EnemyState>();
+  private inkWorld = new InkWorld(disposeObject3D);
   private renderedGrid: DioramaSim['grid'] | null = null;
   private fireSmokeAnchor: THREE.Vector3 | null = null;
   private lastFireHp = 10;
@@ -452,6 +480,7 @@ export class DioramaEngine {
       drawSize.y,
       this.isCoarsePointer
     );
+    this.postProcess.followLight(this.sharedUniforms.uLightMap);
 
     this.sharedUniforms.uEnvMapDay.value = this.envMaps.dayTex;
     this.sharedUniforms.uEnvMapNight.value = this.envMaps.nightTex;
@@ -480,14 +509,14 @@ export class DioramaEngine {
 
     this.tileGroup.name = 'tile_layer';
     this.unitGroup.name = 'unit_layer';
-    this.markLayer.add(...Object.values(this.marks), this.pathLabelLayer);
+    this.markLayer.add(...Object.values(this.marks), this.pathLabelLayer, this.weaveLayer);
     this.effects.group.add(this.markLayer);
     this.ruleOverlayGroup.name = 'rule_overlay_group';
     this.effects.group.add(this.ruleOverlayGroup);
     this.cliffLayer.name = 'painterly_cliff_layer';
     this.pathheadArchLayer.name = 'pathhead_arch_layer';
     this.previewEnemyLayer.name = 'wave_preview_enemy_layer';
-    this.scene.add(this.tileGroup, this.terrainAccents, this.cliffLayer, this.pathheadArchLayer, this.unitGroup, this.storyCritters.group, this.previewEnemyLayer, this.effects.group);
+    this.scene.add(this.tileGroup, this.terrainAccents, this.cliffLayer, this.pathheadArchLayer, this.unitGroup, this.storyCritters.group, this.previewEnemyLayer, this.inkWorld.root, this.effects.group);
 
     this.rebuildWorld();
     this.updateCameraTransform(0);
@@ -537,10 +566,9 @@ export class DioramaEngine {
         }),
         getSceneBreakdown: () => {
           const countGroup = (root: THREE.Object3D | null) => {
-            if (!root) return { meshes: 0, outlines: 0, instanced: 0, sprites: 0, tris: 0, hidden: 0 };
+            if (!root) return { meshes: 0, outlines: 0, sprites: 0, tris: 0, hidden: 0 };
             let meshes = 0;
             let outlines = 0;
-            let instanced = 0;
             let sprites = 0;
             let tris = 0;
             let hidden = 0;
@@ -550,15 +578,12 @@ export class DioramaEngine {
                 if (!v) {
                   hidden++;
                 } else {
-                  const im = o as THREE.InstancedMesh;
-                  const mult = im.isInstancedMesh ? im.count : 1;
-                  if (im.isInstancedMesh) instanced++;
                   meshes++;
                   if (o.name === 'ink_outline' || o.name === 'ink_edges') outlines++;
                   const g = (o as THREE.Mesh).geometry;
                   if (g) {
                     const cnt = g.index ? g.index.count : (g.attributes.position?.count ?? 0);
-                    tris += Math.round(cnt / 3) * mult;
+                    tris += Math.round(cnt / 3);
                   }
                 }
               } else if ((o as THREE.Sprite).isSprite && v) {
@@ -567,17 +592,12 @@ export class DioramaEngine {
               for (let i = 0; i < o.children.length; i++) walk(o.children[i], v);
             };
             walk(root, true);
-            return { meshes, outlines, instanced, sprites, tris, hidden };
+            return { meshes, outlines, sprites, tris, hidden };
           };
           return {
             base: countGroup(this.dioramaBase),
             tiles: countGroup(this.tileGroup),
-            accents: countGroup(this.terrainAccents),
-            cliffs: countGroup(this.cliffLayer),
-            arches: countGroup(this.pathheadArchLayer),
             units: countGroup(this.unitGroup),
-            critters: countGroup(this.storyCritters.group),
-            preview: countGroup(this.previewEnemyLayer),
             effects: countGroup(this.effects.group),
           };
         },
@@ -593,14 +613,93 @@ export class DioramaEngine {
     this.networkVisible = visible;
   }
 
+  /** Lighting for everything in the scene, from day (0) to night (1). With the Fire out, nothing is lit at all. */
+  private showLight(night: number, out = false): number {
+    this.nightShown = night;
+    this.sharedUniforms.uNightFactor.value = night;
+    this.sharedUniforms.uNightSweep.value = night;
+    this.scene.background = this.tempBg.copy(DAY_BG).lerp(NIGHT_BG, night);
+    if (out !== this.lampsOut) {
+      this.lampsOut = out;
+      const map = out ? this.noLight : this.lightMap.texture;
+      this.sharedUniforms.uLightMap.value = map;
+      bindInkLightMap(map);
+      this.effects.group.visible = !out;
+      if (out) this.findLamps();
+      for (const lamp of this.lamps) lamp.visible = !out;
+    }
+    return night;
+  }
+
+  /** Flames and bulbs, which glow whatever the light around them. */
+  private findLamps(): void {
+    this.lamps = [];
+    const walk = (node: THREE.Object3D, inAnimal: boolean): void => {
+      if (!node.visible || node === this.effects.group) return;
+      const mat = (node as THREE.Mesh).material as THREE.ShaderMaterial | undefined;
+      // Animals keep their eyes, but not their lamplight
+      const alive = node === this.unitGroup || node === this.storyCritters.group || inAnimal;
+      if (mat?.blending === THREE.AdditiveBlending || (!alive && mat?.uniforms?.uAlwaysLit?.value > 0.5)) this.lamps.push(node);
+      for (const child of node.children) walk(child, alive);
+    };
+    walk(this.scene, false);
+  }
+
+  /** After a loss the board stays drowned in ink, unless the player asks to see it. */
+  public setInspecting(inspecting: boolean): void {
+    this.inspecting = inspecting;
+  }
+
+  /** At dusk and dawn, let one painting run into the other instead of fading. */
+  private turnLight(dt: number): void {
+    const { phase } = this.sim;
+    if (phase !== 'GAME_OVER') this.inspecting = false;
+    const look: Look = phase === 'NIGHT_PHASE' ? 'night' : phase === 'GAME_OVER' && !this.inspecting ? 'out' : 'day';
+    const played = look !== 'day' || phase === 'DAWN_PHASE' || phase === 'VICTORY' || phase === 'GAME_OVER';
+    const show = (l: Look) => () => this.showLight(l === 'day' ? 0 : 1, l === 'out');
+    if (look !== this.look) {
+      const from = this.look;
+      this.look = look;
+      const fire = this.sim.firePos ?? FIRE_POS;
+      const { x, z } = gridToWorld(fire.x, fire.y);
+      this.turn = played && !this.reducedMotion && this.qualityTier !== 'low'
+        ? {
+          progress: 0, seconds: look === 'out' ? DROWN_SECONDS : TURN_SECONDS,
+          ink: look !== 'day', drowns: look === 'out', fireX: x, fireZ: z,
+          showBefore: show(from), showAfter: show(look),
+        }
+        : null;
+    }
+    if (this.turn) {
+      this.turn.progress += Math.min(dt, 0.05) / this.turn.seconds;
+      if (this.turn.progress >= 1) this.turn = null;
+    }
+    if (this.turn) return;
+    // Slower devices, reduced motion and leaving a run keep the plain fade
+    const target = Number(look !== 'day');
+    if (look === 'out' || Math.abs(this.sim.nightFactor - target) < 0.02) show(look)();
+    else this.showLight(this.sim.nightFactor);
+  }
+
+  /** Shadows swing round slowly while the light turns. */
+  private keyLightNight(): number {
+    if (!this.turn) return this.nightShown;
+    const eased = THREE.MathUtils.smoothstep(this.turn.progress, 0, 1);
+    return this.turn.drowns ? 1 : this.turn.ink ? eased : 1 - eased;
+  }
+
   public captureBoard(): string {
     const previous = this.markLayer.visible;
     this.markLayer.visible = false;
+    // A lost run is remembered as it looked by daylight
+    const { nightShown, lampsOut } = this;
+    if (this.look === 'out') this.showLight(0);
     try {
-      this.postProcess.render(this.scene, this.camera, this.sim.nightFactor, this.elapsedTime);
+      this.postProcess.render(this.scene, this.camera, this.nightShown, this.elapsedTime);
       return this.renderer.domElement.toDataURL('image/png');
     } finally {
       this.markLayer.visible = previous;
+      this.showLight(nightShown, lampsOut);
     }
   }
 
@@ -948,7 +1047,7 @@ export class DioramaEngine {
   }
 
   private getEffectiveMaxDpr(): number {
-    if (this.qualityTier === 'low') return this.isCoarsePointer ? this.lowDprCap : 1.0;
+    if (this.qualityTier === 'low') return this.isCoarsePointer ? this.lowDprCap : 1.25;
     if (this.qualityTier === 'balanced') return this.isCoarsePointer ? 1.25 : 1.5;
     return this.isCoarsePointer ? 1.5 : 2.0;
   }
@@ -975,8 +1074,8 @@ export class DioramaEngine {
     if (rawFrameMs <= 0 || rawFrameMs > 2500) return;
     const clamped = Math.min(250, rawFrameMs);
     this.frameEmaMs = this.frameEmaMs * 0.85 + clamped * 0.15;
-    const downgradeMs = this.isCoarsePointer ? 26 : 28;
-    const neededStreak = this.isCoarsePointer ? 15 : 20;
+    const downgradeMs = this.isCoarsePointer ? 32 : 42;
+    const neededStreak = this.isCoarsePointer ? 24 : 45;
     if (this.frameEmaMs > downgradeMs) {
       this.slowFrameStreak++;
       if (this.slowFrameStreak >= neededStreak) {
@@ -1073,6 +1172,8 @@ export class DioramaEngine {
       disposeObject3D(vis.group);
     }
     this.enemyVisuals.clear();
+    this.fallen.clear();
+    this.inkWorld.clear();
     this.clearWavePreviewFigures();
 
     this.fireSmokeAnchor = null;
@@ -1356,12 +1457,12 @@ export class DioramaEngine {
         const crown = add(new THREE.TorusGeometry(0.115, 0.017, 5, 12), gold, 0, 0.66, 0);
         crown.rotation.x = Math.PI / 2;
       } else if (tile.tileId === 'acorn_tower') {
-        const eaves = add(new THREE.TorusGeometry(0.175, 0.018, 5, 12), gold, 0, 0.96, 0);
+        const eaves = add(new THREE.TorusGeometry(0.275, 0.018, 5, 18), gold, 0, 0.82, 0);
         eaves.rotation.x = Math.PI / 2;
       } else if (tile.tileId === 'beehive') {
-        const crown = add(new THREE.TorusGeometry(0.155, 0.016, 5, 12), gold, 0, 0.45, 0);
+        const crown = add(new THREE.TorusGeometry(0.210, 0.016, 5, 14), gold, 0, 0.50, 0);
         crown.rotation.x = Math.PI / 2;
-        const finial = add(new THREE.SphereGeometry(0.032, 7, 6), gold, 0, 0.56, 0);
+        const finial = add(new THREE.SphereGeometry(0.032, 7, 6), gold, 0, 0.72, 0);
         finial.castShadow = false;
       } else if (tile.tileId === 'berry_patch') {
         for (const [cx, cz] of [[-0.27, -0.27], [0.27, -0.27], [-0.27, 0.27], [0.27, 0.27]]) {
@@ -1425,7 +1526,7 @@ export class DioramaEngine {
         const lm = this.getLandmarkAt(x, y);
         const bridgeRotKey =
           tile.tileId === 'bridge' ? Math.round(getBridgeRotationY(x, y, grid) * 100) : 0;
-        const key = `${tile.tileId}|${tile.placed ? 1 : 0}|${tile.landmarkId ?? ''}|${tile.specialCardId ?? ''}|${tile.pathSpecialId ?? ''}|${tile.isCliff ? 1 : 0}|${tile.isCauseway ? 1 : 0}|${tile.tier ?? 1}|${bridgeRotKey}`;
+        const key = `${tile.tileId}|${tile.placed ? 1 : 0}|${tile.landmarkId ?? ''}|${tile.specialCardId ?? ''}|${tile.pathSpecialId ?? ''}|${tile.isCliff ? 1 : 0}${tile.isBramble ? 'b' : ''}|${tile.isCauseway ? 1 : 0}|${tile.tier ?? 1}|${bridgeRotKey}`;
         const cacheId = `${x},${y}`;
         let entry = this.tileCache.get(cacheId);
 
@@ -1437,6 +1538,7 @@ export class DioramaEngine {
             disposeObject3D(entry.visual.group);
           }
           const visual = buildTileMesh(this.sharedUniforms, tile, lm, grid);
+          if (tile.isBramble) addBrambles(visual.group, this.sharedUniforms, tile);
           if (tile.isCauseway) {
             this.addCausewayOverlay(tile, visual.group);
           }
@@ -1555,7 +1657,8 @@ export class DioramaEngine {
         inkBias: 0.14,
       });
       const ridgeGrassMat = createPainterlyMaterial(this.sharedUniforms, {
-        color: 0x8ea35a,
+        color: 0xd8c486,
+        map: getGrassTexture(),
         unlitTint: 0xe3dccb,
         roughness: 0.90,
         inkBias: 0.10,
@@ -1619,7 +1722,12 @@ export class DioramaEngine {
             this.terrainAccents.add(lip);
 
             const grassRim = highRim.map((point) => new THREE.Vector3(point.x * 0.94, 0.007, point.z * 0.94));
-            const cap = new THREE.Mesh(makeWoodlandLedge([highRim, grassRim]), ridgeGrassMat);
+            const capGeo = makeWoodlandLedge([highRim, grassRim]);
+            // Neighbouring ledges share one painting, so the seams between them disappear
+            const at = capGeo.getAttribute('position');
+            const uv = capGeo.getAttribute('uv');
+            for (let i = 0; i < at.count; i++) uv.setXY(i, (at.getX(i) + tw.x) * 0.3, (at.getZ(i) + tw.z) * 0.3);
+            const cap = new THREE.Mesh(capGeo, ridgeGrassMat);
             cap.position.set(tw.x, baseY, tw.z);
             cap.receiveShadow = true;
             this.terrainAccents.add(cap);
@@ -1668,6 +1776,10 @@ export class DioramaEngine {
     }
     if (tile.terrain === 'creek') return 0.03;
     const base = Math.max(0.08, tile.elevation || 0.12);
+    if (tile.tileId === 'path' && tile.isCliff) {
+      const w = gridToWorld(x, y);
+      return Math.max(0.12, cliffHeightAt(w.x, w.z)) + 0.042;
+    }
     return tile.tileId === 'path' ? base + 0.042 : base;
   }
 
@@ -1933,6 +2045,102 @@ export class DioramaEngine {
     mark.instanceMatrix.needsUpdate = true;
   }
 
+  /** Molehills over the tunnel, and a handle on the end of the path. */
+  private syncPlanMarks(): void {
+    const tunnel = this.sim.getTunnelTiles?.() ?? [];
+    while (this.hillMarks.length < tunnel.length) {
+      const mark = createInkMark('hill', this.hillMarks.length);
+      mark.scale.setScalar(0.92);
+      mark.renderOrder = 11;
+      this.markLayer.add(mark);
+      this.hillMarks.push(mark);
+    }
+    this.hillMarks.forEach((mark, i) => {
+      mark.visible = i < tunnel.length;
+      if (!mark.visible) return;
+      const at = gridToWorld(tunnel[i].x, tunnel[i].y);
+      mark.position.set(at.x, this.getElevationAtContinuous(tunnel[i].x, tunnel[i].y) + 0.15, at.z);
+    });
+    if (!this.grip) {
+      this.grip = createInkMark('grip');
+      this.grip.material.depthTest = false;
+      this.grip.renderOrder = 36;
+      this.markLayer.add(this.grip);
+    }
+    const tip = this.sim.pathheads?.[0]?.tiles[0];
+    this.grip.visible = !!tip && !!this.sim.canLiftPath?.(tip);
+    if (!tip || !this.grip.visible) return;
+    const w = gridToWorld(tip.x, tip.y);
+    const held = !!this.sim.hoveredTile && sameTile(this.sim.hoveredTile, tip);
+    this.grip.position.set(w.x, this.getElevationAtContinuous(tip.x, tip.y) + 0.12, w.z);
+    this.grip.scale.setScalar(held ? 1.02 : 0.8);
+  }
+
+  /** Hit order along the path and where each raider falls, for the board as it would be after this card. */
+  private syncWeaveMarks(): void {
+    const plan = this.sim.weavePlan;
+    this.weaveLayer.visible = this.sim.phase === 'DAY_PHASE' && !!plan;
+    if (!plan || !this.weaveLayer.visible) return;
+    const asked = this.sim.hitView ?? 'none';
+    const view = asked === 'none' ? { hits: [] } : asked === 'special' ? plan.special : plan;
+    const key = `${this.worldRevision}|` + JSON.stringify([plan.falls, view.hits.map((h) => [h.pos, h.hits.map((x) => [x.kind, x.half])])]);
+    if (key !== this.lastWeaveKey) {
+      this.lastWeaveKey = key;
+      for (const child of [...this.weaveLayer.children]) {
+        this.weaveLayer.remove(child);
+        disposeObject3D(child);
+      }
+      const put = (sprite: THREE.Sprite, at: GridPos, lift: number, px: number) => {
+        const w = gridToWorld(at.x, at.y);
+        sprite.position.set(w.x, this.getElevationAtContinuous(at.x, at.y) + lift, w.z);
+        sprite.userData.px = px;
+        this.weaveLayer.add(sprite);
+      };
+      const end = this.sim.pathheads?.[0]?.tiles[0];
+      // Lifted clear of the handle on the end of the path.
+      for (const { pos, hits } of view.hits) put(createHitPips(hits), pos, end && sameTile(end, pos) ? 0.5 : 0.16, 23);
+      const spots = new Map<string, typeof plan.falls>();
+      for (const f of plan.falls) {
+        const k = f.at ? `${f.at.x},${f.at.y}` : 'fire';
+        spots.set(k, [...(spots.get(k) ?? []), f]);
+      }
+      for (const falls of spots.values()) {
+        const tag = createFallTag(falls, !!falls[0].at);
+        // Under the Fire, on open ground, where it hides nothing
+        if (!falls[0].at) tag.center.set(0.5, 1.8);
+        else tag.userData.stacks = true;
+        put(tag, falls[0].at ?? this.sim.firePos ?? FIRE_POS, 0.16, 46);
+      }
+    }
+    const perPx = (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2)) / Math.max(1, this.boardHeight);
+    for (const sprite of this.weaveLayer.children) {
+      const h = perPx * this.camera.position.distanceTo(sprite.position) * sprite.userData.px * (this.boardWidth < 600 ? 0.8 : 1);
+      sprite.scale.set(h * sprite.userData.aspect, h, 1);
+    }
+    this.stackFallTags();
+  }
+
+  /** Raiders often fall close together. Slide the higher tag up until neither covers the other. */
+  private stackFallTags(): void {
+    this.camera.updateMatrixWorld();
+    const small = this.boardWidth < 600 ? 0.8 : 1;
+    const tags = this.weaveLayer.children.filter((c): c is THREE.Sprite => !!c.userData.stacks).map((sprite) => {
+      const p = sprite.position.clone().project(this.camera);
+      const h = sprite.userData.px * small;
+      return { sprite, h, w: h * sprite.userData.aspect, x: (p.x + 1) * 0.5 * this.boardWidth, base: (1 - p.y) * 0.5 * this.boardHeight };
+    }).sort((a, b) => b.base - a.base);
+    const placed: { x: number; w: number; top: number; bottom: number }[] = [];
+    for (const t of tags) {
+      let bottom = t.base;
+      // The papers have a clear margin, so they may touch slightly.
+      for (const o of [...placed].sort((a, b) => b.bottom - a.bottom)) {
+        if (Math.abs(o.x - t.x) < (o.w + t.w) / 2 - 8 && bottom > o.top + 4 && bottom - t.h < o.bottom - 4) bottom = o.top + 4;
+      }
+      placed.push({ x: t.x, w: t.w, top: bottom - t.h, bottom });
+      t.sprite.center.set(0.5, -(t.base - bottom) / t.h);
+    }
+  }
+
   private syncPathLabels(): void {
     const show = this.sim.phase === 'DAY_PHASE';
     this.pathLabelLayer.visible = show;
@@ -1943,18 +2151,19 @@ export class DioramaEngine {
       if (!tip) return [];
       const closed = !th.active && this.sim.day < th.activatesOnDay;
       const boss = !!bossKind && groups.some((g) => g.pathIndex === i && g.enemyCounts[bossKind]);
-      const text = `Path ${i + 1}${closed ? ` · opens Day ${th.activatesOnDay}` : boss ? ' · Boss' : ''}`;
+      const text = `${boss ? 'Boss comes in here' : 'Raiders come in here'}`;
+      void `${closed ? ` · opens Day ${th.activatesOnDay}` : boss ? ' · Boss' : ''}`;
       const tone = this.sim.selectedPathIndex === i ? 'selected' as const
         : closed ? 'closed' as const : boss ? 'boss' as const : 'open' as const;
-      return [{ tip, text, tone, lift: 1.3 }];
+      return this.sim.day === 1 || boss ? [{ tip, text, tone, lift: 1.3 }] : [];
     });
-    if (groups.some((g) => (g.enemyCounts.mole ?? 0) > 0)) {
+    {
       // Paths often come up side by side, so one label covers neighbouring spots.
       const named: GridPos[] = [];
       for (const tile of this.sim.getMoleSurfaceTiles?.() ?? []) {
         if (named.some((p) => Math.abs(p.x - tile.x) + Math.abs(p.y - tile.y) <= 3)) continue;
         named.push(tile);
-        labels.push({ tip: tile, text: 'Moles surface here', tone: 'closed' as const, lift: 0.45 });
+        labels.push({ tip: tile, text: 'Moles come up here', tone: 'closed' as const, lift: 1.45 });
       }
     }
     for (const { pos, text } of this.sim.getLandmarkRewards?.() ?? []) {
@@ -2392,7 +2601,7 @@ export class DioramaEngine {
       this.lastPreviewEnemyKey = key;
       figures.forEach((figure, index) => {
         const vis = buildEnemyVisual(this.sharedUniforms, this.previewEnemyState(figure.kind, figure.facingAngle));
-        vis.group.scale.setScalar(1.28);
+        vis.group.scale.multiplyScalar(1.28);
         vis.hitBox.userData.enemyKind = figure.kind;
         const hpBar = vis.group.userData.hpBar as { sprite?: THREE.Object3D } | undefined;
         if (hpBar?.sprite) hpBar.sprite.visible = false;
@@ -2449,29 +2658,59 @@ export class DioramaEngine {
     const activeIds = new Set<string>();
     for (const enemy of this.sim.enemies) {
       activeIds.add(enemy.id);
+      this.fallen.set(enemy.id, enemy);
       let vis = this.enemyVisuals.get(enemy.id);
       if (!vis) {
         vis = buildEnemyVisual(this.sharedUniforms, enemy);
         this.enemyVisuals.set(enemy.id, vis);
         this.unitGroup.add(vis.group);
       }
-      const w = gridToWorld(enemy.pos.x, enemy.pos.y);
+      const { count, toNext } = this.sim.nightStep;
+      const trail = vis.group.userData.trail as Trail | undefined;
+      if (trail?.count !== count) {
+        const to = enemy.isFlying ? { ...enemy.pos, facing: enemy.facingAngle } : onRoad(enemy.pos, enemy.path, enemy.pathIndex, enemy.facingAngle);
+        vis.group.userData.trail = { count, from: trail?.to ?? to, to };
+      }
+      const at = between(vis.group.userData.trail as Trail, toNext);
+      const w = gridToWorld(at.x, at.y);
       const enemyTile = this.sim.grid[Math.max(0, Math.min(GRID_SIZE - 1, Math.round(enemy.pos.y)))][Math.max(0, Math.min(GRID_SIZE - 1, Math.round(enemy.pos.x)))];
       const y = enemy.isFlying && enemyTile.tileId === 'bridge'
         ? 0.03
-        : this.getElevationAtContinuous(enemy.pos.x, enemy.pos.y);
+        : this.getElevationAtContinuous(at.x, at.y);
       vis.group.position.set(w.x, y, w.z);
       const isInLight = this.sim.isEnemyLit ? this.sim.isEnemyLit(enemy) : true;
-      updateEnemyVisual(vis, enemy, time, dt, isInLight);
+      updateEnemyVisual(vis, enemy, time, dt, isInLight, at.facing, this.reducedMotion);
+      const holder = vis.group.userData.glbHolder as THREE.Group;
+      // The last stretch is a leap into the Fire
+      const end = enemy.path[enemy.path.length - 1];
+      const left = !enemy.isFlying && !this.reducedMotion && end && enemy.pathIndex >= enemy.path.length - 1
+        ? Math.hypot(end.x - at.x, end.y - at.y) : 1;
+      const leap = left < 0.8 ? 1 - left / 0.8 : 0;
+      holder.position.y = Math.sin(leap * Math.PI * 0.85) * 0.75;
+      holder.rotation.x = leap > 0 ? -Math.cos(leap * Math.PI) * 0.5 * Math.min(1, leap * 5) : 0;
+      holder.scale.setScalar(1 - Math.max(0, leap - 0.7) * 1.6);
+      const shaking = !!(holder.userData.motion as AnimalMotion | undefined)?.shaking && !enemy.burrowed;
+      if (shaking && !holder.userData.shook) this.inkWorld.shakeOff(vis.group.position);
+      holder.userData.shook = shaking;
+      if (!this.reducedMotion && !enemy.burrowed) this.inkWorld.shed(enemy.id, vis.group.position, isInLight, !!enemy.isFlying);
     }
 
     for (const [id, vis] of this.enemyVisuals.entries()) {
       if (!activeIds.has(id)) {
         this.unitGroup.remove(vis.group);
-        disposeObject3D(vis.group);
+        // Stopped, not slipped past: it goes back to ink
+        const stopped = (this.fallen.get(id)?.hp ?? 1) <= 0;
+        if (stopped && !this.reducedMotion) this.inkWorld.fall(vis.group);
+        else {
+          if (!this.reducedMotion && this.sim.phase !== 'TITLE') this.inkWorld.puff(vis.group.position);
+          disposeObject3D(vis.group);
+        }
+        this.inkWorld.forget(id);
         this.enemyVisuals.delete(id);
+        this.fallen.delete(id);
       }
     }
+    this.inkWorld.update(dt);
   }
 
   private handleSimEvents(events: SimEvent[]): void {
@@ -2561,7 +2800,7 @@ export class DioramaEngine {
             this.effects.spawnBreach(ev.breach.path, this.sim.grid);
           }
           this.effects.spawnHitSparks({ x: w.x, y: 0.55, z: w.z }, '#FF6B5B', 14);
-          this.effects.spawnFloatingText({ x: w.x, y: 1.25, z: w.z }, `-${dmg}`, '#FF6B5B');
+          this.effects.spawnFloatingText({ x: w.x, y: 1.25, z: w.z }, `-${dmg}`, '#E7A47E');
           this.storyCritters.notifyFireDamaged();
           break;
         }
@@ -2678,7 +2917,8 @@ export class DioramaEngine {
     const realDt = Math.min(0.05, Math.max(0.001, rawFrameMs / 1000));
     this.lastFrameMs = nowMs;
     this.elapsedTime += realDt;
-    this.updateQualityGovernor(rawFrameMs, realDt);
+    // Two paintings at once is slower for a moment; that says nothing about the device
+    if (!this.turn) this.updateQualityGovernor(rawFrameMs, realDt);
 
     // Gentle keyboard pan (WASD / Arrow keys)
     if (this.keysDown.size) {
@@ -2755,6 +2995,8 @@ export class DioramaEngine {
     } else {
       this.victoryWashRadius = 0;
     }
+    // A won run paints past the edge of the sheet and colours the whole wood.
+    this.postProcess.setSheetSpread(Math.max(0, this.victoryWashRadius - 6) * 2.4);
     this.lightMap.update(lightMapLights, this.elapsedTime, realDt, previewWash);
     const uLights = this.sharedUniforms.uLights.value;
     const count = Math.min(MAX_LIGHTS, lights.length);
@@ -2767,15 +3009,10 @@ export class DioramaEngine {
       }
     }
     this.sharedUniforms.uLightCount.value = count;
-    this.sharedUniforms.uNightFactor.value = this.sim.nightFactor;
-    setInkNightFactor(this.sim.nightFactor);
-    this.sharedUniforms.uNightSweep.value = this.sim.nightFactor;
-    this.sharedUniforms.uTime.value = this.elapsedTime;
+    this.turnLight(realDt);
+    // With reduced motion the wind drops: leaves, grass and water hold still
+    if (!this.reducedMotion) this.sharedUniforms.uTime.value = this.elapsedTime;
     const tAfterLightMap = perf ? performance.now() : 0;
-
-    // Smoothly lerp background clear color between Day parchment & Night twilight
-    this.tempBg.copy(DAY_BG).lerp(NIGHT_BG, this.sim.nightFactor);
-    this.scene.background = this.tempBg;
 
     // Sync world visuals
     this.syncTiles(this.elapsedTime);
@@ -2793,6 +3030,7 @@ export class DioramaEngine {
         fireMaxHp: 10,
         reducedMotion: this.reducedMotion,
         getElevation: (gx, gy) => this.getElevationAtContinuous(gx, gy),
+        raiders: [...this.enemyVisuals.values()].map((v) => v.group.position),
       },
       this.elapsedTime,
       realDt,
@@ -2856,6 +3094,8 @@ export class DioramaEngine {
     this.syncEdgeArrows();
     this.syncPathLabels();
     this.syncCoverageMarks(hover && placementCheck?.valid ? (this.sim.hoverInfo?.covered ?? []) : []);
+    this.syncWeaveMarks();
+    this.syncPlanMarks();
     this.syncPathheadArches(displayWavePlan);
     this.syncRuleOverlays(this.elapsedTime, selectedCard, hover, Boolean(placementCheck?.valid));
 
@@ -2946,7 +3186,7 @@ export class DioramaEngine {
       this.effects.updateSpellPreview(null, 0, '#F0B64B', this.sim.grid, this.elapsedTime);
     }
 
-    if (selectedCard && !selectedCard.spellCardId && hover && placementCheck) {
+    if (selectedCard && !selectedCard.spellCardId && hover && placementCheck && !this.sim.canLiftPath?.(hover)) {
       this.effects.updatePlacementPreview(
         hover,
         selectedCard.tileId,
@@ -3013,7 +3253,7 @@ export class DioramaEngine {
       // Smoothly shift key directional light angle from golden-hour sun to moonlit sky
       this.tempKeyLightDir
         .copy(this.envMaps.sunDirDay)
-        .lerp(this.envMaps.moonDirNight, this.sim.nightFactor)
+        .lerp(this.envMaps.moonDirNight, this.keyLightNight())
         .normalize();
       this.sharedUniforms.uLightDir.value.copy(this.tempKeyLightDir);
 
@@ -3027,9 +3267,9 @@ export class DioramaEngine {
         this.sim.enemies.length > 0 ||
         this.sim.squads.length > 0 ||
         this.sim.phase === 'NIGHT_PHASE';
-      // Throttle dynamic shadow map updates across tiers (30Hz on high, 20Hz balanced, 15Hz low)
+      // Throttle dynamic shadow map updates on balanced (1/2) & low (1/3) quality tiers
       this.shadowFrameCounter++;
-      const shadowThrottle = this.qualityTier === 'low' ? 4 : this.qualityTier === 'balanced' ? 3 : 2;
+      const shadowThrottle = this.qualityTier === 'low' ? 3 : this.qualityTier === 'balanced' ? 2 : 1;
       const forceShadow = dynamicUnitsActive && this.shadowFrameCounter % shadowThrottle === 0;
       const renderedShadow =
         !dynamicUnitsActive || forceShadow
@@ -3037,7 +3277,8 @@ export class DioramaEngine {
               this.renderer,
               this.scene,
               this.tempKeyLightDir,
-              [this.effects.group],
+              // By day this picture is kept, so an animal's shadow would stay behind when it walks on
+              [this.effects.group, this.storyCritters.group],
               [this.unitGroup],
               dynamicUnitsActive,
               forceShadow
@@ -3052,7 +3293,7 @@ export class DioramaEngine {
       if (renderedShadow) {
         this.scene.matrixWorldAutoUpdate = false;
       }
-      this.postProcess.render(this.scene, this.camera, this.sim.nightFactor, this.elapsedTime);
+      this.postProcess.render(this.scene, this.camera, this.nightShown, this.elapsedTime, this.turn);
       this.effects.drawLabels(this.renderer, this.camera);
       this.scene.matrixWorldAutoUpdate = prevMatrixAuto;
       tAfterPost = perf ? performance.now() : 0;
@@ -3170,6 +3411,12 @@ export class DioramaEngine {
   private raycastGridTile(e: PointerEvent, offsetY = 0): GridPos | null {
     this.updatePointerNdc(e, offsetY);
     this.raycaster.setFromCamera(this.pointerNdc, this.camera);
+    // High ground stands in front of the tiles behind it, so look for it first.
+    this.groundPlane.constant = -HILL_TOP;
+    if (this.raycaster.ray.intersectPlane(this.groundPlane, this.tempIntersect)) {
+      const top = worldToGrid(this.tempIntersect.x, this.tempIntersect.z);
+      if (isInBounds(top.x, top.y) && this.sim.grid[top.y][top.x].isCliff) return top;
+    }
     // Pass 1: intersect nominal ground plane to pick candidate tile
     this.groundPlane.constant = -0.12;
     if (!this.raycaster.ray.intersectPlane(this.groundPlane, this.tempIntersect)) {
@@ -3404,7 +3651,8 @@ export class DioramaEngine {
     const landmark = this.getLandmarkAt(pos.x, pos.y);
     if (landmark) return landmark.name;
     if (tile.tileId === 'meadow') {
-      if (tile.isCliff) return 'Cliff';
+      if (tile.isCliff) return 'High ground';
+      if (tile.isBramble) return 'Brambles';
       if (tile.terrain === 'creek') return 'Creek';
       if (tile.elevation >= HIGH_GROUND_ELEVATION) return 'High ground';
       return 'Meadow';
@@ -3543,7 +3791,7 @@ export class DioramaEngine {
       this.touchPlacement = this.touchDragged = false;
       this.touchTarget = null;
       this.pendingTouch = null;
-      if (marker && (!tile || !card || !this.checkPlacement(tile, card).valid)) {
+      if (marker && !(tile && this.sim.canLiftPath?.(tile)) && (!tile || !card || !this.checkPlacement(tile, card).valid)) {
         this.callbacks.onPreviewEnemy(marker);
       } else if (tile && commit) {
         this.actOnBoard(tile, null, 'touch');
@@ -3573,7 +3821,7 @@ export class DioramaEngine {
     const aiming = this.sim.selectedCardUid || this.sim.armedAbilitySquadId;
     const ground = this.raycastGridTile(e);
     const card = this.getSelectedCard();
-    const previewKind = !aiming || !ground || (card && !this.checkPlacement(ground, card).valid) ? this.raycastWavePreview(e) : null;
+    const previewKind = ground && this.sim.canLiftPath?.(ground) ? null : !aiming || !ground || (card && !this.checkPlacement(ground, card).valid) ? this.raycastWavePreview(e) : null;
     if (previewKind) {
       this.callbacks.onPreviewEnemy(previewKind);
       return;
@@ -3799,6 +4047,7 @@ export class DioramaEngine {
     this.tileCache.clear();
     this.squadVisuals.clear();
     this.enemyVisuals.clear();
+    this.inkWorld.free();
     this.storyCritters.dispose();
     disposeObject3D(this.terrainAccents);
     this.clearCliffLayer();

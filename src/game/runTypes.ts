@@ -1,3 +1,4 @@
+import type { WeaveFlip } from './weave';
 import type { BossEnemyKind, DamageSourceId, EnemyKind, GamePhase, GridPos, LandmarkNode, MapArchetype, LightLink, RunRaiderKind, TileKind, WavePlan } from './types';
 
 export type { RunRaiderKind };
@@ -167,7 +168,17 @@ export interface BossForecast {
   heal: number;
 }
 
+export type HitChoice = 'none' | 'others' | 'special';
+
 export interface Snapshot {
+  /** The base rule this run changes. */
+  flip: WeaveFlip | null;
+  /** Tiles that raiders darkened last night. */
+  pathLeft: number;
+  liftsLeft: number;
+  weavePlan: import('./weave').WeavePlan;
+  /** Whose hits are marked along the path. Nobody's until the player asks. */
+  hitView: HitChoice;
   phase: GamePhase;
   day: number;
   maxDays: number;

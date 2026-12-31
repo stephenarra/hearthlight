@@ -1,3 +1,4 @@
+import { TREE_VARIANTS, createTree } from './storybookTrees';
 import * as THREE from 'three';
 import { GRID_SIZE, MAX_LIGHTS, PALETTE, TILE_SIZE, gridToWorld } from '../game/constants';
 import type { TileNode } from '../game/types';
@@ -226,12 +227,15 @@ float sampleShadowPCF(vec3 N, vec3 L) {
   }
   float ndotl = max(dot(N, L), 0.0);
   float bias = max(0.0024 * (1.0 - ndotl), 0.0010);
+  const float ang = 0.52;
+  mat2 rot = mat2(cos(ang), -sin(ang), sin(ang), cos(ang));
   vec2 stepSz = uShadowTexelSize * 1.95;
-  float shadow = (sc.z - bias > texture2D(uShadowMap, sc.xy + vec2(-0.96, -0.28) * stepSz).r) ? 0.0 : 1.0;
-  shadow += (sc.z - bias > texture2D(uShadowMap, sc.xy + vec2( 0.28, -0.96) * stepSz).r) ? 0.0 : 1.0;
-  shadow += (sc.z - bias > texture2D(uShadowMap, sc.xy + vec2( 0.96,  0.28) * stepSz).r) ? 0.0 : 1.0;
-  shadow += (sc.z - bias > texture2D(uShadowMap, sc.xy + vec2(-0.28,  0.96) * stepSz).r) ? 0.0 : 1.0;
-  return shadow * 0.25;
+  float shadow = (sc.z - bias > texture2D(uShadowMap, sc.xy).r) ? 0.0 : 1.0;
+  shadow += (sc.z - bias > texture2D(uShadowMap, sc.xy + rot * vec2(-0.85, -0.55) * stepSz).r) ? 0.0 : 1.0;
+  shadow += (sc.z - bias > texture2D(uShadowMap, sc.xy + rot * vec2( 0.85, -0.55) * stepSz).r) ? 0.0 : 1.0;
+  shadow += (sc.z - bias > texture2D(uShadowMap, sc.xy + rot * vec2(-0.55,  0.85) * stepSz).r) ? 0.0 : 1.0;
+  shadow += (sc.z - bias > texture2D(uShadowMap, sc.xy + rot * vec2( 0.55,  0.85) * stepSz).r) ? 0.0 : 1.0;
+  return shadow * 0.2;
 }
 
 void main() {
@@ -286,7 +290,7 @@ void main() {
   float strataBand = sin(strataCoord * PI) * 0.5 + 0.5;
   float strataSharp = sin(strataCoord * PI * 2.0 + 0.6) * 0.5 + 0.5;
   vec3 warmLimestone = vec3(0.86, 0.80, 0.69); // sunlit buff ochre shelf
-  vec3 coolSlateRock = vec3(0.56, 0.56, 0.60); // cool lavender-taupe undercut
+  vec3 coolSlateRock = vec3(0.66, 0.59, 0.50); // damp taupe undercut
   vec3 strataTint = mix(coolSlateRock, warmLimestone, smoothstep(0.22, 0.80, strataBand));
   vec3 rockCol = mix(rockTex, rockTex * strataTint * 1.24, 0.58);
 
@@ -339,15 +343,14 @@ void main() {
   float wetRipple = 0.0;
 
   vec2 warpShift = vec2(backrunCloud - 0.5, blotchMask - 0.5) * 1.75;
-  vec4 lobeTex = texture2D(uParchmentGrain, (vWorldPos.xz + warpShift) * 0.078 + vec2(0.19, 0.37));
-  float lobeLow  = lobeTex.b;
-  float lobeBroad = lobeTex.a;
-  float lobeMid  = clamp(lobeTex.g * 1.8 - 0.65, 0.0, 1.0);
+  float lobeLow  = valueNoise((vWorldPos.xz + warpShift) * vec2(0.50, 0.64) + vec2(1.9, -2.3));
+  float lobeBroad = valueNoise((vWorldPos.xz - warpShift * 0.48) * vec2(0.32, 0.26) + vec2(-4.1, 2.7));
+  float lobeMid  = valueNoise((vWorldPos.xz - warpShift * 0.72) * 1.55 + vec2(-3.1, 4.2));
   float edgeNoise = (lobeMid - 0.5) * 0.92 + (blotchMask - 0.5) * 0.80 + (backrunCloud - 0.5) * 0.52;
   float puddleLobe = (lobeLow - 0.5) * 1.38 + (lobeBroad - 0.5) * 0.95 + (backrunCloud - 0.5) * 0.58;
   float paintFadeWidth = mix(0.82, 1.12, lobeBroad);
   float tealLobeField = clamp(
-    0.52 + (lobeTex.r - 0.84) * 4.4
+    0.52 + (valueNoise((vWorldPos.xz + vec2(1.6, -0.9)) * 0.46 + warpShift * 0.62) - 0.5) * 1.56
     + (blotchMask - 0.5) * 0.62 - (vWorldPos.x * 0.045),
     0.0,
     1.0
@@ -470,7 +473,17 @@ void main() {
 
   unlitDay = mix(unlitDay, mix(formInk, vec3(0.48, 0.42, 0.37), 0.4), clamp(hSet0 * 0.46, 0.0, 0.46));
   unlitDay = mix(unlitDay, mix(crossInk, vec3(0.46, 0.46, 0.51), 0.36), clamp(hSet1 * 0.36, 0.0, 0.36));
-  unlitDay = mix(unlitDay, mix(edgeInk, vec3(0.58, 0.52, 0.46), 0.52), clamp(browLine * 0.34 + strataContourInk * 0.24, 0.0, 0.38));
+  unlitDay = mix(unlitDay, mix(edgeInk, vec3(0.44, 0.38, 0.33), 0.32), clamp(browLine * 0.46 + strataContourInk * 0.32, 0.0, 0.50));
+
+  // High ground matters to the plan before it is lit: grey wash and strong pen strokes down the wall.
+  float across = blendW.x > blendW.z ? vWorldPos.z : vWorldPos.x;
+  float loose = valueNoise(vec2(across * 2.1, 4.7));
+  float pen = 0.03 + 0.09 * valueNoise(vec2(across * 5.3, 9.1));
+  float stroke = smoothstep(pen + 0.12, pen, abs(fract(across * 7.5 + loose * 2.6 + vWorldPos.y * (loose - 0.3) * 1.6) - 0.5));
+  stroke *= smoothstep(0.12, 0.40, valueNoise(vec2(across * 3.4, vWorldPos.y * 5.0)) + 0.12);
+  float wall = smoothstep(0.25, 0.75, sideMask);
+  unlitDay = mix(unlitDay, vec3(0.62, 0.60, 0.58), wall * 0.60);
+  unlitDay = mix(unlitDay, vec3(0.36, 0.31, 0.27), wall * stroke * 0.42);
 
   // -------------------------------------------------------------------------
   // LIT WATERCOLOR STATE (rich layered limestone, moss brow & cool shadows)
@@ -486,7 +499,7 @@ void main() {
   litDay *= 0.94 + brushStroke * 0.12;
 
   // Wet-on-wet ochre & cerulean-teal pigment variation across broad cliff faces
-  vec3 hueBloom = mix(vec3(0.90, 0.80, 0.50), vec3(0.32, 0.62, 0.66), smoothstep(0.36, 0.78, tealLobeField) * 0.45);
+  vec3 hueBloom = mix(vec3(0.90, 0.80, 0.50), vec3(0.62, 0.66, 0.50), smoothstep(0.36, 0.78, tealLobeField) * 0.45);
   litDay = mix(litDay, litDay * 0.90 + hueBloom * 0.18, clamp(washCloud * 0.12, 0.0, 0.14));
 
   // Cold-press granulation concentrates pigment in paper tooth valleys
@@ -496,7 +509,7 @@ void main() {
   // Three painterly value bands: cool slate-indigo shadow | rich midtone | warm cream sunlit crest
   float coolBand = smoothstep(-0.14, 0.24, ndotl);
   float sunBand = smoothstep(0.48, 0.78, ndotl);
-  vec3 coolShadowTint = mix(vec3(0.46, 0.52, 0.65), vec3(0.55, 0.56, 0.64), 0.30);
+  vec3 coolShadowTint = vec3(0.60, 0.55, 0.52);
   vec3 shadowCol = litDay * mix(vec3(0.58), coolShadowTint * 1.12, 0.78);
   vec3 midCol = litDay * mix(0.92, 1.02, upHemisphere);
   vec3 sunCol = mix(midCol * 1.12, paperBright, 0.06 + 0.04 * (1.0 - sideMask));
@@ -513,12 +526,12 @@ void main() {
   // NIGHT TWILIGHT STATE (soft sumi-indigo washes + warm amber lantern bounce)
   // -------------------------------------------------------------------------
   vec3 twilight = uTwilight;
-  vec3 unlitNight = mix(twilight * 0.90, twilight * 1.26, mossMask * 0.35 + strataBand * sideMask * 0.25);
+  vec3 unlitNight = mix(twilight * 1.35, twilight * 1.75, mossMask * 0.35 + strataBand * sideMask * 0.25);
   unlitNight *= mix(0.86, 1.14, upHemisphere * 0.60 + softStep * 0.40);
   unlitNight += vec3(0.34, 0.38, 0.54) * rim * 0.48;
   unlitNight = mix(unlitNight, twilight * 0.52, clamp(hatchMask * 0.28 + browLine * 0.32, 0.0, 0.36));
 
-  vec3 litNight = mix(paintedAlbedo * vec3(0.72, 0.75, 0.85), paintedAlbedo * vec3(1.03, 0.98, 0.95), softStep);
+  vec3 litNight = mix(paintedAlbedo * vec3(0.76, 0.70, 0.66), paintedAlbedo * vec3(1.03, 0.98, 0.95), softStep);
   float flameCore = smoothstep(0.30, 1.05, amberBounce);
   litNight *= mix(vec3(1.0), vec3(1.12, 1.05, 0.92), flameCore);
   litNight += mix(amberGlow, creamGouache, 0.58) * (0.04 * amberBounce + 0.09 * flameCore);
@@ -541,7 +554,7 @@ void main() {
   float outerBleedFill = smoothstep(0.08, 0.24, ochreField) * (1.0 - smoothstep(0.30, 0.48, rawPaint));
   float outerWashAmt = outerBleedFill * (0.22 + 0.20 * backrunCloud) * granBleed;
   vec3 dayOuterTint = mix(bleedOchreWash, bleedOliveWash, smoothstep(0.14, 0.40, ochreField));
-  vec3 nightOuterTint = mix(bleedNightTeal, vec3(0.36, 0.28, 0.38), backrunCloud * 0.5);
+  vec3 nightOuterTint = mix(bleedNightTeal, vec3(0.33, 0.34, 0.37), backrunCloud * 0.5);
   finalColor = mix(finalColor, mix(dayOuterTint, nightOuterTint, localNight), clamp(outerWashAmt * mix(0.80, 0.50, localNight), 0.0, 0.44));
 
   float tealMask = smoothstep(0.38, 0.78, tealLobeField);
@@ -550,7 +563,7 @@ void main() {
 
   float innerLip = (rawPaint - 0.34) / (0.028 + 0.018 * blotchMask);
   float innerTideLine = exp(-innerLip * innerLip);
-  vec3 innerRimCol = mix(mix(russetEdge * 0.86, tideOliveRim, 0.52), tideNightSienna, localNight);
+  vec3 innerRimCol = mix(mix(russetEdge * 0.86, tideOliveRim, 0.52), finalColor * 0.72, localNight);
   finalColor = mix(finalColor, innerRimCol, clamp(innerTideLine * pigmentMod * mix(0.38, 0.90, 1.0 - sideMask) * mix(0.28, 0.34, localNight), 0.0, 0.46));
 
   float outerLip = (ochreField - 0.095) / (0.028 + 0.018 * blotchMask);
@@ -686,8 +699,10 @@ interface NonCliffGuard {
   tightness: number; // higher = keep cliff foot tighter (creek/path/fire)
 }
 
-const CLIFF_PINE_VARIANTS = ['tree_pine', 'tree_pine_v1', 'tree_pine_v2'] as const;
 const CLIFF_FERN_VARIANTS = ['fern_bramble', 'fern_bramble_v1'] as const;
+
+/** Trees and grass make room for whatever stands on top. */
+const isBuiltOn = (t: TileNode | undefined): boolean => !!t && t.tileId !== 'meadow';
 
 /** Build a deterministic layout key so DioramaEngine only rebuilds cliffs when layout/seed changes. */
 export function getCliffLayoutKey(seed: number, grid: TileNode[][]): string {
@@ -696,11 +711,23 @@ export function getCliffLayoutKey(seed: number, grid: TileNode[][]): string {
     for (let x = 0; x < GRID_SIZE; x++) {
       const t = grid[y]?.[x];
       if (t?.isCliff) {
-        parts.push(`${x},${y},${t.elevation.toFixed(2)},${t.variant.toFixed(3)}`);
+        parts.push(`${x},${y},${t.elevation.toFixed(2)},${t.variant.toFixed(3)}${isBuiltOn(t) ? 'b' : ''}`);
       }
     }
   }
   return parts.join('|');
+}
+
+/** The ledges standing on the map now, so a road over them can follow the rock. */
+let surfaces: { minX: number; maxX: number; minZ: number; maxZ: number; height: (x: number, z: number) => number }[] = [];
+let surfaceVersion = 0;
+/** Changes whenever the ledges are rebuilt. */
+export const cliffVersion = () => surfaceVersion;
+/** Top of the rock at a world position, or -Infinity away from any ledge. */
+export function cliffHeightAt(x: number, z: number): number {
+  let top = -Infinity;
+  for (const s of surfaces) if (x > s.minX && x < s.maxX && z > s.minZ && z < s.maxZ) top = Math.max(top, s.height(x, z));
+  return top;
 }
 
 /** Build smooth, fused, hand-painted watercolor & dip-pen cliff ridges for every cliff cluster. */
@@ -711,6 +738,8 @@ export function buildPainterlyCliffGroup(
 ): THREE.Group {
   const root = new THREE.Group();
   root.name = 'painterly_cliffs';
+  surfaces = [];
+  surfaceVersion++;
 
   const cliffMap = new Map<string, TileNode>();
   for (let y = 0; y < GRID_SIZE; y++) {
@@ -759,7 +788,8 @@ export function buildPainterlyCliffGroup(
     const clusterSet = new Set(clusterTiles.map((t) => `${t.gridPos.x},${t.gridPos.y}`));
     const tileInfos: CliffTileInfo[] = clusterTiles.map((t) => {
       const w = gridToWorld(t.gridPos.x, t.gridPos.y);
-      const peakHeight = Math.max(0.56, 0.56 + t.variant * 0.28 + Math.max(0, t.elevation - 0.25) * 0.55);
+      // Buildings stand at tile.elevation, so the top has to end up there.
+      const peakHeight = Math.max(0.3, t.elevation - baseGroundY);
       return {
         gx: t.gridPos.x,
         gy: t.gridPos.y,
@@ -888,7 +918,7 @@ export function buildPainterlyCliffGroup(
       const shelfMask = smoothstep(0.16, 0.36, t) * (1 - smoothstep(0.76, 0.94, t));
 
       // Rolling grassy ridge crown instead of a dead-flat table
-      const crownHill = (fbm2(wx * 1.7 + 2.3, wz * 1.7 - 3.1, noiseSeed + 131, 3) - 0.45) * 0.14;
+      const crownHill = (fbm2(wx * 1.7 + 2.3, wz * 1.7 - 3.1, noiseSeed + 131, 3) - 0.45) * 0.045;
       const plateauMask = smoothstep(0.68, 0.94, t);
 
       // Gentle vertical rock rib sculpting on steep walls for rich light & shadow
@@ -906,6 +936,8 @@ export function buildPainterlyCliffGroup(
       const hNorm = Math.max(0, Math.min(1, heightAboveGround / Math.max(0.35, localPeak)));
       return { h, hNorm, plateau: plateauMask, sd };
     };
+
+    surfaces.push({ minX, maxX, minZ, maxZ, height: (x, z) => evalField(x, z).h });
 
     const nx = Math.ceil((maxX - minX) / step) + 1;
     const nz = Math.ceil((maxZ - minZ) / step) + 1;
@@ -1016,12 +1048,14 @@ export function buildPainterlyCliffGroup(
 
     // Sort tiles by height so pine trees perch naturally on highest ridge crests
     const sortedPeaks = [...tileInfos].sort((a, b) => b.peakHeight - a.peakHeight);
-    const maxPines = Math.max(1, Math.min(4, Math.ceil(tileInfos.length * 0.55)));
+    // One leaning pine per ledge, off to a corner: the top is a place to build.
+    const maxPines = 1;
     const placedTrees: Array<{ wx: number; wz: number }> = [];
     for (const ti of sortedPeaks) {
       if (placedTrees.length >= maxPines) break;
-      const jx = (rng() - 0.5) * 0.30;
-      const jz = (rng() - 0.5) * 0.30;
+      if (isBuiltOn(grid[ti.gy]?.[ti.gx])) continue;
+      const jx = -0.2 - rng() * 0.08;
+      const jz = -0.2 - rng() * 0.08;
       const tx = ti.wx + jx;
       const tz = ti.wz + jz;
       if (placedTrees.some((p) => Math.hypot(p.wx - tx, p.wz - tz) < 0.72)) continue;
@@ -1033,22 +1067,7 @@ export function buildPainterlyCliffGroup(
       pineHolder.rotation.y = rng() * Math.PI * 2;
       root.add(pineHolder);
 
-      const pineVariant = CLIFF_PINE_VARIANTS[(placedTrees.length + Math.floor(rng() * CLIFF_PINE_VARIANTS.length)) % CLIFF_PINE_VARIANTS.length];
-      const pineScale = 0.28 + rng() * 0.14;
-      void attachGlbAsset(pineVariant, pineHolder, shared, {
-        scale: pineScale,
-        shareMaterials: true,
-        skipOutline: true,
-        onAttached: ({ root: glbRoot }) => {
-          if (!alive) {
-            pineHolder.remove(glbRoot);
-            return;
-          }
-          glbRoot.traverse((o) => {
-            o.raycast = () => {};
-          });
-        },
-      });
+      pineHolder.add(createTree(shared, 'pine', placedTrees.length + Math.floor(rng() * TREE_VARIANTS), 0.20 + rng() * 0.08));
       placedTrees.push({ wx: tx, wz: tz });
 
       // Tuck a sculptural fern bramble clump near the pine's roots
@@ -1064,7 +1083,6 @@ export function buildPainterlyCliffGroup(
         void attachGlbAsset(fernVariant, fernHolder, shared, {
           scale: 0.34 + rng() * 0.14,
           shareMaterials: true,
-          skipOutline: true,
           castShadow: false,
           onAttached: ({ root: glbRoot }) => {
             if (!alive) {
@@ -1077,6 +1095,21 @@ export function buildPainterlyCliffGroup(
           },
         });
       }
+    }
+
+    // Grass and small stones, so the top of the ledge is a place and not a lid
+    for (let i = 0; i < tileInfos.length * 2; i++) {
+      const ti = tileInfos[i % tileInfos.length];
+      if (rng() < 0.75) continue; // sparse: the top is a place to build
+      const x = ti.wx + (rng() - 0.5) * 0.95;
+      const z = ti.wz + (rng() - 0.5) * 0.95;
+      const f = evalField(x, z);
+      if (f.plateau < 0.72 || isBuiltOn(grid[ti.gy]?.[ti.gx])) continue;
+      const blade = createTree(shared, 'tuft', Math.floor(rng() * TREE_VARIANTS), 0.38 + rng() * 0.3);
+      blade.position.set(x, f.h - 0.01, z);
+      blade.rotation.y = rng() * Math.PI * 2;
+      blade.castShadow = false;
+      root.add(blade);
     }
 
     // Soft fern brambles grounding the flat meadow skirt around the cliff base
@@ -1100,7 +1133,6 @@ export function buildPainterlyCliffGroup(
       void attachGlbAsset(fernVariant, fernHolder, shared, {
         scale: 0.38 + rng() * 0.16,
         shareMaterials: true,
-        skipOutline: true,
         castShadow: false,
         onAttached: ({ root: glbRoot }) => {
           if (!alive) {

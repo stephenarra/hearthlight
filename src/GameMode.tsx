@@ -3,13 +3,13 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AudioEngine } from './game/audio';
 import { getDailyLabel, getDailySeed } from './game/constants';
 import { addTime, leaveDawn, newCheckpoint, nightEntry, playAction, replayCheckpoint, runRecord, undoIndex, type Checkpoint, type PlanAction, type RunRecord } from './game/journal';
-import { GAME_TITLE, RUN_DEFAULT_SEEDS, getEnemyBlurb } from './game/rules';
+import { WEAVE_RAIDER_TEXT, isWeaveRaider } from './game/weave';
+import { GAME_TITLE, RUN_DEFAULT_SEEDS, getEnemyBlurb, getEnemyName } from './game/rules';
 import { Sim } from './game/sim';
 import { DioramaEngine } from './render/DioramaEngine';
 import { readSeenTips, readBestRuns, readRun, readSound, readWins, readRuns, recordBestRun, saveFinishedRun, saveWin, writeLocal, type SoundSettings } from './storage';
-import { downloadPostcard, mapName } from './ui/postcard';
+import { downloadPostcard, makePostcard, mapName } from './ui/postcard';
 import { GameHud } from './ui/GameHud';
-import { getLossAdvice } from './game/lossAdvice';
 import { RunReportContext, describeMapBest, downloadRuns } from './ui/runExport';
 
 export interface GameModeProps {
@@ -174,7 +174,7 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
       engine = new DioramaEngine(container, sim, {
         onSnapshot: sync,
         onAudioEvent: ev => audio.playEvent(ev),
-        onPreviewEnemy: kind => setEnemyInfo(getEnemyBlurb(kind, sim.wavePlan.bossCount)),
+        onPreviewEnemy: kind => setEnemyInfo(isWeaveRaider(kind) ? `${getEnemyName(kind)}: ${WEAVE_RAIDER_TEXT[kind]}` : getEnemyBlurb(kind, sim.wavePlan.bossCount)),
         onAnnounce: setAnnouncement,
         onBoardAction: pos => plan({ type: 'tile', pos }),
         onBoardCancel: () => plan({ type: 'cancel' }),
@@ -189,6 +189,7 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
       return;
     }
     engineRef.current = engine;
+    if (import.meta.env.DEV) Object.assign(window, { __sim: sim, __engine: engine });
     let cancelled = false;
     const markReady = () => {
       if (!cancelled) setStatus('ready');
@@ -390,9 +391,24 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
     };
   }, [sim, plan, pause, bell, speed, status, undo]);
 
+  // Every run leaves a painting behind. Wait for the last colour to finish spreading before taking it.
+  const [postcardImage, setPostcardImage] = useState<string | null>(null);
+  const finished = runSnap.phase === 'VICTORY' || runSnap.phase === 'GAME_OVER';
+  useEffect(() => {
+    setPostcardImage(null);
+    if (!finished) return;
+    let live = true;
+    const timer = window.setTimeout(() => {
+      const engine = engineRef.current;
+      if (engine) makePostcard(engine.captureBoard(), sim.getRunSnapshot()).then(image => { if (live) setPostcardImage(image); }).catch(() => {});
+    }, 3000);
+    return () => { live = false; window.clearTimeout(timer); };
+  }, [finished, sim]);
+
   const postcard = async () => {
     try {
-      if (engineRef.current) await downloadPostcard(engineRef.current.captureBoard(), runSnap);
+      const image = postcardImage ?? (engineRef.current && await makePostcard(engineRef.current.captureBoard(), runSnap));
+      if (image) downloadPostcard(image, runSnap.seed);
     } catch { setNotice('Couldn’t save the postcard. Please try again.'); }
   };
 
@@ -409,7 +425,7 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
     downloadRuns(runs);
   }, [save, sim]);
   // The board only changes between these screens, so this is safe to cache.
-  const lossAdvice = useMemo(() => getLossAdvice(sim), [sim, runSnap.phase, runSnap.day]);
+  const lossAdvice = null;
   const runReport = useMemo(() => ({ lossAdvice, exportRun, mapBest }), [lossAdvice, exportRun, mapBest]);
 
   const isNight = runSnap.phase === 'NIGHT_PHASE';
@@ -535,6 +551,9 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
       />
       <div className={`paper-grain-overlay${isNight ? ' is-night' : ''}`} aria-hidden="true" />
       <div className={`vignette-overlay${isNight ? ' is-night' : ''}`} aria-hidden="true" />
+      {status === 'ready' && runSnap.phase === 'TITLE' && (
+        <div className="cover-margin" aria-hidden="true"><div /><div /></div>
+      )}
       <div className="sr-only" role="status" aria-live="polite">{announcement}</div>
       {notice && <div role="alert" className="hud-save-notice">{notice}</div>}
       {status !== 'ready' ? (
@@ -576,9 +595,11 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
         onToggleArmLantern={() => plan({ type: 'arm_lantern', active: !sim.armingLantern })}
         onSelectPath={(index, redraw = false) => plan({ type: 'path', index, redraw })}
         onRingBell={bell}
+        onLiftPath={() => plan({ type: 'tile', pos: { ...sim.pathheads[0].tiles[0] } })}
         onContinueDawn={() => dawn(null)}
         onPickDraft={dawn}
         onSkipDraft={() => dawn('skip')}
+        onHitView={view => { sim.setHitView(view); audio.playUi('select'); sync(); }}
         onStartEndless={startEndless}
         onCancelPlan={() => plan({ type: 'cancel' })}
         onToggleSpeed={() => speed(runSnap.speedPreference === 1 ? 2 : 1)}
@@ -588,9 +609,10 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
         effectsVolume={sound.effects}
         ambienceVolume={sound.ambience}
         onMenuChange={menuChange}
-        onViewBoard={viewing => { inspecting.current = viewing; }}
+        onViewBoard={viewing => { inspecting.current = viewing; engineRef.current?.setInspecting(viewing); }}
         enemyInfo={enemyInfo}
         onPostcard={postcard}
+        postcardImage={postcardImage}
         tips={bestRuns.totalWins === 0}
         seenTips={seenTips}
         onDismissTip={id => {

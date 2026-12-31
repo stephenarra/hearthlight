@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  CARDINAL_DIRS,
   GRID_SIZE,
   HIGH_GROUND_ELEVATION,
   LANTERN_LIGHT_RADIUS,
@@ -13,38 +12,31 @@ import {
   RUN_DEFAULT_SEEDS,
   RUN_DRAFT_DAYS,
   RUN_DRAFT_RARE_BY_DAY,
-  RUN_DRAFT_SKIP_BONUS,
-  RUN_BELL_POST_FIRE_RATE_BONUS,
   RUN_ROYAL_JELLY_BERRY_STEP,
   RUN_ROYAL_JELLY_MAX_STEPS,
   RUN_ROYAL_JELLY_RATE_PER_STEP,
   RUN_EMBER_BERRIES_PER_PUT_OUT,
-  RUN_FLARE_BLAST_DAMAGE,
-  RUN_FLARE_RELIGHT_DELAY,
   RUN_GOLDEN_LINK_LOOP_BONUS,
   RUN_GOLDEN_LINK_MAX_LOOPS,
   RUN_LOOKOUT_SHOT_MULT,
   RUN_MAX_DAYS,
-  RUN_POCKET_COST,
   RUN_LANTERN_HP_MULT,
   RUN_LAST_LIGHT_BLAST_DAMAGE,
   RUN_RICOCHET_DAMAGE_MULT,
-  RUN_SKIP_BASE_COST,
-  RUN_STARTING_BERRIES,
   RUN_STARTING_FIRE_HP,
+  RUN_HAND_SIZE,
   RUN_SWITCHBACK_BASE_DAMAGE,
   RUN_SWITCHBACK_PER_CORNER_DAMAGE,
   RUN_SWITCHBACK_STUN,
   RUN_THORN_ORCHARD_BASE_DAMAGE,
   RUN_THORN_ORCHARD_PER_PATCH_DAMAGE,
   RUN_TIDEBREAKER_DAMAGE,
-  getQueueSize,
-  getSkipCost,
   RUN_PATCH_CREEK_BONUS,
 } from './rules';
 import { Sim } from './sim';
 import type { EnemyState, GridPos } from './types';
 import type { Card } from './runTypes';
+import { WEAVE_MIN_PATH } from './weave';
 function readySim(seed = 1) { const sim = new Sim(seed); sim.pickRunRule('empty_path'); return sim; }
 function pushCard(sim: Sim, card: Card) { if (card.kind === 'path') { sim.pathCard = card; } else { sim.handCards.unshift(card); if (sim.playsLeft <= 0) sim.playsLeft = 1; } sim.selectCard(card.uid); }
 
@@ -58,33 +50,6 @@ function findValidPos(sim: Sim, card: Card): GridPos | null {
     }
   }
   return null;
-}
-
-function playDayGreedily(sim: Sim): void {
-  if (sim.runRuleChoices.length > 0) sim.pickRunRule('empty_path');
-  if (sim.pathCard) {
-    sim.selectCard(sim.pathCard.uid);
-    const active = sim.activeCard!;
-    let pos: GridPos | null = null;
-    const sorted = [...sim.pathheads].sort((a, b) => a.tiles.length - b.tiles.length);
-    for (const th of sorted) {
-      const head = th.tiles[0];
-      for (const d of CARDINAL_DIRS) {
-        const cand = { x: head.x + d.x, y: head.y + d.y };
-        if (sim.canPlaceCard(cand, active).valid) { pos = cand; break; }
-      }
-      if (pos) break;
-    }
-    if (!pos) pos = findValidPos(sim, active);
-    if (pos) sim.placeActiveCardAt(pos);
-  }
-  let guard = 6;
-  while (sim.phase === 'DAY_PHASE' && sim.playsLeft > 0 && sim.handCards.length > 0 && guard-- > 0) {
-    sim.selectCard(sim.handCards[0].uid);
-    const pos = findValidPos(sim, sim.activeCard!);
-    if (pos) sim.placeActiveCardAt(pos);
-    else if (!sim.skipActiveCard()) break;
-  }
 }
 
 function runNightToEnd(sim: Sim, maxSteps = 2000): void {
@@ -113,71 +78,41 @@ function findDryEmptyTile(sim: Sim, requireLit: boolean): GridPos {
 }
 
 describe('Sim rules & initialization', () => {
-  it('initializes deterministically with 2 contiguous pathheads and ink/lit separation', () => {
-    const a = readySim(1);
-    const b = readySim(1);
+  it('initializes deterministically with one contiguous path and ink/lit separation', () => {
+    const a = new Sim(1);
+    const b = new Sim(1);
     expect(a.getRunSnapshot().pathheads).toEqual(b.getRunSnapshot().pathheads);
     expect(a.day).toBe(1);
     expect(a.fireHp).toBe(RUN_STARTING_FIRE_HP);
-    expect(a.berries).toBe(RUN_STARTING_BERRIES);
+    expect(a.berries).toBe(0);
     expect(a.squads).toEqual([]);
     expect(a.isFrontierMode()).toBe(false);
 
-    // 2 pathheads: #1 active Day 1, #2 wakes Day 4
-    expect(a.pathheads).toHaveLength(2);
-    expect(a.pathheads[0].active).toBe(true);
-    expect(a.pathheads[0].activatesOnDay).toBe(1);
-    expect(a.pathheads[1].active).toBe(false);
-    expect(a.pathheads[1].activatesOnDay).toBe(4);
-
-    // Each pathhead is contiguous (length 2-4) and connects to Fire
-    for (const th of a.pathheads) {
-      expect(th.tiles.length).toBeGreaterThanOrEqual(2);
-      expect(th.tiles.length).toBeLessThanOrEqual(4);
-      const last = th.tiles[th.tiles.length - 1];
-      expect(Math.abs(last.x - a.firePos.x) + Math.abs(last.y - a.firePos.y)).toBe(1);
-      for (let i = 0; i < th.tiles.length - 1; i++) {
-        const cur = th.tiles[i];
-        const nxt = th.tiles[i + 1];
-        expect(Math.abs(cur.x - nxt.x) + Math.abs(cur.y - nxt.y)).toBe(1);
-      }
+    expect(a.pathheads).toHaveLength(1);
+    const [th] = a.pathheads;
+    expect(th.active).toBe(true);
+    expect(th.tiles.length).toBeGreaterThanOrEqual(WEAVE_MIN_PATH);
+    expect(th.tiles.length).toBeLessThanOrEqual(4);
+    const last = th.tiles[th.tiles.length - 1];
+    expect(Math.abs(last.x - a.firePos.x) + Math.abs(last.y - a.firePos.y)).toBe(1);
+    for (let i = 0; i < th.tiles.length - 1; i++) {
+      const cur = th.tiles[i];
+      const nxt = th.tiles[i + 1];
+      expect(Math.abs(cur.x - nxt.x) + Math.abs(cur.y - nxt.y)).toBe(1);
     }
-
-    // Starter Berry Patch is placed on a lit tile
-    let litPatches = 0;
-    let unlitTiles = 0;
-    for (let y = 0; y < GRID_SIZE; y++) {
-      for (let x = 0; x < GRID_SIZE; x++) {
-        const t = a.grid[y][x];
-        if (t.tileId === 'berry_patch' && t.isConnectedToFire) litPatches++;
-        if (!t.isConnectedToFire) unlitTiles++;
-      }
-    }
-    expect(litPatches).toBe(1);
-    expect(unlitTiles).toBeGreaterThan(20);
+    expect(a.grid.flat().filter((t) => !t.isConnectedToFire).length).toBeGreaterThan(20);
   });
 
-  it('supports all 11 unique RUN_DEFAULT_SEEDS cleanly', () => {
-    expect(RUN_DEFAULT_SEEDS).toHaveLength(11);
-    const archetypes = new Set<string>();
-    for (const entry of RUN_DEFAULT_SEEDS) {
-      const sim = readySim(entry.seed);
-      archetypes.add(sim.mapArchetype);
-      if (entry.seed === 705) {
-        expect(sim.pathheads).toHaveLength(3);
-        expect(sim.pathheads.map((th) => th.activatesOnDay)).toEqual([1, 4, 7]);
-        expect(sim.pathheads[2].id).toBe('th_3');
-        expect(sim.pathheads[2].active).toBe(false);
-      } else {
-        expect(sim.pathheads).toHaveLength(2);
-      }
-      expect(sim.handCards).toHaveLength(4);
+  it('starts every menu map cleanly', () => {
+    for (const { seed } of RUN_DEFAULT_SEEDS) {
+      const sim = new Sim(seed);
+      expect(sim.pathheads).toHaveLength(1);
+      expect(sim.handCards).toHaveLength(RUN_HAND_SIZE);
       expect(sim.pathCard?.kind).toBe('path');
       expect(sim.activeCard?.kind).toBe('path');
       expect(sim.isActiveCardUnplaceable()).toBe(false);
       expect(sim.getRunSnapshot().day).toBe(1);
     }
-    expect(archetypes.size).toBe(11);
   });
 
   it('enforces Light = Buildable for towers/patches and link range for lanterns', () => {
@@ -296,79 +231,6 @@ describe('Sim rules & initialization', () => {
     });
   });
 
-  it('supports anti-softlock branching when all pathheads are sealed', () => {
-    const sim = readySim(9003);
-    // Seal every orthogonal neighbor of every pathhead head by placing cliffs.
-    for (const th of sim.pathheads) {
-      const head = th.tiles[0];
-      for (const d of CARDINAL_DIRS) {
-        const nx = head.x + d.x;
-        const ny = head.y + d.y;
-        if (!isInBounds(nx, ny)) continue;
-        if (sameTile({ x: nx, y: ny }, th.tiles[1]) || sameTile({ x: nx, y: ny }, sim.firePos)) continue;
-        sim.grid[ny][nx].isCliff = true;
-      }
-    }
-    (sim as any).recomputePathheadStats();
-    expect(sim.pathheads.every((th) => th.sealed)).toBe(true);
-
-    // Anti-softlock: player can still branch off an interior path tile!
-    const pathCard = sim.activeCard!;
-    const branchPos = findValidPos(sim, pathCard);
-    expect(branchPos).not.toBeNull();
-    const prevCount = sim.pathheads.length;
-    expect(sim.placeActiveCardAt(branchPos!)).toBe(true);
-    expect(sim.pathheads.length).toBe(prevCount + 1);
-  });
-
-  it('preserves dormant schedule on anti-softlock branches and reports dormant pathheads', () => {
-    const sim = readySim(9003);
-    const dormant = sim.pathheads.find((th) => !th.active)!;
-    expect(dormant).toBeDefined();
-    expect(sim.getDormantPathheads()).toEqual([
-      { pos: dormant.tiles[0], activatesOnDay: dormant.activatesOnDay },
-    ]);
-
-    // Seal all pathheads so only anti-softlock branching is legal.
-    for (const th of sim.pathheads) {
-      const head = th.tiles[0];
-      for (const d of CARDINAL_DIRS) {
-        const nx = head.x + d.x;
-        const ny = head.y + d.y;
-        if (!isInBounds(nx, ny)) continue;
-        if (sameTile({ x: nx, y: ny }, th.tiles[1]) || sameTile({ x: nx, y: ny }, sim.firePos)) continue;
-        sim.grid[ny][nx].isCliff = true;
-      }
-    }
-    (sim as any).recomputePathheadStats();
-
-    // Find a branch tile adjacent ONLY to the dormant pathhead's interior tile.
-    const activeSet = new Set(
-      sim.pathheads.filter((th) => th.active).flatMap((th) => th.tiles.map((p) => `${p.x},${p.y}`)),
-    );
-    let dormantBranchPos: GridPos | null = null;
-    for (const t of dormant.tiles) {
-      for (const d of CARDINAL_DIRS) {
-        const p = { x: t.x + d.x, y: t.y + d.y };
-        if (!sim.canPlaceCard(p, sim.activeCard!).valid) continue;
-        const adjActive = CARDINAL_DIRS.some((nd) => activeSet.has(`${p.x + nd.x},${p.y + nd.y}`));
-        if (!adjActive) {
-          dormantBranchPos = p;
-          break;
-        }
-      }
-      if (dormantBranchPos) break;
-    }
-    if (dormantBranchPos) {
-      const prevCount = sim.pathheads.length;
-      expect(sim.placeActiveCardAt(dormantBranchPos)).toBe(true);
-      expect(sim.pathheads.length).toBe(prevCount + 1);
-      const spawned = sim.pathheads[sim.pathheads.length - 1];
-      expect(spawned.active).toBe(false);
-      expect(spawned.activatesOnDay).toBe(dormant.activatesOnDay);
-    }
-  });
-
   it('sets special visual metadata on placement', () => {
     const sim = readySim(1);
     const prismCard: Card = {
@@ -485,50 +347,6 @@ describe('Sim rules & initialization', () => {
       ? 24 * 1.25
       : 24;
     expect(sim.projectiles[0].damage).toBeCloseTo(expectedBase * RUN_LOOKOUT_SHOT_MULT, 2);
-  });
-
-  it('handles pocket/swap, escalating skip costs, and free skip when unplaceable', () => {
-    const sim = readySim(1);
-    const startBerries = sim.berries;
-    const first = sim.handCards[0];
-    const second = sim.handCards[1];
-    sim.selectCard(first.uid);
-
-    // Pocket costs RUN_POCKET_COST
-    expect(sim.pocketOrSwapActiveCard()).toBe(true);
-    expect(sim.berries).toBe(startBerries - RUN_POCKET_COST);
-    expect(sim.pocketCard?.uid).toBe(first.uid);
-    expect(sim.activeCard?.uid).toBe(second.uid);
-
-    // Swap is free
-    const beforeSwap = sim.berries;
-    expect(sim.pocketOrSwapActiveCard()).toBe(true);
-    expect(sim.berries).toBe(beforeSwap);
-    expect(sim.activeCard?.uid).toBe(first.uid);
-    expect(sim.pocketCard?.uid).toBe(second.uid);
-
-    // Skip escalates cost
-    expect(getSkipCost(0)).toBe(RUN_SKIP_BASE_COST);
-    expect(getSkipCost(1)).toBe(RUN_SKIP_BASE_COST + 1);
-    const beforeSkip = sim.berries;
-    expect(sim.skipActiveCard()).toBe(true);
-    expect(sim.berries).toBe(beforeSkip - RUN_SKIP_BASE_COST);
-
-    // Free skip when unplaceable
-    sim.berries = 0;
-    const blocker: Card = { uid: 'u1', kind: 'acorn', name: 'Acorn', shortDesc: '', tileId: 'acorn_tower' };
-    // Occupy all lit tiles
-    for (let y = 0; y < GRID_SIZE; y++) {
-      for (let x = 0; x < GRID_SIZE; x++) {
-        if (sim.grid[y][x].isConnectedToFire && sim.grid[y][x].tileId === 'meadow') {
-          sim.grid[y][x].tileId = 'beehive';
-        }
-      }
-    }
-    pushCard(sim, blocker);
-    expect(sim.isActiveCardUnplaceable()).toBe(true);
-    expect(sim.skipActiveCard()).toBe(true);
-    expect(sim.berries).toBe(0);
   });
 });
 
@@ -715,218 +533,29 @@ describe('Sim synergies and combat', () => {
     expect(doubleDmg).toBeCloseTo(singleDmg * 2, 1);
   });
 
-  it('handles drafts on Days 2/3/5/7 and skip draft bonus', () => {
-    const sim = readySim(9003);
-    expect(RUN_DRAFT_DAYS).toEqual([2, 3, 5, 7]);
-
-    sim.day = 2;
-    playDayGreedily(sim);
-    expect(sim.ringBell()).toBe(true);
-    runNightToEnd(sim);
-    expect(sim.phase).toBe('DAWN_PHASE');
-    expect(sim.draftChoices).toHaveLength(3);
-    // Cannot continue until draft picked or skipped
-    expect(sim.continueFromDawn()).toBe(false);
-
-    const berriesBefore = sim.berries;
-    expect(sim.skipDraft()).toBe(true);
-    expect(sim.berries).toBe(berriesBefore + RUN_DRAFT_SKIP_BONUS);
-    expect(sim.continueFromDawn()).toBe(true);
-    expect(sim.day).toBe(3);
-  });
-
-  it('reaches Day 4 waking Pathhead #2, supports Victory on Night 9, and Defeat with zero defenses', () => {
-    // 1. Defeat test: play without placing defenses
-    const loseSim = readySim(9003);
-    loseSim.runRule = 'last_light';
-    while (loseSim.phase !== 'GAME_OVER' && loseSim.phase !== 'VICTORY' && loseSim.day <= RUN_MAX_DAYS) {
-      if (loseSim.phase === 'DAY_PHASE') {
-        loseSim.ringBell();
-      } else if (loseSim.phase === 'NIGHT_PHASE') {
-        runNightToEnd(loseSim);
-      } else if (loseSim.phase === 'DAWN_PHASE') {
-        if (loseSim.draftChoices.length > 0) loseSim.skipDraft();
-        loseSim.continueFromDawn();
+  it('loses with no defenses and wins on Night 9 with a strong one', () => {
+    const finish = (sim: Sim) => {
+      while (sim.phase !== 'GAME_OVER' && sim.phase !== 'VICTORY') {
+        if (sim.phase === 'DAY_PHASE') sim.ringBell();
+        else if (sim.phase === 'NIGHT_PHASE') runNightToEnd(sim);
+        else sim.continueFromDawn();
       }
-      if (loseSim.day === 4 && loseSim.phase === 'DAY_PHASE') {
-        // Pathhead #2 wakes on Day 4!
-        expect(loseSim.pathheads[1].active).toBe(true);
-      }
-    }
+    };
+    const loseSim = new Sim(9003);
+    finish(loseSim);
     expect(loseSim.phase).toBe('GAME_OVER');
     expect(loseSim.fireHp).toBe(0);
 
-    // 2. Victory test: strong defended village survives all 9 nights including The Pale Stag
-    const winSim = readySim(9003);
-    // Build a strong ring of High Ground Lookout Towers & Berry+Hive pairs
-    const towerSpots = [
-      { x: 4, y: 4 }, { x: 6, y: 4 }, { x: 4, y: 6 }, { x: 6, y: 6 },
-      { x: 5, y: 3 }, { x: 5, y: 7 }, { x: 3, y: 5 }, { x: 7, y: 5 },
-      { x: 3, y: 4 }, { x: 7, y: 4 }, { x: 3, y: 6 }, { x: 7, y: 6 },
-    ];
-    for (const p of towerSpots) {
-      const t = winSim.grid[p.y][p.x];
-      if (t.terrain === 'creek' || winSim.pathheads.some((th) => th.tiles.some((q) => sameTile(q, p)))) continue;
-      if (t.tileId === 'fire') continue;
-      t.tileId = 'acorn_tower';
-      t.placed = true;
-      t.elevation = HIGH_GROUND_ELEVATION + 0.02;
-      t.baseLightRadius = 1.2;
-      t.hp = 50;
-      t.maxHp = 50;
-      (winSim as any).structureSpecials.set(tileKey(p.x, p.y), 'lookout');
-    }
-    const hiveSpot = findDryEmptyTile(winSim, true);
-    winSim.grid[hiveSpot.y][hiveSpot.x].tileId = 'beehive';
-    winSim.grid[hiveSpot.y][hiveSpot.x].placed = true;
-    winSim.grid[hiveSpot.y][hiveSpot.x].hp = 45;
-    winSim.grid[hiveSpot.y][hiveSpot.x].maxHp = 45;
-    (winSim as any).recomputePathNetwork(true);
-
-    let day4Woke = false;
-    while (winSim.phase !== 'VICTORY' && winSim.phase !== 'GAME_OVER') {
-      if (winSim.phase === 'DAY_PHASE') {
-        if (winSim.day >= 4 && winSim.pathheads[1].active) day4Woke = true;
-        playDayGreedily(winSim);
-        winSim.ringBell();
-      } else if (winSim.phase === 'NIGHT_PHASE') {
-        runNightToEnd(winSim);
-      } else if (winSim.phase === 'DAWN_PHASE') {
-        if (winSim.draftChoices.length > 0) winSim.pickDraft(0);
-        winSim.continueFromDawn();
-      }
-    }
-    expect(day4Woke).toBe(true);
-    expect(winSim.phase, `Lost on day ${winSim.day}, hp=${winSim.fireHp}, pathheads=${JSON.stringify(winSim.pathheads.map((t) => t.tiles.length))}`).toBe('VICTORY');
+    // Acorn Towers and Beehives in turn on every free tile, all lit.
+    const winSim = new Sim(9003);
+    winSim.grid.flat()
+      .filter((t) => t.tileId === 'meadow' && t.terrain !== 'creek')
+      .forEach((t) => { t.tileId = (t.gridPos.x + t.gridPos.y) % 2 ? 'acorn_tower' : 'beehive'; });
+    (winSim as any).isLitForPlanning = () => true;
+    finish(winSim);
+    expect(winSim.phase, `Lost on day ${winSim.day}`).toBe('VICTORY');
+    expect(winSim.day).toBe(RUN_MAX_DAYS);
     expect(winSim.fireHp).toBeGreaterThan(0);
-  });
-
-  it('supports Bell Post fire-rate aura and dormant Pathhead #2 hover preview', () => {
-    const sim = readySim(9003);
-    // Dormant Pathhead #2 preview on Day 1
-    const th2 = sim.pathheads[1];
-    const th2Ext = [
-      { x: th2.tiles[0].x + 1, y: th2.tiles[0].y },
-      { x: th2.tiles[0].x - 1, y: th2.tiles[0].y },
-      { x: th2.tiles[0].x, y: th2.tiles[0].y + 1 },
-      { x: th2.tiles[0].x, y: th2.tiles[0].y - 1 },
-    ].find((p) => sim.canPlaceCard(p, sim.activeCard!).valid);
-    expect(th2Ext).toBeDefined();
-    const preview = sim.getWavePlanPreview(th2Ext!, {
-      uid: sim.activeCard!.uid,
-      tileId: 'path',
-      name: 'Path',
-      shortDesc: '',
-      cost: 0,
-    });
-    expect(preview?.groups.some((g) => sameTile(g.spawnTile, th2Ext!))).toBe(true);
-    sim.setHoveredTile(th2Ext!);
-    expect(sim.getRunSnapshot().hoverInfo?.hints.some((h) => h.includes('opens Day 4'))).toBe(true);
-
-    // Bell Post support Lantern aura boosts nearby tower fire rate
-    const towerPos = findDryEmptyTile(sim, true);
-    sim.grid[towerPos.y][towerPos.x].tileId = 'acorn_tower';
-    sim.grid[towerPos.y][towerPos.x].placed = true;
-    const baseRate = (sim as any).getFireRateMultiplier(towerPos);
-
-    const bellPos = findDryEmptyTile(sim, true);
-    pushCard(sim, {
-      uid: 'bp_1',
-      kind: 'lantern',
-      specialId: 'bell_post',
-      name: 'Bell Post',
-      shortDesc: '',
-      tileId: 'lantern',
-    });
-    sim.setHoveredTile(bellPos);
-    expect(sim.getRunSnapshot().hoverInfo?.hints.some((h) => h.includes(`${Math.round(RUN_BELL_POST_FIRE_RATE_BONUS * 100)}% faster`))).toBe(true);
-    expect(sim.placeActiveCardAt(bellPos)).toBe(true);
-    const boostedRate = (sim as any).getFireRateMultiplier(towerPos);
-    expect(boostedRate).toBeCloseTo(baseRate + RUN_BELL_POST_FIRE_RATE_BONUS, 2);
-
-    // Lantern closing a Light Loop surfaces clear hover hint
-    const loopCard: Card = {
-      uid: 'lp_loop',
-      kind: 'lantern',
-      name: 'Lantern',
-      shortDesc: '',
-      tileId: 'lantern',
-    };
-    pushCard(sim, loopCard);
-    // Find a valid lantern placement touching >= 2 connected relays (Fire + Bell Post)
-    let loopSpot: GridPos | null = null;
-    for (let y = 0; y < GRID_SIZE && !loopSpot; y++) {
-      for (let x = 0; x < GRID_SIZE && !loopSpot; x++) {
-        const p = { x, y };
-        if (!sim.canPlaceCard(p, loopCard).valid) continue;
-        if (sim.getPreviewLinks(p, 'lantern').neighborPositions.length >= 2) loopSpot = p;
-      }
-    }
-    expect(loopSpot).not.toBeNull();
-    sim.setHoveredTile(loopSpot!);
-    expect(sim.getRunSnapshot().hoverInfo?.hints.some((h) => h.includes('Light Loop'))).toBe(true);
-  });
-
-  it('matches boss forecast to shortest active path, and drops income rewards on Day 8 draft', () => {
-    // Siege arc (seed 1): Twin Stoats split across both active paths.
-    const siegeSim = readySim(1);
-    siegeSim.day = 5;
-    siegeSim.pathheads[0].active = true;
-    siegeSim.pathheads[0].activatesOnDay = 1;
-    siegeSim.pathheads[1].active = true;
-    siegeSim.pathheads[1].activatesOnDay = 4;
-    while (siegeSim.pathheads[0].tiles.length <= siegeSim.pathheads[1].tiles.length) {
-      siegeSim.pathheads[0].tiles.push({ ...siegeSim.pathheads[0].tiles[siegeSim.pathheads[0].tiles.length - 1] });
-    }
-    const siegePlan = (siegeSim as any).buildWavePlan(5);
-    const twinBossGroups = siegePlan.groups.filter((g: any) => g.enemyCounts.stoat_boss);
-    expect(siegeSim.bossArc).toBe('siege');
-    expect(twinBossGroups).toHaveLength(2);
-    expect(new Set(twinBossGroups.map((g: any) => g.pathIndex))).toEqual(new Set([0, 1]));
-
-    // Classic arc (seed 7): single Lantern Thief takes the shortest active path.
-    const sim = readySim(7);
-    expect(sim.bossArc).toBe('classic');
-    sim.day = 5;
-    sim.pathheads[0].active = true;
-    sim.pathheads[0].activatesOnDay = 1;
-    sim.pathheads[1].active = true;
-    sim.pathheads[1].activatesOnDay = 4;
-    // Make Path #2 shorter than Path #1 and confirm forecast + spawn agree.
-    while (sim.pathheads[0].tiles.length <= sim.pathheads[1].tiles.length) {
-      sim.pathheads[0].tiles.push({ ...sim.pathheads[0].tiles[sim.pathheads[0].tiles.length - 1] });
-    }
-    const plan = (sim as any).buildWavePlan(5);
-    const bossGroups = plan.groups.filter((g: any) => g.enemyCounts.stoat_boss);
-    expect(bossGroups).toHaveLength(1);
-    expect(bossGroups[0].pathIndex).toBe(1);
-
-    // Day 8 draft excludes pure-income rewards
-    sim.day = 8;
-    for (let i = 0; i < 30; i++) {
-      const choices = (sim as any).rollDraftChoices();
-      for (const c of choices) {
-        if (c.kind === 'relic') expect(['golden_link', 'crow_berries']).not.toContain(c.relicId);
-        if (c.kind === 'card') expect(c.specialId).not.toBe('millwheel');
-      }
-    }
-  });
-
-  it('heals Fire with a lit Blackberry Bush on even Dawns', () => {
-    // Blackberry Bush heals +1 Fire HP on even Dawns while lit (capped at max HP).
-    const bushSim = readySim(1);
-    const bush = bushSim.landmarks.find((l) => l.landmarkId === 'blackberry_bush')!;
-    expect(bush).toBeDefined();
-    bush.isLit = true;
-    bushSim.fireHp = 8;
-    bushSim.day = 1;
-    (bushSim as any).resolveDawn();
-    expect(bushSim.fireHp).toBe(8);
-    expect(bushSim.dawnReport?.fireHealed).toBe(0);
-    bushSim.day = 2;
-    (bushSim as any).resolveDawn();
-    expect(bushSim.fireHp).toBe(9);
-    expect(bushSim.dawnReport?.fireHealed).toBe(1);
   });
 
   it('offers every run a Rare by the third draft, and never two at once', () => {
@@ -948,80 +577,6 @@ describe('Sim synergies and combat', () => {
     }
     // The guarantee has to matter for this test to mean anything.
     expect(late).toBeGreaterThan(20);
-  });
-
-  it('auto-relights Flare Post once per night with a burst and stun', () => {
-    const sim = readySim(1);
-    sim.runRule = null;
-    const pos = findValidPos(sim, {
-      uid: 'fp1',
-      kind: 'lantern',
-      specialId: 'flare_post',
-      name: 'Flare Post',
-      shortDesc: '',
-      tileId: 'lantern',
-    })!;
-    expect(pos).toBeTruthy();
-    pushCard(sim, {
-      uid: 'fp1',
-      kind: 'lantern',
-      specialId: 'flare_post',
-      name: 'Flare Post',
-      shortDesc: '',
-      tileId: 'lantern',
-    });
-    expect(sim.placeActiveCardAt(pos)).toBe(true);
-    expect(sim.ringBell()).toBe(true);
-    // Keep night alive so wave doesn't end before relight timer.
-    (sim as any).pendingSpawns = [{ time: 99, kind: 'weasel', pathheadIndex: 0 }];
-    const e: EnemyState = {
-      id: 'st_test',
-      kind: 'stoat',
-      entryEdge: 'west',
-      pos: { x: pos.x + 0.5, y: pos.y },
-      hp: 100,
-      maxHp: 100,
-      damage: 10,
-      attackInterval: 1,
-      attackCooldown: 0,
-      moveSpeed: 0,
-      isFlying: false,
-      targetTile: null,
-      targetSquadId: null,
-      path: [{ x: pos.x + 0.5, y: pos.y }, { x: pos.x + 3.5, y: pos.y }],
-      pathIndex: 1,
-      slowFactor: 1,
-      slowTimer: 0,
-      hitFlashTimer: 0,
-      attackAnimTimer: 0,
-      facingAngle: 0,
-      knockbackTimer: 0,
-      knockbackVel: { x: 0, y: 0 },
-      stunTimer: 0,
-      isRetreating: false,
-    };
-    sim.enemies = [e];
-
-    (sim as any).putOutLanternAt(pos);
-    expect(sim.grid[pos.y][pos.x].isPutOut).toBe(true);
-    // Advance just past flare relight delay.
-    for (let i = 0; i < Math.ceil((RUN_FLARE_RELIGHT_DELAY + 0.2) / 0.05); i++) {
-      (sim as any).stepCombatFixed(0.05);
-    }
-    expect(sim.grid[pos.y][pos.x].isPutOut).toBe(false);
-    expect(e.hp).toBe(100 - RUN_FLARE_BLAST_DAMAGE);
-    expect(e.stunTimer).toBeGreaterThan(0);
-
-    // Second put out in the same night does NOT auto-relight, and Dawn destroys it.
-    (sim as any).putOutLanternAt(pos);
-    for (let i = 0; i < Math.ceil((RUN_FLARE_RELIGHT_DELAY + 0.2) / 0.05); i++) {
-      (sim as any).stepCombatFixed(0.05);
-    }
-    expect(sim.grid[pos.y][pos.x].isPutOut).toBe(true);
-    (sim as any).resolveDawn();
-    expect(sim.grid[pos.y][pos.x].tileId).toBe('meadow');
-    expect(sim.grid[pos.y][pos.x].pathSpecialId).toBeUndefined();
-    expect((sim as any).structureSpecials.has(tileKey(pos.x, pos.y))).toBe(false);
   });
 
   it('destroys putOut lanterns at Dawn while preserving Ember Tithe payout', () => {

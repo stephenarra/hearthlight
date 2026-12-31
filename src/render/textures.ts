@@ -1691,12 +1691,10 @@ export function getSoftShadowTexture(): THREE.Texture {
         const soft = core * core * (3 - 2 * core);
         // Subtle darker capillary drying edge right around the outer wash lip
         const rim = Math.exp(-Math.pow((d - 0.64) / 0.11, 2)) * 0.13;
-        const alpha = Math.max(0, Math.min(1, soft * 0.38 + rim));
+        const alpha = Math.max(0, Math.min(1, soft * 0.86 + rim));
         const idx = (y * size + x) * 4;
-        // Soft airy sepia-ash shadow wash matching the cream paper map
-        data[idx] = Math.round(92 - rim * 60);
-        data[idx + 1] = Math.round(78 - rim * 52);
-        data[idx + 2] = Math.round(68 - rim * 44);
+        // White, so each shadow's own material colour is the pigment
+        data[idx] = data[idx + 1] = data[idx + 2] = Math.round(255 - rim * 200);
         data[idx + 3] = Math.round(alpha * 255);
       }
     }

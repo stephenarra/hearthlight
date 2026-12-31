@@ -1,6 +1,8 @@
+> This describes the game before path weaving. It is not true of the game today.
+
 # Clarity and Pacing
 
-Design decisions from LLM playtests and paired bot experiments. Tuning values live in [`src/game/rules.ts`](../src/game/rules.ts).
+Design decisions from LLM playtests and paired bot experiments. Tuning values live in [`src/game/rules.ts`](../../src/game/rules.ts).
 
 ## Teach the core loop in play
 
@@ -8,7 +10,7 @@ The loop is: lengthen a path, light it, and put towers beside it.
 
 - Card text says why a card matters. The Path card explains that longer paths buy time, and the Lantern card explains that towers only hit raiders in light.
 - Hovering a tower, Lantern, or path spot marks the path tiles towers would cover. The best tower spots get a check mark.
-- Short tips in [`src/ui/tips.ts`](../src/ui/tips.ts) appear when relevant. They can be dismissed and stop after the first win.
+- Short tips in [`src/ui/tips.ts`](../../src/ui/tips.ts) appear when relevant. They can be dismissed and stop after the first win.
 - Fire health and berries are labeled. Facts that only lived in tooltips, such as unplayed cards returning to the deck, are on screen.
 
 ## Fewer systems on Day 1

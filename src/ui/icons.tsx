@@ -1,3 +1,4 @@
+import { ENEMY_GLYPHS } from '../render/enemyGlyphs';
 import React, { useId } from 'react';
 import type { RelicId, RunRuleId, SpecialId } from '../game/runTypes';
 import type { BoonId, CardTileKind, EnemyKind, LandmarkKind, SeasonTheme, SpecialCardId, SpellCardId, SquadSpecies } from '../game/types';
@@ -53,13 +54,10 @@ function AtlasCellArt({
   );
 }
 
-const ENEMY_ART_CELLS: Record<EnemyKind, AtlasCell> = {
+const ENEMY_ART_CELLS: Partial<Record<EnemyKind, AtlasCell>> = {
   weasel: { src: '/art/enemies/enemies.jpg', atlasW: 1344, atlasH: 756, x: 31, y: 54, w: 286, h: 307 },
   stoat: { src: '/art/enemies/enemies.jpg', atlasW: 1344, atlasH: 756, x: 341, y: 66, w: 327, h: 292 },
   crow: { src: '/art/enemies/enemies.jpg', atlasW: 1344, atlasH: 756, x: 685, y: 44, w: 322, h: 308 },
-  // Placeholders until Boar and Mole art exists (Raccoon and Weasel cells).
-  boar: { src: '/art/enemies/enemies.jpg', atlasW: 1344, atlasH: 756, x: 341, y: 66, w: 327, h: 292 },
-  mole: { src: '/art/enemies/enemies.jpg', atlasW: 1344, atlasH: 756, x: 31, y: 54, w: 286, h: 307 },
   stoat_boss: { src: '/art/enemies/enemies.jpg', atlasW: 1344, atlasH: 756, x: 1019, y: 45, w: 323, h: 318 },
   briarback_boss: { src: '/art/enemies/enemies.jpg', atlasW: 1344, atlasH: 756, x: 36, y: 387, w: 275, h: 351 },
   crow_boss: { src: '/art/enemies/enemies.jpg', atlasW: 1344, atlasH: 756, x: 341, y: 396, w: 325, h: 337 },
@@ -67,15 +65,19 @@ const ENEMY_ART_CELLS: Record<EnemyKind, AtlasCell> = {
   brute_boss: { src: '/art/enemies/enemies.jpg', atlasW: 1344, atlasH: 756, x: 1012, y: 394, w: 321, h: 339 },
 };
 
-export const EnemyGlyph: React.FC<EnemyGlyphProps> = ({ kind, size = 28, className, style, label }) => (
-  <AtlasCellArt
-    cell={ENEMY_ART_CELLS[kind]}
-    size={size}
-    label={label}
-    className={className ? `hud-enemy-glyph ${className}` : 'hud-enemy-glyph'}
-    style={{ display: 'inline-block', verticalAlign: 'middle', ...style }}
-  />
-);
+export const EnemyGlyph: React.FC<EnemyGlyphProps> = ({ kind, size = 28, className, style, label }) => {
+  const cell = ENEMY_ART_CELLS[kind];
+  const cls = className ? `hud-enemy-glyph ${className}` : 'hud-enemy-glyph';
+  const box = { display: 'inline-block', verticalAlign: 'middle', ...style };
+  if (cell) return <AtlasCellArt cell={cell} size={size} label={label} className={cls} style={box} />;
+  const { viewBox, layers } = ENEMY_GLYPHS[kind];
+  return (
+    <svg className={cls} width={size} height={size} viewBox={viewBox} style={box}
+      role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true}>
+      {layers.map((l, i) => <path key={i} d={l.d} fill={l.fill} stroke={l.stroke} strokeWidth={l.strokeWidth} strokeLinejoin="round" />)}
+    </svg>
+  );
+};
 
 // Each vignette keeps its original aspect ratio even in the narrow queue.
 const SPECIAL_ART_CELLS: Partial<Record<SpecialId, AtlasCell>> = {
@@ -181,7 +183,7 @@ const TILE_ART_CELLS: Partial<Record<CardTileKind, AtlasCell>> = {
 };
 
 const TILE_WATERCOLOR_ART: Partial<Record<CardTileKind, string>> = {
-  acorn_tower: '/art/tiles/acorn_tower.jpg',
+  acorn_tower: '/art/tiles/acorn_house.jpg',
   berry_patch: '/art/tiles/berry_patch.jpg',
 };
 

@@ -14,9 +14,9 @@ export interface PathheadArchOptions {
 }
 
 /** A tapering, knuckled branch swept along `points`. Bark runs lengthwise. */
-function branch(points: THREE.Vector3[], r0: number, r1: number, seed: number, sides = 5): THREE.BufferGeometry {
+function branch(points: THREE.Vector3[], r0: number, r1: number, seed: number, sides = 6): THREE.BufferGeometry {
   const curve = new THREE.CatmullRomCurve3(points);
-  const segments = Math.max(4, points.length * 2);
+  const segments = Math.max(4, points.length * 3);
   const geo = new THREE.TubeGeometry(curve, segments, 1, sides, false);
   const pos = geo.attributes.position as THREE.BufferAttribute;
   const uv = geo.attributes.uv as THREE.BufferAttribute;
