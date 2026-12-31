@@ -87,7 +87,7 @@ Use **Export** at the end of the run and keep the file with your notes. An expor
 
 - **A test that left dead cards in the hand** made Tactics look like they added 11 points. Taking them out properly raised the win rate. When you remove something, remove everything it leaves behind.
 - **A headline that compared the best plan with itself** reported "nothing gained". Check that the two sides can differ.
-- **An old draft value table** steered the bots after the cards had changed. Rerun `--derive-draft` after card changes.
+- **An old draft value table** steered the bots after the cards had changed. Rebuild any table the bots lean on after card changes.
 - **Never testing how the player really plays.** No bot stacked Acorn Towers, so the metrics looked healthy while the owner's usual plan still won easily. Turn each real player's habit into a bot plan.
 - **Fixing a problem by adding a system.** The Pouch fixed dead cards in the deck, and became one more thing to manage. Try removing first.
 

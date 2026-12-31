@@ -79,9 +79,9 @@ npm run dev
 | `npm run test:watch` | Run the tests in watch mode |
 | `npm run balance` | Let bots compare planning with simpler habits (see [`docs/metrics.md`](docs/metrics.md)) |
 | `npm run replay -- <file>` | Replay a run exported from the game |
-| `npm run playtest:clarity` | An LLM playing a non-gamer tries the real screen (`--style jumper` or `--style reader`) |
+| `npm run playtest:clarity` | An LLM playing a non-gamer tries the real screen (`--style jumper` or `--style reader`; calls a model through `opencode`) |
 | `npm run assets` | Rebuild the 3D `.glb` models with Blender |
-| `npm run perf:browser` | Check frame timing in headless Chrome |
+| `npm run perf:browser` | Check frame timing in headless Chrome (run `npm run build` first) |
 
 To look at single 3D models, open `?demo=studio` (optionally `&asset=<id>` or `&lineup=<name>`).
 
@@ -98,7 +98,7 @@ assets/
 public/
   art/        Watercolour illustrations
   models/     Exported .glb models and manifest.json
-scripts/      Balance bots, replay, clarity playtest, asset build, performance check
+scripts/      Balance bots, replay, clarity playtest, screenshot tours, asset build, performance check
 docs/         Story, art and design notes, review method and measurements
 ```
 
