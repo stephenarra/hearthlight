@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  addTime, newCheckpoint, nightEntry, playAction, replayCheckpoint, runRecord, type Checkpoint, type RunRecord,
+  addTime, newCheckpoint, nightEntry, replayCheckpoint, runRecord, type Checkpoint, type RunRecord,
 } from './journal';
 import { Sim } from './sim';
 import { MAX_STORED_RUNS, readRuns, saveFinishedRun } from '../storage';
@@ -26,20 +26,13 @@ function playUntilLoss(seed: number): { sim: Sim; checkpoint: Checkpoint } {
   const sim = new Sim(seed);
   const checkpoint = newCheckpoint(sim);
   while (sim.phase !== 'GAME_OVER' && sim.phase !== 'VICTORY') {
-    if (sim.runRuleChoices.length) {
-      const action = { type: 'rule' as const, ruleId: sim.runRuleChoices[0] };
-      playAction(sim, action);
-      checkpoint.entries.push(action);
-    }
     expect(sim.ringBell()).toBe(true);
     while ((sim.phase as string) === 'NIGHT_PHASE') sim.step(0.05);
     checkpoint.entries.push(nightEntry(sim));
     addTime(checkpoint, sim.day, 'plan', 1500);
     if ((sim.phase as string) === 'DAWN_PHASE') {
-      const reward = sim.draftChoices.length ? 'skip' as const : null;
-      if (reward) expect(sim.skipDraft()).toBe(true);
       expect(sim.continueFromDawn()).toBe(true);
-      checkpoint.entries.push({ type: 'dawn', reward });
+      checkpoint.entries.push({ type: 'dawn', reward: null });
       checkpoint.day = sim.day;
     }
   }
@@ -68,20 +61,13 @@ describe('run records', () => {
     const sim = new Sim(1);
     const checkpoint = newCheckpoint(sim);
     for (let day = 1; day <= 9; day++) {
-      if (sim.runRuleChoices.length) {
-        const action = { type: 'rule' as const, ruleId: sim.runRuleChoices[0] };
-        playAction(sim, action);
-        checkpoint.entries.push(action);
-      }
       sim.fireHp = 999;
       expect(sim.ringBell()).toBe(true);
       while ((sim.phase as string) === 'NIGHT_PHASE') sim.step(0.05);
       checkpoint.entries.push({ type: 'night' });
       if ((sim.phase as string) !== 'DAWN_PHASE') break;
-      const reward = sim.draftChoices.length ? 0 : null;
-      if (reward !== null) sim.pickDraft(reward);
       sim.continueFromDawn();
-      checkpoint.entries.push({ type: 'dawn', reward });
+      checkpoint.entries.push({ type: 'dawn', reward: null });
       checkpoint.day = sim.day;
     }
     // The health cheat above isn't in the journal, so replay it the same way.
@@ -116,12 +102,4 @@ describe('run records', () => {
     expect(saveFinishedRun(run)).toBe(true);
   });
 
-  it('lets an Endless run replace the win it continued from', () => {
-    const run = record(1);
-    const win: RunRecord = { ...run, result: { won: true, day: 9, fireHp: 5 } };
-    saveFinishedRun(win);
-    saveFinishedRun({ ...win, checkpoint: { ...win.checkpoint, endless: true, entries: [...win.checkpoint.entries, { type: 'dawn', reward: null, endless: true }] } });
-    expect(readRuns()).toHaveLength(1);
-    expect(readRuns()[0].checkpoint.endless).toBe(true);
-  });
 });

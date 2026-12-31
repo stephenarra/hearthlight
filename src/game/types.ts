@@ -298,13 +298,7 @@ export interface Projectile {
   progress: number; // 0..1
   duration: number;
   arcHeight: number;
-  damage: number;
-  damageSource?: DamageSourceId;
   targetEnemyId: string | null;
-  slowFactor: number;
-  slowDuration: number;
-  aoeRadius: number;
-  bounced?: boolean;
 }
 
 export interface SpawnGroupPlan {
