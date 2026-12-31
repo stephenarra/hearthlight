@@ -207,7 +207,7 @@
     }
     if (sim.day === 1) lines.push('A sign at the far end of the path says "Raiders come in here".');
     else if (sim.wavePlan.bossKind) lines.push('A sign at the far end of the path says "Boss comes in here".');
-    if (sim.getMoleSurfaceTiles().length) lines.push('A sign partway along the path says "Moles come up here".');
+    if (sim.getMoleSurfaceTiles().length) lines.push('Small mounds of dirt sit along part of the path, and a sign there says "Moles come up here".');
     if ((sim.hitView ?? 'none') !== 'none') lines.push('Small ink marks now sit along the path, showing where raiders get hit. Some are smaller and paler.');
     if (marked.size) lines.push(`Green marks appear on ${marked.size} spot${marked.size === 1 ? '' : 's'} on the ground.`);
     lines.push('Some spots you could point at:');
