@@ -172,13 +172,13 @@ void main() {
   vec4 rough = texture2D(uParchmentGrain, ground * 0.11 + 0.23);
   vec4 fine = texture2D(uParchmentGrain, ground * 0.47);
   // Two loose washes laid one over the other; the lower one was brushed a little further out
-  // A loose rounded pool that always covers the corner tiles, never a ruled diamond
-  vec2 far = abs(ground) / (uSheetHalf + 0.55);
-  float reach = pow(pow(far.x, 3.4) + pow(far.y, 3.4), 1.0 / 3.4);
+  // It keeps close to the last row of tiles, so ground that looks open can be built on. Corners are rounded, never ruled.
+  const float ROUND = 1.3;
+  float past = length(max(abs(ground) - (uSheetHalf - ROUND), 0.0)) - ROUND;
   vec4 coast = texture2D(uParchmentGrain, ground * 0.031 + 0.61);
-  float edge = (reach - 1.17) * uSheetHalf + (coast.b - 0.5) * 1.5;
-  float upper = edge + (rough.b - 0.5) * 0.75 + (fine.a - 0.5) * 0.10;
-  float lower = edge - 0.42 + (rough.a - 0.5) * 1.5 + (fine.b - 0.5) * 0.12;
+  float edge = past - 0.42 + (coast.b - 0.5) * 0.7;
+  float upper = edge + (rough.b - 0.5) * 0.5 + (fine.a - 0.5) * 0.10;
+  float lower = edge - 0.20 + (rough.a - 0.5) * 0.6 + (fine.b - 0.5) * 0.12;
   float bareUpper = smoothstep(0.0, 0.07, upper);
   float bareLower = smoothstep(0.0, 0.09, max(lower, upper - 0.05));
   vec3 sheetCol = mix(vec3(0.962, 0.938, 0.888), vec3(0.330, 0.310, 0.400), uNightFactor);
@@ -187,7 +187,7 @@ void main() {
   vec3 beyond = sheetCol * (1.0 - pencil);
   float broken = 0.25 + 0.75 * smoothstep(0.38, 0.60, fine.b * 0.5 + rough.a * 0.5);
   // The unlit woods: layered ink washes that darken away from the clearing and frame it
-  float woods = upper + (coast.a - 0.5) * 3.4 + (rough.b - 0.5) * 1.3 + (fine.b - 0.5) * 0.16;
+  float woods = upper + 0.45 + (coast.a - 0.5) * 1.5 + (rough.b - 0.5) * 0.9 + (fine.b - 0.5) * 0.16;
   float wetA = smoothstep(0.70, 0.86, woods);
   float wetB = smoothstep(2.60, 2.90, woods + (rough.a - 0.5) * 1.4);
   float wetC = smoothstep(5.0, 5.9, woods);
