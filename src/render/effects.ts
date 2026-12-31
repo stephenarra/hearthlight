@@ -1464,7 +1464,9 @@ export class EffectsManager {
     this.ropeMat.opacity = networkVisible ? 0.94 : 0.34;
     this.ropeMat.color.set(networkVisible ? '#A36721' : '#4E3927');
     const activeIds = new Set<string>();
-    for (const edge of links) {
+    // Strings hang between Lanterns. The Fire needs none.
+    const strung = links.filter((e) => grid[e.from.y][e.from.x].tileId !== 'fire' && grid[e.to.y][e.to.x].tileId !== 'fire');
+    for (const edge of strung) {
       activeIds.add(edge.id);
       let vis = this.links.get(edge.id);
 

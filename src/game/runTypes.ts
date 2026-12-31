@@ -1,4 +1,4 @@
-import type { WeaveFlip } from './weave';
+import type { WeaveFlip, WeaveRelic } from './weave';
 import type { EnemyKind, GamePhase, GridPos, MapArchetype, LightLink, RunRaiderKind, TileKind, WavePlan } from './types';
 
 export type { RunRaiderKind };
@@ -78,6 +78,8 @@ export type HitChoice = 'none' | 'others' | 'special';
 export interface Snapshot {
   /** The base rule this run changes. */
   flip: WeaveFlip | null;
+  relicAwake: WeaveRelic | null;
+  relics: { kind: WeaveRelic; pos: GridPos }[];
   /** Tiles that raiders darkened last night. */
   pathLeft: number;
   liftsLeft: number;

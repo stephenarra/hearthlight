@@ -32,6 +32,20 @@ export const WEAVE_FLIPS_IN_PLAY: readonly WeaveFlip[] = ['bees', 'thorn'];
 /** Raider health for each rule, so that every map is about as hard. */
 export const WEAVE_FLIP_HEALTH: Record<WeaveFlip | 'none', number> = { none: 1.25, bees: 0.9, thorn: 1.5, goat: 1.22 };
 
+/** Two pieces of the great tree lie in the dark. The first one light reaches wakes for the rest of the run. */
+export type WeaveRelic = 'ember' | 'root';
+export const WEAVE_RELIC_KINDS: readonly WeaveRelic[] = ['ember', 'root'];
+/** What an awake relic does. */
+export const WEAVE_EMBER = { reach: 1.5, damage: 10 };
+export const WEAVE_ROOT_GLOW = 1;
+/** How far relics lie from the Fire. Nearer than this, the first Lantern would wake one by accident. */
+export const WEAVE_RELIC_DISTANCE = { min: 5.2, max: 6.8 };
+export const WEAVE_RELICS: Record<WeaveRelic, { name: string; text: string }> = {
+  ember: { name: 'Ember Heart', text: `Lanterns hit raiders too (−${WEAVE_EMBER.damage}).` },
+  root: { name: 'Glowroot', text: 'Brambles light the tiles next to them.' },
+};
+export const WEAVE_RELIC_TEXT = 'Two relics lie in the dark. The first one your light reaches wakes up for the rest of the run. The other stays asleep.';
+
 export type WeaveMap = 'bramble' | 'cliff';
 export const weaveMap = (seed: number): WeaveMap => (seed % 2 ? 'cliff' : 'bramble');
 /** Patches of each ground on a map, and tiles in each patch. */
@@ -42,10 +56,12 @@ export const WEAVE_PATCHES: Record<WeaveMap, Record<WeaveGround, { patches: numb
 export const weaveReach = (kind: WeaveBuilding, high: boolean) => WEAVE_BUILDINGS[kind].reach + (high ? WEAVE_HIGH_REACH : 0);
 export const WEAVE_DECK = ['lantern', 'lantern', 'lantern', 'acorn', 'acorn', 'acorn', 'hive', 'hive', 'hive'] as const;
 
-export type WeaveBuilding = 'acorn' | 'hive';
+/** Lanterns only hit while the Ember Heart is awake. */
+export type WeaveBuilding = 'acorn' | 'hive' | 'lantern';
 export const WEAVE_BUILDINGS: Record<WeaveBuilding, { reach: number; damage: number }> = {
   acorn: { reach: 2.5, damage: 20 },
   hive: { reach: 1.5, damage: 30 },
+  lantern: WEAVE_EMBER,
 };
 
 export type WeaveRaider = 'weasel' | 'stoat' | RunRaiderKind | 'briarback_boss' | 'brute_boss';

@@ -8,7 +8,7 @@ import { toSrgbColor } from './shaders/painterlyShader';
  * In the dark every dab is a pen scallop on paper. When light arrives, pigment climbs from the roots.
  */
 export type TreeKind = 'oak' | 'pine' | 'birch';
-export type WoodlandKind = TreeKind | 'boulder' | 'log' | 'tuft' | 'bramble' | 'acorn_tower' | 'beehive';
+export type WoodlandKind = TreeKind | 'boulder' | 'log' | 'tuft' | 'bramble' | 'acorn_tower' | 'beehive' | 'stump' | 'ember_heart' | 'glowroot';
 export const TREE_VARIANTS = 3;
 
 const BARK = 0;
@@ -26,6 +26,7 @@ const SKEP = 11;
 const WINDOW = 12;
 const SCALE = 13;
 const BEE = 14;
+const EMBER = 15;
 
 type V3 = THREE.Vector3;
 const v3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -117,13 +118,13 @@ class Model {
   }
 
   /** The dark inside of a clump of leaves, so no sky shows through. */
-  core(center: V3, rx: number, ry: number, rz: number, color: THREE.Color, luck: number): void {
+  core(center: V3, rx: number, ry: number, rz: number, color: THREE.Color, luck: number, kind = CORE): void {
     const ball = new THREE.IcosahedronGeometry(1, 2);
     const p = ball.attributes.position;
     for (let i = 0; i < p.count; i++) {
       const n = v3(p.getX(i), p.getY(i), p.getZ(i));
       const at = center.clone().add(v3(n.x * rx, n.y * ry, n.z * rz));
-      this.index.push(this.vertex(at, n, color, 0, 0.5, 0, CORE, center, luck));
+      this.index.push(this.vertex(at, n, color, 0, kind === EMBER ? 0 : 0.5, 0, kind, center, luck));
     }
     ball.dispose();
   }
@@ -614,7 +615,91 @@ function beehive(): THREE.BufferGeometry {
   return m.geometry();
 }
 
-const MODELS = { oak, pine, birch, boulder, log, tuft, bramble, acorn_tower: acornTower, beehive };
+/** What is left of the great tree: broad, low and hollow, with the Fire in its heart. */
+function stump(): THREE.BufferGeometry {
+  const rng = mulberry(7741);
+  const m = new Model();
+  const bark = toSrgbColor('#7E5A40');
+  const top = 0.235;
+  m.limb([v3(0, -0.08, 0), v3(0, 0.05, 0), v3(0.01, 0.15, 0), v3(0, top, 0)], [0.50, 0.425, 0.385, 0.40], bark, rng(), BARK, 7, 0.5, 34);
+  // Roots like knuckles, reaching into the ground on every side
+  for (let i = 0; i < 8; i++) {
+    const a = i * 0.785 + 0.2 + rng() * 0.25;
+    const bend = a + (rng() - 0.5) * 0.7;
+    const reach = 0.56 + rng() * 0.10;
+    m.limb([v3(Math.cos(a) * 0.34, 0.14, Math.sin(a) * 0.34), v3(Math.cos(a) * 0.47, 0.045, Math.sin(a) * 0.47), v3(Math.cos(bend) * reach, -0.05, Math.sin(bend) * reach)], [0.085, 0.060, 0.018], bark, rng(), BARK, 3, 1, 8);
+  }
+  // Its rings, and the hollow where the Fire sits
+  const rings = m.vertex(v3(0, top + 0.004, 0), UP, bark, 0, 0, 0, RINGS, v3(0, top, 0), 0.37);
+  for (let i = 0; i <= 36; i++) {
+    const a = (i / 36) * Math.PI * 2;
+    const q = 0.40 * (1 + 0.15 * Math.cos(a * 7 + 1.4));
+    m.vertex(v3(Math.cos(a) * q, top + 0.004, Math.sin(a) * q), UP, bark, Math.cos(a), Math.sin(a), 1, RINGS, v3(0, top, 0), 0.37);
+    if (i) m.index.push(rings, rings + i + 1, rings + i);
+  }
+  m.opening(v3(0, top + 0.012, 0), UP, 0.215, 0.205, HOLLOW, 0.4);
+  // One side of the trunk tore as the tree came down
+  for (const [a, h, w] of [[3.75, 0.25, 0.075], [4.10, 0.36, 0.085], [4.45, 0.21, 0.070], [3.42, 0.13, 0.055]]) {
+    const at = v3(Math.cos(a) * 0.345, 0, Math.sin(a) * 0.345);
+    m.limb([at.clone().setY(top - 0.05), at.clone().multiplyScalar(1.05).setY(top + h * 0.5), at.clone().multiplyScalar(1.12).setY(top + h)], [w, w * 0.72, 0.008], bark, rng(), BARK, 3, 0.4, 8);
+  }
+  m.moss(v3(0.30, top - 0.05, 0.16), 0.13, 0.07, 0.12, MOSS, rng, 0.065);
+  m.moss(v3(-0.36, 0.09, 0.14), 0.12, 0.07, 0.12, MOSS, rng, 0.065);
+  m.toadstool(v3(0.40, 0.02, 0.25), 0.12, 0.065, rng);
+  m.toadstool(v3(0.47, 0.00, 0.17), 0.08, 0.045, rng);
+  for (let i = 0; i < 6; i++) m.blades(v3(Math.cos(i * 1.05 + 0.5) * 0.50, -0.02, Math.sin(i * 1.05 + 0.5) * 0.50), 0.13, 6, REEDS, rng);
+  return m.geometry();
+}
+
+/** A knot of the great tree's heartwood, still warm inside. */
+function emberHeart(): THREE.BufferGeometry {
+  const rng = mulberry(5119);
+  const m = new Model();
+  const bark = toSrgbColor('#744C38');
+  m.limb([v3(-0.10, -0.06, 0.02), v3(-0.06, 0.16, 0), v3(0.03, 0.38, 0), v3(0.10, 0.60, -0.02), v3(0.09, 0.74, -0.03)], [0.20, 0.255, 0.27, 0.20, 0.10], bark, rng(), BARK, 5, 1.8, 18);
+  m.limb([v3(0.07, 0.58, -0.02), v3(0.00, 0.76, 0), v3(-0.13, 0.90, 0.02)], [0.115, 0.080, 0.022], bark, rng(), BARK, 3, 1, 8);
+  m.limb([v3(0.10, 0.62, -0.02), v3(0.20, 0.78, -0.03), v3(0.21, 0.94, -0.02)], [0.095, 0.060, 0.016], bark, rng(), BARK, 3, 1, 8);
+  for (let i = 0; i < 6; i++) {
+    const a = i * 1.047 + 0.3;
+    m.limb([v3(Math.cos(a) * 0.12 - 0.08, 0.13, Math.sin(a) * 0.12), v3(Math.cos(a) * 0.26 - 0.06, 0.03, Math.sin(a) * 0.26), v3(Math.cos(a + 0.3) * 0.40, -0.05, Math.sin(a + 0.3) * 0.40)], [0.075, 0.050, 0.014], bark, rng(), BARK, 3, 1, 7);
+  }
+  // Splits in the bark, with the ember behind them
+  for (let i = 0; i < 4; i++) {
+    const a = i * Math.PI / 2 + Math.PI / 4;
+    const out = v3(Math.cos(a), 0.02, Math.sin(a)).normalize();
+    m.opening(v3(0.025 + Math.cos(a) * 0.30, 0.36, Math.sin(a) * 0.30), out, 0.085, 0.165, EMBER, 0.2 + i * 0.2);
+  }
+  for (let i = 0; i < 4; i++) m.blades(v3(Math.cos(i * 1.7) * 0.33, -0.02, Math.sin(i * 1.7) * 0.33), 0.13, 6, REEDS, rng);
+  return m.geometry();
+}
+
+/** A root of the great tree that still flowers, and wakes the brambles. */
+function glowroot(): THREE.BufferGeometry {
+  const rng = mulberry(3067);
+  const m = new Model();
+  const bark = toSrgbColor('#6F6048');
+  const arches: Array<[number, number, number, number]> = [[0.35, 0.40, 0.74, 0.085], [1.75, 0.36, 0.56, 0.066], [2.75, 0.30, 0.42, 0.052]];
+  for (const [a, w, h, r] of arches) {
+    const x = Math.cos(a), z = Math.sin(a);
+    const curve = m.limb([v3(-x * w, -0.07, -z * w), v3(-x * w * 0.92, h * 0.52, -z * w * 0.92), v3(-x * 0.06, h, -z * 0.06), v3(x * w * 0.78, h * 0.60, z * w * 0.78), v3(x * w, -0.07, z * w)], [r * 1.25, r, r * 0.8, r * 0.75, r], bark, rng(), BARK, 4, 2.6, 10);
+    for (let i = 0; i < 6; i++) {
+      const at = curve.getPoint(0.14 + i * 0.145);
+      const out = v3(rng() - 0.5, 0.5 + rng() * 0.6, rng() - 0.5).normalize();
+      const bud = at.clone().addScaledVector(out, r + 0.030);
+      const size = 0.036 + rng() * 0.020;
+      m.core(bud, size, size * 1.15, size, toSrgbColor('#F2C14E'), rng(), EMBER);
+      for (const side of [v3(1, 0.2, 0), v3(-0.5, 0.2, 0.87), v3(-0.5, 0.2, -0.87)]) {
+        const n = side.clone().normalize();
+        m.dab(at.clone().addScaledVector(out, r * 0.8), out.clone().addScaledVector(n, 0.9).normalize(), n, n, 0.075, 0.105, MOSS[1].clone().lerp(MOSS[2], rng()), rng());
+      }
+    }
+  }
+  m.moss(v3(0, 0.0, 0), 0.24, 0.09, 0.22, MOSS, rng, 0.07);
+  for (let i = 0; i < 5; i++) m.blades(v3(Math.cos(i * 1.3) * 0.30, -0.02, Math.sin(i * 1.3) * 0.30), 0.14, 6, REEDS, rng);
+  return m.geometry();
+}
+
+const MODELS = { oak, pine, birch, boulder, log, tuft, bramble, acorn_tower: acornTower, beehive, stump, ember_heart: emberHeart, glowroot };
 const modelCache = new Map<string, THREE.BufferGeometry>();
 
 const VERTEX = /* glsl */ `
@@ -859,6 +944,13 @@ void main() {
   } else if (kind == ${WINDOW}.0) {
     vec3 pane = mix(vec3(0.30, 0.22, 0.17), vec3(1.0, 0.80, 0.40), paint * mix(0.25, 1.0, uNightFactor));
     col = mix(pane, vec3(0.20, 0.13, 0.09), line * 0.9);
+  } else if (kind == ${EMBER}.0) {
+    // Cold and dark until light arrives, then it breathes
+    float breath = 0.86 + 0.14 * sin(uTime * 1.6 + vLuck * 12.0);
+    float heart = 1.0 - smoothstep(0.35, 1.0, vMark.z * length(at));
+    vec3 cold = mix(vec3(0.42, 0.34, 0.29), vec3(0.13, 0.12, 0.20), uNightFactor);
+    vec3 warm = mix(vec3(0.80, 0.30, 0.12), vec3(1.0, 0.84, 0.42), heart * breath);
+    col = mix(cold, warm, paint);
   } else if (kind == ${EYE}.0) {
     // Home at night only, and shy of the light. Blinks now and then, and is sometimes out.
     float clock = uTime * 0.23 + vLuck * 9.0 + vWorldPos.x * 0.7 + vWorldPos.z * 0.4;

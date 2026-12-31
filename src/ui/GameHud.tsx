@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { getEnemyFireDamage, getEnemyName } from '../game/rules';
-import { WEAVE_FLIPS, WEAVE_RAIDER_TEXT, WEAVE_SPECIAL_ADVICE, WEAVE_SPECIAL_FROM, WEAVE_SPECIAL_NAME, weaveShort } from '../game/weave';
+import { WEAVE_FLIPS, WEAVE_RELICS, WEAVE_RELIC_TEXT, WEAVE_RAIDER_TEXT, WEAVE_SPECIAL_ADVICE, WEAVE_SPECIAL_FROM, WEAVE_SPECIAL_NAME, weaveShort } from '../game/weave';
 import type { HitChoice, Snapshot } from '../game/runTypes';
 import type { EnemyKind } from '../game/types';
 import type { BestRuns } from '../storage';
@@ -183,7 +183,17 @@ export function GameHud(props: GameHudProps) {
               {s.flip && <button className="rule-name" popoverTarget="map-rule" title={WEAVE_FLIPS[s.flip].text}>
                   <span className="stat"><span className="stat-label">Map rule</span><span>{WEAVE_FLIPS[s.flip].name}</span></span>
               </button>}
+              {s.relics.length > 0 && <button className="rule-name" popoverTarget="relics" title={s.relicAwake ? WEAVE_RELICS[s.relicAwake].text : WEAVE_RELIC_TEXT}>
+                  <span className="stat"><span className="stat-label">Relic</span><span>{s.relicAwake ? WEAVE_RELICS[s.relicAwake].name : 'Asleep'}</span></span>
+              </button>}
             </div>
+            {s.relics.length > 0 && <section id="relics" popover="auto" className="forecast-details paper" aria-label="Relics">
+              <button className="close-note" aria-label="Close relics" popoverTarget="relics" popoverTargetAction="hide">×</button>
+              {s.relicAwake
+                ? <><h3>{WEAVE_RELICS[s.relicAwake].name}</h3><p>{WEAVE_RELICS[s.relicAwake].text}</p></>
+                : <><h3>Wake one relic</h3><p>{WEAVE_RELIC_TEXT}</p>
+                  {s.relics.map(r => <p key={r.kind}><b>{WEAVE_RELICS[r.kind].name}.</b> {WEAVE_RELICS[r.kind].text}</p>)}</>}
+            </section>}
             {s.flip && <section id="map-rule" popover="auto" className="forecast-details paper" aria-label="Map rule">
               <button className="close-note" aria-label="Close map rule" popoverTarget="map-rule" popoverTargetAction="hide">×</button>
               <h3>{WEAVE_FLIPS[s.flip].name}</h3>

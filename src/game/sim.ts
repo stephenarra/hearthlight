@@ -17,7 +17,7 @@ import type {
 import type { DioramaSim } from '../render/DioramaEngine';
 
 import {
-  WEAVE_CLIMB_REACH, WEAVE_DECK, type WeaveFlip, WEAVE_LIFTS_PER_DAY, WEAVE_MIN_PATH, WEAVE_PATH_PER_DAY, WEAVE_BRAMBLE_DAMAGE, WEAVE_PATCHES, buildPlan, moleTunnel, weaveMap, weaveShort, type WeaveGround, planHits, weaveWave, type PlacedBuilding, type WeaveHit, type WeavePlan,
+  WEAVE_CLIMB_REACH, WEAVE_DECK, WEAVE_RELICS, WEAVE_RELIC_DISTANCE, WEAVE_RELIC_KINDS, WEAVE_ROOT_GLOW, type WeaveRelic, type WeaveFlip, WEAVE_LIFTS_PER_DAY, WEAVE_MIN_PATH, WEAVE_PATH_PER_DAY, WEAVE_BRAMBLE_DAMAGE, WEAVE_PATCHES, buildPlan, moleTunnel, weaveMap, weaveShort, type WeaveGround, planHits, weaveWave, type PlacedBuilding, type WeaveHit, type WeavePlan,
 } from './weave';
 
 interface PendingSpawn {
@@ -143,6 +143,8 @@ export class Sim implements DioramaSim {
   forceRaider: RunRaiderKind | null = null;
   /** The base rule this run changes. The map decides it, unless a test fixes it. */
   flip: WeaveFlip | null = null;
+  /** The relic that light reached first. It works for the rest of the run. */
+  relicAwake: WeaveRelic | null = null;
   forceFlip: WeaveFlip | 'none' | null = null;
   /** Whose hits the map marks show. null picks this run's special raider on nights it comes. */
   hitView: HitChoice = 'none';
@@ -249,6 +251,7 @@ export class Sim implements DioramaSim {
     this.playsLeft = RUN_PLAYS_PER_DAY;
     this.flip = this.forceFlip === 'none' ? null : this.forceFlip ?? flipFor(this.seed);
     this.runRaider = this.forceRaider ?? rollRunRaider(this.seed);
+    this.relicAwake = null;
     this.hoveredTile = null;
     this.hoverInfo = null;
     this.resultSummary = '';
@@ -309,6 +312,7 @@ export class Sim implements DioramaSim {
       for (const t of extra.tiles) this.clearPlacedTile(this.grid[t.y][t.x]);
     }
     this.layGround();
+    this.layRelics();
     this.recomputePathNetwork(true);
 
     // 4. Build the starting deck.
@@ -359,6 +363,44 @@ export class Sim implements DioramaSim {
     for (const t of this.grid.flat()) {
       if (t.isCliff) t.elevation = HILL_TOP;
       else if (t.elevation >= HIGH_GROUND_ELEVATION) t.elevation = 0.12;
+    }
+  }
+
+  /** One relic somewhere in the dark, and the other across the Fire from it. */
+  private layRelics(): void {
+    const rng = createRng((this.seed ^ 0x3e11c0de) >>> 0);
+    const f = this.firePos;
+    const open = this.grid.flat().map((t) => t.gridPos).filter((p) => {
+      const d = gridDist(p, f);
+      return d >= WEAVE_RELIC_DISTANCE.min && d <= WEAVE_RELIC_DISTANCE.max && this.isEmptyBuildable(p) && !this.groundAt(p) &&
+        this.pathheads[0].tiles.every((q) => gridDist(p, q) > 2);
+    });
+    if (!open.length) return;
+    const first = open[Math.floor(rng() * open.length)];
+    const across = open.filter((p) => (p.x - f.x) * (first.x - f.x) + (p.y - f.y) * (first.y - f.y) < 0);
+    if (!across.length) return;
+    const spots = [first, across[Math.floor(rng() * across.length)]];
+    if (rng() < 0.5) spots.reverse();
+    WEAVE_RELIC_KINDS.forEach((kind, i) => { this.grid[spots[i].y][spots[i].x].relic = kind; });
+  }
+
+  private wakeRelic(): void {
+    if (!this.relicAwake) {
+      const tile = this.grid.flat().find((t) => t.relic && t.isConnectedToFire);
+      if (!tile?.relic) return;
+      this.relicAwake = tile.relic;
+      const { name } = WEAVE_RELICS[tile.relic];
+      this.events.push({ type: 'RELIC_WOKE', pos: { ...tile.gridPos }, relic: tile.relic });
+      this.events.push({ type: 'FLOATING_TEXT', pos: { ...tile.gridPos }, text: `${name} wakes up`, color: '#E8A838' });
+    }
+    if (this.relicAwake !== 'root') return;
+    for (const t of this.grid.flat()) {
+      if (!t.isBramble) continue;
+      t.baseLightRadius = WEAVE_ROOT_GLOW;
+      for (const n of [{ x: 0, y: 0 }, ...CARDINAL_DIRS]) {
+        const near = this.grid[t.gridPos.y + n.y]?.[t.gridPos.x + n.x];
+        if (near && near.tileId !== 'lantern') near.isConnectedToFire = true;
+      }
     }
   }
 
@@ -622,7 +664,7 @@ export class Sim implements DioramaSim {
   private isValidPathPlacementRaw(pos: GridPos, removed?: GridPos): boolean {
     if (!isInBounds(pos.x, pos.y)) return false;
     const t = this.grid[pos.y][pos.x];
-    if (t.isCliff && this.flip !== 'goat') return false;
+    if (t.relic || (t.isCliff && this.flip !== 'goat')) return false;
     const vacant = removed && sameTile(pos, removed);
     if (!vacant && (
       t.tileId === 'fire' ||
@@ -715,6 +757,7 @@ export class Sim implements DioramaSim {
     );
 
     this.links = res.links;
+    this.wakeRelic();
 
     if (snapLight) {
       for (let y = 0; y < GRID_SIZE; y++) {
@@ -887,6 +930,7 @@ export class Sim implements DioramaSim {
     // Structures & lanterns cannot go on creeks, cliffs, fire, paths, or occupied tiles.
     if (tile.terrain === 'creek') return { valid: false, reason: 'Can’t build in the creek' };
     if (tile.isCliff && this.flip === 'goat') return { valid: false, reason: 'Goat Path: only the path can go up here' };
+    if (tile.relic) return { valid: false, reason: this.relicHint(tile.relic) };
     if (tile.isBramble) return { valid: false, reason: 'Only the path can cross brambles' };
     if (tile.tileId !== 'meadow' || this.isPathTile(pos)) {
       return { valid: false, reason: 'Spot already taken' };
@@ -1531,7 +1575,7 @@ export class Sim implements DioramaSim {
 
   private launchHit(e: EnemyState, hit: WeaveHit): void {
     if (hit.kind === 'acorn') this.fireAcorn(hit.from, e);
-    else this.events.push({ type: 'APIARY_STING', from: { ...hit.from }, to: { x: e.pos.x, y: e.pos.y }, kind: 'bee' });
+    else this.events.push({ type: 'APIARY_STING', from: { ...hit.from }, to: { x: e.pos.x, y: e.pos.y }, kind: hit.kind === 'lantern' ? 'ember' : 'bee' });
   }
 
   private nightReport(): Pick<DawnReport, 'fireDamage' | 'damageByEnemyAndPath'> {
@@ -1754,28 +1798,40 @@ export class Sim implements DioramaSim {
     return true;
   }
 
-  private getWeaveBuildings(): PlacedBuilding[] {
-    return this.grid.flat().filter((t) => this.isTower(t)).map((t) => ({
-      pos: t.gridPos, kind: t.tileId === 'acorn_tower' ? 'acorn' as const : 'hive' as const,
-    }));
+  /** Everything that hits raiders. The Ember Heart adds Lanterns. */
+  private getWeaveBuildings(relic = this.relicAwake): PlacedBuilding[] {
+    return this.grid.flat().flatMap((t): PlacedBuilding[] => {
+      const kind = t.tileId === 'acorn_tower' ? 'acorn' : t.tileId === 'beehive' ? 'hive' : t.tileId === 'lantern' && relic === 'ember' ? 'lantern' : null;
+      return kind ? [{ pos: t.gridPos, kind }] : [];
+    });
+  }
+
+  private relicHint(relic: WeaveRelic): string {
+    const { name, text } = WEAVE_RELICS[relic];
+    return this.relicAwake && this.relicAwake !== relic ? `${name}: stays asleep this run` : `${name}: ${text}`;
   }
 
   /** Tonight as the board stands, or as it would be with `card` placed at `pos`. */
   planWeave(pos?: GridPos, card?: Card): WeavePlan {
     let path = this.pathheads[0].tiles;
-    const buildings = this.getWeaveBuildings();
+    // A Lantern here may wake a relic, and that counts tonight
+    const woken = pos && card?.kind === 'lantern' && !this.relicAwake
+      ? this.grid.flat().find((t) => t.relic && gridDist(t.gridPos, pos) <= LANTERN_LIGHT_RADIUS)?.relic : undefined;
+    const buildings = this.getWeaveBuildings(woken ?? this.relicAwake);
     let glow = 0;
     if (pos && card?.kind === 'path') {
       const placement = this.getPathPlacement(pos);
       if (placement) path = this.getProposedPathheads(pos, placement)[0].tiles;
     } else if (pos && card?.kind === 'lantern') {
       glow = LANTERN_LIGHT_RADIUS;
+      if ((woken ?? this.relicAwake) === 'ember') buildings.push({ pos, kind: 'lantern' });
     } else if (pos && (card?.kind === 'acorn' || card?.kind === 'hive')) {
       buildings.push({ pos, kind: card.kind });
       glow = TILE_SPECS[card.tileId].baseLightRadius;
     }
     const lit = (p: GridPos) => {
-      return (!!pos && glow > 0 && gridDist(p, pos) <= glow) || isPointLit(this.grid, p.x, p.y);
+      return (!!pos && glow > 0 && gridDist(p, pos) <= glow) || isPointLit(this.grid, p.x, p.y) ||
+        (woken === 'root' && this.grid.flat().some((t) => t.isBramble && gridDist(t.gridPos, p) <= WEAVE_ROOT_GLOW));
     };
     return buildPlan(path, buildings, lit, weaveWave(this.day, this.runRaider, this.flip), this.runRaider, this.groundAt, this.flip);
   }
@@ -1874,6 +1930,8 @@ export class Sim implements DioramaSim {
 
     return {
       flip: this.flip,
+      relicAwake: this.relicAwake,
+      relics: this.grid.flat().flatMap((t) => t.relic ? [{ kind: t.relic, pos: { ...t.gridPos } }] : []),
       pathLeft: this.pathLeft,
       liftsLeft: this.liftsLeft,
       weavePlan: this.weavePlan,

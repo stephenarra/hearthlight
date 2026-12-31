@@ -45,6 +45,7 @@ import { createPainterlyEnvMaps, type PainterlyEnvMaps } from './envMap';
 import { LIGHTMAP_WORLD_HALF, LightMapField } from './lightmap';
 import { PostProcessPipeline, type QualityTier } from './PostProcessPipeline';
 import { ShadowMapPass } from './ShadowMapPass';
+import { WEAVE_RELICS } from '../game/weave';
 import { FIRE_PROP_OFFSET, bridgeDeckHeight, structureClearance } from './villageLayout';
 import { StoryCritters } from './storyCritters';
 import { between, onRoad, type AnimalMotion, type Trail } from './animalMotion';
@@ -1472,6 +1473,10 @@ export class DioramaEngine {
         labels.push({ tip: tile, text: 'Moles come up here', tone: 'closed' as const, lift: 1.45 });
       }
     }
+    // Sleeping relics carry their name until one is chosen
+    if (!this.sim.relicAwake) for (const tile of this.sim.grid.flat()) {
+      if (tile.relic) labels.push({ tip: tile.gridPos, text: WEAVE_RELICS[tile.relic].name, tone: 'closed' as const, lift: 1.25 });
+    }
     const key = `${this.worldRevision}|` + labels.map((l) => `${l.tip.x},${l.tip.y}:${l.text}:${l.tone}`).join(';');
     if (key !== this.lastPathLabelKey) this.buildPathLabels(key, labels);
     // Hold a readable on-screen size at any zoom.
@@ -1696,6 +1701,9 @@ export class DioramaEngine {
           break;
         case 'ENEMY_REVEALED':
           this.effects.spawnBloomRing(ev.pos, 0.72, '#C44538');
+          break;
+        case 'RELIC_WOKE':
+          this.effects.spawnBloomRing(ev.pos, 2.2, '#F2C14E');
           break;
         case 'APIARY_STING':
           this.effects.spawnApiarySting(ev.from, ev.to, ev.kind);

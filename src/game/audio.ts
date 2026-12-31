@@ -466,6 +466,11 @@ export class AudioEngine {
         break;
       }
 
+      case 'RELIC_WOKE':
+        // Something old and warm opening its eyes
+        [196, 293.66, 392, 587.33].forEach((n, i) => this.playTone(n, 0.9, 'sine', 0.10, i * 0.11));
+        break;
+
       case 'LINK_SNAPPED':
         this.duckCombat(0.35);
         // Crisp lantern-glass clink + twangy snapping cord & pitch drop

@@ -1,3 +1,4 @@
+import type { WeaveRelic } from './weave';
 
 export type GamePhase =
   | 'TITLE'
@@ -91,6 +92,8 @@ export interface TileNode {
   placedAtTime: number; // simulation/visual timestamp for drop-in bounce
   /** High ground: the path goes around it, buildings can stand on it. */
   isCliff?: boolean;
+  /** A piece of the great tree. Nothing can be built here. */
+  relic?: WeaveRelic;
   /** Thorns. Only the path can cross them. */
   isBramble?: boolean;
   tier?: 1 | 2;
@@ -266,6 +269,7 @@ export type SimEvent =
   | { type: 'ENEMY_HIT'; pos: { x: number; y: number }; damage: number; killed: boolean }
   | { type: 'FIRE_DAMAGED'; hp: number; maxHp: number; pos: { x: number; y: number }; breach?: NightBreach }
   | { type: 'CARD_REROLL' }
+  | { type: 'RELIC_WOKE'; pos: GridPos; relic: WeaveRelic }
   | { type: 'FLOATING_TEXT'; pos: { x: number; y: number }; text: string; color: string }
   | { type: 'CAMERA_SHAKE'; intensity: number; duration: number }
   | { type: 'BOSS_SPAWNED'; kind: 'briarback_boss'; pos: GridPos }

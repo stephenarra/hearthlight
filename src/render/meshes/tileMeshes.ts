@@ -3866,8 +3866,10 @@ export function buildTileMesh(
 
   switch (tile.tileId) {
     case 'fire': {
-      const fire = attachHeroGlb('fire', buildFireProp(shared, animRefs), shared, animRefs);
-      addFireLinkPost(fire, shared);
+      const fire = new THREE.Group();
+      const flame = attachHeroGlb('fire', new THREE.Group(), shared, animRefs);
+      flame.position.y = STUMP_FLAME_Y;
+      fire.add(createTree(shared, 'stump', 0, 1), flame);
       fire.position.set(FIRE_PROP_OFFSET.x, 0, FIRE_PROP_OFFSET.z);
       hitGroup.add(fire);
       break;
@@ -3892,7 +3894,9 @@ export function buildTileMesh(
       break;
     case 'meadow':
     default:
-      if (!isCreek) {
+      if (tile.relic) {
+        hitGroup.add(createTree(shared, tile.relic === 'ember' ? 'ember_heart' : 'glowroot', 0, 0.95));
+      } else if (!isCreek) {
         const roll = rng();
         // Growth keeps to the corners, so an empty tile still reads as empty
         const plant = roll < 0.20 ? buildGrassClump(shared, rng)
@@ -3912,6 +3916,9 @@ export function buildTileMesh(
   }
   return { group, animRefs };
 }
+
+/** How far the flame model is raised to sit in the hollow of the stump. */
+const STUMP_FLAME_Y = 0.0;
 
 function attachHeroGlb(
   assetId: 'fire' | 'lantern',
@@ -3933,12 +3940,14 @@ function attachHeroGlb(
     emissiveMat: animRefs.lanternGlowMat,
     scale: 1.0,
     shareMaterials: assetId !== 'fire',
-    onAttached: ({ sockets, animNodes, materials }) => {
+    onAttached: ({ root, sockets, animNodes, materials }) => {
       if (sockets.smoke) {
         if (animRefs.smokeAnchor) animRefs.smokeAnchor.copy(sockets.smoke);
         else animRefs.smokeAnchor = sockets.smoke.clone();
       }
       if (assetId === 'fire') {
+        // Only the flame of this model is used: it burns in the stump
+        root.traverse((o) => { if (o.name.startsWith('Static')) o.visible = false; });
         const rimColors = { BrickA: '#785347', BrickB: '#926B54' } as const;
         for (const mat of materials) {
           const key = mat.userData.paletteKey as keyof typeof rimColors;

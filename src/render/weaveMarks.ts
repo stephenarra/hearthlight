@@ -93,6 +93,11 @@ export function createHitPips(hits: readonly WeaveHit[]): THREE.Sprite {
         ctx.fill();
       }
       ctx.restore();
+    } else if (h.kind === 'lantern') {
+      // A spark: a flame-shaped lick with a pale heart
+      dab(ctx, x, 37, r * 0.80, r * 0.78, '#d9552b', '#7e2614', i + 4, h.half ? 0.62 : 1);
+      dab(ctx, x + r * 0.10, 35 - r * 0.66, r * 0.36, r * 0.62, '#d9552b', '#7e2614', i + 6, h.half ? 0.62 : 1);
+      dab(ctx, x, 40, r * 0.36, r * 0.40, '#ffd98a', '#f0a23c', i + 8, h.half ? 0.62 : 1);
     } else if (h.kind === 'acorn') {
       dab(ctx, x, 34, r * 0.86, r, '#a5623a', '#5b2d17', i + 3, h.half ? 0.62 : 1);
       dab(ctx, x, 34 - r * 0.62, r * 0.98, r * 0.42, '#6f4a2c', '#3d2413', i + 9, h.half ? 0.62 : 1);

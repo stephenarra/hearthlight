@@ -2,7 +2,7 @@ import './runReport.css';
 import React, { useContext, useId, useLayoutEffect, useRef, useState } from 'react';
 import { RunReportContext } from './runExport';
 import { RUN_DEFAULT_SEEDS, RUN_MAX_DAYS, RUN_PLAYS_PER_DAY, getEnemyName } from '../game/rules';
-import { WEAVE_FLIPS, WEAVE_FLIPS_IN_PLAY, WEAVE_LIFTS_PER_DAY, WEAVE_PATH_PER_DAY, WEAVE_GROUND_TEXT, WEAVE_SPECIAL_ADVICE } from '../game/weave';
+import { WEAVE_RELICS, WEAVE_RELIC_KINDS, WEAVE_RELIC_TEXT, WEAVE_FLIPS, WEAVE_FLIPS_IN_PLAY, WEAVE_LIFTS_PER_DAY, WEAVE_PATH_PER_DAY, WEAVE_GROUND_TEXT, WEAVE_SPECIAL_ADVICE } from '../game/weave';
 import type { Snapshot } from '../game/runTypes';
 import { ResetCameraIcon } from './icons';
 import type { GameHudProps } from './GameHud';
@@ -79,6 +79,7 @@ export function Guide() {
       <li><strong>Weave the path in and out.</strong> A building hits each raider once when it walks into reach. To hit again, the path must leave and come back.</li>
       <li><strong>Mix your buildings.</strong> The same kind twice in a row does half damage.</li>
       <li><strong>Use the ground.</strong> {WEAVE_GROUND_TEXT.bramble} {WEAVE_GROUND_TEXT.high}</li>
+      <li><strong>Wake a relic.</strong> {WEAVE_RELIC_TEXT} {WEAVE_RELIC_KINDS.map(r => `${WEAVE_RELICS[r].name}: ${WEAVE_RELICS[r].text}`).join(' ')}</li>
       <li><strong>Plan for this run’s raider.</strong> Every run has Moles or Boars. {WEAVE_SPECIAL_ADVICE.mole} {WEAVE_SPECIAL_ADVICE.boar}</li>
       <li><strong>Check the map’s special rule.</strong> Some maps change one rule. {WEAVE_FLIPS_IN_PLAY.map(f => `${WEAVE_FLIPS[f].name}: ${WEAVE_FLIPS[f].text}`).join(' ')}</li>
     </ol>
