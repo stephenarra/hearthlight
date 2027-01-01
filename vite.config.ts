@@ -1,9 +1,17 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { saveRulesCopy } from './scripts/rules-copy.mjs';
 
 export default defineConfig({
   base: './',
-  plugins: [react()],
+  plugins: [react(), {
+    // Names the rules this page runs, and keeps a copy of them for `npm run replay`.
+    name: 'build-name',
+    async transformIndexHtml() {
+      const { build } = await saveRulesCopy();
+      return [{ tag: 'meta', attrs: { name: 'build', content: build }, injectTo: 'head' as const }];
+    },
+  }],
   server: {
     port: 5173,
     host: true,
@@ -31,6 +39,6 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
-    include: ['src/**/*.test.{ts,tsx}'],
+    include: ['src/**/*.test.{ts,tsx}', 'worker/**/*.test.ts', 'scripts/**/*.test.ts'],
   },
 });

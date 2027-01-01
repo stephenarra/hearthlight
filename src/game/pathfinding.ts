@@ -18,7 +18,7 @@ export function canPlaceTile(
   pos: GridPos,
   cardTileId: CardTileKind,
   frontierMode = false,
-): { valid: boolean; reason?: string; willAutoBridge?: boolean } {
+): { valid: boolean; reason?: string; willAutoBridge?: boolean; tooFar?: boolean } {
   if (!isInBounds(pos.x, pos.y)) {
     return { valid: false, reason: 'Out of bounds' };
   }

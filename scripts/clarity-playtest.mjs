@@ -48,6 +48,8 @@ const QUIZ = [
   ['repeat', 'Does it matter which buildings you use, or in what order?'],
   ['ground', 'What do the thorny bushes and the raised rocky ground do?'],
   ['raider', 'Is there anything special about who is coming in this game?'],
+  ['relics', 'What are the two old pieces of tree with signs for? Would you rather have one than the other?'],
+  ['beehive', 'Where is a good place for a Beehive, and where is a bad one?'],
   ['map_rule', 'Does this particular map work differently in any way?'],
 ];
 
@@ -221,7 +223,7 @@ function visibleChange(a, b) {
 
 async function main() {
   const { server, chrome, cdp } = await launch();
-  const diary = [], memory = [], quizzes = [], unclear = [], days = [];
+  const diary = [], memory = [], losses = [], quizzes = [], unclear = [], days = [];
   const stats = { clicks: 0, hovers: 0, failedMapClicks: 0, deadClicks: 0, surprises: 0, openedGuide: false, openedForecast: false, confidence: [] };
   const rules = await answerKey(server);
   let beliefs = '(nothing yet)', last = '', outcome = '', s;
@@ -284,7 +286,16 @@ async function main() {
       s = await call(cdp, 'state');
       if (s.phase === 'TITLE' && started) { outcome = 'Quit to the title screen'; break; }
       if (s.phase !== 'TITLE') started = true;
-      if (s.phase === 'VICTORY' || s.phase === 'GAME_OVER') {
+      // The first loss is a screen like any other, so the player can read it and choose to retry.
+      if (s.phase === 'GAME_OVER' && !losses.length) {
+        await sleep(1500);
+        const o = await call(cdp, 'observe', step);
+        losses.push({ day: s.day, screen: o.lines });
+        await shot(cdp, 'loss');
+        const a = ask(`${context()}\n${screenText(o)}\n\nYou just lost. Reply: {"why_lost":"<in your own words, why did you lose? max 35 words>","differently":"<what would you do differently, if anything? max 35 words>","feeling":"<max 12 words>"}`, join(outDir, 'loss.jpg'));
+        losses[0].answers = a;
+      } else if (losses.length && s.phase === 'DAY_PHASE' && !losses[0].wentTo) losses[0].wentTo = `day ${s.day}`;
+      if (s.phase === 'VICTORY' || (s.phase === 'GAME_OVER' && losses[0].left)) {
         await sleep(1200);
         const o = await call(cdp, 'observe', step);
         await shot(cdp, 'end');
@@ -292,6 +303,7 @@ async function main() {
         outcome = `${s.phase} on night ${s.day}: ${[...new Set([s.result, s.defense])].join(' ')}`;
         break;
       }
+      if (losses.length && s.phase !== 'GAME_OVER') losses[0].left = true;
       if (s.phase === 'DAY_PHASE' && s.day > maxDays) { outcome = `Reached the day limit (survived ${maxDays} nights, ${s.hp}/${s.maxHp} health)`; break; }
       if (calls >= maxCalls) { outcome = `Hit the call limit on day ${s.day} (${s.hp}/${s.maxHp} health)`; break; }
       const progress = `${s.phase}:${s.day}:${s.plays}:${s.pathLeft}:${s.liftsLeft}`;
@@ -379,11 +391,11 @@ async function main() {
           } else seen = visibleChange(s, after);
 
           if (after.phase === 'NIGHT_PHASE') {
-            const unused = { day: s.day, plays: s.plays, pathLeft: s.pathLeft, hand: s.hand };
+            const unused = { day: s.day, plays: s.plays, pathLeft: s.pathLeft, hand: s.hand, pathLen: s.pathLen, litPath: s.litPath, relic: s.relicAwake, buildings: s.buildings };
             await sleep(2500);
             const nightImg = await shot(cdp, `night-${s.day}`);
             await call(cdp, 'finishNight'); await sleep(1500);
-            const seenHurting = { acorn: 'wooden towers throwing acorns', hive: 'bees stinging', bramble: 'thorny bushes on the path' };
+            const seenHurting = { acorn: 'wooden towers throwing acorns', hive: 'bees stinging', bramble: 'thorny bushes on the path', light: 'small flames where the path is lit' };
             const defenses = s.hurts.map((k) => seenHurting[k]);
             const stopped = (await call(cdp, 'stopped')) - stoppedBefore;
             const end = await call(cdp, 'state');
@@ -423,10 +435,11 @@ async function main() {
       `- **Actions:** ${stats.clicks} clicks, ${stats.hovers} hovers, ${stats.failedMapClicks} rejected map clicks, ${stats.deadClicks} clicks with no effect, ${stats.surprises} surprises`,
       `- **Average confidence:** ${avg}/5 · Opened How to play: ${stats.openedGuide ? 'yes' : 'no'} · Opened forecast: ${stats.openedForecast ? 'yes' : 'no'}`,
       `- **Calls:** ${calls} (${failures} failed)`, '',
-      '| Day | Unused plays | Path tiles not laid | Health lost |', '| --- | --- | --- | --- |',
-      ...days.map((d) => `| ${d.day} | ${d.plays} | ${d.pathLeft} | ${d.lost} |`), '',
+      '| Day | Unused plays | Path tiles not laid | Path length | Lit | Relic | Health lost |', '| --- | --- | --- | --- | --- | --- | --- |',
+      ...days.map((d) => `| ${d.day} | ${d.plays} | ${d.pathLeft} | ${d.pathLen} | ${d.litPath} | ${d.relic ?? '–'} | ${d.lost} |`), '',
       '## Debrief',
       debrief ? `- **Keep playing:** ${debrief.would_keep_playing} — ${debrief.why}\n- **Hardest moment:** ${debrief.hardest_moment}\n- **Unexplained words:** ${(debrief.unexplained_words ?? []).join(', ')}\n- **Clear:** ${debrief.what_was_clear}\n\nWished they were told:\n${list(debrief.wished_i_was_told)}` : '- no debrief', '',
+      ...losses.flatMap((l) => ['## First loss', `- **Day:** ${l.day} · **Then went to:** ${l.wentTo ?? 'nowhere'}`, `- **Why they lost:** ${l.answers?.why_lost ?? '—'}`, `- **Next time:** ${l.answers?.differently ?? '—'}`, `- **Feeling:** ${l.answers?.feeling ?? '—'}`, `- **Screen:** ${l.screen.join(' / ')}`, '']),
       '## Understanding checks',
       ...quizzes.flatMap((q, i) => {
         const sc = grades?.scores?.[i] ?? {};
@@ -437,7 +450,7 @@ async function main() {
       '## Diary', ...diary, '',
     ].join('\n');
     writeFileSync(join(outDir, 'report.md'), report);
-    writeFileSync(join(outDir, 'data.json'), JSON.stringify({ style, model, outcome, stats, days, debrief, quizzes, grades, unclear }, null, 2));
+    writeFileSync(join(outDir, 'data.json'), JSON.stringify({ style, model, outcome, stats, days, debrief, quizzes, grades, unclear, losses }, null, 2));
     console.log(`\nOutcome: ${outcome}\nSaved ${join(outDir, 'report.md')}`);
   } finally {
     cdp.ws.close();

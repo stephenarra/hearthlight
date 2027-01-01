@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { newCheckpoint, playAction, replayCheckpoint, nightEntry, type PlanAction } from './journal';
 import { Sim } from './sim';
 import { LANTERN_LIGHT_RADIUS, RUN_MOLE_SURFACE_TILES } from './constants';
-import { WEAVE_BRAMBLE_DAMAGE, WEAVE_BUILDINGS, WEAVE_RELIC_KINDS, WEAVE_SPECIAL_FROM, planHits, weaveMap, weaveWave } from './weave';
+import { WEAVE_BRAMBLE_DAMAGE, WEAVE_BUILDINGS, WEAVE_EMBER_BURN, WEAVE_RELIC_KINDS, WEAVE_ROOT, WEAVE_SPECIAL_FROM, planHits, weaveMap, weaveWave, type WeaveRelic } from './weave';
 import { RUN_DEFAULT_SEEDS, getEnemyFireDamage, rollRunRaider } from './rules';
 
 const line = (n: number) => Array.from({ length: n }, (_, x) => ({ x, y: 0 }));
@@ -181,7 +181,6 @@ describe('Relics', () => {
     }
     (sim as unknown as { recomputePathNetwork(): void }).recomputePathNetwork();
   };
-  const lanternsHit = (sim: Sim) => (sim as unknown as { getWeaveBuildings(): { kind: string }[] }).getWeaveBuildings().some((b) => b.kind === 'lantern');
   it('stands two in the dark, on opposite sides of the Fire', () => {
     for (let seed = 1; seed <= 300; seed++) {
       const sim = new Sim(seed); sim.startGame(seed);
@@ -202,19 +201,17 @@ describe('Relics', () => {
       reach(sim, second); expect(sim.relicAwake).toBe(first);
     }
   });
-  it('Ember Heart makes Lanterns hit, and Glowroot makes brambles light the tiles beside them', () => {
-    const ember = new Sim(1); ember.startGame(1); reach(ember, 'ember');
-    expect(lanternsHit(ember)).toBe(true);
-    const root = new Sim(1); root.startGame(1);
-    expect(root.grid.flat().some((t) => t.isBramble && !t.isConnectedToFire)).toBe(true);
-    reach(root, 'root');
-    expect(lanternsHit(root)).toBe(false);
-    for (const t of root.grid.flat().filter((b) => b.isBramble)) {
-      for (const [x, y] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const n = root.grid[t.gridPos.y + y]?.[t.gridPos.x + x];
-        if (n) expect(n.isConnectedToFire).toBe(true);
-      }
-    }
+  it('Ember Heart burns raiders on lit path only, once the raider can be hit', () => {
+    const burns = (special?: 'mole') => planHits(line(RUN_MOLE_SURFACE_TILES + 4), [], (p) => p.x < 6, special, () => null, null, 'ember');
+    expect(burns().map((h) => [h.step, h.kind, h.damage])).toEqual([0, 1, 2, 3, 4, 5].map((step) => [step, 'light', WEAVE_EMBER_BURN]));
+    expect(burns('mole').map((h) => h.step)).toEqual([4, 5]);
+  });
+  it('Glowroot makes buildings hit harder until the path gets too long', () => {
+    const b = [{ pos: { x: 1, y: 1 }, kind: 'hive' as const }];
+    const damage = (length: number, relic: WeaveRelic | null) => planHits(line(length), b, () => true, undefined, () => null, null, relic)[0].damage;
+    expect(damage(WEAVE_ROOT.path, 'root')).toBe(WEAVE_BUILDINGS.hive.damage * WEAVE_ROOT.mult);
+    expect(damage(WEAVE_ROOT.path + 1, 'root')).toBe(WEAVE_BUILDINGS.hive.damage);
+    expect(damage(WEAVE_ROOT.path, null)).toBe(WEAVE_BUILDINGS.hive.damage);
   });
   it('plays the night it forecast with either one awake', () => {
     for (const kind of WEAVE_RELIC_KINDS) for (let seed = 1; seed <= 4; seed++) {
@@ -228,5 +225,35 @@ describe('Relics', () => {
         if ((sim.phase as string) === 'DAWN_PHASE') sim.continueFromDawn();
       }
     }
+  });
+});
+
+describe('What a card says before it is placed', () => {
+  const hover = (sim: Sim, kind: 'lantern' | 'acorn' | 'hive', pos: { x: number; y: number }) => {
+    if (!sim.handCards.some((c) => c.kind === kind)) sim.handCards.push((sim as unknown as { makeCard(k: string): (typeof sim.handCards)[0] }).makeCard(kind));
+    sim.selectCard(sim.handCards.find((c) => c.kind === kind)!.uid); sim.setHoveredTile(pos);
+    const hits = [...sim.weavePlan.hits, ...sim.weavePlan.special.hits].some((h) => h.hits.some((x) => x.from.x === pos.x && x.from.y === pos.y));
+    return { ...sim.hoverInfo!, hits };
+  };
+  const everywhere = (sim: Sim, kind: 'lantern' | 'acorn' | 'hive') => sim.grid.flat().map((t) => ({ pos: t.gridPos, info: hover(sim, kind, t.gridPos) })).filter((x) => x.info.valid && !sim.pathheads[0].tiles.some((p) => p.x === x.pos.x && p.y === x.pos.y));
+  it('warns exactly when a building would hit nobody', () => {
+    for (const { seed } of RUN_DEFAULT_SEEDS) {
+      const sim = new Sim(seed); sim.startGame(seed);
+      for (const kind of ['acorn', 'hive'] as const) {
+        for (const { pos, info } of everywhere(sim, kind)) {
+          expect(info.hints.some((h) => h.startsWith('Won’t')), `${seed} ${kind} ${pos.x},${pos.y}`).toBe(!info.hits);
+        }
+      }
+    }
+  });
+  it('says what a Lantern lights, and when it puts a Beehive out of work on Night Bees', () => {
+    const sim = new Sim(9003); sim.startGame(9003);
+    expect(sim.flip).toBe('bees');
+    for (const { info } of everywhere(sim, 'lantern')) expect(info.hints.length).toBeGreaterThan(0);
+    const before = sim.planWeave().damage;
+    const spot = everywhere(sim, 'hive').find((x) => !x.info.hints.some((h) => h.startsWith('Won’t')))!;
+    hover(sim, 'hive', spot.pos); expect(sim.handleTileLeftClick(spot.pos)).toBe(true);
+    expect(sim.planWeave().damage).toBeGreaterThan(before);
+    expect(everywhere(sim, 'lantern').some((x) => x.info.hints.includes('A Beehive stops stinging: its path is lit'))).toBe(true);
   });
 });

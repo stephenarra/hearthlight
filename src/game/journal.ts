@@ -2,6 +2,7 @@ import * as constants from './constants';
 import { COMBAT_STEP_SECONDS, isInBounds } from './constants';
 import * as rules from './rules';
 import * as weave from './weave';
+import type { DayFacts, RunInfo } from './dayFacts';
 import type { Sim } from './sim';
 import type { GridPos } from './types';
 
@@ -21,9 +22,9 @@ export type JournalEntry =
 /** Wall-clock milliseconds spent on one day, by screen. */
 export interface DayTime { plan: number; night: number; dawn: number }
 /** Bumped when old saves can no longer replay. Older ones still load as records. */
-export const CHECKPOINT_VERSION = 4;
+export const CHECKPOINT_VERSION = 5;
 export interface Checkpoint {
-  version: 1 | 2 | 3 | 4;
+  version: 1 | 2 | 3 | 4 | 5;
   seed: number;
   day: number;
   /** Old runs could go on past Night 9. They stay as records and no longer replay. */
@@ -31,17 +32,25 @@ export interface Checkpoint {
   entries: JournalEntry[];
   /** Index 0 is Day 1. Ignored by replay. */
   times?: (DayTime | null)[];
+  /** Undos, refused clicks and how each night went. Index 0 is Day 1. Ignored by replay. */
+  facts?: (DayFacts | null)[];
+  /** Where this run came from. Ignored by replay. */
+  info?: RunInfo;
+  /** How many times an earlier day was played again after a loss. Ignored by replay. */
+  retries?: number;
 }
 
 export interface RunRecord {
   rules: string;
   checkpoint: Checkpoint;
-  /** null while the run is still in progress. */
+  /** null if the run has no ending: still in progress, or `left`. */
   result: { won: boolean; day: number; fireHp: number } | null;
   seed: number;
   /** Old runs chose a run rule. Nothing does now, so new records say null. */
   rule: string | null;
   finishedAt: string | null;
+  /** The player started another run instead of finishing this one. */
+  left?: true;
 }
 
 // Changes whenever a number or table in the rules changes. Code-only changes are
@@ -70,12 +79,13 @@ export function addTime(checkpoint: Checkpoint, day: number, screen: keyof DayTi
 
 export function runRecord(
   checkpoint: Checkpoint,
-  sim: Sim,
+  sim: Sim | null,
   result: RunRecord['result'],
   finishedAt: string | null = result ? new Date().toISOString() : null,
 ): RunRecord {
   return {
-    rules: RULES_VERSION,
+    // An unfinished run may be from before the last update.
+    rules: checkpoint.info?.rules ?? RULES_VERSION,
     checkpoint,
     result,
     seed: checkpoint.seed,
@@ -101,7 +111,7 @@ export function newCheckpoint(sim: Sim): Checkpoint {
 
 export function isCheckpoint(value: unknown): value is Checkpoint {
   const v = value as Partial<Checkpoint> | null;
-  return !!v && [1, 2, 3, CHECKPOINT_VERSION].includes(v.version as number) && typeof v.seed === 'number' && v.seed === (v.seed >>> 0) &&
+  return !!v && [1, 2, 3, 4, CHECKPOINT_VERSION].includes(v.version as number) && typeof v.seed === 'number' && v.seed === (v.seed >>> 0) &&
     typeof v.day === 'number' && Number.isInteger(v.day) && v.day >= 1 && (v.endless === true || v.day <= 99) &&
     Array.isArray(v.entries);
 }

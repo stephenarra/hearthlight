@@ -82,7 +82,7 @@ const TILE_ART_CELLS: Partial<Record<CardTileKind, AtlasCell>> = {
 };
 
 const TILE_WATERCOLOR_ART: Partial<Record<CardTileKind, string>> = {
-  acorn_tower: '/art/tiles/acorn_house.jpg',
+  acorn_tower: '/art/tiles/acorn_tower.jpg',
 };
 
 export const TileCardArt: React.FC<TileCardArtProps> = ({ tileId, size = 54, className }) => {
@@ -110,13 +110,11 @@ interface SmallIconProps {
   style?: React.CSSProperties;
 }
 
-export const BellIcon: React.FC<SmallIconProps> = ({ size = 20, className, style }) => (
+export const MoonIcon: React.FC<SmallIconProps> = ({ size = 20, className, style }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
-    <path d="M3.5 9.5 Q2 12 3.5 14.5 M20.5 9.5 Q22 12 20.5 14.5" stroke="#FFE2A3" strokeWidth="1.6" strokeLinecap="round" opacity="0.85" />
-    <path d="M10.5 4.2 C10.5 3.1 13.5 3.1 13.5 4.2 L13.5 5.6 L10.5 5.6 Z" fill="#CDA151" stroke="#503528" strokeWidth="1" />
-    <circle cx="12" cy="18.2" r="2.1" fill="#A87442" stroke="#503528" strokeWidth="1" />
-    <path d="M12 5.4c-3.8 0-5.5 2.8-5.8 7.4l-1.6 3.7 14.8.2-1.6-3.9c-.3-4.6-2-7.4-5.8-7.4Z" fill="#E6B865" stroke="#503528" strokeWidth="1.1" strokeLinejoin="round" />
-    <path d="M8.7 13.4q.2-3.7 1.5-5M6 15.4l12 .1" stroke="#FFF2C4" strokeWidth=".9" strokeLinecap="round" opacity=".85" />
+    <path d="M14.8 3.4 C9 3.1 4.4 7.3 4.5 12.5 C4.6 17.6 9 21.2 13.9 20.6 C16.9 20.2 19.3 18.5 20.5 16 C15.6 17.4 11.3 14.6 11 10.4 C10.8 7.5 12.3 4.9 14.8 3.4 Z" fill="#E6B865" stroke="#503528" strokeWidth="1.2" strokeLinejoin="round" />
+    <path d="M7.1 14.6 Q6.3 10.2 9.3 7" stroke="#FFF2C4" strokeWidth="1" strokeLinecap="round" opacity=".85" />
+    <path d="M17.8 5.6 L18.4 7.3 L20.1 7.9 L18.4 8.5 L17.8 10.2 L17.2 8.5 L15.5 7.9 L17.2 7.3 Z" fill="#FFE2A3" />
   </svg>
 );
 

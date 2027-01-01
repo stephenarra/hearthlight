@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MusicPlayer, musicMix, type MusicMood } from './music';
+import { MusicPlayer, musicMix, nextLead, type MusicMood } from './music';
 
 const mood = (change: Partial<MusicMood> = {}): MusicMood =>
   ({ phase: 'DAY_PHASE', lit: 0.06, fireLow: false, bossNight: false, ...change });
@@ -7,15 +7,16 @@ const mood = (change: Partial<MusicMood> = {}): MusicMood =>
 describe('musicMix', () => {
   it('adds day instruments as more land is lit', () => {
     const start = musicMix(mood());
-    expect(start.day_harp).toBe(1);
-    expect(start.day_clarinet).toBeLessThan(0.2);
-    expect(start.day_strings).toBe(0);
+    expect(start.day_lute).toBe(1);
+    expect(start.day_recorder).toBeGreaterThan(0.5);
+    expect(start.day_fiddle).toBe(0);
+    expect(start.day_hall).toBe(0);
     const lit = musicMix(mood({ lit: 0.5 }));
-    expect(lit).toEqual({ day_harp: 1, day_clarinet: 1, day_strings: 1, day_bloom: 1 });
+    expect(lit).toMatchObject({ day_lute: 1, day_fiddle: 1, day_hall: 1 });
   });
 
   it('thins out when the Fire is low, and drops the tune on a boss night', () => {
-    expect(musicMix(mood({ lit: 0.5, fireLow: true }))).toMatchObject({ day_strings: 0, day_bloom: 0 });
+    expect(musicMix(mood({ lit: 0.5, fireLow: true }))).toMatchObject({ day_fiddle: 0, day_hall: 0 });
     const night = musicMix(mood({ phase: 'NIGHT_PHASE', lit: 0.5 }));
     expect(night).toMatchObject({ night_tune: 1, dread: 0 });
     const boss = musicMix(mood({ phase: 'NIGHT_PHASE', lit: 0.5, bossNight: true }));
@@ -30,6 +31,25 @@ describe('musicMix', () => {
       expect(files).toContain(`/public/music/${id}.mp3`);
     }
     expect(musicMix(mood({ phase: 'GAME_OVER' }))).toEqual({});
+  });
+});
+
+describe('nextLead', () => {
+  it('opens with the tune, rests it at least every third phrase, and passes it between instruments', () => {
+    const mix = musicMix(mood({ lit: 0.5 }));
+    const past: ReturnType<typeof nextLead>[] = [];
+    for (let i = 0; i < 300; i++) past.push(nextLead('day', mix, past));
+    expect(past[0]).not.toBeNull();
+    past.forEach((lead, i) => {
+      if (i > 1 && lead) expect(past[i - 1] && past[i - 2]).toBeNull();
+      if (i > 0 && !lead) expect(past[i - 1]).not.toBeNull(); // never two rests running
+      if (i > 0 && lead) expect(lead).not.toBe(past[i - 1]);
+    });
+  });
+
+  it('only chooses from instruments the mood allows', () => {
+    const early = musicMix(mood({ lit: 0.06 }));
+    for (let i = 0; i < 50; i++) expect(nextLead('day', early, [])).toBe('day_recorder');
   });
 });
 
@@ -65,7 +85,7 @@ describe('MusicPlayer', () => {
     expect(fetched).not.toHaveBeenCalled();
     music.setVolume(1);
     await settle();
-    expect(sources).toHaveLength(4);
+    expect(sources).toHaveLength(5);
     expect(new Set(sources.map((s) => s.start.mock.calls[0].join())).size).toBe(1);
   });
 
@@ -77,11 +97,12 @@ describe('MusicPlayer', () => {
     ctx.currentTime = 30;
     music.setMood(mood({ phase: 'NIGHT_PHASE' }));
     await settle();
-    expect(sources).toHaveLength(9);
-    for (const day of sources.slice(0, 4)) expect(day.stop).toHaveBeenCalled();
+    expect(sources).toHaveLength(12);
+    expect(sources[5].start.mock.calls[0][1]).toBe(0); // nightfall itself always starts at its beginning
+    for (const day of sources.slice(0, 5)) expect(day.stop).toHaveBeenCalled();
     music.setMood(mood({ phase: 'DAWN_PHASE' }));
     await settle();
-    expect(sources[9].start.mock.calls[0][1]).toBeGreaterThan(sources[0].start.mock.calls[0][1]);
+    expect(sources[12].start.mock.calls[0][1]).toBeGreaterThan(sources[0].start.mock.calls[0][1]);
   });
 
   it('starts once when the phase flips back and forth while loading', async () => {
@@ -91,6 +112,6 @@ describe('MusicPlayer', () => {
     music.setMood(mood({ phase: 'NIGHT_PHASE' }));
     music.setMood(mood());
     await settle();
-    expect(sources).toHaveLength(4);
+    expect(sources).toHaveLength(5);
   });
 });

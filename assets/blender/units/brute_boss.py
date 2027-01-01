@@ -10,11 +10,13 @@ BLENDER_ROOT = Path(__file__).resolve().parents[1]
 if str(BLENDER_ROOT) not in sys.path:
     sys.path.insert(0, str(BLENDER_ROOT))
 
+from mathutils import Vector
+
 from _lib.clay import ball, bead, both, build_unit, clay, limb, mix, node, rgb, rod, step
 
 
 FUR, DARK, GREY = rgb("#A08069"), rgb("#6E574B"), rgb("#DCCFB8")
-BARK, GROOVE, CLAW = rgb("#BDB09C"), rgb("#7B6857"), rgb("#A58F78")
+BARK, CRACK, SPLIT, CLAW = rgb("#7D6854"), rgb("#43352C"), rgb("#C2A57F"), rgb("#A58F78")
 MOSS, FERN, LEAF = rgb("#A0A56C"), rgb("#7C8653"), rgb("#BDC57E")
 ROOT = rgb("#8D6E58")
 SHELF, RIM = rgb("#C98A5E"), rgb("#EBD0A4")
@@ -26,42 +28,43 @@ def moss_paint(p, n):
     return mix(mix(FERN, MOSS, step(-0.35, 0.2, clump)), LEAF, 0.55 * step(0.1, 0.5, clump) * step(0.2, 0.8, n.z))
 
 
-STAVES = 9
+def bark_paint(slabs, top):
+    """Each plate its own piece of wood: dark where plates meet and where one has cracked across, pale where it broke off.
+    Moss creeps in from above `top`. Slabs are centre lines, top end first."""
+    lines = []
+    for slab in slabs:
+        at = [Vector(q[:3]) for q in slab]
+        lines.append([(at[k].lerp(at[k + 1], f / 6), (k + f / 6) / (len(at) - 1)) for k in range(len(at) - 1) for f in range(7)])
+
+    def paint(p, n):
+        near = sorted((min(((p - q).length, t) for q, t in line), i) for i, line in enumerate(lines))
+        (d, t), i = near[0]
+        across = 0.38 + 0.3 * ((i * 0.618) % 1.0)
+        tone = ((i * 2 + (t > across)) * 0.381) % 1.0
+        c = mix(BARK, CRACK, 0.34 * tone)
+        c = mix(c, SPLIT, 0.8 * step(0.86, 0.98, t))
+        c = mix(c, CRACK, 0.9 * max(step(0.03, 0.008, near[1][0][0] - d), step(0.07, 0.02, abs(t - across + 0.04 * math.sin(p.y * 60 + p.x * 50)))))
+        return mix(c, MOSS, 0.9 * step(top, top + 0.06, p.z + 0.05 * math.sin(p.x * 23 + p.y * 31)) * step(-0.1, 0.5, n.z))
+
+    return paint
 
 
 def bark_sleeve(line, seed):
-    """Staves of bark standing round a limb. Line is (x, y, z, radius) from the top down; each stave ends raggedly."""
+    """Uneven slabs of bark round a limb, no two the same width or length. Line is (x, y, z, radius) from the top down."""
     shapes = []
-    for i in range(STAVES):
-        a = math.tau * i / STAVES
-        up = 0.05 * math.sin(i * 2.4 + seed)
-        shapes.append(limb(*[(x + math.cos(a) * r, y + math.sin(a) * r, z + up * (1 - 1.6 * k / (len(line) - 1)), w) for k, ((x, y, z, r), w) in enumerate(zip(line, (0.02, 0.05, 0.054, 0.036)))]))
-
-    def paint(p, _n):
-        x, y, _z, _r = min(line, key=lambda q: abs(q[2] - p.z))
-        a = math.atan2(p.y - y, p.x - x)
-        ridge = math.cos(a * STAVES)
-        knot = math.sin(p.z * 34 + math.floor(a * STAVES / math.tau + 0.5) * 2.1)
-        return mix(mix(GROOVE, BARK, step(-0.55, 0.35, ridge)), GROOVE, 0.3 * step(0.7, 1.0, knot))
-
-    return shapes, paint
+    for a, wide, up in ((0.2, 0.085, 0.05), (1.35, 0.06, -0.035), (2.3, 0.08, 0.02), (3.5, 0.07, 0.06), (4.5, 0.09, -0.02), (5.5, 0.062, 0.03)):
+        a += seed * 0.4
+        shapes.append([(x + math.cos(a) * (r - 0.02), y + math.sin(a) * (r - 0.02), z + up * (1 - 1.5 * k / (len(line) - 1)), wide * w) for k, ((x, y, z, r), w) in enumerate(zip(line, (0.55, 1.0, 1.0, 0.7)))])
+    return [limb(*q) for q in shapes], bark_paint(shapes, 0.66)
 
 
 def shoulder_bark(s):
-    """Broad slabs laid over the shoulder from neck to upper arm, each split off at its own length."""
-    lanes = [-0.235, -0.145, -0.055, 0.035, 0.12]
+    """Three broad slabs lapped over the shoulder, each broken off at its own length."""
     slabs = []
-    for i, y in enumerate(lanes):
-        low = 0.05 * math.sin(i * 2.2 + s)
+    for y, wide, low, out in ((-0.17, 0.085, 0.02, 0.0), (-0.02, 0.1, -0.07, 0.025), (0.11, 0.075, 0.07, -0.01)):
         tuck = 0.9 * (y + 0.055) ** 2
-        slabs.append(limb((s * 0.25, y * 0.8, 1.11 - tuck, 0.03), (s * 0.38, y, 1.085 - tuck, 0.052), (s * 0.5, y, 0.98 - tuck, 0.055), (s * (0.565 - tuck), y, 0.84 + low, 0.05), (s * (0.575 - tuck), y - 0.005, 0.74 + low, 0.022)))
-
-    def paint(p, _n):
-        gap = min(abs(p.y - (u + v) / 2) for u, v in zip(lanes, lanes[1:]))
-        grain = math.sin(p.y * 150 + 2 * math.sin(p.z * 18))
-        return mix(BARK, GROOVE, 0.9 * step(0.024, 0.006, gap) + 0.2 * step(0.3, 0.9, grain) + 0.35 * step(0.8, 0.72, p.z))
-
-    return slabs, paint
+        slabs.append([(s * 0.27, y * 0.8, 1.08 - tuck, wide * 0.6), (s * 0.38, y, 1.055 - tuck, wide), (s * (0.48 + out), y, 0.95 - tuck, wide), (s * (0.525 + out - tuck), y - 0.01, 0.84 + low, wide * 0.8), (s * (0.545 + out - tuck), y - 0.02, 0.76 + low, wide * 0.35)])
+    return [limb(*q) for q in slabs], bark_paint(slabs, 1.08)
 
 
 def lumber():
@@ -135,12 +138,12 @@ def build():
              lambda p, _n: mix(DARK, FUR, step(0.1, 0.5, p.z)), M, tris=400, voxel=0.02)
         # Forearm sheathed in bark, held on by a root that climbed up from the ground.
         staves, grain = bark_sleeve([(s * 0.47, -0.215, 0.56, 0.115), (s * 0.47, -0.25, 0.44, 0.13), (s * 0.46, -0.29, 0.28, 0.135), (s * 0.45, -0.325, 0.14, 0.13)], s)
-        clay("Gauntlet", arm, staves, grain, M, tris=590, voxel=0.0135, soften=3, surface="plain")
+        clay("Gauntlet", arm, staves, grain, M, tris=580, voxel=0.0135, soften=4, surface="plain")
         clay("Root", arm, [limb(*[(s * (0.465 + math.cos(t) * r), -0.27 + (h - 0.35) * 0.3 + math.sin(t) * r, h, w) for t, h, r, w in
                                   ((-0.9, 0.09, 0.19, 0.036), (-0.2, 0.2, 0.185, 0.036), (0.8, 0.33, 0.185, 0.034), (2.2, 0.45, 0.17, 0.032), (3.6, 0.56, 0.165, 0.028), (4.9, 0.68, 0.165, 0.022), (5.9, 0.8, 0.16, 0.009))])],
              ROOT, M, tris=240, voxel=0.014, soften=3, surface="plain")
         slabs, split = shoulder_bark(s)
-        clay("Pauldron", arm, slabs, split, M, tris=500, voxel=0.0135, soften=3, surface="plain")
+        clay("Pauldron", arm, slabs, split, M, tris=520, voxel=0.0135, soften=4, surface="plain")
         for k in (-1, 0, 1):
             rod("Claw", arm, (s * 0.445 + k * 0.075, -0.49, 0.075), (s * 0.445 + k * 0.08, -0.555, 0.03), 0.03, 0.011, CLAW, M, sides=6)
 

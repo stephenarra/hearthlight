@@ -235,3 +235,6 @@ export const NEIGHBOR_8_DIRS: GridPos[] = [
   { x: -1, y: 1 },
   { x: -1, y: -1 },
 ];
+
+/** How long nightfall takes, in seconds. Raiders wait for it, and the sound and music land on its end. */
+export const DUSK_SECONDS = 1.6;

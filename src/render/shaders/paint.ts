@@ -1,0 +1,110 @@
+import { LIGHTMAP_WORLD_HALF } from '../lightmap';
+import type { PainterlyUniforms } from './painterlyShader';
+
+/**
+ * The rules of the painting, in one place: where light turns ink into colour, how dark it is, where
+ * shadows fall, and the few brush marks everything shares. Every surface is painted with these, so a
+ * change here changes the whole picture. What is special about one surface stays in its own shader.
+ */
+
+/**
+ * Where colour starts as light grows from 0 to 1, and where it is full. The gap between is how soft the
+ * edge of the light looks: closer together is crisper.
+ */
+const COLOUR = {
+  /** Road, river, ledges, lily pads. */
+  land: [0.12, 0.50],
+  /** The meadow. Its outer washes are hand-wandered, so it ends wider than the land lying on it. */
+  ground: [0.14, 0.60],
+  /** The meadow by lamplight. */
+  groundNight: [0.14, 0.56],
+  /** Leaves and trunks, which draw colour up from their roots. */
+  grown: [0.06, 0.56],
+  /** Buildings, judged at the middle of their own tile. They turn all at once. */
+  built: [0.30, 0.48],
+  /** Grass, flowers and reeds. */
+  sprig: [0.28, 0.82],
+  /** Pen outlines, which thin as colour arrives. */
+  pen: [0.05, 0.72],
+  /** Where the wind is let in: nothing in the dark moves. */
+  wind: [0.10, 0.60],
+} as const;
+
+/** The two ends of a surface's edge of light, ready to drop into smoothstep(). */
+export const colourFrom = (surface: keyof typeof COLOUR): string => COLOUR[surface].map((n) => n.toFixed(3)).join(', ');
+
+/** The light falling on a spot of the map: r = how painted, g = lamplight, b = a wet ring passing,
+ * a = over half where paint is arriving and under half where ink is. For any stage. */
+export const LIGHT_GLSL = /* glsl */ `
+uniform sampler2D uLightMap;
+vec2 lightUv(vec2 ground) { return clamp(ground / ${(LIGHTMAP_WORLD_HALF * 2).toFixed(1)} + 0.5, 0.0, 1.0); }
+vec4 lightAt(vec2 ground) { return texture2D(uLightMap, lightUv(ground)); }
+`;
+
+/**
+ * The alpha an animal, a building or a relic leaves behind. It tells the finishing pass to draw all of it with
+ * a fine brush and one firm line, right down to its feet. Ground, plants and everything else leave 1.
+ */
+export const STANDS_UP = '0.5';
+
+/** Loose, repeatable randomness for brush and paper. */
+export const NOISE_GLSL = /* glsl */ `
+float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float noise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + 1.0), f.x), f.y);
+}
+`;
+
+export const PAINT_GLSL = /* glsl */ `
+uniform sampler2D uParchmentGrain;
+uniform sampler2D uShadowMap;
+uniform float uHasShadowMap;
+uniform vec2 uShadowTexelSize;
+uniform float uNightFactor;
+uniform float uNightSweep;
+uniform float uTime;
+uniform float uClose; // 0 at the size the map is played, where a roof is one wash; 1 zoomed in, where its tiles show
+uniform vec3 uLightDir;
+uniform vec3 uParchment;
+uniform vec3 uTwilight;
+${LIGHT_GLSL}${NOISE_GLSL}
+float lum(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+/** Colours are mixed as they look, and handed on as light. */
+vec3 toLight(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }
+/** How much of this spot a loose wash covers, with an edge that dried clear. */
+float wash(vec2 p, float from) { return smoothstep(from, from + 0.02, noise(p) * 0.72 + noise(p * 3.3 + 7.0) * 0.28); }
+/** A pen line at whole numbers of x, dropped once lines would crowd together. */
+float pen(float x, float w) {
+  float f = max(fwidth(x), 0.0001);
+  float d = abs(fract(x + 0.5) - 0.5);
+  return (1.0 - smoothstep(w, w + f, d)) * (1.0 - smoothstep(0.22, 0.45, f));
+}
+/** How dark it is here. On devices that fade into night, dark closes in from the woods. */
+float nightAt(vec2 ground) {
+  if (uNightSweep <= 0.001) return uNightFactor;
+  float edge = mix(12.5, -1.5, clamp(uNightSweep, 0.0, 1.0));
+  return max(uNightFactor, smoothstep(edge - 1.8, edge + 1.8, length(ground)));
+}
+/** Lamplight falling here, from the light map. */
+float amberOf(vec4 light) { return min(light.g * 1.15, 1.15); }
+/** The warm heart of that lamplight, close to a flame. */
+float flameOf(float amber) { return smoothstep(0.30, 1.05, amber); }
+/** Sunlight left after shadows, 0 to 1. Spread is how soft their edge is. */
+float sunAt(vec4 coord, float bias, float spread) {
+  if (uHasShadowMap < 0.5) return 1.0;
+  vec3 sc = coord.xyz / coord.w;
+  vec2 o = uShadowTexelSize * spread;
+  return 0.25 * (step(sc.z - bias, texture2D(uShadowMap, sc.xy + vec2(-0.7, -0.6) * o).r)
+    + step(sc.z - bias, texture2D(uShadowMap, sc.xy + vec2(0.7, -0.6) * o).r)
+    + step(sc.z - bias, texture2D(uShadowMap, sc.xy + vec2(-0.6, 0.7) * o).r)
+    + step(sc.z - bias, texture2D(uShadowMap, sc.xy + vec2(0.6, 0.7) * o).r));
+}
+`;
+
+/** Everything PAINT_GLSL needs, and the shadow matrix a vertex shader needs to go with it. */
+export function paintUniforms(shared: PainterlyUniforms) {
+  const { uParchmentGrain, uShadowMap, uHasShadowMap, uShadowTexelSize, uShadowMatrix, uNightFactor, uNightSweep, uTime, uClose, uLightDir, uParchment, uTwilight, uLightMap } = shared;
+  return { uParchmentGrain, uShadowMap, uHasShadowMap, uShadowTexelSize, uShadowMatrix, uNightFactor, uNightSweep, uTime, uClose, uLightDir, uParchment, uTwilight, uLightMap };
+}

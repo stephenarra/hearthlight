@@ -26,8 +26,8 @@ They duck when the Fire is hurt and keep off the raiders' path at night. On Vict
 
 Two pieces of the great tree still lie in the dark. Light wakes one of them, and only one.
 
-- **Ember Heart**: a knot of its wood that never stopped glowing.
-- **Glowroot**: a living root that shines through the brambles.
+- **Ember Heart**: a knot of its wood that never stopped glowing. Its light burns raiders.
+- **Glowroot**: a living root that lends its strength to the village, as long as the path stays close to home.
 
 ## Raiders
 

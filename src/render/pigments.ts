@@ -10,9 +10,9 @@ interface Paintbox { ink: Wash; moss: Wash; straw: Wash; rust: Wash; slate: Wash
 
 const PAINTBOX: Paintbox = {
   ink: ['#3a2c24', '#7d6a58', '#b9a88c', '#f6efdf'],
-  moss: ['#35482d', '#658043', '#a2b665', '#e6eab6'],
-  straw: ['#5f4020', '#bd8230', '#edb858', '#fbe7ae'],
-  rust: ['#5a2618', '#b64d2a', '#e38852', '#f7d3b4'],
+  moss: ['#2c3d2a', '#566c3e', '#8fa05e', '#dfe2b6'],
+  straw: ['#50371f', '#a37233', '#dba955', '#f6e1ad'],
+  rust: ['#4b2219', '#98462c', '#cc7a50', '#f0cfb2'],
   slate: ['#2b4052', '#4a7d90', '#84bac4', '#dcebe6'],
   nightInk: ['#23232c', '#69747f', '#a59d8f', '#f4ebd6'],
   nightSlate: ['#22242f', '#66747f', '#8f9ca3', '#e2e4dc'],

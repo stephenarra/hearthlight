@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {
-  GRID_SIZE, FIRE_POS, HIGH_GROUND_ELEVATION, HILL_TOP, MAX_LIGHTS, PALETTE, LINK_RANGE, TILE_SIZE, TILE_SPECS, gridToWorld, isInBounds, sameTile, worldToGrid,
+  GRID_SIZE, FIRE_POS, HIGH_GROUND_ELEVATION, HILL_TOP, PALETTE, LINK_RANGE, TILE_SIZE, TILE_SPECS, gridToWorld, isInBounds, sameTile, worldToGrid,
+  DUSK_SECONDS,
 } from '../game/constants';
 import { canPlaceTile } from '../game/pathfinding';
 import type {
@@ -12,7 +13,7 @@ import {
 } from '../game/rules';
 import type { Sim } from '../game/sim';
 import { playPerfNight } from './perfScenario';
-import { DAWN_SECONDS, DROWN_SECONDS, DUSK_SECONDS, type LightTurn } from './turnPass';
+import { DAWN_SECONDS, DROWN_SECONDS, DUSK_DRY, type LightTurn } from './turnPass';
 import { createBoardMark, createPathLabel } from './boardMarks';
 import { createHitPips, createInkMark } from './weaveMarks';
 import type { WeavePlan } from '../game/weave';
@@ -42,7 +43,7 @@ import { InkWorld } from './inkworld';
 import { buildPainterlyCliffGroup, getCliffLayoutKey, cliffHeightAt } from './painterlyCliffs';
 import { EffectsManager } from './effects';
 import { createPainterlyEnvMaps, type PainterlyEnvMaps } from './envMap';
-import { LIGHTMAP_WORLD_HALF, LightMapField } from './lightmap';
+import { LightMapField } from './lightmap';
 import { PostProcessPipeline, type QualityTier } from './PostProcessPipeline';
 import { ShadowMapPass } from './ShadowMapPass';
 import { WEAVE_RELICS } from '../game/weave';
@@ -69,6 +70,7 @@ import {
   addInkOutline,
   applySeasonThemeToUniforms,
   createPainterlyMaterial,
+  bindInkDetail,
   bindInkLightMap,
   createSharedUniforms,
   disposeOutlineMaterials,
@@ -143,18 +145,14 @@ const DEFAULT_TARGET = new THREE.Vector3(0, 0.12, 0.46);
 const ISO_OFFSET_DIR = new THREE.Vector3(0.34, 0.56, 0.42).normalize();
 const PORTRAIT_OFFSET_DIR = new THREE.Vector3(0.24, 0.66, 0.34).normalize();
 const ZOOM_STEP = 1.35;
+/** Tiles and wood grain are one wash until a map tile is this big on screen, and fully drawn at the second size. */
+const DETAIL_FROM_PX = 75, DETAIL_FULL_PX = 115;
 const ENTRY_DURATION = 0.8;
 const ARROW_DIRECTIONS: Record<string, readonly [number, number]> = {
   arrowup: [0, -1], arrowdown: [0, 1], arrowleft: [-1, 0], arrowright: [1, 0],
 };
 const PLAYING_PHASES: ReadonlySet<GamePhase> = new Set(['DAY_PHASE', 'NIGHT_PHASE']);
 const BOARD_TOOLS_SELECTOR = 'button, a[href], input, textarea, select, [contenteditable], [role="tab"], [role="menuitem"]';
-
-type LightMapUniforms = PainterlyUniforms & {
-  uLightMap?: { value: THREE.Texture };
-  uHasLightMap?: { value: number };
-  uLightMapWorldHalf?: { value: number };
-};
 
 /** 'out' is a lost run: the Fire is dead and the ink has closed over it. */
 type Look = 'day' | 'night' | 'out';
@@ -177,6 +175,8 @@ export class DioramaEngine {
   private lowDprCap = 1.25;
   private frameEmaMs = 16.6;
   private slowFrameStreak = 0;
+  private smoothFor = 0;
+  private sharpenTries = 2;
   private governorWarmup = 4.0;
   private shadowFrameCounter = 0;
   private motionPreference: MediaQueryList | undefined;
@@ -392,6 +392,7 @@ export class DioramaEngine {
       this.isCoarsePointer
     );
     this.postProcess.followLight(this.sharedUniforms.uLightMap);
+    this.postProcess.followDetail(this.sharedUniforms.uClose);
 
     this.sharedUniforms.uEnvMapDay.value = this.envMaps.dayTex;
     this.sharedUniforms.uEnvMapNight.value = this.envMaps.nightTex;
@@ -404,16 +405,7 @@ export class DioramaEngine {
     this.sharedUniforms.uHasShadowMap.value = 1.0;
 
     this.lightMap = new LightMapField();
-    const lmUniforms = this.sharedUniforms as LightMapUniforms;
-    if (lmUniforms.uLightMap) {
-      lmUniforms.uLightMap.value = this.lightMap.texture;
-    }
-    if (lmUniforms.uHasLightMap) {
-      lmUniforms.uHasLightMap.value = 1.0;
-    }
-    if (lmUniforms.uLightMapWorldHalf) {
-      lmUniforms.uLightMapWorldHalf.value = LIGHTMAP_WORLD_HALF;
-    }
+    this.sharedUniforms.uLightMap.value = this.lightMap.texture;
     bindInkLightMap(this.lightMap.texture);
     this.effects = new EffectsManager();
     this.storyCritters = new StoryCritters(this.sharedUniforms);
@@ -580,7 +572,7 @@ export class DioramaEngine {
     }
     if (this.turn) {
       this.turn.progress += Math.min(dt, 0.05) / this.turn.seconds;
-      if (this.turn.progress >= 1) this.turn = null;
+      if (this.turn.progress >= (this.turn.ink && !this.turn.drowns ? DUSK_DRY : 1)) this.turn = null;
     }
     if (this.turn) return;
     // Slower devices, reduced motion and leaving a run keep the plain fade
@@ -591,7 +583,7 @@ export class DioramaEngine {
 
   /** Raiders wait until the dark has finished coming in, whichever way this device shows it. */
   private nightIsFalling(): boolean {
-    return this.sim.phase === 'NIGHT_PHASE' && (this.look !== 'night' || !!this.turn || this.sim.nightFactor < 0.98);
+    return this.sim.phase === 'NIGHT_PHASE' && (this.look !== 'night' || (this.turn ? this.turn.progress < 1 : this.sim.nightFactor < 0.98));
   }
 
   /** Shadows swing round slowly while the light turns. */
@@ -950,6 +942,10 @@ export class DioramaEngine {
     this.camera.updateMatrixWorld();
   }
 
+  getPerformance(): { quality: string; frameMs: number } {
+    return { quality: this.qualityTier, frameMs: this.frameEmaMs };
+  }
+
   private getEffectiveMaxDpr(): number {
     if (this.qualityTier === 'low') return this.isCoarsePointer ? this.lowDprCap : 1.25;
     if (this.qualityTier === 'balanced') return this.isCoarsePointer ? 1.75 : 1.5;
@@ -959,14 +955,13 @@ export class DioramaEngine {
   private applyQualityTier(next: QualityTier): void {
     this.qualityTier = next;
     this.postProcess.setQuality(next);
-    if (next !== 'high') {
-      this.shadowPass.setResolution(1024);
-      this.sharedUniforms.uShadowMap.value = this.shadowPass.depthTexture;
-      this.sharedUniforms.uShadowTexelSize.value.set(
-        1 / this.shadowPass.resolution,
-        1 / this.shadowPass.resolution
-      );
-    }
+    this.smoothFor = 0;
+    this.shadowPass.setResolution(next === 'high' ? 2048 : 1024);
+    this.sharedUniforms.uShadowMap.value = this.shadowPass.depthTexture;
+    this.sharedUniforms.uShadowTexelSize.value.set(
+      1 / this.shadowPass.resolution,
+      1 / this.shadowPass.resolution
+    );
     this.handleResize();
   }
 
@@ -980,6 +975,13 @@ export class DioramaEngine {
     this.frameEmaMs = this.frameEmaMs * 0.85 + clamped * 0.15;
     const downgradeMs = this.isCoarsePointer ? 36 : 42;
     const neededStreak = this.isCoarsePointer ? 36 : 45;
+    // One slow moment must not leave the picture soft for the rest of the run. Twice at most, so it never flickers
+    this.smoothFor = this.frameEmaMs < 22 ? this.smoothFor + realDt : 0;
+    if (!this.isCoarsePointer && this.qualityTier !== 'high' && this.sharpenTries > 0 && this.smoothFor > 6) {
+      this.sharpenTries--;
+      this.applyQualityTier('high');
+      return;
+    }
     if (this.frameEmaMs > downgradeMs) {
       this.slowFrameStreak++;
       if (this.slowFrameStreak >= neededStreak) {
@@ -1035,8 +1037,7 @@ export class DioramaEngine {
       this.scene.add(this.effects.group);
       this.lightMap.dispose();
       this.lightMap = new LightMapField();
-      const lmUniforms = this.sharedUniforms as LightMapUniforms;
-      if (lmUniforms.uLightMap) lmUniforms.uLightMap.value = this.lightMap.texture;
+      this.sharedUniforms.uLightMap.value = this.lightMap.texture;
       bindInkLightMap(this.lightMap.texture);
       this.postProcess.resetHistory();
     }
@@ -1357,8 +1358,10 @@ export class DioramaEngine {
     this.weaveLayer.visible = this.sim.phase === 'DAY_PHASE' && !!plan;
     if (!plan || !this.weaveLayer.visible) return;
     const asked = this.sim.hitView ?? 'none';
-    const view = asked === 'none' ? { hits: [] } : asked === 'special' ? plan.special : plan;
-    const key = `${this.worldRevision}|` + JSON.stringify(view.hits.map((h) => [h.pos, h.hits.map((x) => [x.kind, x.half])]));
+    // Lit path already shows where light burns. Marking every tile would bury the rest.
+    const shown = asked === 'none' ? [] : (asked === 'special' ? plan.special : plan).hits
+      .map(({ pos, hits }) => ({ pos, hits: hits.filter((h) => h.kind !== 'light') })).filter((h) => h.hits.length);
+    const key = `${this.worldRevision}|` + JSON.stringify(shown.map((h) => [h.pos, h.hits.map((x) => [x.kind, x.half])]));
     if (key !== this.lastWeaveKey) {
       this.lastWeaveKey = key;
       for (const child of [...this.weaveLayer.children]) {
@@ -1373,7 +1376,7 @@ export class DioramaEngine {
       };
       const end = this.sim.pathheads?.[0]?.tiles[0];
       // Lifted clear of the handle on the end of the path.
-      for (const { pos, hits } of view.hits) put(createHitPips(hits), pos, end && sameTile(end, pos) ? 0.5 : 0.16, 23);
+      for (const { pos, hits } of shown) put(createHitPips(hits), pos, end && sameTile(end, pos) ? 0.5 : 0.16, 23);
     }
     const perPx = (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2)) / Math.max(1, this.boardHeight);
     for (const sprite of this.weaveLayer.children) {
@@ -1560,6 +1563,21 @@ export class DioramaEngine {
     this.inkWorld.update(dt);
   }
 
+  /** Raiders are drawn rounding a bend, a little off their exact spot. What happens to one is shown where it is drawn. */
+  private whereDrawn(pos: { x: number; y: number }): { x: number; y: number } {
+    let best = pos;
+    let nearest = 0.3;
+    for (const vis of this.enemyVisuals.values()) {
+      const at = (vis.group.userData.trail as Trail | undefined)?.to;
+      const away = at ? Math.hypot(at.x - pos.x, at.y - pos.y) : Infinity;
+      if (at && away < nearest) {
+        nearest = away;
+        best = at;
+      }
+    }
+    return best;
+  }
+
   private handleSimEvents(events: SimEvent[]): void {
     for (const ev of events) {
       switch (ev.type) {
@@ -1580,13 +1598,9 @@ export class DioramaEngine {
           this.effects.spawnBloomRing(ev.to, 1.15, '#4D3562');
           this.triggerShake(0.08, 0.22);
           break;
-        case 'PROJECTILE_HIT': {
-          const w = gridToWorld(ev.pos.x, ev.pos.y);
-          this.effects.spawnAcornImpact({ x: w.x, y: 0.4, z: w.z });
-          break;
-        }
         case 'ENEMY_HIT': {
-          const w = gridToWorld(ev.pos.x, ev.pos.y);
+          const at = this.whereDrawn(ev.pos);
+          const w = gridToWorld(at.x, at.y);
           this.effects.spawnInkSplatter({ x: w.x, y: 0.35, z: w.z }, ev.killed ? 12 : 6);
           break;
         }
@@ -1618,7 +1632,7 @@ export class DioramaEngine {
           this.storyCritters.notifyDawn();
           break;
         }
-        case 'DUSK_BELL':
+        case 'NIGHTFALL':
           this.lastFireHp = this.sim.fireHp;
           this.effects.spawnDuskBirds(this.sim.firePos ?? FIRE_POS);
           break;
@@ -1632,7 +1646,7 @@ export class DioramaEngine {
           this.effects.spawnBloomRing(ev.pos, 2.2, '#F2C14E');
           break;
         case 'APIARY_STING':
-          this.effects.spawnApiarySting(ev.from, ev.to);
+          this.effects.spawnApiarySting(ev.from, this.whereDrawn(ev.to), ev.kind === 'ember');
           break;
         case 'BOSS_SPAWNED': {
           const boss = this.sim.enemies.find((enemy) => enemy.kind === ev.kind);
@@ -1647,7 +1661,8 @@ export class DioramaEngine {
           break;
         }
         case 'FLOATING_TEXT': {
-          const w = gridToWorld(ev.pos.x, ev.pos.y);
+          const at = this.whereDrawn(ev.pos);
+          const w = gridToWorld(at.x, at.y);
           this.effects.spawnFloatingText({ x: w.x, y: 1.05, z: w.z }, ev.text, ev.color);
           break;
         }
@@ -1746,17 +1761,6 @@ export class DioramaEngine {
     // A won run paints past the edge of the sheet and colours the whole wood.
     this.postProcess.setSheetSpread(Math.max(0, this.victoryWashRadius - 6) * 2.4);
     this.lightMap.update(lightMapLights, this.elapsedTime, realDt, previewWash);
-    const uLights = this.sharedUniforms.uLights.value;
-    const count = Math.min(MAX_LIGHTS, lights.length);
-    for (let i = 0; i < MAX_LIGHTS; i++) {
-      if (i < count) {
-        const l = lights[i];
-        uLights[i].set(l.x, l.y, l.z, l.radius * l.intensity);
-      } else {
-        uLights[i].set(0, 0, 0, 0);
-      }
-    }
-    this.sharedUniforms.uLightCount.value = count;
     this.turnLight(realDt);
     // With reduced motion the wind drops: leaves, grass and water hold still
     if (!this.reducedMotion) this.sharedUniforms.uTime.value = this.elapsedTime;
@@ -1905,6 +1909,14 @@ export class DioramaEngine {
       this.effects.updatePlacementPreview(null, null, false, false, this.sim.grid, this.elapsedTime);
     }
 
+    const aiming = selectedCard?.tileId === 'lantern' && hover && (placementCheck?.valid || placementCheck?.tooFar);
+    this.effects.strings.aim(
+      aiming ? hover : null,
+      aiming ? this.sim.grid.flat().filter((t) => t.isConnectedToFire && (t.tileId === 'fire' || t.tileId === 'lantern')).map((t) => t.gridPos) : [],
+      this.sim.grid,
+      this.elapsedTime,
+    );
+
     this.effects.updateBuildingHover(
       hover && !selectedCard && !this.isPanning && !this.isPinching && this.sim.phase !== 'TITLE'
         ? this.hoveredBuilding ?? hover
@@ -1912,7 +1924,7 @@ export class DioramaEngine {
       this.sim.grid
     );
 
-    this.effects.updateProjectiles(this.sim.projectiles, this.sim.grid, this.elapsedTime);
+    this.effects.updateProjectiles(this.sim.projectiles.map((p) => ({ ...p, to: this.whereDrawn(p.to) })), this.sim.grid, this.elapsedTime);
     this.effects.update(
       realDt,
       realDt * this.sim.timeScale,
@@ -1969,6 +1981,9 @@ export class DioramaEngine {
       if (renderedShadow) {
         this.scene.matrixWorldAutoUpdate = false;
       }
+      const tilePx = this.boardHeight / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2) * this.camera.position.length());
+      this.sharedUniforms.uClose.value = THREE.MathUtils.smoothstep(tilePx, DETAIL_FROM_PX, DETAIL_FULL_PX);
+      bindInkDetail(this.sharedUniforms.uClose.value);
       this.postProcess.render(this.scene, this.camera, this.nightShown, this.elapsedTime, this.turn);
       this.effects.drawLabels(this.renderer, this.camera);
       this.scene.matrixWorldAutoUpdate = prevMatrixAuto;
@@ -2008,7 +2023,7 @@ export class DioramaEngine {
         ev.type === 'TILE_PLACED' ||
         ev.type === 'FIRE_DAMAGED' ||
         ev.type === 'DAWN_CHIME' ||
-        ev.type === 'DUSK_BELL' ||
+        ev.type === 'NIGHTFALL' ||
         ev.type === 'BOSS_SPAWNED'
     );
 

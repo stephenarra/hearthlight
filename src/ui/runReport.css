@@ -1,1 +1,6 @@
 .hud-export { align-self: center; }
+.hud-share { display: flex; align-items: flex-start; gap: 10px; margin-top: 14px; text-align: left; cursor: pointer; }
+.hud-share input { flex: none; width: 20px; height: 20px; margin: 3px 0 0; accent-color: var(--leaf); }
+.hud-share small { display: block; color: var(--ink-soft); }
+.hud-title-bar .title-share { grid-column: 1 / -1; margin: 8px 14px 0; padding-top: 6px; border-top: var(--rule); font-size: 14px; text-align: center; }
+.hud-title-bar .title-share .hud-text { min-height: 0; padding: 2px 4px; font-size: inherit; }

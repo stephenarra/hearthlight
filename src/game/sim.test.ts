@@ -112,6 +112,7 @@ describe('Sim rules & initialization', () => {
     const card: Card = { uid: 'bend_test', kind: 'path', name: 'Path', shortDesc: '', tileId: 'path' };
     expect(sim.canPlaceCard({ x: hp.x + 2, y: hp.y }, card)).toEqual({
       valid: false,
+      code: 'bridge_shape',
       reason: 'Bridges only fit across a straight creek',
     });
   });
@@ -126,6 +127,7 @@ describe('Sim rules & initialization', () => {
     sim.grid[hp.y + 2][hp.x].tileId = 'meadow';
     expect(sim.canPlaceCard({ x: hp.x, y: hp.y + 2 }, sim.pathCard!)).toEqual({
       valid: false,
+      code: 'bridge_beside',
       reason: 'Can’t build next to another Bridge',
     });
   });
@@ -143,12 +145,14 @@ describe('Sim rules & initialization', () => {
     expect(loseSim.phase).toBe('GAME_OVER');
     expect(loseSim.fireHp).toBe(0);
 
-    // Acorn Towers and Beehives in turn on every free tile, all lit.
-    const winSim = new Sim(9003);
+    // Acorn Towers and Beehives in turn on every free tile, all lit, on a map that changes no rule.
+    // The path stays short, which is what the Glowroot rewards.
+    const winSim = new Sim(1);
     winSim.grid.flat()
       .filter((t) => t.tileId === 'meadow' && t.terrain !== 'creek')
       .forEach((t) => { t.tileId = (t.gridPos.x + t.gridPos.y) % 2 ? 'acorn_tower' : 'beehive'; });
     (winSim as any).isLitForPlanning = () => true;
+    winSim.relicAwake = 'root';
     finish(winSim);
     expect(winSim.phase, `Lost on day ${winSim.day}`).toBe('VICTORY');
     expect(winSim.day).toBe(RUN_MAX_DAYS);

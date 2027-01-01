@@ -19,18 +19,36 @@ function playSelectedCard(sim: Sim) {
 }
 
 describe('planning controls', () => {
-  it('guides new players through the first plays', () => {
-    const sim = new Sim(RUN_DEFAULT_SEEDS[0].seed);
-    const snap = sim.getRunSnapshot();
-    expect(getTip(snap)?.id).toBe('w-goal');
-    const html = (seenTips: string[]) => renderToStaticMarkup(<PlanningDock {...({ snap, tips: true, seenTips } as unknown as GameHudProps)} />);
-    expect(html([])).toContain('Raiders walk this path to your Fire');
-    expect(html(['w-goal'])).not.toContain('Raiders walk this path to your Fire');
+  it.each(RUN_DEFAULT_SEEDS.map((m) => [m.label, m.seed] as const))('%s: the first day takes three steps, each staying until it is done', (_, seed) => {
+    const sim = new Sim(seed);
+    const tip = (seen: string[] = []) => getTip(sim.getRunSnapshot(), seen);
+    const html = (seenTips: string[] = []) => renderToStaticMarkup(<PlanningDock {...({ snap: sim.getRunSnapshot(), tips: true, seenTips } as unknown as GameHudProps)} />);
+    expect(html()).toContain('Raiders walk this path to your Fire');
+    expect(html()).not.toContain('Got it');
     expect(renderDock(sim)).not.toContain('Raiders walk this path to your Fire');
-    playSelectedCard(sim);
-    const next = getTip(sim.getRunSnapshot(), ['w-goal']);
-    expect(next).not.toBeNull();
-    expect(next!.id).not.toBe('w-goal');
+    expect(tip(['w-start'])).toBeNull();
+    for (let left = WEAVE_PATH_PER_DAY; left > 0; left--) {
+      expect(tip()).toMatchObject({ step: 1, text: expect.stringContaining(`${left} more path tile`) });
+      playSelectedCard(sim);
+    }
+    expect(tip()?.step).toBe(2);
+
+    // A building that hits nobody does not finish the step; one that does moves on to the forecast.
+    const weapon = (on: Sim) => on.handCards.find((c) => c.kind === 'acorn' || c.kind === 'hive')!.uid;
+    sim.selectCard(weapon(sim));
+    const spots = sim.grid.flat().map((t) => t.gridPos).filter((p) => sim.canPlaceCard(p, sim.activeCard!).valid);
+    const seenSteps = new Set<number | undefined>();
+    for (const spot of spots) {
+      const day = new Sim(seed);
+      for (let i = 0; i < WEAVE_PATH_PER_DAY; i++) playSelectedCard(day);
+      day.selectCard(weapon(day));
+      expect(day.handleTileLeftClick(spot)).toBe(true);
+      const step = getTip(day.getRunSnapshot())?.step;
+      const hits = day.planWeave().hits.some((h) => h.hits.some((x) => x.kind === 'acorn' || x.kind === 'hive'));
+      expect(step).toBe(hits ? 3 : 2);
+      seenSteps.add(step);
+    }
+    expect(seenSteps).toContain(3);
   });
 
   it('offers picking up the path end, and does not treat spent plays as blocked cards', () => {

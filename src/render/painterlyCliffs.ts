@@ -138,8 +138,8 @@ void main() {
   float sunny = smoothstep(-0.15, 0.75, dot(N, normalize(uLightDir)));
   float facet = wash(vec2(along * 1.5, vWorldPos.y * 4.5 + 8.0), 0.48);
   float facet2 = wash(vec2(along * 2.4 + 12.0, vWorldPos.y * 7.0), 0.54);
-  vec3 stone = mix(vec3(0.57, 0.48, 0.38), vec3(0.79, 0.70, 0.55), sunny);
-  stone *= 1.0 - 0.15 * facet - 0.14 * facet2;
+  vec3 stone = mix(vec3(0.57, 0.48, 0.38), vec3(0.73, 0.64, 0.49), sunny);
+  stone *= 1.0 - 0.10 * facet - 0.09 * facet2;   // any stronger and the gaps shine like glass
   stone *= mix(0.72, 1.0, smoothstep(0.0, 0.34, high)) * mix(0.84, 1.0, vCliffMeta.z);
   float under = smoothstep(0.24, 0.49, top) * (1.0 - grass) * smoothstep(0.3, 0.6, high);
   stone = mix(stone, vec3(0.42, 0.35, 0.31), under * 0.42);

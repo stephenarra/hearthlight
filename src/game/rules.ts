@@ -1,5 +1,5 @@
 import { ENEMY_SPECS, HILL_TOP, RUN_MOLE_SURFACE_TILES, gridDist } from './constants';
-import { WEAVE_BUILDINGS, weaveReach, type WeaveBuilding, WEAVE_FLIPS_IN_PLAY, type WeaveFlip, type WeaveRelic } from './weave';
+import { WEAVE_BUILDINGS, WEAVE_EMBER_BURN, weaveReach, type WeaveBuilding, WEAVE_FLIPS_IN_PLAY, type WeaveFlip, type WeaveRelic } from './weave';
 import type { GridPos } from './types';
 import type {
   Card,
@@ -8,7 +8,7 @@ import type {
 import type { EnemyKind, RunRaiderKind } from './types';
 
 export const GAME_TITLE = 'Unfaded Wood';
-export const GAME_TAGLINE = 'Shape the paths. Keep the warmth.';
+export const GAME_TAGLINE = 'Shape the paths. Keep the light.';
 export const RUN_MAX_DAYS = 9;
 export const RUN_STARTING_FIRE_HP = 10;
 /** When the HUD warns about the Fire and the music thins out. */
@@ -91,6 +91,10 @@ export function getEnemyFireDamage(kind: EnemyKind): number {
   return ENEMY_SPECS[kind].fireDamage;
 }
 
+/** Fire health tonight's raiders will take, from the forecast. */
+export const fireLoss = (falls: readonly { kind: EnemyKind; count: number; at: unknown }[]): number =>
+  falls.reduce((sum, f) => sum + (f.at ? 0 : f.count * getEnemyFireDamage(f.kind)), 0);
+
 export function getEnemyBlurb(kind: EnemyKind): string {
   switch (kind) {
     case 'weasel': return 'Weasels follow the path to the Fire.';
@@ -140,7 +144,7 @@ export function getCardCategoryMeta(input: { kind: CardKind }): CardCategoryMeta
 
 /** What a card does. A map's rule can change it. */
 export function getCardShortDesc(card: Card, flip: WeaveFlip | null = null, relic: WeaveRelic | null = null): string {
-  if (relic === 'ember' && card.kind === 'lantern') return `Lights more ground. Hits for ${WEAVE_BUILDINGS.lantern.damage} each time raiders walk into reach.`;
+  if (relic === 'ember' && card.kind === 'lantern') return `Lights more ground. Every lit path tile burns raiders for ${WEAVE_EMBER_BURN}.`;
   if (flip === 'bees' && card.kind === 'hive') return `Short reach. Only stings in the dark, for ${WEAVE_BUILDINGS.hive.damage} each time raiders walk into reach.`;
   if (flip === 'bees' && card.kind === 'lantern') return 'Lights more ground. Acorn Towers need light. Beehives need the dark.';
   return RUN_CARD_SPECS[card.kind]?.shortDesc ?? card.shortDesc;

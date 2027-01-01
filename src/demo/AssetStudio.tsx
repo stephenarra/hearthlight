@@ -17,6 +17,7 @@ import {
   applySeasonThemeToUniforms,
   createPainterlyMaterial,
   createSharedUniforms,
+  flatLight,
 } from '../render/shaders/painterlyShader';
 
 type ClipName = 'idle' | 'walk' | 'attack';
@@ -311,7 +312,7 @@ export function AssetStudio({ initialAsset = null, initialLineup = null }: Studi
     controls.update();
 
     const shared = createSharedUniforms();
-    shared.uHasLightMap.value = 0.0;
+    const lit = flatLight(1, 0.5), unlit = flatLight();
     shared.uHasShadowMap.value = 0.0;
     shared.uHasEnvMap.value = 0.0;
     applySeasonThemeToUniforms(shared, stateRef.current.season);
@@ -759,13 +760,8 @@ export function AssetStudio({ initialAsset = null, initialLineup = null }: Studi
       shared.uNightFactor.value = night;
       shared.uNightSweep.value = night;
 
-      // Toggle light pool reveal so bloom crowns & alwaysLit/unlit contrast are easy to inspect!
-      if (s.isLit) {
-        shared.uLightCount.value = 1;
-        shared.uLights.value[0].set(0, 0.8, 0.4, 14.0);
-      } else {
-        shared.uLightCount.value = 0;
-      }
+      // Toggle light pool reveal so lit/unlit contrast is easy to inspect!
+      shared.uLightMap.value = s.isLit ? lit : unlit;
 
       bgColor.set(sBg.day);
       duskCol.set(sBg.dusk);

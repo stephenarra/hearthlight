@@ -236,9 +236,9 @@
     "class": "boss",
     "drawCalls": 9,
     "file": "brute_boss.glb",
-    "sizeKb": 225.3,
+    "sizeKb": 225.7,
     "sockets": {},
-    "tris": 8914,
+    "tris": 8934,
     "variant": 0
   },
   "cottage": {

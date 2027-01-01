@@ -1,4 +1,4 @@
-"""Renders the music sketch: one tune as matching layers, built from recorded instruments.
+"""Renders the music: an original folk tune as matching layers, built from recorded instruments.
 
 Samples: VSCO 2 Community Edition (CC0), https://github.com/sgossner/VSCO-2-CE
 Usage: python render.py <samples dir> <output dir> [layer ...]      (needs numpy, scipy, soundfile)
@@ -13,8 +13,8 @@ import numpy as np, soundfile as sf
 from scipy.signal import butter, fftconvolve, resample_poly, sosfilt
 
 SR = 44100
-BEAT = 60 / 78            # waltz, 78 beats a minute
-BAR = 3 * BEAT
+BEAT = 60 / 80            # 80 beats a minute, four to the bar
+BAR = 4 * BEAT
 BARS = 32
 LOOP = round(BARS * BAR * SR)
 PAD = SR // 2             # each file repeats half a second of the loop at both ends, so any cut inside is clean
@@ -27,9 +27,13 @@ def midi(name):
 
 
 # ---------- instruments ----------
-SUSTAINED = {'clar', 'flute', 'violin', 'viola', 'cello', 'bass', 'vtrem'}
-CUTOFF = dict(harp=7500, clar=6500, flute=7500, violin=6000, viola=5000, cello=4500, bass=1400,
-              pizz=4000, vtrem=3500, glock=9000, drum=1500, roll=1200)
+SUSTAINED = {'whistle', 'flute', 'fiddle', 'violin', 'viola', 'cello', 'bass', 'vtrem', 'ctrem', 'horn', 'bassoon', 'organ'}
+UNPITCHED = {'drum', 'hand', 'tap', 'war', 'swell', 'gong', 'click', 'knock', 'snap', 'shake'}
+TRUE_NAMES = {'harp', 'fiddle', 'lute'}   # the other recordings are named an octave low
+CUTOFF = dict(harp=7500, whistle=5200, flute=5500, fiddle=4200, lute=4200, organ=2400, violin=6000, viola=5000, cello=4500, bass=1400,
+              pizz=4000, spic=3000, vtrem=3500, ctrem=2600, horn=1600, bassoon=2200, glock=9000,
+              drum=1500, hand=2600, tap=3500, war=1800, roll=900, swell=6000, gong=1800,
+              click=5000, knock=4000, snap=4500, shake=7000)
 SAMPLES = sys.argv[1] if len(sys.argv) > 1 else 'samples'
 
 
@@ -61,9 +65,11 @@ def bank(inst):
         on = max(0, np.argmax(abs(m) > peak * (.12 if inst in SUSTAINED else .05)) - int(.008 * SR))
         a, m = a[on:], m[on:]
         n = re.search(r'_([A-G]s?)(\d)[_.]', os.path.basename(path))
-        note = 60
-        if n:
-            note = midi(n[1].replace('s', '#') + n[2]) + (0 if inst == 'harp' else 12)
+        note = 42 if inst == 'roll' else 60
+        if inst == 'organ':               # numbered by key: 122 is the C two below middle C
+            note = int(re.search(r'_(\d+)_', os.path.basename(path))[1]) - 86
+        elif n and inst not in UNPITCHED:
+            note = midi(n[1].replace('s', '#') + n[2]) + (0 if inst in TRUE_NAMES else 12)
             note += tuning(m, note)
         body = m[int(.4 * SR):int(3 * SR)] if inst in SUSTAINED else m[:int(.5 * SR)]
         size = np.sqrt(np.mean(body ** 2)) + 1e-9
@@ -79,7 +85,7 @@ def sound(inst, note, seconds, take=0):
     b = bank(inst)
     key = min(b, key=lambda k: abs(k - note))
     true, a = b[key][take % len(b[key])]
-    step = 2 * 2 ** ((note - true) / 12) if inst not in ('drum', 'roll') else 2
+    step = 2 * 2 ** ((note - true) / 12) if inst not in UNPITCHED else 2
     n = min(int(seconds * SR), int((len(a) - 2) / step))
     pos = np.arange(n) * step
     i = pos.astype(int)
@@ -95,14 +101,14 @@ class Track:
         self.buf = np.zeros((length + 12 * SR, 2))
         self.take = 0
 
-    def play(self, inst, note, beat, beats, vel=1., pan=0., attack=None, release=None, loose=.010):
+    def play(self, inst, note, beat, beats, vel=1., pan=0., attack=None, release=None, loose=.010, skip=0.):
         if isinstance(note, str):
             note = midi(note)
         sus = inst in SUSTAINED
         attack = attack if attack is not None else (.06 if sus else .001)
         release = release if release is not None else (.35 if sus else .5)
         self.take += 1
-        x = sound(inst, note, beats * BEAT + release, self.take)
+        x = sound(inst, note, beats * BEAT + release + skip, self.take)[int(skip * SR):]
         n = len(x)
         env = np.ones(n)
         a, r = min(n, int(attack * SR)), min(n, int(release * SR))
@@ -118,12 +124,12 @@ class Track:
         self.buf[s:s + n] += x[:len(self.buf) - s]
 
     def finish(self, wet, level):
-        """Add a soft wooden-hall echo, close the loop, and set the average loudness (dB)."""
+        """Add the echo of a stone hall, close the loop, and set the average loudness (dB)."""
         rng = np.random.default_rng(7)
-        t = np.arange(int(2.4 * SR)) / SR
-        ir = rng.normal(0, 1, (len(t), 2)) * np.exp(-t / .42)[:, None]
-        ir = sosfilt(butter(1, [180, 2600], 'bandpass', fs=SR, output='sos'), ir, axis=0)
-        ir = np.concatenate([np.zeros((int(.022 * SR), 2)), ir])
+        t = np.arange(int(3.2 * SR)) / SR
+        ir = rng.normal(0, 1, (len(t), 2)) * np.exp(-t / .62)[:, None]
+        ir = sosfilt(butter(1, [200, 2400], 'bandpass', fs=SR, output='sos'), ir, axis=0)
+        ir = np.concatenate([np.zeros((int(.030 * SR), 2)), ir])
         ir /= np.sqrt((ir ** 2).sum(0))
         x = self.buf
         y = np.stack([fftconvolve(x[:, c], ir[:, c]) for c in (0, 1)], 1) * wet
@@ -140,41 +146,61 @@ class Track:
 
 
 # ---------- the tune ----------
-# One string per bar: note and length in beats.
-A1 = ['D4 1 G4 1 A4 1', 'B4 2 A4 1', 'G4 1.5 A4 .5 E4 1', 'D4 3',
-      'D4 1 G4 1 A4 1', 'B4 1 D5 2', 'C5 1.5 B4 .5 G4 1', 'A4 3']
-A2 = ['D4 1 G4 1 A4 1', 'B4 2 A4 1', 'G4 1.5 A4 .5 E4 1', 'F#4 3',
-      'E4 1 G4 1 B4 1', 'C5 1.5 B4 .5 G4 1', 'A4 1.5 B4 .5 F#4 1', 'G4 3']
-B = ['E5 2 D5 1', 'D5 1 B4 2', 'C5 1.5 B4 .5 A4 1', 'B4 1 G4 1 E4 1',
-     'E5 2 D5 1', 'D5 1 G5 2', 'E5 1 C5 1 A4 1', 'B4 1 A4 2']
-A3 = ['D4 1 G4 1 A4 1', 'B4 2 A4 1', 'G4 1.5 A4 .5 E4 1', 'F#4 1 A4 2',
-      'B4 1 D5 2', 'B4 1.5 A4 .5 G4 1', 'A4 2 F#4 1', 'G4 3']
-CHORD = {'G': 'G B D', 'Em': 'E G B', 'Em7': 'E G B D', 'C': 'C E G', 'Cmaj7': 'C E G B', 'D': 'D F# A',
-         'Bm': 'B D F#', 'Am7': 'A C E G', 'Am': 'A C E', 'G/B': 'B D G', 'Dsus': 'D G A', 'D/F#': 'F# A D'}
-DAY = ('G Em7 Cmaj7 D G Bm C D  G Em7 Cmaj7 D Em C D G '
-       'C G/B Am7 Em C G/B Am7 D  G Em7 Cmaj7 D Bm Em D G').split()
-# At night each bar of the tune lasts two, and it leans on E minor.
-NIGHT = [c for c in 'Em7 Em C Em7 Em7 G C Am  C G/B Am Em C G Am Bm'.split() for _ in range(2)]
+# One string per bar: note and length in beats. "~" is a folk player's quick flick from the note above.
+# The scale is an old one: D major with the seventh lowered (C, never C#), so phrases settle instead of announcing themselves.
+A1 = ['F#5~ 1.5 E5 .5 D5 1 A4 1', 'B4 1 D5 1 A4 2', 'A4 1 D5 1 F#5 1.5 E5 .5', 'E5 3 r 1',
+      'F#5 1.5 E5 .5 D5 1 A4 1', 'B4 1 D5 1 G5 1.5 F#5 .5', 'E5 1 D5 .5 C5 .5 A4 1 C5 1', 'D5 3 r 1']
+A2 = ['F#5 1.5 E5 .5 D5 1 A4 1', 'B4 1 D5 1 A4 2', 'B4 1 D5 1 F#5 1 A5 1', 'G5~ 1.5 F#5 .5 E5 2',
+      'A5 1.5 F#5 .5 D5 1 A4 1', 'B4 1 D5 1 G5 1.5 F#5 .5', 'E5 1.5 D5 .5 C5 1 A4 1', 'D5 3 r 1']
+B = ['B5~ 1.5 A5 .5 G5 1 D5 1', 'A5 1.5 G5 .5 F#5 2', 'G5 1 F#5 .5 E5 .5 B4 1 E5 1', 'A4 1 C5 1 E5 2',
+     'F#5 1 B5 1.5 A5 .5 F#5 1', 'G5 1 F#5 .5 E5 .5 D5 2', 'E5 1.5 F#5 .5 G5 1 E5 1', 'D5 3 r 1']
+# A slow low line that fits under all of it
+LOW = ['D3 4', 'G3 2 F#3 2', 'F#3 2 A3 2', 'C4 2 A3 2', 'F#3 4', 'G3 2 B3 2', 'A3 2 G3 2', 'F#3 3 r 1',
+       'D3 4', 'G3 2 F#3 2', 'F#3 2 D3 2', 'G3 2 A3 2', 'F#3 4', 'G3 2 B3 2', 'A3 2 G3 2', 'F#3 3 r 1',
+       'G3 4', 'F#3 2 A3 2', 'B3 2 G3 2', 'A3 2 C4 2', 'B3 2 F#3 2', 'G3 4', 'G3 2 E3 2', 'F#3 3 r 1',
+       'D3 4', 'G3 2 F#3 2', 'F#3 2 D3 2', 'G3 2 A3 2', 'F#3 4', 'G3 2 B3 2', 'A3 2 G3 2', 'D3 3 r 1']
+TUNE = A1 + A2 + B + A2
+CHORD = {'D': 'D F# A', 'G': 'G B D', 'C': 'C E G', 'Bm': 'B D F#', 'Em': 'E G B', 'Am': 'A C E',
+         'Dm': 'D F A', 'Gm': 'G A# D', 'Bb': 'A# D F'}
 
 
-def notes(bars, start, stretch=1, shift=0):
+def halves(text):
+    """Chords by half bar. "G-D" splits a bar between two."""
+    out = []
+    for bar in text.split():
+        c = bar.split('-')
+        out += [c[0], c[-1]]
+    return out
+
+
+CHORDS_A1, CHORDS_A2 = 'D G-D D Am D G Am D', 'D G-D Bm-D Em-Am D G Am D'
+DAY = halves(f'{CHORDS_A1} {CHORDS_A2} G D Em Am Bm G Em D {CHORDS_A2}')
+# At night the same tune is half as fast, two octaves down and in the minor: the sunny notes sink.
+NIGHT = halves('Dm Gm-Dm Dm Am Dm Gm Am Dm  Gm Dm Gm-C Am Bb Gm C Dm')   # one per bar
+SINK = {'F#': -1, 'B': -1}
+
+
+def notes(bars, start, stretch=1, shift=0, sink=False):
     for i, bar in enumerate(bars):
-        at = (start + i * stretch) * 3
+        at = (start + i * stretch) * 4
         p = bar.split()
         for name, beats in zip(p[::2], p[1::2]):
             beats = float(beats) * stretch
             if name != 'r':
-                yield midi(name) + shift, at, beats
+                flick = name.endswith('~')
+                name = name.rstrip('~')
+                yield midi(name) + shift + (SINK.get(name[:-1], 0) if sink else 0), at, beats, flick
             at += beats
 
 
-def sing(t, inst, tune, vel, pan=0., overlap=.06, attack=.06, release=.3):
-    line = list(tune)
-    for i, (n, at, d) in enumerate(line):
-        beat = at % 3
-        v = vel * (1.06 if beat == 0 else .92) * (1 + (n - 67) * .012)
+def sing(t, inst, tune, vel, pan=0., overlap=.06, attack=.06, release=.3, flicks=True):
+    for n, at, d, flick in tune:
+        v = vel * (1.06 if at % 4 == 0 else .92) * (1 + (n - 72) * .006)
+        if flick and flicks:
+            t.play(inst, n + 2, at, .07, v * .45, pan, .010, .05, loose=.004)
+            at, d = at + .09, d - .09
         # leave a small breath after the long notes that close a phrase
-        t.play(inst, n, at, d * .93 if d >= 3 else d + overlap, v, pan, attack, release, loose=.014)
+        t.play(inst, n, at, d * .93 if d >= 3 else d + overlap, v, pan, attack, release, loose=.016)
 
 
 def pcs(ch):
@@ -185,8 +211,8 @@ def near(pc, target):
     return min((pc + 12 * o for o in range(11)), key=lambda n: abs(n - target))
 
 
-def pads(t, chords, centres, vel, attack=.5, release=.9, start=0):
-    """Held chords. centres is [(instrument, pitch, pan)]; each voice moves as little as it can."""
+def pads(t, chords, centres, vel, attack=.5, release=.9, unit=2, longest=4):
+    """Held chords, one per unit of beats. centres is [(instrument, pitch, pan)]; each voice moves as little as it can."""
     held = [c[1] for c in centres]
     voices = [[] for _ in centres]
     for i, ch in enumerate(chords):
@@ -196,174 +222,231 @@ def pads(t, chords, centres, vel, attack=.5, release=.9, start=0):
             n = min((near(p, held[v]) for p in options), key=lambda n: abs(n - held[v]) + .45 * abs(n - home))
             used.add(n % 12)
             held[v] = n
-            if voices[v] and voices[v][-1][0] == n and voices[v][-1][2] < 2:
+            if voices[v] and voices[v][-1][0] == n and voices[v][-1][2] < longest:
                 voices[v][-1][2] += 1
             else:
-                voices[v].append([n, start + i, 1])
+                voices[v].append([n, i, 1])
     for (inst, _, pan), line in zip(centres, voices):
-        for n, bar, length in line:
-            t.play(inst, n, bar * 3 - .15, length * 3 + .1, vel, pan, attack, release, loose=.02)
+        for n, at, length in line:
+            t.play(inst, n, at * unit - .15, length * unit + .1, vel, pan, attack, release, loose=.02)
 
 
 # ---------- layers ----------
-def day_harp():
+# The game decides who has the tune in each group of 8 bars, or whether it rests, so the same minute and a half
+# keeps coming out differently. Every layer that carries the tune therefore has all of it.
+def pluck(t, n, at, long, vel, pan=-.05):
+    """A lute: harp strings with a little of a plucked gut string on top."""
+    t.play('harp', n, at, long, vel, pan, release=.8, loose=.012)
+    if n >= 55:
+        t.play('lute', n, at, min(long, .8), vel * .22, pan, release=.3, loose=.006)
+
+
+# Ways of picking a half bar: beat, which note of the chord (0 root, 1 third, 2 fifth, 3 root above, 4 third above), how loud
+PICKS = [[(0, 0, .60), (1, 2, .30), (1.5, 3, .26)],
+         [(0, 0, .56), (.5, 2, .24), (1, 3, .32), (1.5, 1, .22)],
+         [(0, 0, .60), (1, 4, .30)],
+         [(0, 0, .54), (.5, 3, .24), (1, 2, .28), (1.5, 4, .26)]]
+
+
+def lute(t, chords, vel=1., lead=0.):
+    for i, ch in enumerate(chords):
+        p, at = pcs(ch), i * 2 + lead
+        low = near(p[0], 44)
+        if i % 4 == 2 and chords[i - 1] == ch:
+            low = near(p[2], 45)
+        reach = [low, near(p[1], 57), near(p[2], 57), near(p[0], 62), near(p[1], 65)]
+        # each phrase has its own way of picking, and its last bar is left nearly bare
+        pick = PICKS[2] if i % 16 >= 14 else PICKS[(i // 16 + i % 2 * (1 + i // 16)) % 4]
+        for beat, which, v in pick:
+            pluck(t, reach[which], at + beat, 3 if which == 0 else 2, v * vel * (.9 if i % 2 else 1))
+
+
+def day_lute():
     t = Track(1)
-    for i, ch in enumerate(DAY):
-        p = pcs(ch)
-        low = near(p[0], 45)
-        fifth = near(p[2 if ch != 'G/B' else 1], low + 8)
-        if i % 2 == 0:
-            t.play('harp', low, i * 3, 5, .62, -.1, release=1.2)
-            t.play('harp', fifth, i * 3 + 1, 4, .42, 0, release=1.2)
-            t.play('harp', near(p[1], 62), i * 3 + 2, 4, .40, .1, release=1.2)
-        else:                                   # every other bar is nearly empty
-            t.play('harp', low, i * 3, 5, .52, -.1, release=1.2)
-            if i % 4 == 1:
-                t.play('harp', near(p[1], 62), i * 3 + 1.5, 4, .32, .1, release=1.2)
-    # The harp has the tune to itself for four bars, and hints at it elsewhere
-    for n, at, d in notes(A2[:4], 8):
-        t.play('harp', n, at, d + 2, .78, .05, release=1)
-    for n, at, d in list(notes(A1[:1], 0)) + list(notes(A3[:1], 24)):
-        t.play('harp', n, at, d + 2, .45, .05, release=1)
-    return t.finish(.32, -25)
+    lute(t, DAY)
+    return t.finish(.34, -25)
 
 
-def day_clarinet():
+def day_recorder():
     t = Track(2)
-    sing(t, 'clar', notes(A1, 0), .9, .08)
-    sing(t, 'clar', notes(A2[4:], 12), .85, .08)
-    sing(t, 'clar', notes(B, 16), .95, .08)
-    sing(t, 'clar', notes(A3, 24), .9, .08)
-    return t.finish(.34, -25.5)
+    sing(t, 'whistle', notes(TUNE, 0), .9, .10, attack=.045, release=.20)
+    return t.finish(.48, -27)
 
 
-def day_strings():
+def day_fiddle():
+    """The tune an octave lower, where a fiddle is warm, leaning on its open strings at the ends of lines."""
     t = Track(3)
-    pads(t, DAY, [('cello', 48, .25), ('viola', 57, .1), ('viola', 62, -.1), ('violin', 67, -.25)], .8)
-    return t.finish(.42, -27)
+    sing(t, 'fiddle', notes(TUNE, 0, shift=-12), .9, -.2, attack=.08, release=.25)
+    for bar in range(3, 32, 4):
+        t.play('fiddle', 'A3', bar * 4, 3.2, .30, -.2, .4, .7)
+    return t.finish(.44, -26.5)
 
 
-def day_bloom():
+def day_low():
+    """Bassoon and cello, half asleep: an old badger humming along."""
     t = Track(4)
-    sing(t, 'flute', notes(['r 3', 'r 3', 'r 3', 'F#5 1 A5 2', 'r 3', 'r 3', 'r 3', 'F#5 1 E5 1 D5 1'], 0), .6, -.15)
-    sing(t, 'flute', notes(A2[:4], 8, shift=12), .7, -.15)
-    sing(t, 'flute', notes(['G5 3', 'E5 3', 'D5 3', 'D5 3'], 12), .6, -.15)
-    sing(t, 'flute', notes(['G5 3', 'G5 2 D5 1', 'E5 3', 'G5 3', 'G5 3', 'B5 3', 'A5 2 G5 1', 'F#5 3'], 16), .7, -.15)
-    sing(t, 'flute', notes(['D5 3', 'G5 3', 'E5 3', 'D5 1 F#5 2', 'F#5 3', 'G5 2 E5 1', 'D5 3', 'D5 3'], 24), .6, -.15)
-    for i, ch in enumerate(DAY):                # small glints, like lanterns catching
-        if i % 4 in (1, 3):
-            p = pcs(ch)
-            t.play('glock', near(p[1], 88), i * 3 + 1, 3, .20, .3)
-            t.play('glock', near(p[2], 91), i * 3 + 1.5, 3, .15, .3)
-    return t.finish(.45, -28)
+    sing(t, 'bassoon', notes(LOW, 0), .55, .2, attack=.10, release=.35)
+    sing(t, 'cello', notes(LOW, 0), .7, .15, attack=.18, release=.5)
+    return t.finish(.44, -29)
 
 
-def night_harp():
+def skin(t, bars, vel=1., start=0, lead=0.):
+    """A tabor played with the fingers. It sits out the last bar of each phrase."""
+    for b in range(bars):
+        if b % 8 == 7:
+            continue
+        at = (start + b) * 4 + lead
+        for beat, v, inst in ((0, .9, 'hand'), (1.5, .26, 'tap'), (2, .50, 'hand'), (3, .26, 'tap'), (3.5, .30, 'tap')):
+            if beat != 1.5 or b % 2:
+                t.play(inst, 60, at + beat, 1, v * vel, .12)
+
+
+def day_hall():
+    """The abbey filling up: a quiet organ, strings and the tabor."""
     t = Track(5)
-    for i, ch in enumerate(NIGHT):
-        p = pcs(ch)
-        low = near(p[0], 42)
-        t.play('harp', low, i * 3, 5, .7, -.1, release=1.2)
-        if i % 2 == 0:
-            t.play('harp', near(p[2], low + 8), i * 3 + 1, 4, .42, 0, release=1.2)
-            t.play('harp', low + 12, i * 3 + 1.5, 4, .38, .05, release=1.2)
-        else:
-            t.play('harp', near(p[1], 57), i * 3 + 2, 4, .34, .1, release=1.2)
-    return t.finish(.38, -26)
+    pads(t, DAY, [('organ', 50, 0), ('organ', 57, .1), ('organ', 62, -.1)], .55, .35, .6)
+    pads(t, DAY, [('cello', 50, .25), ('viola', 57, .1), ('viola', 62, -.1), ('violin', 66, -.25)], .55, .5, .8)
+    skin(t, BARS, 1.15)
+    return t.finish(.44, -28)
 
 
-def night_tune():
+def night_drone():
+    """Cold stone: a low D that never leaves, an organ fifth, and now and then a note rubbing against it."""
     t = Track(6)
-    sing(t, 'cello', notes(A1, 0, 2, -12), .9, .12, .12, .16, .5)
-    sing(t, 'cello', notes(B, 16, 2, -12), .9, .12, .12, .16, .5)
-    return t.finish(.42, -26)
-
-
-def night_warm():
-    t = Track(7)
-    pads(t, NIGHT, [('viola', 55, .15), ('viola', 62, -.15), ('clar', 59, 0)], .7, .7, 1.1)
-    return t.finish(.45, -29)
+    for b in range(0, BARS, 2):
+        t.play('bass', 'D2', b * 4, 8.3, .9, 0, .9, 1.4)
+        t.play('organ', 'D2', b * 4, 8.3, .5, 0, 1.2, 1.4)
+        t.play('organ', 'A2', b * 4, 8.3, .36, .1, 1.2, 1.4)
+        if b % 8 == 6:
+            t.play('ctrem', 'A#2' if b % 16 == 6 else 'D#3', b * 4 - 1, 6.5, .34, -.15, 2.4, 2.2)
+            t.play('vtrem', 'F4' if b % 16 == 6 else 'D4', b * 4, 5.5, .20, .25, 2.4, 2.2)
+    return t.finish(.50, -26)
 
 
 def night_pulse():
+    """Something walking, slowly. It stops to listen at the end of each phrase."""
+    t = Track(7)
+    for b in range(BARS):
+        if b % 8 == 7:
+            continue
+        t.play('drum', 60, b * 4, 3, 1.0)
+        if b % 2 == 0:
+            t.play('drum', 60, b * 4 + .5, 2.5, .42)
+        t.play('pizz', 'D2' if NIGHT[b] not in ('Am', 'C') else near(pcs(NIGHT[b])[0], 35), b * 4, 2, .7, .1)
+        if b % 4 == 1:
+            t.play('pizz', near(pcs(NIGHT[b])[2], 45), b * 4 + 2, 2, .38, .1)
+            t.play('pizz', near(pcs(NIGHT[b])[1], 45), b * 4 + 3, 1.5, .42, .1)
+    return t.finish(.40, -27.5)
+
+
+NIGHT_TUNE = A1 + B
+
+
+def night_tune():
+    """The day's tune gone dark: half as fast, minor, and down where the cellos growl."""
     t = Track(8)
-    for i, ch in enumerate(NIGHT):
-        low = near(pcs(ch)[0], 40)
-        t.play('pizz', low, i * 3, 1.5, .9, .1)
-        t.play('pizz', low, i * 3 + 1.5, 1, .45, .1)
-        t.play('pizz', near(pcs(ch)[2], low + 7), i * 3 + 2, 1, .55, .1)
-        t.play('drum', 60, i * 3, 3, .42)
-    return t.finish(.28, -27)
+    line = list(notes(NIGHT_TUNE, 0, 2, -24, True))
+    sing(t, 'cello', line, .9, .12, .12, .18, .5, flicks=False)
+    sing(t, 'bassoon', line, .36, -.1, .10, .14, .4, flicks=False)
+    return t.finish(.50, -26.5)
+
+
+def night_chant():
+    """When the cellos rest: voices of the organ, moving together in bare fifths like monks at their office."""
+    t = Track(9)
+    line = ['D3 4', 'G3 2 F3 2', 'D3 2 F3 2', 'A2 4', 'D3 4', 'G3 4', 'A2 2 C3 2', 'D3 4',
+            'G3 4', 'F3 2 D3 2', 'G3 2 C3 2', 'A2 4', 'A#2 4', 'G3 4', 'C3 4', 'D3 4']
+    for n, at, d, _ in notes(line, 0, 2):
+        for up, v in ((0, .7), (7, .5), (12, .32)):
+            t.play('organ', n + up, at, d + .05, v, 0, .22, .5, loose=.02)
+    return t.finish(.60, -29)
+
+
+def night_recorder():
+    """The recorder, far off in the dark: home is still there."""
+    t = Track(10)
+    for start, bars in ((5, ['r 2 D5 1 E5 1', 'F5 1.5 E5 .5 D5 2']), (13, ['r 2 A4 1 C5 1', 'D5 4']),
+                        (21, ['r 2 E5 1 D5 1', 'A4 4']), (29, ['r 2 C5 1 A4 1', 'D5 4'])):
+        sing(t, 'whistle', notes(bars, start), .8, -.25, attack=.10, release=.5)
+    return t.finish(1.5, -31)
 
 
 def dread():
-    t = Track(9)
-    for b in range(0, BARS, 2):
-        t.play('bass', 'E1', b * 3, 6.4, 1.0, 0, .9, 1.4)
-        t.play('bass', 'B1', b * 3, 6.4, .5, .1, .9, 1.4)
-        # a cold half-step rub that comes and goes
-        t.play('vtrem', 'E3' if b % 4 == 0 else 'F3', b * 3, 6.2, .42, -.2, 1.4, 1.6)
-        t.play('vtrem', 'B3' if b % 8 < 4 else 'C4', b * 3 + 1, 5.2, .30, .2, 1.6, 1.6)
-    for b in range(BARS):                       # heartbeat
-        t.play('drum', 60, b * 3, 3, 1.0)
-        t.play('drum', 60, b * 3 + .5, 2.5, .6)
-        if b % 4 == 3:
-            t.play('drum', 60, b * 3 + 2, 2, .7)
-            t.play('drum', 60, b * 3 + 2.5, 2, .85)
-    for b in (4, 12, 20, 28):
-        t.play('roll', 60, b * 3, 11, .5, 0, 3.0, 3.0)
-    return t.finish(.35, -24)
+    """Boss nights: low strings that won't stop, war drums, and horns over the hill."""
+    t = Track(11)
+    steps = (['D2', 'D2', 'F2', 'D2', 'D2', 'G2', 'F2', 'D2'], ['D2', 'D2', 'D#2', 'D2', 'D2', 'F2', 'D#2', 'D2'])
+    for b in range(BARS):
+        for k, n in enumerate(steps[b // 4 % 2]):
+            if b % 8 == 7 and k >= 4:             # a held breath before it comes again
+                break
+            t.play('spic', n, b * 4 + k * .5, .8, .80 if k % 4 == 0 else .44, .1)
+        for beat, v in ((0, 1.1), (1.5, .55), (2, .8), (3.5, .5)) if b % 2 else ((0, 1.1), (2, .75)):
+            if b % 8 != 7 or beat < 2:
+                t.play('war', 60, b * 4 + beat, 2, v, -.05)
+    for b, line in ((2, 'D3 A3'), (6, 'F3 C4'), (10, 'G3 D4'), (14, 'E3 A3'), (18, 'D3 A3'), (22, 'F3 C4'), (26, 'D#3 A#3'), (30, 'D3 A3')):
+        for n in line.split():
+            t.play('horn', n, b * 4, 6.5, .60, .2, .9, 1.2)
+            t.play('organ', midi(n) - 12, b * 4, 6.5, .40, 0, .9, 1.2)
+    return t.finish(.40, -24)
+
+
+def nightfall():
+    """Once, as the dark comes in: a swell that lands when the last ink arrives, then dies away."""
+    dusk = 1.6                # seconds; DUSK_SECONDS in src/game/constants.ts
+    t = Track(12, round((dusk + 4.5) * SR), wrap=False)
+    lands = dusk / BEAT
+    t.play('swell', 60, 0, 6, .6, .1, .4, 2.5, 0, skip=3.75 - dusk)
+    for n, v in (('D2', .8), ('A2', .5)):
+        t.play('ctrem', n, 0, 3.5, v, -.1, dusk - .2, 2.4, 0)
+        t.play('organ', n, 0, 3.5, v * .6, 0, dusk - .2, 2.4, 0)
+    t.play('war', 60, lands, 2, 1.2, 0, loose=0)
+    t.play('drum', 60, lands, 3, 1.5, 0, loose=0)
+    return t.finish(.55, -25)
 
 
 def victory():
-    """The whole tune, once, with everyone playing."""
-    bars = 24
-    t = Track(10, round((bars * 3 + 7) * BEAT * SR), wrap=False)
-    chords = DAY[:8] + DAY[16:]
-    lead = .25
-    def tune(shift=0, a=0):
-        for part, at in ((A1, 0), (B, 8), (A3, 16)):
-            if at >= a:
-                for n, b, d in notes(part, at, shift=shift):
-                    yield n, b + lead, d
-    sing(t, 'clar', tune(), .75, .1)
-    sing(t, 'violin', tune(0, 8), .75, -.2, .1, .12, .4)
-    sing(t, 'flute', tune(12, 16), .6, -.1)
-    pads(t, chords[:-1], [('cello', 48, .25), ('viola', 57, .1), ('viola', 62, -.1)], .62)
-    for i, ch in enumerate(chords[:-1]):
-        p = pcs(ch)
-        low = near(p[0], 43)
-        run = [low, near(p[2], low + 7), low + 12, near(p[1], low + 16), near(p[2], low + 19), near(p[1], low + 16)]
-        for k, n in enumerate(run):
-            t.play('harp', n, i * 3 + k * .5 + lead, 3, .62 if k == 0 else .36, -.1 + k * .04, release=1)
-        t.play('bass', near(p[0], 31), i * 3 + lead, 2.8, .32, 0, .15, .5)
-        if i >= 8 and i % 2 == 0:
-            t.play('glock', near(p[2], 91), i * 3 + lead, 3, .2, .3)
-        if i >= 16:
-            t.play('drum', 60, i * 3 + lead, 3, .35)
-    end = 23 * 3 + lead
-    for k, n in enumerate('G2 D3 G3 B3 D4 G4 B4 D5 G5'.split()):
-        t.play('harp', n, end + k * .12, 6, .55, 0, release=2)
-    for inst, n, pan in (('bass', 'G1', 0), ('cello', 'G2', .2), ('cello', 'D3', .2), ('viola', 'B3', .1), ('violin', 'D4', -.2)):
-        t.play(inst, n, end, 5, .5, pan, .2, 2.2)
-    for k, n in enumerate('D6 G6 B6'.split()):
-        t.play('glock', n, end + 1.5 + k * .33, 4, .2, .3)
-    return t.finish(.4, -22)
+    """A feast: everyone plays the tune, and the organ joins for the second verse."""
+    bars, lead = 17, .25
+    t = Track(13, round((bars * 4 + 7) * BEAT * SR), wrap=False)
+    chords = halves(f'{CHORDS_A1} {CHORDS_A2}')
+    def tune(part, start, shift=0):
+        return [(n, at + lead, d, f) for n, at, d, f in notes(part, start, shift=shift)]
+    sing(t, 'whistle', tune(A1 + A2, 0), .8, .08, attack=.04, release=.18)
+    sing(t, 'fiddle', tune(A1 + A2, 0, -12), .6, -.2, attack=.07, release=.2)
+    sing(t, 'violin', tune(A2, 8, -12), .5, -.1, attack=.1, release=.3)
+    sing(t, 'bassoon', tune(LOW[:16], 0), .45, .2, attack=.09, release=.3)
+    pads(t, chords, [('cello', 50, .25), ('viola', 57, .1), ('viola', 62, -.1)], .5, .3, .7)
+    lute(t, chords, 1.25, lead)
+    skin(t, 8, 1.1, 0, lead)
+    skin(t, 8, 1.5, 8, lead)
+    for i, ch in enumerate(chords[16:], 16):
+        low = near(pcs(ch)[0], 38)
+        for n, v in ((low, .55), (near(pcs(ch)[2], 57), .4), (near(pcs(ch)[1], 62), .4)):
+            t.play('organ', n, i * 2 + lead, 1.95, v, 0, .10, .3)
+    end = 16 * 4 + lead
+    for k, n in enumerate('D2 A2 D3 F#3 A3 D4 F#4 A4 D5'.split()):
+        t.play('harp', n, end + k * .13, 6, .55, 0, release=2)
+    for inst, n, pan in (('bass', 'D2', 0), ('organ', 'D2', 0), ('organ', 'A3', 0), ('organ', 'D4', 0), ('organ', 'F#4', 0),
+                         ('cello', 'D3', .2), ('viola', 'A3', .1), ('violin', 'F#4', -.2), ('whistle', 'D5', .08)):
+        t.play(inst, n, end, 5, .42, pan, .2, 2.4)
+    return t.finish(.46, -23)
 
 
-LAYERS = [day_harp, day_clarinet, day_strings, day_bloom, night_harp, night_tune, night_warm, night_pulse, dread, victory]
+LAYERS = [day_lute, day_recorder, day_fiddle, day_low, day_hall,
+          night_drone, night_pulse, night_tune, night_chant, night_recorder, dread, nightfall, victory]
+ONCE = {'nightfall', 'victory'}
 
 
 def render(name):
     x = globals()[name]()
-    looped = name != 'victory'
+    looped = name not in ONCE
     peak = abs(x).max()
     if peak > .9:
         x = x * .9 / peak
     y = np.concatenate([x[-PAD:], x, x[:PAD]]) if looped else x
     out = sys.argv[2]
-    small = resample_poly(y, 320, 441, axis=0)      # 32 kHz; nothing here reaches higher
-    sf.write(f'{out}/{name}.mp3', small, 32000, format='MP3', subtype='MPEG_LAYER_III', bitrate_mode='VARIABLE', compression_level=.75)
+    small = resample_poly(y, 320, 441, axis=0)      # 32 kHz
+    sf.write(f'{out}/{name}.mp3', small, 32000, format='MP3', subtype='MPEG_LAYER_III', bitrate_mode='VARIABLE', compression_level=.8)
     return name, len(x) / SR, peak, os.path.getsize(f'{out}/{name}.mp3') // 1024
 
 

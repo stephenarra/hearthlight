@@ -64,6 +64,10 @@ export function Title(props: GameHudProps) {
           </button>
           {props.onExit && <button className="hud-text" onClick={props.onExit}>Back</button>}
         </div>
+        {props.tellSharing && <p className="title-share">
+          {props.sharing ? 'Anonymous play data is shared to help improve the game.' : 'Play data is not shared.'}{' '}
+          <button className="hud-text" onClick={() => props.onShare?.(!props.sharing)}>{props.sharing ? 'Turn off' : 'Turn on'}</button>
+        </p>}
       </div>
       <nav className="title-tools" aria-label="Game options">
         <button className="paper-tab" onClick={() => setPage('book')}>

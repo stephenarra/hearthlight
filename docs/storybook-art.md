@@ -1,5 +1,7 @@
 # Unfaded Wood illustrations
 
+**To make a new picture, use [`models.md`](models.md).** It says what each thing looks like. This page only records how the current pictures were made and where they sit on their sheets.
+
 The title page shows the live map with no painted border. The small paintings carry through to the rules and Fire health. They use white paper, multiplied over the game's parchment. Keep the grid in sync with the spot index in src/ui/icons.tsx.
 
 Generated with the built-in image generation tool. The game uses JPEG copies of the original paintings.

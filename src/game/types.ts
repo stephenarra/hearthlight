@@ -164,10 +164,9 @@ export type SimEvent =
   | { type: 'TILE_PLACED'; gridPos: GridPos; tileId: TileKind; isAutoBridge?: boolean }
   | { type: 'LINK_CONNECTED'; from: GridPos; to: GridPos }
   | { type: 'LINK_SNAPPED'; from: GridPos; to: GridPos }
-  | { type: 'DUSK_BELL' }
+  | { type: 'NIGHTFALL' }
   | { type: 'DAWN_CHIME'; day: number }
   | { type: 'PROJECTILE_FIRED'; kind: 'acorn'; from: GridPos; to: GridPos }
-  | { type: 'PROJECTILE_HIT'; pos: { x: number; y: number } }
   | { type: 'ENEMY_HIT'; pos: { x: number; y: number }; damage: number; killed: boolean }
   | { type: 'FIRE_DAMAGED'; hp: number; maxHp: number; pos: { x: number; y: number }; breach?: NightBreach }
   | { type: 'CARD_REROLL' }

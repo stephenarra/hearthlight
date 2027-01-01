@@ -804,6 +804,7 @@ button.paper-tab:hover, .paper-tab button:hover { color: #9c491b; box-shadow: va
   border-color: #a55916;
 }
 .hud-tip .hud-text { flex: none; white-space: nowrap; }
+.tip-step { margin-right: 8px; color: var(--berry-red); white-space: nowrap; }
 .forecast-details small { display: block; color: var(--berry-red); font-weight: 700; font-size: 14px; }
 .narrow-only { display: none; }
 @media (max-width: 945px) {

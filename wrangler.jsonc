@@ -1,9 +1,23 @@
 {
   "name": "unfaded-wood",
+  "main": "./worker/index.ts",
   "compatibility_date": "2026-12-29",
   "assets": {
     "directory": "./dist",
-    "not_found_handling": "single-page-application"
+    "not_found_handling": "single-page-application",
+    // Everything else is a plain file, which is free and never runs the Worker.
+    "run_worker_first": ["/api/*"]
   },
+  // Play data. What it holds: docs/metrics.md
+  "d1_databases": [
+    { "binding": "DB", "database_name": "unfaded-wood", "database_id": "137c3c13-7d98-4fb1-b9fe-4912b2dfb7df", "migrations_dir": "migrations" }
+  ],
+  "ratelimits": [
+    { "name": "LIMIT", "namespace_id": "1001", "simple": { "limit": 30, "period": 60 } }
+  ],
+  // Once a day, deletes old play data.
+  "triggers": { "crons": ["17 9 * * *"] },
+  // Request logs would hold players' IP addresses.
+  "observability": { "enabled": false },
   "previews": {}
 }

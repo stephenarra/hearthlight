@@ -6,12 +6,13 @@ import {
 import { getTowerRange } from '../game/rules';
 import { previewPlacementLinks } from '../game/network';
 import { resolvePathBadgeAnchor } from './boardView';
+import { StringLights } from './stringLights';
 import type {
   CardTileKind, GridPos, EnemyKind, LightSource, Projectile, LightLink, TileNode, WavePlan,
 } from '../game/types';
 import { disposeObject3D, getBridgeRotationY, landHeightAt } from './meshes/tileMeshes';
 import { getGlowHaloTexture } from './textures';
-import { LANTERN_LINK_HEIGHT, structureClearance } from './villageLayout';
+import { structureClearance } from './villageLayout';
 import { createWatercolorIndicator, selectionPaint } from './watercolorIndicator';
 
 export interface WavePreviewFigure {
@@ -20,24 +21,6 @@ export interface WavePreviewFigure {
   x: number;
   z: number;
   facingAngle: number;
-}
-
-interface LinkVisual {
-  id: string;
-  group: THREE.Group;
-  ropeMesh: THREE.Mesh;
-  totalIndices: number;
-  bulbGeo: THREE.BufferGeometry;
-  bulbs: THREE.Mesh[];
-  bulbHalos: THREE.Sprite[];
-  bulbMat: THREE.MeshBasicMaterial;
-  fromWorld: THREE.Vector3;
-  toWorld: THREE.Vector3;
-  createdAt: number;
-  snappedAt: number | null;
-  brokenBuilt: boolean;
-  halfA?: THREE.Mesh;
-  halfB?: THREE.Mesh;
 }
 
 interface BurstParticle {
@@ -53,7 +36,7 @@ interface BurstParticle {
 interface ProjectilePoolEntry {
   root: THREE.Group;
   acorn: THREE.Group;
-  beads: THREE.Mesh[];
+  streak: THREE.Mesh;
 }
 
 interface RingEffect {
@@ -122,23 +105,32 @@ interface DuskBirdItem {
   phase: number;
 }
 
+/** Bees or embers on their way to a raider. */
 interface StingFlight {
-  bee: THREE.Group;
-  wings: THREE.Mesh[];
+  ember: boolean;
   from: THREE.Vector3;
   to: THREE.Vector3;
   age: number;
   life: number;
   bend: number;
-  arcHeight: number;
+  /** Makes each swarm its own shape. */
+  luck: number;
 }
+
+/** A swarm is ink specks, never a drawn bee: at night even the hive is a little frightening. */
+const SWARM_SPECKS = 28;
+const EMBER_SPECKS = 9;
+const MAX_SPECKS = 240;
+/** How long they stay around the raider once there, in seconds. */
+const SWARM_LINGER = 0.28;
+const SWARM_COLORS = ['#211B28', '#211B28', '#3A2A26'].map((c) => new THREE.Color(c));
+const EMBER_COLORS = ['#B64D2A', '#D9622F', '#FBE7AE'].map((c) => new THREE.Color(c));
 
 const MAX_FIREFLIES = 28;
 const MAX_POLLEN = 22;
 const MAX_SMOKE = 18;
 const MAX_EMBERS = 18;
 const MAX_SPARKS = 64;
-const ACORN_TRAIL_BEADS = 6;
 const PLACEMENT_MARKS = [
   { powered: false, useful: false },
   { powered: true, useful: false },
@@ -1034,7 +1026,7 @@ function createSmokeDabTexture(): THREE.CanvasTexture {
 export class EffectsManager {
   public readonly group = new THREE.Group();
 
-  private linkLayer = new THREE.Group();
+  public readonly strings = new StringLights();
   private previewLayer = new THREE.Group();
   private waveLayer = new THREE.Group();
   private projectileLayer = new THREE.Group();
@@ -1044,7 +1036,6 @@ export class EffectsManager {
   private isNight = false;
   private ambientLayer = new THREE.Group();
 
-  private links = new Map<string, LinkVisual>();
   private particles: BurstParticle[] = [];
   private sparkMatCache = new Map<string, THREE.MeshBasicMaterial>();
   private projectilePool: ProjectilePoolEntry[] = [];
@@ -1080,16 +1071,14 @@ export class EffectsManager {
   private bloomRingGeo = new THREE.PlaneGeometry(2.0, 2.0);
   private emberGeo = new THREE.OctahedronGeometry(0.025, 0);
   private fireflyGeo = new THREE.SphereGeometry(0.032, 6, 5);
-  private pollenGeo = new THREE.SphereGeometry(0.028, 5, 4);
+  private pollenGeo = new THREE.SphereGeometry(0.013, 5, 4);
   private birdWingGeo = createBirdWing();
   private acornBodyGeo = new THREE.SphereGeometry(0.068, 7, 6);
   private acornCapGeo = new THREE.CylinderGeometry(0.072, 0.052, 0.04, 7);
-  private pathBeadGeo = new THREE.SphereGeometry(0.026, 5, 4);
-  private beeBodyGeo = new THREE.SphereGeometry(0.075, 8, 6);
-  private beeWingGeo = new THREE.SphereGeometry(0.060, 7, 5);
-  private beeGoldMat = new THREE.MeshBasicMaterial({ color: '#DEA746' });
-  private beeInkMat = new THREE.MeshBasicMaterial({ color: '#4A3026' });
-  private beeWingMat = new THREE.MeshBasicMaterial({ color: '#FFEDCB' });
+  /** A thin taper, one unit long, widest at the acorn. */
+  private streakGeo = new THREE.ConeGeometry(0.045, 1, 6).translate(0, 0.5, 0);
+  private streakBack = new THREE.Vector3();
+  private speckInst!: THREE.InstancedMesh;
 
   // Cached watercolor brush textures
   private bloomTex = createWatercolorBloomTexture();
@@ -1108,18 +1097,12 @@ export class EffectsManager {
 
   private acornBodyMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#8F5A2B') });
   private acornCapMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#4B3019') });
-  private pathBeadMats: THREE.MeshBasicMaterial[] = [];
+  private streakMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#2B2430'), transparent: true, opacity: 0.6, depthWrite: false });
   private emberMat = new THREE.MeshBasicMaterial({
     color: new THREE.Color('#FFC65A'),
     transparent: true,
     opacity: 0.92,
     blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
-  private ropeMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color('#8B6D4E'),
-    transparent: true,
-    opacity: 0.38,
     depthWrite: false,
   });
   private fireflyMat = new THREE.MeshBasicMaterial({
@@ -1159,7 +1142,6 @@ export class EffectsManager {
   private ghostOutline: THREE.LineSegments;
   private ghostFill: THREE.Mesh;
   private placementRangeGroup = new THREE.Group();
-  private previewLinkGroup = new THREE.Group();
   private buildingHoverGroup = new THREE.Group();
 
   private lastPreviewKey = '';
@@ -1171,7 +1153,7 @@ export class EffectsManager {
     this.group.add(
       this.waveLayer,
       this.previewLayer,
-      this.linkLayer,
+      this.strings.group,
       this.projectileLayer,
       this.particleLayer,
       this.ambientLayer
@@ -1216,27 +1198,21 @@ export class EffectsManager {
     this.previewLayer.add(this.validTilesGroup);
 
     this.placementRangeGroup.visible = false;
-    this.previewLinkGroup.visible = false;
 
     this.previewLayer.add(
       this.ghostGroup,
       this.placementRangeGroup,
-      this.previewLinkGroup,
       this.buildingHoverGroup,
     );
 
-    // Build per-bead fading cream path materials for acorn arcs
-    for (let i = 0; i < ACORN_TRAIL_BEADS; i++) {
-      const fade = 1 - i / (ACORN_TRAIL_BEADS + 0.6);
-      this.pathBeadMats.push(
-        new THREE.MeshBasicMaterial({
-          color: new THREE.Color('#FFF1C9'),
-          transparent: true,
-          opacity: 0.78 * fade,
-          depthWrite: false,
-        })
-      );
-    }
+    this.speckInst = new THREE.InstancedMesh(new THREE.SphereGeometry(0.023, 5, 4), new THREE.MeshBasicMaterial(), MAX_SPECKS);
+    this.speckInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.speckInst.setColorAt(0, SWARM_COLORS[0]); // makes the colour list before the shader is built
+    this.speckInst.frustumCulled = false;
+    this.speckInst.count = 0;
+    this.speckInst.userData.noShadowCaster = true;
+    this.speckInst.raycast = () => {};
+    this.ambientLayer.add(this.speckInst);
 
     // Pre-allocate fireflies as a single InstancedMesh (1 draw call instead of MAX_FIREFLIES)
     this.fireflyInst = new THREE.InstancedMesh(this.fireflyGeo, this.fireflyMat, MAX_FIREFLIES);
@@ -1293,218 +1269,14 @@ export class EffectsManager {
     return getTileTopY(grid, gx, gy);
   }
 
-  private getLinkAnchorWorld(grid: TileNode[][], pos: GridPos): THREE.Vector3 {
-    const w = gridToWorld(pos.x, pos.y);
-    const baseY = this.getTileTopY(grid, pos.x, pos.y);
-    return new THREE.Vector3(w.x, baseY + LANTERN_LINK_HEIGHT, w.z);
-  }
-
-  private makeLinkCurve(from: THREE.Vector3, to: THREE.Vector3): THREE.QuadraticBezierCurve3 {
-    const mid = from.clone().lerp(to, 0.5);
-    mid.y -= Math.min(0.42, 0.14 + from.distanceTo(to) * 0.11);
-    return new THREE.QuadraticBezierCurve3(from, mid, to);
-  }
-
   // ---------------------------------------------------------------------------
-  // 1. Catenary String Lights
+  // 1. Strings of lights, from the Fire to every Lantern
   // ---------------------------------------------------------------------------
 
   public updateLinks(links: LightLink[], grid: TileNode[][], simTime: number, nightFactor: number, networkVisible = false): void {
     this.currentGrid = grid;
     this.isNight = nightFactor > 0.4;
-    this.ropeMat.opacity = networkVisible ? 0.94 : 0.34;
-    this.ropeMat.color.set(networkVisible ? '#A36721' : '#4E3927');
-    const activeIds = new Set<string>();
-    // Strings hang between Lanterns. The Fire needs none.
-    const strung = links.filter((e) => grid[e.from.y][e.from.x].tileId !== 'fire' && grid[e.to.y][e.to.x].tileId !== 'fire');
-    for (const edge of strung) {
-      activeIds.add(edge.id);
-      let vis = this.links.get(edge.id);
-
-      if (vis && vis.brokenBuilt && edge.snappedAt === null) {
-        this.disposeLinkVisual(vis);
-        vis = undefined;
-      }
-      if (!vis) {
-        const fromW = this.getLinkAnchorWorld(grid, edge.from);
-        const toW = this.getLinkAnchorWorld(grid, edge.to);
-        vis = this.createLinkVisual(edge, fromW, toW);
-        this.links.set(edge.id, vis);
-        this.linkLayer.add(vis.group);
-      }
-
-      vis.snappedAt = edge.snappedAt;
-
-      if (edge.snappedAt !== null) {
-        const snapAge = Math.max(0, simTime - edge.snappedAt);
-        if (!vis.brokenBuilt) {
-          this.convertLinkToBroken(vis);
-        }
-        const droop = Math.min(1, snapAge * 2.4);
-        if (vis.halfA && vis.halfB) {
-          vis.halfA.rotation.x = droop * 0.65;
-          vis.halfB.rotation.x = -droop * 0.65;
-          vis.halfA.position.y = -droop * 0.08;
-          vis.halfB.position.y = -droop * 0.08;
-        }
-        const fade = Math.max(0, 1 - snapAge / 2.4);
-        vis.bulbMat.opacity = fade * 0.35;
-        for (const halo of vis.bulbHalos) {
-          halo.visible = false;
-        }
-        vis.group.visible = fade > 0.01;
-      } else {
-        // Spawn draw-in tween (0.45s) using drawRange so rope grows cleanly from fromW -> toW
-        const age = Math.max(0, simTime - edge.createdAt);
-        const t = Math.min(1, age / 0.45);
-        const ease = 1 - Math.pow(1 - t, 3);
-        const drawCount = Math.max(6, Math.floor(ease * vis.totalIndices));
-        vis.group.visible = true;
-        vis.ropeMesh.geometry.setDrawRange(0, drawCount);
-
-        const glowColor = edge.isLit
-          ? nightFactor > 0.3
-            ? '#FFB85C'
-            : '#F2AE3C'
-          : '#6B5B4E';
-        vis.bulbMat.color.set(glowColor);
-        vis.bulbMat.opacity = edge.isLit ? (networkVisible ? 1 : 0.55 + nightFactor * 0.45) : 0.52;
-
-        const bulbScale = (1.45 - nightFactor * 0.40) * (networkVisible ? 1 : 0.55 + nightFactor * 0.35);
-        const baseHalo = edge.isLit ? nightFactor * 0.40 : 0;
-        for (let i = 0; i < vis.bulbs.length; i++) {
-          const bulbStart = i * 0.08;
-          const bt = Math.max(0, Math.min(1, (t - bulbStart) / 0.35));
-          const pop = bt < 0.7 ? (bt / 0.7) * 1.2 : 1.2 - ((bt - 0.7) / 0.3) * 0.2;
-          const pulse = edge.isLit ? 1 + Math.sin(simTime * 3.8 + i * 1.1) * 0.08 : 0.85;
-          vis.bulbs[i].scale.setScalar(Math.max(0.01, pop * pulse * bulbScale));
-
-          const halo = vis.bulbHalos[i];
-          if (halo) {
-            halo.visible = baseHalo > 0.02 && bt > 0.25;
-            if (halo.visible) {
-              (halo.material as THREE.SpriteMaterial).opacity = baseHalo * Math.min(1, bt * 1.4);
-              const hScale = (0.34 + nightFactor * 0.18) * pulse * Math.min(1, bt * 1.2) * bulbScale;
-              halo.scale.set(hScale, hScale, 1);
-            }
-          }
-        }
-      }
-    }
-
-    // Remove stale links no longer in simulation list
-    for (const [id, vis] of this.links.entries()) {
-      if (!activeIds.has(id)) {
-        this.disposeLinkVisual(vis);
-        this.links.delete(id);
-      }
-    }
-  }
-
-  private disposeLinkVisual(vis: LinkVisual): void {
-    this.linkLayer.remove(vis.group);
-    disposeObject3D(vis.group);
-    vis.bulbGeo.dispose();
-    vis.bulbMat.dispose();
-  }
-
-  private createLinkVisual(
-    edge: LightLink,
-    fromW: THREE.Vector3,
-    toW: THREE.Vector3
-  ): LinkVisual {
-    const group = new THREE.Group();
-    const curve = this.makeLinkCurve(fromW, toW);
-    const ropeGeo = new THREE.TubeGeometry(curve, 18, 0.013, 5, false);
-    const totalIndices = ropeGeo.index ? ropeGeo.index.count : ropeGeo.attributes.position.count;
-    const ropeMesh = new THREE.Mesh(ropeGeo, this.ropeMat);
-    ropeMesh.raycast = () => {};
-    ropeMesh.userData.sharedMaterial = true;
-    group.add(ropeMesh);
-
-    const bulbMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color('#FFE39C'),
-      transparent: true,
-      opacity: 0.95,
-      depthWrite: false, // No pen line: round something this small it hides the colour
-    });
-    const bulbs: THREE.Mesh[] = [];
-    const bulbHalos: THREE.Sprite[] = [];
-    const bulbGeo = new THREE.SphereGeometry(0.050, 7, 6);
-    for (let i = 1; i <= 5; i++) {
-      const p = curve.getPoint(i / 6);
-      const bulb = new THREE.Mesh(bulbGeo, bulbMat);
-      bulb.position.set(p.x, p.y - 0.032, p.z);
-      bulb.userData.sharedGeometry = true;
-      bulb.userData.sharedMaterial = true;
-      bulb.raycast = () => {};
-      group.add(bulb);
-      bulbs.push(bulb);
-
-      const haloMat = new THREE.SpriteMaterial({
-        map: getGlowHaloTexture(),
-        color: new THREE.Color('#FFB85C'),
-        transparent: true,
-        opacity: 0.32,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      });
-      haloMat.userData.sharedTexture = true;
-      const halo = new THREE.Sprite(haloMat);
-      halo.position.set(p.x, p.y - 0.032, p.z);
-      halo.scale.set(0.36, 0.36, 1);
-      halo.renderOrder = 14;
-      halo.userData.sharedTexture = true;
-      halo.raycast = () => {};
-      group.add(halo);
-      bulbHalos.push(halo);
-    }
-
-    return {
-      id: edge.id,
-      group,
-      ropeMesh,
-      totalIndices,
-      bulbGeo,
-      bulbs,
-      bulbHalos,
-      bulbMat,
-      fromWorld: fromW.clone(),
-      toWorld: toW.clone(),
-      createdAt: edge.createdAt,
-      snappedAt: edge.snappedAt,
-      brokenBuilt: false,
-    };
-  }
-
-  private convertLinkToBroken(vis: LinkVisual): void {
-    vis.brokenBuilt = true;
-    vis.ropeMesh.visible = false;
-
-    const mid = vis.fromWorld.clone().lerp(vis.toWorld, 0.5);
-    const dropA = new THREE.Vector3(mid.x - (mid.x - vis.fromWorld.x) * 0.35, vis.fromWorld.y - 0.55, mid.z - (mid.z - vis.fromWorld.z) * 0.35);
-    const dropB = new THREE.Vector3(mid.x + (vis.toWorld.x - mid.x) * 0.35, vis.toWorld.y - 0.55, mid.z + (vis.toWorld.z - mid.z) * 0.35);
-
-    const curveA = new THREE.QuadraticBezierCurve3(
-      vis.fromWorld,
-      vis.fromWorld.clone().lerp(dropA, 0.5).add(new THREE.Vector3(0, -0.08, 0)),
-      dropA
-    );
-    const curveB = new THREE.QuadraticBezierCurve3(
-      vis.toWorld,
-      vis.toWorld.clone().lerp(dropB, 0.5).add(new THREE.Vector3(0, -0.08, 0)),
-      dropB
-    );
-
-    const halfA = new THREE.Mesh(new THREE.TubeGeometry(curveA, 8, 0.012, 5, false), this.ropeMat);
-    const halfB = new THREE.Mesh(new THREE.TubeGeometry(curveB, 8, 0.012, 5, false), this.ropeMat);
-    halfA.userData.sharedMaterial = true;
-    halfB.userData.sharedMaterial = true;
-    halfA.raycast = () => {};
-    halfB.raycast = () => {};
-    vis.group.add(halfA, halfB);
-    vis.halfA = halfA;
-    vis.halfB = halfB;
+    this.strings.update(links, grid, simTime, nightFactor, networkVisible);
   }
 
   // ---------------------------------------------------------------------------
@@ -1880,41 +1652,6 @@ export class EffectsManager {
     }
   }
 
-  private addLanternPreviewLink(curve: THREE.QuadraticBezierCurve3): void {
-    const washMat = new THREE.MeshBasicMaterial({
-      map: this.routeWashStripTex,
-      color: '#527D43',
-      transparent: true,
-      opacity: 0.9,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    });
-    washMat.userData.sharedTexture = true;
-
-    const width = 0.155;
-    const wash = new THREE.Mesh(buildPathRibbonGeometry(curve, width, 24, 1.3), washMat);
-    wash.renderOrder = 21;
-    wash.raycast = () => {};
-
-    const inkMat = new THREE.MeshBasicMaterial({
-      map: this.routeDashTexs[1],
-      color: '#344F2F',
-      transparent: true,
-      opacity: 0.76,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    });
-    inkMat.userData.sharedTexture = true;
-    const length = curve.getLength();
-    const ink = new THREE.Mesh(
-      buildCurvedStrokeGeometry(curve, 0, length, length, width * 0.45, 24, -0.008, 0.008),
-      inkMat
-    );
-    ink.renderOrder = 22;
-    ink.raycast = () => {};
-    this.previewLinkGroup.add(wash, ink);
-  }
-
   public updatePlacementPreview(
     pos: GridPos | null,
     cardTileId: CardTileKind | null,
@@ -1929,8 +1666,7 @@ export class EffectsManager {
     if (!pos || !cardTileId || !isInBounds(pos.x, pos.y)) {
       this.ghostGroup.visible = false;
       this.placementRangeGroup.visible = false;
-      this.previewLinkGroup.visible = false;
-      this.lastPreviewKey = '';
+        this.lastPreviewKey = '';
       return;
     }
 
@@ -1959,7 +1695,6 @@ export class EffectsManager {
       this.ghostFill.geometry = drapedPaint(w, -0.59, 0.59, -0.59, 0.59, 0.05);
       this.previewPulseMats = [];
       this.clearGroup(this.placementRangeGroup);
-      this.clearGroup(this.previewLinkGroup);
 
       const radius = cardTileId === 'lantern' ? lanternRadius
         : cardTileId === 'beehive' ? getTowerRange(grid[pos.y][pos.x].elevation, 'hive')
@@ -1969,15 +1704,6 @@ export class EffectsManager {
         this.addGroundPaint(this.placementRangeGroup, grid, pos, radius, valid ? selectionPaint : '#F68F84');
       }
 
-      // Preview catenary link arcs for valid Lantern placement
-      if (lanternLinks) {
-        const fromW = this.getLinkAnchorWorld(grid, pos);
-        for (const tPos of lanternLinks.neighborPositions) {
-          if (grid[tPos.y][tPos.x].tileId === 'fire') continue;
-          const toW = this.getLinkAnchorWorld(grid, tPos);
-          this.addLanternPreviewLink(this.makeLinkCurve(fromW, toW));
-        }
-      }
     }
 
     for (const pm of this.previewPulseMats) {
@@ -1986,7 +1712,6 @@ export class EffectsManager {
 
     this.placementRangeGroup.visible = this.placementRangeGroup.children.length > 0;
 
-    this.previewLinkGroup.visible = this.previewLinkGroup.children.length > 0;
   }
 
   private addGroundPaint(
@@ -2035,7 +1760,7 @@ export class EffectsManager {
   }
 
   // ---------------------------------------------------------------------------
-  // 4. Acorn Projectiles & Pooled Dashed Path Beads
+  // 4. Acorn Projectiles, each with a dark streak behind it
   // ---------------------------------------------------------------------------
 
   private acquireProjectilePoolEntry(index: number): ProjectilePoolEntry {
@@ -2054,19 +1779,15 @@ export class EffectsManager {
       acorn.add(body, cap);
       root.add(acorn);
 
-      const beads: THREE.Mesh[] = [];
-      for (let b = 0; b < ACORN_TRAIL_BEADS; b++) {
-        const bead = new THREE.Mesh(this.pathBeadGeo, this.pathBeadMats[b]);
-        bead.userData.sharedGeometry = true;
-        bead.userData.sharedMaterial = true;
-        bead.raycast = () => {};
-        root.add(bead);
-        beads.push(bead);
-      }
+      const streak = new THREE.Mesh(this.streakGeo, this.streakMat);
+      streak.userData.sharedGeometry = true;
+      streak.userData.sharedMaterial = true;
+      streak.raycast = () => {};
+      root.add(streak);
 
       root.visible = false;
       this.projectileLayer.add(root);
-      this.projectilePool.push({ root, acorn, beads });
+      this.projectilePool.push({ root, acorn, streak });
     }
     return this.projectilePool[index];
   }
@@ -2095,21 +1816,19 @@ export class EffectsManager {
       entry.acorn.rotation.x = t * Math.PI * 3.5;
       entry.acorn.scale.setScalar(1.13);
 
-      // 6 fading cream dotted beads along the arc
-      for (let b = 0; b < ACORN_TRAIL_BEADS; b++) {
-        const bead = entry.beads[b];
-        const bt = t - (b + 1) * 0.055;
-        if (bt <= 0.01) {
-          bead.visible = false;
-          continue;
-        }
-        bead.visible = true;
-        const bx = fromW.x + (toW.x - fromW.x) * bt;
-        const bz = fromW.z + (toW.z - fromW.z) * bt;
-        const by = startY + (endY - startY) * bt + Math.sin(bt * Math.PI) * p.arcHeight;
-        bead.position.set(bx, by, bz);
-        bead.scale.setScalar(Math.max(0.25, 1.05 - b * 0.14));
-      }
+      // The streak points back along the throw, and is no longer than the acorn has flown
+      const bt = Math.max(0, t - 0.3);
+      const back = this.streakBack.set(
+        fromW.x + (toW.x - fromW.x) * bt - px,
+        startY + (endY - startY) * bt + Math.sin(bt * Math.PI) * p.arcHeight - py,
+        fromW.z + (toW.z - fromW.z) * bt - pz,
+      );
+      const long = back.length();
+      entry.streak.visible = long > 0.02;
+      if (!entry.streak.visible) continue;
+      entry.streak.position.set(px, py, pz);
+      entry.streak.scale.set(1, long, 1);
+      entry.streak.quaternion.setFromUnitVectors(THREE.Object3D.DEFAULT_UP, back.divideScalar(long));
     }
 
     for (let i = usedCount; i < this.projectilePool.length; i++) {
@@ -2129,7 +1848,7 @@ export class EffectsManager {
     fireSmokeAnchor: THREE.Vector3 | null,
     lights: LightSource[]
   ): void {
-    // 1. Fire chimney smoke puffs (soft cotton watercolor dabs)
+    // 1. Smoke off the Fire. Kept thin: where it hides the colour, the wood behind it looks unlit
     if (fireSmokeAnchor) {
       this.smokeSpawnAccum += realDt;
       if (this.smokeSpawnAccum >= 0.42 && this.smokePuffs.length < MAX_SMOKE) {
@@ -2138,7 +1857,7 @@ export class EffectsManager {
           map: this.smokeDabTex,
           color: new THREE.Color(nightFactor > 0.5 ? '#C4BCD0' : '#F8F2E7'),
           transparent: true,
-          opacity: 0.48,
+          opacity: 0,
           depthWrite: false,
         });
         mat.userData.sharedTexture = true;
@@ -2172,7 +1891,7 @@ export class EffectsManager {
       s.sprite.position.x += realDt * s.driftX;
       s.sprite.position.z += realDt * s.driftZ;
       s.sprite.scale.setScalar(0.22 + p * 0.46);
-      (s.sprite.material as THREE.SpriteMaterial).opacity = 0.46 * (1 - p);
+      (s.sprite.material as THREE.SpriteMaterial).opacity = 0.15 * (1 - p);
     }
 
     // 1b. Gentle rising golden Fire embers (more vivid at night)
@@ -2268,7 +1987,7 @@ export class EffectsManager {
     }
 
 
-    // 2d. Fluttering Dusk Birds scattering upward when the bell rings
+    // 2d. Fluttering Dusk Birds scattering upward as night falls
     for (let i = this.duskBirds.length - 1; i >= 0; i--) {
       const bird = this.duskBirds[i];
       bird.age += realDt;
@@ -2286,32 +2005,45 @@ export class EffectsManager {
       bird.group.scale.setScalar(Math.max(0.05, sc));
     }
 
-    // Visual follow-through for each sting already resolved by the simulation.
+    // Visual follow-through for each sting already resolved by the simulation: a ragged stream, then a knot round the raider
+    let specks = 0;
     for (let i = this.stingFlights.length - 1; i >= 0; i--) {
       const flight = this.stingFlights[i];
       flight.age += realDt;
-      if (flight.age < 0) continue;
-      if (flight.age >= flight.life) {
-        this.particleLayer.remove(flight.bee);
+      const { from, to, life, ember } = flight;
+      if (flight.age >= life + SWARM_LINGER) {
         this.stingFlights.splice(i, 1);
-        this.spawnHitSparks(flight.to, '#FFD998', 4);
         continue;
       }
-      flight.bee.visible = true;
-      const t = flight.age / flight.life;
-      const dx = flight.to.x - flight.from.x;
-      const dz = flight.to.z - flight.from.z;
+      const dx = to.x - from.x;
+      const dz = to.z - from.z;
       const distance = Math.hypot(dx, dz) || 1;
-      const sway = Math.sin(t * Math.PI) * flight.bend;
-      flight.bee.position.lerpVectors(flight.from, flight.to, t);
-      flight.bee.position.x += (dz / distance) * sway;
-      flight.bee.position.z -= (dx / distance) * sway;
-      flight.bee.position.y += Math.sin(t * Math.PI) * flight.arcHeight;
-      if (flight.wings.length >= 2) {
-        const flap = Math.sin(flight.age * 85) * 0.65;
-        flight.wings[0].rotation.z = flap;
-        flight.wings[1].rotation.z = -flap;
+      const colors = ember ? EMBER_COLORS : SWARM_COLORS;
+      const end = Math.max(0, (flight.age - life) / SWARM_LINGER);
+      for (let k = 0; k < (ember ? EMBER_SPECKS : SWARM_SPECKS) && specks < MAX_SPECKS; k++) {
+        const own = k * 2.39996 + flight.luck;
+        // Stragglers leave later, and all of them arrive together
+        const late = (k % 8) / 8 * 0.38;
+        const t = Math.min(1, flight.age / life);
+        const along = Math.max(0, (t - late) / (1 - late));
+        if (along <= 0) continue;
+        const sway = Math.sin(along * Math.PI) * flight.bend;
+        const loose = (0.06 + 0.13 * ((k * 0.618) % 1)) * (ember ? 0.7 : 1);
+        const turn = own + flight.age * (ember ? 5 : 15 + (k % 5) * 3);
+        this.instPos.lerpVectors(from, to, along);
+        this.instPos.x += (dz / distance) * sway + Math.cos(turn) * loose;
+        this.instPos.z += -(dx / distance) * sway + Math.sin(turn) * loose;
+        this.instPos.y += Math.sin(along * Math.PI) * 0.16 + Math.sin(turn * 1.3 + k) * loose * 0.8 + (ember ? end * 0.2 : 0);
+        this.instScale.setScalar((0.65 + 0.5 * ((k * 0.382) % 1)) * (1 - end * end));
+        this.instMatrix.compose(this.instPos, this.instQuat.identity(), this.instScale);
+        this.speckInst.setMatrixAt(specks, this.instMatrix);
+        this.speckInst.setColorAt(specks++, colors[k % colors.length]);
       }
+    }
+    this.speckInst.count = specks;
+    if (specks) {
+      this.speckInst.instanceMatrix.needsUpdate = true;
+      if (this.speckInst.instanceColor) this.speckInst.instanceColor.needsUpdate = true;
     }
 
     // 3. Burst particles (shared material per color — do not dispose on expiry)
@@ -2441,87 +2173,24 @@ export class EffectsManager {
 
   public spawnApiarySting(
     fromPos: GridPos,
-    toPos: { x: number; y: number }
+    toPos: { x: number; y: number },
+    ember = false,
   ): void {
     const fw = gridToWorld(fromPos.x, fromPos.y);
     const tw = gridToWorld(toPos.x, toPos.y);
     const fromY = this.currentGrid ? this.getTileTopY(this.currentGrid, fromPos.x, fromPos.y) : 0.12;
     const toY = this.currentGrid ? this.getTileTopY(this.currentGrid, Math.round(toPos.x), Math.round(toPos.y)) : 0.12;
     const from = new THREE.Vector3(fw.x, fromY + 0.34, fw.z);
-    const to = new THREE.Vector3(tw.x, toY + 0.61, tw.z);
+    const to = new THREE.Vector3(tw.x, toY + 0.30, tw.z);
     const paired = this.stingFlights.some((flight) => flight.age === 0 && flight.from.equals(from));
-    const bee = new THREE.Group();
-    const arcHeight = 0.29;
-    const bend = paired ? -0.20 : 0.16;
-    const life = 0.22 + Math.min(0.17, from.distanceTo(to) * 0.052);
-
-    const body = new THREE.Mesh(this.beeBodyGeo, this.beeGoldMat);
-    body.scale.set(0.79, 0.68, 1.34);
-    const stripe = new THREE.Mesh(this.beeBodyGeo, this.beeInkMat);
-    stripe.scale.set(0.81, 0.70, 0.37);
-    stripe.position.z = -0.015;
-    const head = new THREE.Mesh(this.beeBodyGeo, this.beeInkMat);
-    head.scale.setScalar(0.62);
-    head.position.z = 0.058;
-    bee.add(body, stripe, head);
-    const wings = [-1, 1].map((side) => {
-      const wing = new THREE.Mesh(this.beeWingGeo, this.beeWingMat);
-      wing.scale.set(1.18, 0.24, 0.63);
-      wing.position.set(side * 0.056, 0.057, -0.007);
-      bee.add(wing);
-      return wing;
-    });
-
-    for (const part of bee.children) {
-      part.userData.sharedGeometry = true;
-      part.userData.sharedMaterial = true;
-      part.raycast = () => {};
-    }
-    bee.rotation.y = Math.atan2(to.x - from.x, to.z - from.z);
-    bee.visible = false;
-    this.particleLayer.add(bee);
     this.stingFlights.push({
-      bee,
-      wings,
+      ember,
       from,
       to,
       age: paired ? -0.095 : 0,
-      life,
-      bend,
-      arcHeight,
-    });
-  }
-
-  public spawnAcornImpact(pos: { x: number; y: number; z: number }): void {
-    const color = '#E5C69A';
-    this.spawnHitSparks({ x: pos.x, y: pos.y + 0.08, z: pos.z }, color, 7, [
-      color,
-      '#A67B4E',
-      '#704C2B',
-    ]);
-    const mat = new THREE.MeshBasicMaterial({
-      map: this.bloomTex,
-      color: new THREE.Color('#C9A26E'),
-      transparent: true,
-      opacity: 0.48,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    });
-    mat.userData.sharedTexture = true;
-    const mesh = new THREE.Mesh(this.bloomRingGeo, mat);
-    mesh.position.set(pos.x, pos.y + 0.02 + (this.rings.length % 5) * 0.004, pos.z);
-    mesh.rotation.y = Math.random() * Math.PI * 2;
-    mesh.userData.sharedGeometry = true;
-    mesh.userData.sharedTexture = true;
-    mesh.raycast = () => {};
-    this.particleLayer.add(mesh);
-    this.rings.push({
-      mesh,
-      age: 0,
-      life: 0.28,
-      startScale: 0.16,
-      endScale: 0.68,
-      opacity: 0.48,
+      life: 0.24 + Math.min(0.17, from.distanceTo(to) * 0.052),
+      bend: paired ? -0.20 : 0.16,
+      luck: Math.random() * Math.PI * 2,
     });
   }
 
@@ -2696,11 +2365,6 @@ export class EffectsManager {
   }
 
   public dispose(): void {
-    for (const vis of this.links.values()) {
-      this.disposeLinkVisual(vis);
-    }
-    this.links.clear();
-    this.clearGroup(this.linkLayer);
     this.clearGroup(this.previewLayer);
     this.clearGroup(this.waveLayer);
     this.clearGroup(this.projectileLayer);
@@ -2728,10 +2392,7 @@ export class EffectsManager {
       mat.dispose();
     }
     this.sparkMatCache.clear();
-    for (const mat of this.pathBeadMats) {
-      mat.dispose();
-    }
-    this.pathBeadMats = [];
+    this.streakMat.dispose();
 
     this.sparkGeo.dispose();
     this.bloomRingGeo.dispose();
@@ -2741,12 +2402,10 @@ export class EffectsManager {
     this.birdWingGeo.dispose();
     this.acornBodyGeo.dispose();
     this.acornCapGeo.dispose();
-    this.pathBeadGeo.dispose();
-    this.beeBodyGeo.dispose();
-    this.beeWingGeo.dispose();
-    this.beeGoldMat.dispose();
-    this.beeInkMat.dispose();
-    this.beeWingMat.dispose();
+    this.streakGeo.dispose();
+    this.speckInst.geometry.dispose();
+    (this.speckInst.material as THREE.Material).dispose();
+    this.speckInst.dispose();
     this.bloomTex.dispose();
     this.placementBrushTex.dispose();
     this.validTileGeo.dispose();
@@ -2763,7 +2422,7 @@ export class EffectsManager {
     this.acornBodyMat.dispose();
     this.acornCapMat.dispose();
     this.emberMat.dispose();
-    this.ropeMat.dispose();
+    this.strings.dispose();
     this.fireflyMat.dispose();
     this.pollenMat.dispose();
     this.birdMat.dispose();

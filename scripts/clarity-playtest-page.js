@@ -158,7 +158,7 @@
       const pt = tilePoint(p.x, p.y);
       if (!pt) continue;
       const item = { t, p, pt };
-      if (key(p) === end || (t.tileId !== 'meadow' && !isTrail(t))) objects.push(item);
+      if (key(p) === end || t.relic || (t.tileId !== 'meadow' && !isTrail(t))) objects.push(item);
       else if (isTrail(t)) trails.push(item);
       else open.push(item);
     }
@@ -178,6 +178,7 @@
         acorn_tower: 'wooden lookout tower',
         beehive: 'straw beehive',
       }[t.tileId] ?? (t.terrain === 'creek' ? 'water in the creek' : 'open ground');
+      if (t.relic) s = sim.relicAwake ? 'old piece of tree' : `old piece of tree with a sign "${t.relic === 'ember' ? 'Ember Heart' : 'Glowroot'}"`;
       const ground = sim.groundAt(p);
       if (ground === 'high') s += ' on a raised rocky ledge';
       if (ground === 'bramble' || t.isBramble) s += ' covered in thorny bushes';
@@ -257,7 +258,7 @@
         phase: s.phase, day: s.day, hp: s.fireHp, maxHp: s.fireMaxHp,
         plays: s.playsLeft, hand: s.handCards.map((c) => c.name),
         pathLeft: s.pathLeft, liftsLeft: s.liftsLeft, pathLen: sim.pathheads[0]?.tiles.length ?? 0,
-        active: s.activeCard?.name ?? null, flip: s.flip, relicAwake: s.relicAwake, raider: s.runRaider, seed: s.seed, hitView: s.hitView,
+        active: s.activeCard?.name ?? null, flip: s.flip, litPath: (sim.pathheads[0]?.tiles ?? []).filter((p) => sim.isLitForPlanning(p)).length, relicAwake: s.relicAwake, raider: s.runRaider, seed: s.seed, hitView: s.hitView,
         falls: s.weavePlan.falls,
         // What is set to hurt them tonight, for the player watching the night.
         hurts: [...new Set([...s.weavePlan.hits, ...s.weavePlan.special.hits].flatMap((h) => h.hits.map((x) => x.kind)))],

@@ -11,8 +11,10 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "balance": "node scripts/weave-bots.mjs",
+    "players": "node scripts/players.mjs",
     "replay": "node scripts/replay-weave.mjs",
     "playtest:clarity": "node scripts/clarity-playtest.mjs",
+    "look": "node scripts/look.mjs",
     "perf:browser": "node scripts/perf-browser.mjs"
   },
   "dependencies": {
@@ -26,7 +28,8 @@
     "@types/three": "^0.188.0",
     "@vitejs/plugin-react": "^6.4.0",
     "typescript": "^7.1.2",
+    "vite": "^8.4.6",
     "vitest": "^5.1.2",
-    "vite": "^8.4.6"
+    "wrangler": "^4.177.0"
   }
 }

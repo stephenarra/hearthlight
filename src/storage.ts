@@ -24,8 +24,8 @@ function read(key: string): unknown {
 }
 
 export function writeLocal(
-  key: 'run' | 'sound' | 'wins' | 'best' | 'tips',
-  value: Checkpoint | SoundSettings | WinBook | BestRuns | string[] | null,
+  key: 'run' | 'sound' | 'wins' | 'best' | 'tips' | 'runCount' | 'share',
+  value: Checkpoint | SoundSettings | WinBook | BestRuns | string[] | number | boolean | null,
 ): boolean {
   try {
     if (value === null) {
@@ -129,6 +129,21 @@ export function recordBestRun(opts: {
 export function readSeenTips(): string[] {
   const seen = read('tips');
   return Array.isArray(seen) ? seen.filter((id): id is string => typeof id === 'string') : [];
+}
+
+/** Whether to share play data. null if the player has not been told about it yet. */
+export function readShare(): boolean | null {
+  const share = read('share');
+  return typeof share === 'boolean' ? share : null;
+}
+
+/** Counts a new run and says which one it is on this device. */
+export function nextRunNumber(): number {
+  const before = read('runCount');
+  // Players from before this was counted have at least their stored runs.
+  const n = (Number.isSafeInteger(before) && (before as number) > 0 ? before as number : readRuns().length) + 1;
+  writeLocal('runCount', n);
+  return n;
 }
 
 export const MAX_STORED_RUNS = 20;

@@ -17,7 +17,7 @@ import type {
 import type { DioramaSim } from '../render/DioramaEngine';
 
 import {
-  WEAVE_CLIMB_REACH, WEAVE_DECK, WEAVE_RELICS, WEAVE_RELIC_DISTANCE, WEAVE_RELIC_KINDS, WEAVE_ROOT_GLOW, type WeaveRelic, type WeaveFlip, WEAVE_LIFTS_PER_DAY, WEAVE_MIN_PATH, WEAVE_PATH_PER_DAY, WEAVE_BRAMBLE_DAMAGE, WEAVE_PATCHES, buildPlan, moleTunnel, weaveMap, weaveShort, type WeaveGround, planHits, weaveWave, type PlacedBuilding, type WeaveHit, type WeavePlan,
+  WEAVE_CLIMB_REACH, WEAVE_DECK, WEAVE_RELICS, WEAVE_RELIC_DISTANCE, WEAVE_RELIC_KINDS, WEAVE_ROOT, weaveReach, type WeaveRelic, type WeaveFlip, WEAVE_LIFTS_PER_DAY, WEAVE_MIN_PATH, WEAVE_PATH_PER_DAY, WEAVE_BRAMBLE_DAMAGE, WEAVE_PATCHES, buildPlan, moleTunnel, weaveMap, weaveShort, type WeaveGround, planHits, weaveWave, type PlacedBuilding, type WeaveHit, type WeavePlan,
 } from './weave';
 
 interface PendingSpawn {
@@ -349,23 +349,13 @@ export class Sim implements DioramaSim {
   }
 
   private wakeRelic(): void {
-    if (!this.relicAwake) {
-      const tile = this.grid.flat().find((t) => t.relic && t.isConnectedToFire);
-      if (!tile?.relic) return;
-      this.relicAwake = tile.relic;
-      const { name } = WEAVE_RELICS[tile.relic];
-      this.events.push({ type: 'RELIC_WOKE', pos: { ...tile.gridPos }, relic: tile.relic });
-      this.events.push({ type: 'FLOATING_TEXT', pos: { ...tile.gridPos }, text: `${name} wakes up`, color: '#E8A838' });
-    }
-    if (this.relicAwake !== 'root') return;
-    for (const t of this.grid.flat()) {
-      if (!t.isBramble) continue;
-      t.baseLightRadius = WEAVE_ROOT_GLOW;
-      for (const n of [{ x: 0, y: 0 }, ...CARDINAL_DIRS]) {
-        const near = this.grid[t.gridPos.y + n.y]?.[t.gridPos.x + n.x];
-        if (near && near.tileId !== 'lantern') near.isConnectedToFire = true;
-      }
-    }
+    if (this.relicAwake) return;
+    const tile = this.grid.flat().find((t) => t.relic && t.isConnectedToFire);
+    if (!tile?.relic) return;
+    this.relicAwake = tile.relic;
+    const { name } = WEAVE_RELICS[tile.relic];
+    this.events.push({ type: 'RELIC_WOKE', pos: { ...tile.gridPos }, relic: tile.relic });
+    this.events.push({ type: 'FLOATING_TEXT', pos: { ...tile.gridPos }, text: `${name} wakes up`, color: '#E8A838' });
   }
 
   private initPathheads(): void {
@@ -717,13 +707,14 @@ export class Sim implements DioramaSim {
     return previewPlacementLinks(grid, pos, 'lantern', RUN_LINK_RANGE).neighborPositions.length > 0;
   }
 
-  canPlaceCard(pos: GridPos, card: Card): { valid: boolean; reason?: string; willAutoBridge?: boolean } {
+  /** `code` names the reason in exported runs, so don't rename one when its wording changes. */
+  canPlaceCard(pos: GridPos, card: Card): { valid: boolean; code?: string; reason?: string; willAutoBridge?: boolean; tooFar?: boolean } {
     if (!isInBounds(pos.x, pos.y)) {
-      return { valid: false, reason: 'Out of bounds' };
+      return { valid: false, code: 'outside', reason: 'Out of bounds' };
     }
     const isPathSlot = !!this.pathCard && card.uid === this.pathCard.uid;
     if (!isPathSlot && card.kind !== 'path' && this.playsLeft <= 0) {
-      return { valid: false, reason: 'No plays left today' };
+      return { valid: false, code: 'no_plays', reason: 'No plays left today' };
     }
     const tile = this.grid[pos.y][pos.x];
 
@@ -732,48 +723,49 @@ export class Sim implements DioramaSim {
         return { valid: true, willAutoBridge: tile.terrain === 'creek' };
       }
       if (!this.isValidPathPlacementRaw(pos)) {
-        if (tile.isCliff) return { valid: false, reason: 'The path can’t climb high ground' };
-        if (this.isPathTile(pos)) return { valid: false, reason: 'Already a path' };
+        if (tile.isCliff) return { valid: false, code: 'path_high_ground', reason: 'The path can’t climb high ground' };
+        if (this.isPathTile(pos)) return { valid: false, code: 'already_path', reason: 'Already a path' };
         if (tile.terrain === 'creek') {
           if (this.isAdjacentToBridge(pos)) {
-            return { valid: false, reason: 'Can’t build next to another Bridge' };
+            return { valid: false, code: 'bridge_beside', reason: 'Can’t build next to another Bridge' };
           }
           if (!this.isBridgeableCreek(pos)) {
             return {
               valid: false,
+              code: 'bridge_shape',
               reason: 'Bridges only fit across a straight creek',
             };
           }
         }
-        return { valid: false, reason: 'Spot already taken' };
+        return { valid: false, code: 'taken', reason: 'Spot already taken' };
       }
-      return { valid: false, reason: 'Place at the end of a path' };
+      return { valid: false, code: 'not_path_end', reason: 'Place at the end of a path' };
     }
 
     // Structures & lanterns cannot go on creeks, cliffs, fire, paths, or occupied tiles.
-    if (tile.terrain === 'creek') return { valid: false, reason: 'Can’t build in the creek' };
-    if (tile.isCliff && this.flip === 'goat') return { valid: false, reason: 'Goat Path: only the path can go up here' };
-    if (tile.relic) return { valid: false, reason: this.relicHint(tile.relic) };
-    if (tile.isBramble) return { valid: false, reason: 'Only the path can cross brambles' };
+    if (tile.terrain === 'creek') return { valid: false, code: 'creek', reason: 'Can’t build in the creek' };
+    if (tile.isCliff && this.flip === 'goat') return { valid: false, code: 'goat_high_ground', reason: 'Goat Path: only the path can go up here' };
+    if (tile.relic) return { valid: false, code: 'relic', reason: this.relicHint(tile.relic) };
+    if (tile.isBramble) return { valid: false, code: 'bramble', reason: 'Only the path can cross brambles' };
     if (tile.tileId !== 'meadow' || this.isPathTile(pos)) {
-      return { valid: false, reason: 'Spot already taken' };
+      return { valid: false, code: 'taken', reason: 'Spot already taken' };
     }
 
     if (card.kind === 'lantern') {
       if (!this.isWithinRelayLinkRange(pos)) {
-        return { valid: false, reason: 'Place closer to the Fire or another Lantern' };
+        return { valid: false, code: 'lantern_far', reason: 'Place closer to the Fire or another Lantern', tooFar: true };
       }
       return { valid: true };
     }
 
     // Towers and Hives MUST be on lit watercolor tiles.
     if (!isTileLitByPosition(this.grid, pos)) {
-      return { valid: false, reason: 'Too dark. Build on colored ground' };
+      return { valid: false, code: 'dark', reason: 'Too dark. Build on colored ground' };
     }
     return { valid: true };
   }
 
-  getCardPlacement(pos: GridPos, card: TileCard): { valid: boolean; reason?: string; willAutoBridge?: boolean } {
+  getCardPlacement(pos: GridPos, card: TileCard): { valid: boolean; reason?: string; willAutoBridge?: boolean; tooFar?: boolean } {
     const active = this.activeCard;
     if (active && active.uid === card.uid) {
       return this.canPlaceCard(pos, active);
@@ -931,13 +923,13 @@ export class Sim implements DioramaSim {
     this.enemySteppedPaths.clear();
 
     const open = (p: GridPos) => this.isLitForPlanning(p);
-    this.nightHits = planHits(this.pathheads[0].tiles, this.getWeaveBuildings(), open, undefined, this.groundAt, this.flip);
-    this.specialHits = planHits(this.pathheads[0].tiles, this.getWeaveBuildings(), open, this.runRaider, this.groundAt, this.flip);
+    this.nightHits = planHits(this.pathheads[0].tiles, this.getWeaveBuildings(), open, undefined, this.groundAt, this.flip, this.relicAwake);
+    this.specialHits = planHits(this.pathheads[0].tiles, this.getWeaveBuildings(), open, this.runRaider, this.groundAt, this.flip, this.relicAwake);
     this.hitQueues.clear();
     this.pendingSpawns = this.buildSpawnSchedule(this.day);
     this.wavePlan = this.buildWavePlan(this.day, this.pathheads, this.pendingSpawns);
     this.enemiesTotal = this.pendingSpawns.length;
-    this.events.push({ type: 'DUSK_BELL' });
+    this.events.push({ type: 'NIGHTFALL' });
     this.syncHandAndSelection();
     return true;
   }
@@ -1185,7 +1177,7 @@ export class Sim implements DioramaSim {
       to: { x: target.pos.x, y: target.pos.y },
       progress: 0,
       duration: 0.28,
-      arcHeight: 0.55,
+      arcHeight: 0.3,
       targetEnemyId: target.id,
     });
     this.events.push({
@@ -1203,18 +1195,18 @@ export class Sim implements DioramaSim {
       const target = this.enemies.find((e) => e.id === p.targetEnemyId && e.hp > 0);
       if (target) p.to = { x: target.pos.x, y: target.pos.y };
       if (p.progress >= 1) {
-        this.events.push({ type: 'PROJECTILE_HIT', pos: { ...p.to } });
         this.projectiles.splice(i, 1);
       }
     }
   }
 
-  private damageEnemy(enemy: EnemyState, amount: number): void {
+  /** A `quiet` hit makes no splash or sound unless it stops the raider. */
+  private damageEnemy(enemy: EnemyState, amount: number, quiet = false): void {
     if (enemy.hp <= 0 || enemy.burrowed || amount <= 0) return;
     enemy.hp -= amount;
-    enemy.hitFlashTimer = 0.12;
     const killed = enemy.hp <= 0;
-    this.events.push({
+    if (!quiet) enemy.hitFlashTimer = 0.12;
+    if (!quiet || killed) this.events.push({
       type: 'ENEMY_HIT',
       pos: { x: enemy.pos.x, y: enemy.pos.y },
       damage: Math.round(amount),
@@ -1241,16 +1233,18 @@ export class Sim implements DioramaSim {
       const queue = this.hitQueues.get(e.id);
       if (queue) {
         if (queue.wait <= 0) {
-          if (queue.hits[0].kind !== 'bramble') this.launchHit(e, queue.hits[0]);
-          queue.wait = HIT_BEAT;
+          const { kind } = queue.hits[0];
+          if (kind !== 'bramble') this.launchHit(e, queue.hits[0]);
+          // Light burns as they walk. Everything else stops them for a beat.
+          queue.wait = kind === 'light' ? 0 : HIT_BEAT;
         }
         queue.wait -= dt;
         if (queue.wait <= 0) {
           const hit = queue.hits[0];
-          this.damageEnemy(e, hit.damage);
+          this.damageEnemy(e, hit.damage, hit.kind === 'light');
           this.events.push({
             type: 'FLOATING_TEXT', pos: { x: e.pos.x, y: e.pos.y }, text: `${hit.damage}`,
-            color: hit.kind === 'bramble' ? '#C4574F' : hit.half ? '#B9A58C' : hit.kind === 'acorn' ? '#F2C08A' : '#F7D65A',
+            color: hit.kind === 'bramble' ? '#C4574F' : hit.kind === 'light' ? '#E8701C' : hit.half ? '#B9A58C' : hit.kind === 'acorn' ? '#F2C08A' : '#F7D65A',
           });
           queue.hits = queue.hits.slice(1);
           if (e.hp <= 0) {
@@ -1297,7 +1291,7 @@ export class Sim implements DioramaSim {
 
   private launchHit(e: EnemyState, hit: WeaveHit): void {
     if (hit.kind === 'acorn') this.fireAcorn(hit.from, e);
-    else this.events.push({ type: 'APIARY_STING', from: { ...hit.from }, to: { x: e.pos.x, y: e.pos.y }, kind: hit.kind === 'lantern' ? 'ember' : 'bee' });
+    else this.events.push({ type: 'APIARY_STING', from: { ...hit.from }, to: { x: e.pos.x, y: e.pos.y }, kind: hit.kind === 'light' ? 'ember' : 'bee' });
   }
 
   private nightReport(): Pick<DawnReport, 'fireDamage' | 'damageByEnemyAndPath'> {
@@ -1475,10 +1469,10 @@ export class Sim implements DioramaSim {
     return true;
   }
 
-  /** Everything that hits raiders. The Ember Heart adds Lanterns. */
-  private getWeaveBuildings(relic = this.relicAwake): PlacedBuilding[] {
+  /** Every Acorn Tower and Beehive on the map. */
+  private getWeaveBuildings(): PlacedBuilding[] {
     return this.grid.flat().flatMap((t): PlacedBuilding[] => {
-      const kind = t.tileId === 'acorn_tower' ? 'acorn' : t.tileId === 'beehive' ? 'hive' : t.tileId === 'lantern' && relic === 'ember' ? 'lantern' : null;
+      const kind = t.tileId === 'acorn_tower' ? 'acorn' : t.tileId === 'beehive' ? 'hive' : null;
       return kind ? [{ pos: t.gridPos, kind }] : [];
     });
   }
@@ -1491,25 +1485,58 @@ export class Sim implements DioramaSim {
   /** Tonight as the board stands, or as it would be with `card` placed at `pos`. */
   planWeave(pos?: GridPos, card?: Card): WeavePlan {
     let path = this.pathheads[0].tiles;
-    // A Lantern here may wake a relic, and that counts tonight
-    const woken = pos && card?.kind === 'lantern' && !this.relicAwake
-      ? this.grid.flat().find((t) => t.relic && gridDist(t.gridPos, pos) <= LANTERN_LIGHT_RADIUS)?.relic : undefined;
-    const buildings = this.getWeaveBuildings(woken ?? this.relicAwake);
+    const buildings = this.getWeaveBuildings();
     let glow = 0;
     if (pos && card?.kind === 'path') {
       if (this.getPathPlacement(pos)) path = this.getProposedPathheads(pos)[0].tiles;
-    } else if (pos && card?.kind === 'lantern') {
-      glow = LANTERN_LIGHT_RADIUS;
-      if ((woken ?? this.relicAwake) === 'ember') buildings.push({ pos, kind: 'lantern' });
-    } else if (pos && (card?.kind === 'acorn' || card?.kind === 'hive')) {
-      buildings.push({ pos, kind: card.kind });
+    } else if (pos && card && card.kind !== 'path') {
       glow = TILE_SPECS[card.tileId].baseLightRadius;
+      if (card.kind !== 'lantern') buildings.push({ pos, kind: card.kind });
     }
-    const lit = (p: GridPos) => {
-      return (!!pos && glow > 0 && gridDist(p, pos) <= glow) || isPointLit(this.grid, p.x, p.y) ||
-        (woken === 'root' && this.grid.flat().some((t) => t.isBramble && gridDist(t.gridPos, p) <= WEAVE_ROOT_GLOW));
-    };
-    return buildPlan(path, buildings, lit, weaveWave(this.day, this.runRaider, this.flip), this.runRaider, this.groundAt, this.flip);
+    const lit = (p: GridPos) => (!!pos && glow > 0 && gridDist(p, pos) <= glow) || this.isLitForPlanning(p);
+    // Light from this card may wake a relic, and that counts tonight
+    const relic = this.relicAwake ?? (pos && glow > 0 ? this.relicInReach(pos, glow) : null);
+    return buildPlan(path, buildings, lit, weaveWave(this.day, this.runRaider, this.flip), this.runRaider, this.groundAt, this.flip, relic);
+  }
+
+  /** The relic that light from `pos` would wake. */
+  private relicInReach(pos: GridPos, glow: number): WeaveRelic | null {
+    return this.relicAwake ? null : this.grid.flat().find((t) => t.relic && gridDist(t.gridPos, pos) <= glow)?.relic ?? null;
+  }
+
+  /** What a card does here that the raiders' row can't show, above all when it does nothing. */
+  private placementHints(pos: GridPos, card: Card, before: WeavePlan, after: WeavePlan): string[] {
+    const hints: string[] = [];
+    const path = this.pathheads[0].tiles;
+    const hitsBy = (plan: WeavePlan, at: GridPos) => [...plan.hits, ...plan.special.hits].some((h) => h.hits.some((x) => sameTile(x.from, at)));
+    if (card.kind === 'path') {
+      const { length } = path;
+      if (this.relicAwake === 'root' && length === WEAVE_ROOT.path) hints.push(`Path gets longer than ${WEAVE_ROOT.path} tiles: ${WEAVE_RELICS.root.name} stops helping`);
+      return hints;
+    }
+    const glow = TILE_SPECS[card.tileId].baseLightRadius;
+    const woken = this.relicInReach(pos, glow);
+    if (woken) hints.push(`Wakes the ${WEAVE_RELICS[woken].name}. ${WEAVE_RELICS[woken].text}`);
+    if (card.kind !== 'lantern') {
+      if (!hitsBy(after, pos)) {
+        const reach = weaveReach(card.kind, this.groundAt(pos) === 'high');
+        const near = path.some((p) => gridDist(p, pos) <= reach + 0.04);
+        hints.push(!near ? 'Won’t hit anyone: the path is out of reach'
+          : this.flip === 'bees' && card.kind === 'hive' ? 'Won’t sting anyone: the path in reach is lit' : 'Won’t hit anyone: the path in reach is dark');
+      }
+    } else {
+      const fresh = this.grid.flat().filter((t) => gridDist(t.gridPos, pos) <= glow && !this.isLitForPlanning(t.gridPos));
+      const onPath = fresh.filter((t) => this.isPathTile(t.gridPos)).length;
+      const spots = fresh.filter((t) => this.isEmptyBuildable(t.gridPos) && !t.isBramble && !t.relic && !sameTile(t.gridPos, pos)).length;
+      const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+      if (onPath) hints.push(`Lights ${count(onPath, 'more path tile', 'more path tiles')}`);
+      else if (spots) hints.push(`No more path lit. Opens ${count(spots, 'building spot', 'building spots')}`);
+      else if (!woken) hints.push('Nothing new to light here');
+    }
+    // On Night Bees any new light can put a Beehive out of work
+    const stopped = this.getWeaveBuildings().filter((b) => b.kind === 'hive' && hitsBy(before, b.pos) && !hitsBy(after, b.pos)).length;
+    if (stopped) hints.push(stopped === 1 ? 'A Beehive stops stinging: its path is lit' : `${stopped} Beehives stop stinging: their path is lit`);
+    return hints;
   }
 
   /** Asking for the same raider again puts the marks away. */
@@ -1551,7 +1578,8 @@ export class Sim implements DioramaSim {
       this.weavePlan = after;
       const same = after.damage === before.damage && after.special.damage === before.special.damage;
       if (same && active.kind === 'path' && this.getWeaveBuildings().length) hints.push('No new hits here');
-      else if (!same) {
+      hints.push(...this.placementHints(pos, active, before, after));
+      if (!same) {
         // Say what changes tonight, raider by raider
         const news = after.falls.flatMap((f) => {
           const was = before.falls.find((b) => b.kind === f.kind);

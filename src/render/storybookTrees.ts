@@ -1,15 +1,23 @@
 import * as THREE from 'three';
 import { GRID_SIZE, TILE_SIZE } from '../game/constants';
 import type { PainterlyUniforms } from './shaders/painterlyShader';
+import { LIGHT_GLSL, PAINT_GLSL, STANDS_UP, colourFrom, paintUniforms } from './shaders/paint';
 import { toSrgbColor } from './shaders/painterlyShader';
+import { BRIDGE_HALF_LENGTH, bridgeDeckHeight } from './villageLayout';
+import { HEARTH_TOP } from './villageLayout';
 
 /**
  * The trees of the wood, modelled the way an illustrator builds them: a twisted trunk, then
  * hundreds of overlapping leaf dabs, each one a small curved shape in space.
  * In the dark every dab is a pen scallop on paper. When light arrives, pigment climbs from the roots.
  */
-export type WoodlandKind = 'pine' | 'bramble' | 'acorn_tower' | 'beehive' | 'campfire' | 'ember_heart' | 'glowroot';
+export type WoodlandKind = 'pine' | 'bramble' | 'acorn_tower' | 'beehive' | 'hearth' | 'lantern_post' | 'lantern_lamp' | 'ember_heart' | 'glowroot' | 'bridge';
 export const TREE_VARIANTS = 3;
+/** Every building is drawn from a number, and no two numbers give the same one. */
+export const BUILDING_VARIANTS = 21;
+const BUILT: ReadonlySet<WoodlandKind> = new Set(['bridge', 'acorn_tower', 'beehive', 'hearth', 'lantern_post', 'lantern_lamp']);
+/** Which one stands on a tile. It is always the same one there, and tiles that touch never share one. */
+export const buildingVariant = (x: number, y: number) => (x * 5 + y) % BUILDING_VARIANTS;
 
 const BARK = 0;
 const LEAF = 1;
@@ -24,6 +32,9 @@ const SCALE = 13;
 const BEE = 14;
 const EMBER = 15;
 const FLAME = 16;
+const SLAB = 17;
+const GLOW = 18;
+const TIMBER = 20;
 
 type V3 = THREE.Vector3;
 const v3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -231,6 +242,107 @@ class Model {
     }
   }
 
+  /** A flat piece with the pen run round its edge: a plank, a tile, one face of a block. Corners go round it. */
+  slab(corners: [V3, V3, V3, V3], color: THREE.Color, luck: number, kind = SLAB): void {
+    const [a, b, c, d] = corners;
+    const n = b.clone().sub(a).cross(d.clone().sub(a)).normalize();
+    const at = a.clone().add(c).multiplyScalar(0.5);
+    const first = ([[a, 0, 0], [b, 1, 0], [c, 1, 1], [d, 0, 1]] as const).map(([p, u, v]) => this.vertex(p, n, color, u, v, 0, kind, at, luck))[0];
+    this.index.push(first, first + 1, first + 2, first, first + 2, first + 3);
+  }
+
+  /** A squared timber or a dressed stone: a box from one end to the other. */
+  beam(from: V3, to: V3, wide: number, deep: number, color: THREE.Color, luck: number, across?: V3): void {
+    const along = to.clone().sub(from).normalize();
+    const hint = across ?? (Math.abs(along.y) > 0.9 ? v3(1, 0, 0) : UP);
+    const side = hint.clone().addScaledVector(along, -hint.dot(along)).normalize();
+    const face = along.clone().cross(side);
+    const corner = (end: V3, i: number, j: number) => end.clone().addScaledVector(side, i * wide / 2).addScaledVector(face, j * deep / 2);
+    const ring = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+    for (let k = 0; k < 4; k++) {
+      const [i, j] = ring[k], [x, y] = ring[(k + 1) % 4];
+      this.slab([corner(from, i, j), corner(from, x, y), corner(to, x, y), corner(to, i, j)], color, luck);
+    }
+    for (const end of [from, to]) {
+      const q = ring.map(([i, j]) => corner(end, i, j)) as [V3, V3, V3, V3];
+      this.slab(end === from ? q.reverse() as [V3, V3, V3, V3] : q, color, luck);
+    }
+  }
+
+  /**
+   * A length of timber split and shaped by hand. It tapers, bends a little, keeps some of the round of the log, and no two cuts are square.
+   * It always starts and ends where it is told to, so joints meet. `bend` pushes its middle that way: a sagging rail, a brace cut from a curved branch.
+   */
+  hewn(from: V3, to: V3, wide: number, deep: number, color: THREE.Color, luck: number, o: { across?: V3; bend?: V3; bow?: number; taper?: number; round?: number } = {}): void {
+    const rng = mulberry(Math.floor(luck * 1e6) + 7);
+    const wob = (k: number) => (rng() - 0.5) * 2 * k;
+    const long = from.distanceTo(to), along = to.clone().sub(from).normalize();
+    const hint = o.across ?? (Math.abs(along.y) > 0.9 ? v3(1, 0, 0) : UP);
+    const side = hint.clone().addScaledVector(along, -hint.dot(along)).normalize();
+    const face = along.clone().cross(side);
+    const bow = (o.bow ?? 0.030) * long, taper = o.taper ?? 0.10;
+    const lean = [wob(bow), wob(bow)], wave = [wob(bow * 0.5), wob(bow * 0.5)];
+    const hw = wide / 2, hd = deep / 2, cut = (o.round ?? 0.62) * Math.min(hw, hd), a = 1 - cut / hw, b = 1 - cut / hd;
+    const ring = [[1, -b], [1, b], [a, 1], [-a, 1], [-1, b], [-1, -b], [-a, -1], [a, -1]];
+    const rings = Math.max(3, Math.min(8, Math.round(long / 0.075)));
+    const first = this.pos.length / 3, caps: V3[][] = [];
+    const thin = Math.min(wide, deep);
+    for (let i = 0; i <= rings; i++) {
+      const t = i / rings, arc = Math.sin(t * Math.PI), twice = Math.sin(t * Math.PI * 2);
+      const mid = from.clone().lerp(to, t).addScaledVector(side, lean[0] * arc + wave[0] * twice).addScaledVector(face, lean[1] * arc + wave[1] * twice);
+      if (o.bend) mid.addScaledVector(o.bend, arc);
+      const fat = 1 + taper * (0.5 - t) * 2 + wob(0.05);
+      const cap: V3[] = [];
+      let round_ = 0; // measured round the log, so the grain is the same size on a pole and on a wide board
+      for (let k = 0; k <= 8; k++) {
+        const [x, y] = ring[k % 8];
+        const p = k === 8 ? cap[0].clone() : mid.clone().addScaledVector(side, x * hw * fat + wob(thin * 0.055)).addScaledVector(face, y * hd * fat + wob(thin * 0.055));
+        // Nobody saws quite square
+        if (k < 8 && (i === 0 || i === rings)) p.addScaledVector(along, wob(thin * 0.14));
+        if (k) round_ += Math.hypot((ring[k % 8][0] - ring[k - 1][0]) * hw, (ring[k % 8][1] - ring[k - 1][1]) * hd);
+        cap.push(p);
+        const flat = Math.abs(x) === 1;
+        const n = side.clone().multiplyScalar(Math.sign(x) * (flat ? 1 : 0.42)).addScaledVector(face, Math.sign(y) * (flat ? 0.42 : 1)).normalize();
+        this.vertex(p, n, color, round_ * 4, t * long, 0, TIMBER, mid, luck);
+      }
+      caps.push(cap);
+    }
+    for (let i = 0; i < rings; i++) for (let k = 0; k < 8; k++) {
+      const p = first + i * 9 + k, q = p + 9;
+      this.index.push(p, q, p + 1, p + 1, q, q + 1);
+    }
+    for (const [cap, n] of [[caps[0], along.clone().negate()], [caps[rings], along]] as const) {
+      const mid = cap.slice(0, 8).reduce((sum, p) => sum.add(p), v3(0, 0, 0)).multiplyScalar(1 / 8);
+      const c = this.vertex(mid, n, color, 0, 0, 1, TIMBER, mid, luck);
+      cap.forEach((p, k) => { this.vertex(p, n, color, ring[k % 8][0], ring[k % 8][1], 1, TIMBER, mid, luck); if (k) this.index.push(c, c + k, c + k + 1); });
+    }
+  }
+
+  /** A few turns of straw rope round a joint. */
+  lashing(at: V3, along: V3, radius: number, luck: number): void {
+    const axis = along.clone().normalize();
+    const side = (Math.abs(axis.y) > 0.9 ? v3(1, 0, 0) : UP.clone()).addScaledVector(axis, -(Math.abs(axis.y) > 0.9 ? axis.x : axis.y)).normalize();
+    const face = axis.clone().cross(side);
+    const turns = Array.from({ length: 19 }, (_, i) => {
+      const a = (i / 18) * Math.PI * 2 * 2.6 + luck * 6;
+      return at.clone().addScaledVector(side, Math.cos(a) * radius).addScaledVector(face, Math.sin(a) * radius).addScaledVector(axis, (i / 18 - 0.5) * 0.042);
+    });
+    this.limb(turns, [0.0095, 0.0095], toSrgbColor('#B79A62'), luck, PLAIN, 2, 0, 5);
+  }
+
+  /** Lean the whole thing, as old buildings do. Its feet stay where they are. */
+  lean(x: number, z: number): void {
+    for (let i = 0; i < this.pos.length; i += 3) { const h = Math.max(0, this.pos[i + 1]); this.pos[i] += x * h; this.pos[i + 2] += z * h; }
+  }
+
+  /** Swap left and right as the player sees it. */
+  mirror(): void {
+    for (const [list, size] of [[this.pos, 3], [this.nor, 3], [this.pivot, 4]] as const) {
+      for (let i = 0; i < list.length; i += size) { const x = list[i]; list[i] = list[i + 2]; list[i + 2] = x; }
+    }
+    for (let i = 0; i < this.index.length; i += 3) { const a = this.index[i]; this.index[i] = this.index[i + 1]; this.index[i + 1] = a; }
+  }
+
   geometry(): THREE.BufferGeometry {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
@@ -310,148 +422,470 @@ const REEDS = greens('#8A9A5C', '#A9B46F', '#CDCC92', '#C9A048');
 function bramble(variant: number): THREE.BufferGeometry {
   const rng = mulberry(5309 + variant * 131);
   const m = new Model();
-  const cane = toSrgbColor('#6B4A38');
-  const berry = toSrgbColor('#3E2A4A');
+  const cane = toSrgbColor('#54473A');
+  const berry = toSrgbColor('#4A3C4A');
   const g = greens('#34492F', '#4C6638', '#6C8344', '#6C8344');
-  m.clump(v3(0, 0.10, 0), 0.34, 0.19, 0.30, g, rng, 0.135);
-  m.clump(v3(0.17 - variant * 0.15, 0.17, -0.06), 0.20, 0.15, 0.19, g, rng, 0.125);
+  m.clump(v3(0, 0.10, 0), 0.34, 0.19, 0.30, g, rng, 0.215);
+  m.clump(v3(0.17 - variant * 0.15, 0.17, -0.06), 0.20, 0.15, 0.19, g, rng, 0.190);
   for (let i = 0; i < 3; i++) {
     const a = (i / 3) * Math.PI * 2 + variant + rng() * 0.6;
     const out = v3(Math.cos(a), 0, Math.sin(a));
     const curve = m.limb([out.clone().multiplyScalar(0.06).setY(0.22), out.clone().multiplyScalar(0.16).setY(0.35), out.clone().multiplyScalar(0.28).setY(0.31), out.clone().multiplyScalar(0.36).setY(0.16)],
-      [0.020, 0.019, 0.015, 0.008], cane, rng(), PLAIN, 3, 2, 6);
+      [0.015, 0.014, 0.011, 0.006], cane, rng(), PLAIN, 3, 2, 6);
     for (const t of [0.35, 0.55, 0.75]) {
       const at = curve.getPoint(t);
       m.limb([at, at.clone().addScaledVector(out, 0.035).add(v3(0, 0.03, 0)), at.clone().addScaledVector(out, 0.065).add(v3(0, 0.05, 0))], [0.016, 0.009, 0.001], cane, rng(), PLAIN, 1, 0, 4);
     }
   }
-  for (let i = 0; i < 5; i++) {
-    const a = i * 1.256 + variant;
-    m.core(v3(Math.cos(a) * 0.27, 0.20 + rng() * 0.07, Math.sin(a) * 0.24), 0.040, 0.042, 0.040, berry, rng());
+  for (let i = 0; i < 3; i++) {
+    const a = i * 2.1 + variant;
+    // Berries hang in threes, not dotted about
+    const at = v3(Math.cos(a) * 0.28, 0.20 + rng() * 0.07, Math.sin(a) * 0.25);
+    for (let k = 0; k < 3; k++) m.core(at.clone().add(v3(Math.cos(k * 2.1) * 0.026, k * 0.014, Math.sin(k * 2.1) * 0.026)), 0.024, 0.025, 0.024, berry, rng());
   }
   return m.geometry();
 }
 
-/** A hollow stump with a lookout under a giant acorn cap. Tall, brown and top-heavy. */
-function acornTower(): THREE.BufferGeometry {
-  const rng = mulberry(4409);
+/** What the village is made of. Everything the animals built uses these and nothing else. */
+const OAK = ['#5C4635', '#6C5541', '#483729'].map(toSrgbColor);
+const TILES = ['#8C4630', '#94492F', '#84402B', '#9A5036'].map(toSrgbColor);
+const SANDSTONE = ['#A58C74', '#B09A80', '#957C66'].map(toSrgbColor);
+/** Picked up off the ground, not dressed. Warm, so it never looks blue. */
+const FIELDSTONE = toSrgbColor('#A39A8B');
+const STRAW = toSrgbColor('#C99F4E');
+const IRON = toSrgbColor('#3B3735');
+
+/** Never white or grey: pale cloth reads as a hole. */
+const CLOTH = ['#A4492F', '#D9B25E'].map(toSrgbColor);
+
+/** The small thing somebody added, in turn. What each is for is written in docs/models.md. */
+export const EXTRAS = {
+  hearth: ['wood', 'kettle', 'stool'],
+  acorn_tower: ['woodpile', 'pennant', 'plain', 'woodpile', 'bucket', 'acorn', 'plain'],
+  beehive: ['hat', 'plain', 'plain', 'small', 'plain', 'cloth', 'plain'],
+  lantern_post: ['ivy', 'plain', 'birdhouse', 'plain', 'ribbon', 'prop', 'plain'],
+  bridge: ['rod', 'mended', 'plain', 'plain', 'ribbon', 'ivy', 'bucket'],
+} as const;
+
+/** Random numbers for one building's quirks: sizes, leans, and which small extra somebody has added. */
+function quirks(variant: number, salt: number) {
+  const rng = mulberry(variant * 7919 + salt);
+  for (let i = 0; i < 3; i++) rng();
+  return { rng, between: (lo: number, hi: number) => lo + rng() * (hi - lo), pick: <T>(list: readonly T[]): T => list[Math.floor(rng() * list.length)] };
+}
+
+/** A pole with a little flag cut from old cloth. */
+function pennant(m: Model, foot: V3, tall: number, color: THREE.Color, luck: number): void {
+  const top = foot.clone().add(v3(0.01, tall, 0));
+  m.beam(foot, top, 0.022, 0.022, OAK[2], luck);
+  const fly = v3(0.17, -0.055, -0.06);
+  m.slab([top.clone().add(v3(0, -0.13, 0)), top.clone().add(fly).add(v3(0, -0.03, 0)), top.clone().add(fly), top.clone().add(v3(0, -0.01, 0))], color, luck);
+}
+
+/**
+ * The squirrels' lookout: the stump of a great tree with a door in it, a small fenced deck on top, and one roof like a hat.
+ * Squirrels never build the same one twice: height, lean, roots, boards and roof wash all wander, and most have one small extra.
+ */
+function acornTower(variant: number): THREE.BufferGeometry {
+  const rng = mulberry(4409 + variant * 977);
+  const q = quirks(variant, 11);
+  const extra = EXTRAS.acorn_tower[variant % 7];
   const m = new Model();
-  const bark = toSrgbColor('#8A6244');
-  const plank = toSrgbColor('#D9AE72');
-  m.limb([v3(0, -0.06, 0), v3(0.02, 0.18, 0.01), v3(-0.02, 0.38, 0), v3(0, 0.58, 0)], [0.25, 0.165, 0.150, 0.20], bark, rng(), BARK, 5, 1.6, 14);
-  for (let r = 0; r < 5; r++) {
-    const a = r * 1.257 + 0.5;
-    m.limb([v3(Math.cos(a) * 0.12, 0.17, Math.sin(a) * 0.12), v3(Math.cos(a) * 0.24, 0.05, Math.sin(a) * 0.24), v3(Math.cos(a + 0.3) * 0.38, -0.05, Math.sin(a + 0.3) * 0.38)], [0.07, 0.05, 0.015], bark, rng(), BARK, 3, 1, 7);
-  }
-  // The nut is the lookout; its cap is the roof
-  m.turned(v3(0, 0, 0), [[0.10, 0.50], [0.23, 0.53], [0.275, 0.62], [0.285, 0.78], [0.27, 1.02]], plank, SCALE, 0.4, 22);
-  m.turned(v3(0, 0, 0), [[0.26, 0.535], [0.355, 0.55], [0.355, 0.585], [0.27, 0.595]], bark, BARK, 0.7, 18);
-  const caps = greens('#8A4428', '#C4653A', '#E59A62', '#B7BC72');
-  const lip = 1.00;
-  m.turned(v3(0, 0, 0), [[0.25, lip - 0.02], [0.315, lip - 0.03], [0.320, lip + 0.02], [0.26, lip + 0.12], [0.15, lip + 0.21], [0.03, lip + 0.26]], caps[0], CORE, 0.5, 22);
-  for (let row = 0; row < 5; row++) {
-    const t = row / 4;
-    const r = 0.340 * (1 - t * 0.78);
-    const y = lip + 0.050 + 0.215 * Math.sin(t * 1.5);
-    const count = Math.round(14 - row * 2.1);
-    for (let i = 0; i < count; i++) {
-      const a = ((i + (row % 2) * 0.5) / count) * Math.PI * 2;
-      const side = v3(Math.cos(a), 0, Math.sin(a));
-      const out = side.clone().multiplyScalar(1 - t * 0.75).add(v3(0, 0.18 + t, 0)).normalize();
-      const fall = side.clone().multiplyScalar(0.12 + t * 0.62).add(v3(0, -1 + t * 0.40, 0));
-      const down = fall.addScaledVector(out, -out.dot(fall) * 0.6).normalize();
-      const light = rng();
-      m.dab(side.clone().multiplyScalar(r).setY(y), down, out, out, (r * Math.PI * 2 / count) * 1.22 + 0.01, 0.150, caps[0].clone().lerp(caps[1], 0.35 + light * 0.65), rng(), SCALE, 0.10);
+  // The map is seen from high up, so the deck and roof stay narrow or they would hide the trunk
+  const DECK = q.between(0.60, 0.66), EDGE = 0.245;
+  const EAVE = DECK + q.between(0.27, 0.30), PEAK = EAVE + q.between(0.25, 0.30), WIDE = q.between(0.275, 0.295);
+  const sides = [[1, 1], [-1, 1], [-1, -1], [1, -1]];
+  const pale = OAK[1].clone().lerp(STRAW, 0.34);
+  const { door, wide } = oldStump(m, DECK, q, rng);
+  planks(m, q, EDGE, DECK, 4, 0.044, rng);
+  const posts = sides.map(([x, z]) => v3(x * (EDGE - 0.030), DECK, z * (EDGE - 0.030)));
+  posts.forEach((p, i) => {
+    m.hewn(p.clone().setY(DECK - 0.03), v3(p.x * 0.96, EAVE + 0.06, p.z * 0.96), 0.058, 0.058, OAK[i % 2 ? 0 : 2], rng(), { round: 0.85, taper: 0.14, bow: 0.05 });
+    // A fence of split boards on each side. The near corner is left open
+    const n = posts[(i + 1) % 4], along = n.clone().sub(p).normalize(), out = v3(along.z, 0, -along.x).multiplyScalar(0.028 * (along.z * p.x - along.x * p.z > 0 ? 1 : -1));
+    const from = i === 0 ? 0.40 : 0.07, to = i === 3 ? 0.60 : 0.93;
+    for (let t = from; t < to - 0.03;) {
+      const w = q.between(0.064, 0.094), at = p.clone().lerp(n, t + w / 1.2).add(out), tip = q.between(-0.012, 0.012);
+      m.hewn(at.clone().setY(DECK - 0.045), at.clone().addScaledVector(along, tip).setY(DECK + q.between(0.105, 0.175)), w * 0.60, 0.022, pale.clone().multiplyScalar(q.between(0.86, 1.16)), rng(), { across: along, round: 0.5, taper: q.between(0, 0.14), bow: 0.012 });
+      t += w * 1.22;
     }
+  });
+  const clay = TILES[0].clone().lerp(q.pick(TILES), 0.7).multiplyScalar(q.between(0.92, 1.14));
+  hatRoof(m, WIDE, EAVE, PEAK, clay, q, rng);
+  // The old tree has one branch left. A basket hangs from it, heaped with acorns big enough to see from above
+  const tip = v3(0.47, DECK * 0.50 + 0.30, -0.17), at = v3(0.43, DECK * 0.50, -0.16);
+  m.hewn(v3(0.15, DECK * 0.62, -0.05), tip, 0.075, 0.075, OAK[0], rng(), { round: 0.95, taper: 0.45, bow: 0.05 });
+  m.limb([tip, tip.clone().lerp(at, 0.4), at.clone().setY(at.y + 0.10)], [0.010, 0.010], STRAW, rng(), PLAIN, 2, 0, 5);
+  m.turned(at, [[0.080, 0], [0.104, 0.055], [0.112, 0.095], [0.095, 0.098], [0.01, 0.08]], STRAW.clone().multiplyScalar(0.80), PLAIN, rng(), 16);
+  const spin = q.between(0, 6.28);
+  for (let i = 0; i < 5; i++) {
+    const a = i * 1.5708 + spin, out = i < 4 ? 0.060 : 0;
+    // Each lies on its side, so the nut and its dark cap both show
+    const lie = v3(Math.cos(a * 2.3), 0.25, Math.sin(a * 2.3)).normalize();
+    acorn(m, at.clone().add(v3(Math.cos(a) * out, i < 4 ? 0.120 : 0.180, Math.sin(a) * out)), lie, 0.92, rng);
   }
-  m.limb([v3(0, lip + 0.24, 0), v3(0.02, lip + 0.36, 0), v3(0.09, lip + 0.46, 0.02)], [0.044, 0.030, 0.038], bark, rng(), BARK, 3, 1, 7);
-  // Somebody is always looking out, on every side
-  for (let i = 0; i < 4; i++) {
-    const a = i * Math.PI / 2 + Math.PI / 4;
-    const out = v3(Math.cos(a), 0, Math.sin(a));
-    m.opening(out.clone().multiplyScalar(0.292).setY(0.775), out, 0.082, 0.115, WINDOW, 0.3, true);
+  const front = v3(Math.cos(door), 0, Math.sin(door));
+  m.stone(front.clone().multiplyScalar(wide(door, 0.1) + 0.075).setY(0.004), 0.100, 0.036, 0.088, FIELDSTONE, rng);
+  if (extra === 'woodpile') {
+    // Winter logs, stacked between two roots
+    const side = door + 1.25, out = v3(Math.cos(side), 0, Math.sin(side)), along = v3(-out.z, 0, out.x);
+    for (const [row, slot] of [[0, -1], [0, 0], [0, 1], [1, -0.5], [1, 0.5]]) {
+      const mid = out.clone().multiplyScalar(0.43).addScaledVector(along, slot * 0.100).setY(0.045 + row * 0.085), half = q.between(0.110, 0.135);
+      m.hewn(mid.clone().addScaledVector(out, -half), mid.clone().addScaledVector(out, half), 0.096, 0.096, OAK[slot === 0 ? 0 : 1].clone().multiplyScalar(q.between(0.95, 1.2)), rng(), { round: 0.95 });
+    }
+  } else if (extra === 'pennant') {
+    pennant(m, v3(0, PEAK, 0), 0.19, q.pick(CLOTH), rng());
+  } else if (extra === 'bucket') {
+    // Lunch goes up on a rope
+    const top = v3(-0.10, DECK - 0.04, EDGE + 0.13), low = DECK - q.between(0.26, 0.34);
+    m.hewn(v3(-0.10, DECK - 0.04, 0.12), top, 0.040, 0.040, OAK[2], rng(), { round: 0.9, taper: 0.25 });
+    m.limb([top, top.clone().setY(low + 0.16), top.clone().setY(low + 0.10)], [0.007, 0.007], STRAW, rng(), PLAIN, 2, 0, 5);
+    m.turned(top.clone().setY(low), [[0.05, 0], [0.068, 0.10], [0.055, 0.10], [0.01, 0.08]], OAK[1], PLAIN, rng(), 12);
+  } else if (extra === 'acorn') {
+    acorn(m, v3(0, PEAK + 0.10, 0), v3(0, 1, 0), 1.05, rng, true);
   }
-  m.opening(v3(0.055, 0.135, 0.232), v3(0.22, 0.12, 1).normalize(), 0.062, 0.10, HOLLOW, 0.2, true);
-  m.stone(v3(-0.26, 0.02, 0.22), 0.08, 0.06, 0.07, toSrgbColor('#A79C8A'), rng);
-  for (let i = 0; i < 4; i++) m.blades(v3(Math.cos(i * 1.7 + 0.4) * 0.31, -0.02, Math.sin(i * 1.7 + 0.4) * 0.31), 0.13, 6, REEDS, rng);
+  m.lean(q.between(-0.050, 0.050), q.between(-0.050, 0.050));
+  if (q.rng() < 0.5) m.mirror();
   return m.geometry();
 }
 
-/** A fat coil of straw on a stool, low and golden, with bees about it. */
-function beehive(): THREE.BufferGeometry {
+/** What is left of a great tree, hollowed out to live in: wide spreading roots, a round door and one small lit window. Says which way the door faces, and how wide the trunk is at any angle and height. */
+function oldStump(m: Model, top: number, q: ReturnType<typeof quirks>, rng: () => number): { door: number; wide: (angle: number, up: number) => number } {
+  const AROUND = 40, UPWARD = 12, luck = rng(), turn = q.between(-0.15, 0.15), bark = OAK[0].clone().multiplyScalar(q.between(0.94, 1.08));
+  // Roots spread to either side of the door, never across it
+  const DOOR = Math.PI / 4 + 0.10 + turn;
+  const roots = [0.75, 1.75, 2.75, 3.75, 4.75, 5.60].map((a) => ({ at: DOOR + a + q.between(-0.12, 0.12), far: q.between(0.15, 0.25) }));
+  const wide = (a: number, t: number) => {
+    const foot = Math.pow(1 - t, 3.2);
+    let r = 0.245 + 0.045 * foot + 0.030 * t * t + 0.008 * Math.sin(a * 5 + luck * 9);
+    for (const { at, far } of roots) { const d = Math.atan2(Math.sin(a - at), Math.cos(a - at)); r += far * foot * Math.exp(-d * d * 9) + 0.014 * Math.exp(-d * d * 12); }
+    return r;
+  };
+  const at = (a: number, t: number) => v3(Math.cos(a) * wide(a, t), -0.03 + (top + 0.01) * t, Math.sin(a) * wide(a, t));
+  const start = m.pos.length / 3;
+  for (let j = 0; j <= UPWARD; j++) for (let i = 0; i <= AROUND; i++) {
+    const a = (i / AROUND) * Math.PI * 2, t = Math.pow(j / UPWARD, 1.5);
+    const n = at(a, Math.min(1, t + 0.02)).sub(at(a, Math.max(0, t - 0.02))).cross(at(a + 0.03, t).sub(at(a - 0.03, t))).normalize();
+    m.vertex(at(a, t), n, bark, i / AROUND, t * top, 0, BARK, v3(0, t * top, 0), luck);
+  }
+  for (let j = 0; j < UPWARD; j++) for (let i = 0; i < AROUND; i++) { const k = start + j * (AROUND + 1) + i, b = k + AROUND + 1; m.index.push(k, b, k + 1, k + 1, b, b + 1); }
+  const hole = (a: number, y: number, rx: number, ry: number, kind: number) => {
+    const out = v3(Math.cos(a), 0.06, Math.sin(a)).normalize(), t = (y + 0.03) / (top + 0.01);
+    m.opening(v3(Math.cos(a), 0, Math.sin(a)).multiplyScalar(wide(a, t) + 0.022).setY(y), out, rx, ry, kind, rng(), true);
+  };
+  hole(DOOR, 0.130, 0.092, 0.140, HOLLOW);
+  hole(DOOR + 0.50, 0.400, 0.050, 0.064, WINDOW);
+  return { door: DOOR, wide };
+}
+
+/** One roof over everything, like a hat: four sagging slopes, a dark pole down each corner, and the pole ends tied in a tuft at the peak. */
+function hatRoof(m: Model, wide: number, eave: number, peak: number, color: THREE.Color, q: ReturnType<typeof quirks>, rng: () => number): void {
+  const ACROSS = 8, DOWN = 7, THICK = 0.040, sag = q.between(0.018, 0.038), wash = q.rng();
+  const tip = [q.between(-0.025, 0.025), q.between(-0.025, 0.025)];
+  const drop = (t: number) => peak + (eave - peak) * Math.pow(t, 0.82);
+  for (let s = 0; s < 4; s++) {
+    const a = s * Math.PI / 2, d = v3(Math.round(Math.cos(a)), 0, Math.round(Math.sin(a))), e = v3(-d.z, 0, d.x);
+    const luck = (wash + s * 0.27) % 1;
+    const at = (x: number, t: number, lift = 0) => {
+      const ragged = t > 0.99 ? 0.009 * (Math.sin(x * 9 + s * 2 + wash * 9) + Math.sin(x * 17 + wash * 20)) : 0;
+      const p = d.clone().multiplyScalar(wide * t).addScaledVector(e, wide * t * x);
+      return p.add(v3(tip[0] * (1 - t), drop(t) - sag * (1 - x * x) * t + ragged + lift, tip[1] * (1 - t)));
+    };
+    const n = d.clone().multiplyScalar(peak - eave).add(v3(0, wide, 0)).normalize();
+    const start = m.pos.length / 3;
+    for (let j = 0; j <= DOWN; j++) for (let i = 0; i <= ACROSS; i++) {
+      const x = (i / ACROSS) * 2 - 1, t = j / DOWN;
+      m.vertex(at(x, t), n.clone().addScaledVector(e, x * 0.25).normalize(), color, 0.5 + x * t * 0.62, t, 0, SCALE, at(0, 0.5), luck);
+    }
+    for (let j = 0; j < DOWN; j++) for (let i = 0; i < ACROSS; i++) { const k = start + j * (ACROSS + 1) + i, b = k + ACROSS + 1; m.index.push(k, k + 1, b, k + 1, b + 1, b); }
+    for (let i = 0; i < ACROSS; i++) {
+      const x0 = (i / ACROSS) * 2 - 1, x1 = ((i + 1) / ACROSS) * 2 - 1;
+      m.slab([at(x0, 1, -THICK), at(x1, 1, -THICK), at(x1, 1), at(x0, 1)], color.clone().multiplyScalar(0.62), luck, PLAIN);
+    }
+    // Big rounded tiles in ragged rows, no two quite the same red
+    for (const [t, count] of [[0.74, 8], [0.50, 7], [0.26, 5], [0.03, 3]]) for (let i = 0; i < count; i++) {
+      const x = ((i + 0.5) / count) * 2 - 1 + q.between(-0.05, 0.05), root = at(x * 0.95, t, 0.012), down = at(x, Math.min(1, t + 0.25)).sub(at(x, t)).normalize();
+      const red = color.clone().lerp(q.pick(TILES), 0.5).multiplyScalar(q.between(0.84, 1.26));
+      m.dab(root, down, n, n, (wide * 2 * (t + 0.25)) / count * 1.30, 0.150 + rng() * 0.040, red, rng(), SCALE, 0.05);
+    }
+    // The pole down this corner runs on past the peak
+    const corner = d.clone().add(e).multiplyScalar(wide), low = corner.clone().multiplyScalar(1.03).setY(eave + 0.012), high = v3(tip[0], peak + 0.012, tip[1]);
+    m.hewn(low, high, 0.036, 0.036, OAK[2], rng(), { round: 0.9, taper: 0.12, bow: 0.008, bend: v3(0, (drop(0.5) - (peak + eave) / 2) + 0.004, 0) });
+    const past = corner.clone().multiplyScalar(-q.between(0.10, 0.19)).setY(peak + q.between(0.08, 0.13)).add(v3(tip[0], 0, tip[1]));
+    m.hewn(high, past, 0.032, 0.032, OAK[2], rng(), { round: 0.9, taper: 0.25 });
+  }
+  m.lashing(v3(tip[0], peak + 0.014, tip[1]), UP, 0.040, rng());
+}
+
+/** A floor of split boards: none the same width or length, laid with gaps, and never quite level. */
+function planks(m: Model, q: ReturnType<typeof quirks>, half: number, y: number, count: number, thick: number, rng: () => number): void {
+  const wide = Array.from({ length: count }, () => q.between(0.65, 1.35)), all = wide.reduce((a, b) => a + b, 0);
+  let x = -half;
+  wide.forEach((w, i) => {
+    const size = (w / all) * half * 2, at = x + size / 2, skew = q.between(-0.008, 0.008);
+    m.hewn(v3(at + skew, y + q.between(-0.006, 0.006), -half - q.between(-0.005, 0.030)), v3(at - skew, y + q.between(-0.006, 0.006), half + q.between(-0.015, 0.045)),
+      thick, size - 0.008, OAK[i % 2].clone().multiplyScalar(q.between(0.90, 1.16)), rng(), { across: UP, round: 0.55, taper: q.between(-0.05, 0.05), bow: 0.008 });
+    x += size;
+  });
+}
+
+/** One acorn. Its cap points along `lie`, unless it stands the other way up. */
+function acorn(m: Model, nut: V3, lie: V3, size: number, rng: () => number, upright = false): void {
+  const d = lie.clone().multiplyScalar(upright ? -1 : 1);
+  const at = (t: number) => nut.clone().addScaledVector(d, t * size);
+  m.limb([at(-0.072), at(-0.034), at(0.034)], [0.004, 0.050 * size, 0.053 * size], toSrgbColor('#C27A3A'), rng(), PLAIN, 1, 0, 10);
+  m.limb([at(0.020), at(0.045), at(0.074)], [0.063 * size, 0.056 * size, 0.006], toSrgbColor('#4E3426'), rng(), PLAIN, 1, 0, 10);
+}
+
+/** A straw skep on an oak stool, with bees about it. Each keeper winds the straw their own way. */
+function beehive(variant: number): THREE.BufferGeometry {
+  const rng = mulberry(8221 + variant * 977);
+  const q = quirks(variant, 23);
+  const extra = EXTRAS.beehive[variant % 7];
+  const m = new Model();
+  const SEAT = q.between(0.19, 0.27), K = q.between(0.270, 0.295);
+  for (const [x, z] of [[1, 1], [-1, 1], [-1, -1], [1, -1]]) m.hewn(v3(x * q.between(0.25, 0.31), -0.05, z * q.between(0.25, 0.31)), v3(x * 0.19, SEAT, z * 0.19), 0.066, 0.066, OAK[0], rng(), { round: 0.9, taper: -0.14, bow: 0.09 });
+  planks(m, q, K, SEAT, q.rng() < 0.5 ? 2 : 3, 0.054, rng);
+  // Each round of rope bulges, so the outline is ribbed
+  const skep = (at: V3, wide: number, tall: number, rounds: number, full: number, leanX: number, leanZ: number) => {
+    const profile: Array<[number, number]> = [];
+    for (let i = 0; i <= rounds * 4; i++) {
+      const t = i / (rounds * 4);
+      const r = wide * Math.pow(Math.max(0, 1 - Math.pow(t, full)), 0.56) + 0.010;
+      profile.push([r + Math.abs(Math.sin(t * rounds * Math.PI)) * 0.018 * (1 - t * 0.5), t * tall]);
+    }
+    const from = m.pos.length;
+    m.turned(at, profile, straw, SKEP, rng(), 24);
+    // It has settled a little to one side
+    for (let i = from; i < m.pos.length; i += 3) { const h = (m.pos[i + 1] - at.y) / tall; m.pos[i] += leanX * h * h; m.pos[i + 2] += leanZ * h * h; }
+  };
+  const straw = STRAW.clone().multiplyScalar(q.between(0.90, 1.10)).lerp(toSrgbColor('#B98E4A'), q.rng() * 0.4);
+  const wide = extra === 'small' ? 0.212 : q.between(0.225, 0.252), tall = q.between(0.43, 0.56);
+  const shift = extra === 'small' ? -0.055 : 0;
+  const home = v3(shift, SEAT + 0.025, shift * 0.4);
+  const lean = [q.between(-0.055, 0.055), q.between(-0.055, 0.055)];
+  skep(home, wide, tall, Math.round(q.between(5.6, 8.4)), q.between(1.9, 2.8), lean[0], lean[1]);
+  const face = Math.PI / 4 + q.between(-0.4, 0.4);
+  const front = v3(Math.cos(face), 0.10, Math.sin(face)).normalize();
+  m.opening(home.clone().add(v3(Math.cos(face), 0, Math.sin(face)).multiplyScalar(wide + 0.028)).setY(SEAT + 0.10), front, q.between(0.044, 0.055), q.between(0.050, 0.064), HOLLOW, 0.8, true);
+  const crown = home.clone().add(v3(lean[0], tall, lean[1]));
+  if (extra === 'hat') {
+    // A cap of loose straw keeps the rain off
+    for (let i = 0; i < 15; i++) {
+      const a = (i / 15) * Math.PI * 2, side = v3(Math.cos(a), 0, Math.sin(a));
+      const down = side.clone().multiplyScalar(0.75).add(v3(0, -0.66, 0)).normalize();
+      const out = side.clone().multiplyScalar(0.66).add(v3(0, 0.75, 0)).normalize();
+      m.dab(crown.clone().add(v3(0, 0.055, 0)).addScaledVector(side, 0.012), down, out, out, 0.095, q.between(0.19, 0.24), STRAW.clone().lerp(OAK[1], rng() * 0.55), rng(), SCALE, 0.04);
+    }
+    m.limb([crown.clone().add(v3(0, 0.02, 0)), crown.clone().add(v3(0, 0.07, 0)), crown.clone().add(v3(0.01, 0.13, 0))], [0.030, 0.026, 0.034], OAK[1], rng(), PLAIN, 3, 0, 8);
+  } else if (extra === 'small') {
+    skep(v3(0.185, SEAT + 0.025, 0.15), 0.092, 0.19, 4, 2.3, 0, 0);
+    m.opening(v3(0.185 + 0.083, SEAT + 0.065, 0.15 + 0.083), v3(0.707, 0.1, 0.707).normalize(), 0.024, 0.028, HOLLOW, 0.8, true);
+  } else if (extra === 'cloth') {
+    // Somebody left a cloth drying on the edge
+    const color = q.pick(CLOTH);
+    m.slab([v3(K + 0.035, SEAT - 0.15, 0.20), v3(K + 0.035, SEAT - 0.13, -0.02), v3(K + 0.010, SEAT + 0.032, -0.03), v3(K + 0.010, SEAT + 0.032, 0.20)], color, rng());
+    m.slab([v3(K + 0.010, SEAT + 0.032, 0.20), v3(K + 0.010, SEAT + 0.032, -0.03), v3(K - 0.055, SEAT + 0.034, -0.03), v3(K - 0.055, SEAT + 0.034, 0.20)], color, rng());
+  }
+  if (q.rng() < 0.5) m.mirror();
+  return m.geometry();
+}
+
+/** Bees are loose dabs of straw and umber with a breath of pale wing. They are only ever paint: no line, no shape of their own. */
+function bees(): THREE.BufferGeometry {
   const rng = mulberry(8221);
   const m = new Model();
-  const wood = toSrgbColor('#80583A');
-  for (let i = 0; i < 4; i++) {
-    const a = i * Math.PI / 2 + 0.78;
-    m.limb([v3(Math.cos(a) * 0.27, -0.05, Math.sin(a) * 0.27), v3(Math.cos(a) * 0.20, 0.15, Math.sin(a) * 0.20)], [0.034, 0.030], wood, rng(), BARK, 2, 1, 6);
-  }
-  m.turned(v3(0, 0, 0), [[0.02, 0.125], [0.335, 0.125], [0.345, 0.15], [0.335, 0.175], [0.02, 0.18]], wood, BARK, 0.3, 20);
-  // Each round of rope bulges, so the outline is ribbed
-  const profile: Array<[number, number]> = [];
-  const rounds = 7;
-  for (let i = 0; i <= rounds * 4; i++) {
-    const t = i / (rounds * 4);
-    const r = 0.285 * Math.pow(Math.max(0, 1 - Math.pow(t, 2.6)), 0.52) + 0.012;
-    profile.push([r + Math.abs(Math.sin(t * rounds * Math.PI)) * 0.020 * (1 - t * 0.5), 0.175 + t * 0.56]);
-  }
-  m.turned(v3(0, 0, 0), profile, toSrgbColor('#EDB94A'), SKEP, 0.6, 24);
-  m.limb([v3(0, 0.71, 0), v3(0.01, 0.76, 0), v3(0.05, 0.80, 0.01)], [0.028, 0.02, 0.012], toSrgbColor('#C98B35'), rng(), BARK, 2, 1, 6);
-  for (const a of [0.5, 2.6, 4.7]) {
-    const out = v3(Math.cos(a), 0.10, Math.sin(a)).normalize();
-    m.opening(v3(Math.cos(a) * 0.312, 0.265, Math.sin(a) * 0.312), out, 0.055, 0.062, HOLLOW, 0.8, true);
-  }
   for (let i = 0; i < 5; i++) {
-    const at = v3(0, 0.34 + rng() * 0.45, 0);
-    for (const [dx, kind] of [[0, BEE], [0.018, BEE]] as const) {
-      m.dab(at.clone().add(v3(dx, 0, 0)), v3(1, 0, 0), UP, UP, 0.045, 0.060, toSrgbColor(dx ? '#F6EBD0' : '#E9A62C'), i / 5 + 0.05, kind);
+    const at = v3(0, 0.34 + rng() * 0.45, 0), luck = i / 5 + 0.05;
+    for (const [x, w, h, c] of [[-0.014, 0.100, 0.070, '#F3E6C6'], [-0.030, 0.050, 0.085, '#6E4216']] as const) {
+      m.dab(at, v3(1, 0, 0), UP, UP, w, h, toSrgbColor(c), luck, BEE);
+      for (let k = m.pos.length - 30; k < m.pos.length; k += 3) m.pos[k] += x;
     }
   }
-  for (let i = 0; i < 5; i++) m.blades(v3(Math.cos(i * 1.3) * 0.33, -0.02, Math.sin(i * 1.3) * 0.33), 0.12, 6, REEDS, rng);
   return m.geometry();
 }
 
-/** The Fire: split logs leaning together in a ring of stones, with a tall flame. */
-function campfire(): THREE.BufferGeometry {
-  const rng = mulberry(7741);
+/** The Fire: an old village hearth. One ring of big dressed stones, and an iron frame where the strings are tied. */
+function hearth(variant: number): THREE.BufferGeometry {
+  const rng = mulberry(7741 + variant * 977);
+  const q = quirks(variant, 37);
   const m = new Model();
-  const bark = toSrgbColor('#8A5F40');
-  // Ash, scuffed a little past the stones
-  const mid = m.vertex(v3(0, 0.022, 0), UP, bark, 0, 0, 0, HOLLOW, v3(0, 0.022, 0), 0.37);
-  for (let i = 0; i <= 32; i++) {
-    const a = (i / 32) * Math.PI * 2;
-    const q = 0.33 * (1 + 0.05 * Math.cos(a * 3 + 0.8) + 0.035 * Math.cos(a * 7));
-    m.vertex(v3(Math.cos(a) * q, 0.022, Math.sin(a) * q), UP, bark, Math.cos(a), Math.sin(a), 1, HOLLOW, v3(0, 0.022, 0), 0.37);
+  const BLOCKS = 9, IN = 0.27, OUT = 0.41;
+  const ring = (a: number, out: number, y: number) => v3(Math.cos(a) * out, y, Math.sin(a) * out);
+  // No two blocks are quite the same width
+  const cuts = Array.from({ length: BLOCKS }, (_, i) => ((i + q.between(-0.14, 0.14)) / BLOCKS) * Math.PI * 2 + variant);
+  for (let i = 0; i < BLOCKS; i++) {
+    const a0 = cuts[i] + 0.02, a1 = (cuts[i + 1] ?? cuts[0] + Math.PI * 2) - 0.02, mid = (a0 + a1) / 2;
+    const top = 0.175 + rng() * 0.040, out = OUT + rng() * 0.014, luck = rng();
+    const color = SANDSTONE[i % 3];
+    for (const [s, e] of [[a0, mid], [mid, a1]]) {
+      m.slab([ring(e, out + 0.015, -0.05), ring(s, out + 0.015, -0.05), ring(s, out, top), ring(e, out, top)], color, luck, STONE);
+      m.slab([ring(e, out, top), ring(s, out, top), ring(s, IN, top), ring(e, IN, top)], color, luck, STONE);
+      m.slab([ring(s, IN, 0), ring(e, IN, 0), ring(e, IN, top), ring(s, IN, top)], SANDSTONE[2], luck, CORE);
+    }
+  }
+  const mid = m.vertex(v3(0, 0.06, 0), UP, OAK[2], 0, 0, 0, HOLLOW, v3(0, 0.06, 0), 0.37);
+  for (let i = 0; i <= 24; i++) {
+    const a = (i / 24) * Math.PI * 2;
+    m.vertex(ring(a, IN + 0.01, 0.06), UP, OAK[2], Math.cos(a), Math.sin(a), 1, HOLLOW, v3(0, 0.06, 0), 0.37);
     if (i) m.index.push(mid, mid + i + 1, mid + i);
   }
-  const stones = ['#B9AE9B', '#A79C8A', '#C6BBA6'].map(toSrgbColor);
-  for (let i = 0; i < 10; i++) {
-    const a = (i / 10) * Math.PI * 2 + (rng() - 0.5) * 0.12;
-    const r = 0.085 + rng() * 0.022;
-    m.stone(v3(Math.cos(a) * 0.38, 0.035, Math.sin(a) * 0.38), r * 1.12, r * 0.85, r, stones[i % 3], rng);
+  for (let i = 0; i < 9; i++) {
+    const a = i * 2.4, q = 0.06 + 0.13 * Math.sqrt(i / 8), r = 0.034 + rng() * 0.018;
+    m.core(ring(a, q, 0.085), r * 1.3, r * 0.8, r, toSrgbColor(i % 3 ? '#B8401F' : '#E8752E'), rng(), EMBER);
   }
-  for (let i = 0; i < 10; i++) {
-    const a = i * 0.628 + rng() * 0.4;
-    const q = 0.15 + rng() * 0.09;
-    const r = 0.030 + rng() * 0.020;
-    m.core(v3(Math.cos(a) * q, 0.040, Math.sin(a) * q), r * 1.4, r * 0.8, r, toSrgbColor(i % 3 ? '#B8401F' : '#E8752E'), rng(), EMBER);
+  for (let i = 0; i < 4; i++) {
+    const a = i * 1.57 + 0.35;
+    m.limb([ring(a, 0.23, 0.09), ring(a, 0.12, 0.14), ring(a + 0.3, 0.03, 0.20)], [0.042, 0.040, 0.032], OAK[2], rng(), PLAIN, 3, 0.4, 8);
   }
-  for (let i = 0; i < 6; i++) {
-    const a = i * 1.047 + 0.35 + rng() * 0.2;
-    const x = Math.cos(a), z = Math.sin(a);
-    const h = 0.15 + rng() * 0.05;
-    m.limb([v3(x * 0.30, 0.03, z * 0.30), v3(x * 0.17, h * 0.6, z * 0.17), v3(x * 0.03, h, z * 0.03)], [0.050, 0.048, 0.040], bark, rng(), BARK, 3, 0.4, 8);
+  // A tall flame with smaller ones in front of it, all facing the player
+  const front = v3(1, 0, 1).normalize(), right = v3(1, 0, -1).normalize();
+  const tongues: Array<[number, number, number, string]> = [[0, 0, 0.72, '#E8701C'], [-0.11, 0.04, 0.44, '#EE7A20'], [0.12, 0.04, 0.48, '#EE7A20'], [0, 0.13, 0.42, '#FFC24A']];
+  for (const [x, f, h, c] of tongues) m.dab(right.clone().multiplyScalar(x).addScaledVector(front, f).setY(0.10), UP, front, front, h * 0.46, h, toSrgbColor(c), rng(), FLAME, 0.02);
+  // Three iron bars meet over the fire. None stands in front of it
+  for (const a of [Math.PI / 4 + 1.45, Math.PI / 4 - 1.45, Math.PI / 4 + Math.PI]) {
+    m.limb([ring(a, 0.37, 0.10), ring(a, 0.385, 0.38), ring(a, 0.27, 0.66), ring(a, 0.02, HEARTH_TOP - 0.04)], [0.021, 0.019, 0.018, 0.018], IRON, rng(), PLAIN, 2, 0, 7);
   }
-  // Tongues of paint, tall in the middle
-  for (let i = 0; i < 15; i++) {
-    const a = i * 2.39996;
-    const q = i < 4 ? 0.040 : i < 9 ? 0.110 : 0.165;
-    const h = i < 4 ? 0.80 : i < 9 ? 0.60 : 0.40;
-    const out = v3(Math.cos(a), 0, Math.sin(a));
-    const lean = UP.clone().addScaledVector(out, -0.10).normalize();
-    m.dab(out.clone().multiplyScalar(q).setY(0.09), lean, out, out, h * 0.52, h * (0.85 + rng() * 0.3), toSrgbColor(i < 4 ? '#F88A22' : '#E04E1C'), rng(), FLAME, 0.05);
+  m.turned(v3(0, 0, 0), [[0.045, HEARTH_TOP - 0.07], [0.05, HEARTH_TOP - 0.03], [0.02, HEARTH_TOP - 0.01], [0.022, HEARTH_TOP + 0.03], [0.004, HEARTH_TOP + 0.06]], IRON, PLAIN, 0.5, 10);
+  // Something of the household's is always left beside it
+  const beside = ring(-0.35, 0.52, 0);
+  const extra = EXTRAS.hearth[variant % 3];
+  if (extra === 'wood') {
+    for (const [z, y] of [[0, 0.045], [0.10, 0.045], [0.05, 0.125]]) m.limb([-0.10, 0, 0.10].map((x) => beside.clone().add(v3(x * 0.8, y, z - 0.05 + x * 0.5))), [0.048, 0.048, 0.045], OAK[1], rng(), PLAIN, 2, 0.2, 9);
+  } else if (extra === 'kettle') {
+    m.turned(beside, [[0.03, 0.0], [0.082, 0.03], [0.088, 0.08], [0.055, 0.125], [0.02, 0.14], [0.016, 0.16], [0.002, 0.165]], IRON, PLAIN, rng(), 14);
+    m.limb([beside.clone().add(v3(0.07, 0.06, 0.03)), beside.clone().add(v3(0.12, 0.10, 0.05)), beside.clone().add(v3(0.14, 0.14, 0.06))], [0.020, 0.014, 0.011], IRON, rng(), PLAIN, 2, 0, 6);
+  } else {
+    m.turned(beside, [[0.10, 0.115], [0.105, 0.14], [0.01, 0.145]], OAK[1], PLAIN, rng(), 14);
+    for (let k = 0; k < 3; k++) m.hewn(beside.clone().add(ring(k * 2.1, 0.10, -0.03)), beside.clone().add(ring(k * 2.1, 0.06, 0.12)), 0.034, 0.034, OAK[0], rng(), { round: 0.9 });
   }
-  for (let i = 0; i < 5; i++) m.blades(v3(Math.cos(i * 1.26 + 0.5) * 0.49, -0.02, Math.sin(i * 1.26 + 0.5) * 0.49), 0.12, 6, REEDS, rng);
+  return m.geometry();
+}
+
+/** A crooked pole with a bent branch for an arm. The lamp hangs from it on its own, so it can swing. */
+export const LAMP_HOOK = v3(0.255, 0.745, 0.03);
+function lanternPost(variant: number): THREE.BufferGeometry {
+  const rng = mulberry(2203 + variant * 977);
+  const q = quirks(variant, 41);
+  const extra = EXTRAS.lantern_post[variant % 7];
+  const m = new Model();
+  const thick = q.between(0.074, 0.090), top = q.between(0.81, 0.87);
+  const foot = v3(q.between(-0.065, 0.045), -0.06, q.between(-0.055, 0.055));
+  const post = (y: number) => foot.clone().lerp(v3(0, top, 0), (y + 0.06) / (top + 0.06));
+  m.hewn(foot, v3(0, top, 0), thick, thick, q.pick(OAK), rng(), { round: 0.85, taper: 0.20, bow: 0.045 });
+  if (q.rng() < 0.6) m.hewn(v3(0, top - 0.005, 0), v3(0.004, top + 0.034, 0), thick + 0.026, thick + 0.026, OAK[2], rng(), { round: 0.5 });
+  // A short oak arm, pegged through the post, with one brace under it
+  const arm = (x: number) => v3(x, 0.765 + x * lift, 0.03 * Math.max(0, x) / 0.255), lift = q.between(-0.02, 0.10), low = q.between(0.55, 0.61);
+  m.hewn(arm(-q.between(0.06, 0.10)), arm(0.255 + q.between(0.030, 0.070)), 0.050, 0.048, OAK[1], rng(), { round: 0.9, taper: 0.24, bend: v3(0, q.between(0.012, 0.045), 0) });
+  m.hewn(post(low), arm(0.145), 0.036, 0.036, OAK[0], rng(), { round: 0.9, taper: 0.15, bend: v3(0.030, -0.026, 0) });
+  m.lashing(v3(0, 0.765, 0), UP, thick * 0.56, rng());
+  if (extra === 'ivy') {
+    for (let i = 0; i < 15; i++) {
+      const y = 0.03 + i * 0.038, a = i * 0.85 + 0.3, side = v3(Math.cos(a), 0, Math.sin(a));
+      m.dab(post(y).addScaledVector(side, thick * 0.62), v3(side.z * 0.5, -0.8, -side.x * 0.5).normalize(), side, side, 0.070, 0.075, MOSS[1].clone().lerp(MOSS[rng() < 0.5 ? 0 : 2], rng() * 0.7), rng());
+    }
+  } else if (extra === 'birdhouse') {
+    const at = post(0.36).add(v3(0.0, 0, thick * 0.5 + 0.045));
+    m.hewn(at.clone().add(v3(0, -0.055, 0)), at.clone().add(v3(0, 0.055, 0)), 0.095, 0.090, OAK[1], rng(), { round: 0.25 });
+    for (const side of [-1, 1]) m.slab([at.clone().add(v3(side * 0.078, 0.045, 0.062)), at.clone().add(v3(side * 0.078, 0.045, -0.062)), at.clone().add(v3(0, 0.115, -0.062)), at.clone().add(v3(0, 0.115, 0.062))], TILES[1], rng());
+    m.opening(at.clone().add(v3(0, 0.005, 0.048)), v3(0, 0, 1), 0.020, 0.022, HOLLOW, 0.5);
+  } else if (extra === 'ribbon') {
+    const color = q.pick(CLOTH), at = post(0.50);
+    m.beam(at.clone().add(v3(0, -0.018, 0)), at.clone().add(v3(0, 0.018, 0)), thick + 0.014, thick + 0.014, color, rng());
+    for (const x of [-0.015, 0.025]) m.slab([at.clone().add(v3(x - 0.02, -0.15 - x, 0.075)), at.clone().add(v3(x + 0.016, -0.14, 0.080)), at.clone().add(v3(x + 0.010, 0, thick * 0.5 + 0.010)), at.clone().add(v3(x - 0.010, 0, thick * 0.5 + 0.010))], color, rng());
+  } else if (extra === 'prop') {
+    m.hewn(v3(-0.10, -0.05, 0.20), post(0.34), 0.048, 0.048, OAK[1], rng(), { round: 0.9, bow: 0.06 });
+  }
+  return m.geometry();
+}
+
+/** A box lantern: a candle behind four horn panes, under a little shingled roof. It widens downward, so the panes show from above. */
+function lanternLamp(variant: number): THREE.BufferGeometry {
+  const rng = mulberry(2207 + variant * 977);
+  const q = quirks(variant, 43);
+  const m = new Model();
+  const neck = q.between(0.062, 0.074), foot = q.between(0.100, 0.116), eave = neck + 0.030;
+  const peak = -0.030, rim = peak - q.between(0.070, 0.105), end = rim - q.between(0.175, 0.205);
+  const sides = [[1, 1], [-1, 1], [-1, -1], [1, -1]];
+  const at = (i: number, out: number, y: number) => v3(sides[i % 4][0] * out, y, sides[i % 4][1] * out);
+  m.limb([v3(0, 0.035, 0), v3(0.012, 0, 0), v3(0, peak - 0.01, 0)], [0.010, 0.010, 0.010], IRON, rng(), PLAIN, 2, 0, 6);
+  const candle = q.rng(), bars = q.rng() < 0.5;
+  const wood = OAK[2].clone().multiplyScalar(q.between(1.15, 1.40));
+  for (let i = 0; i < 4; i++) {
+    m.slab([at(i + 1, foot, end), at(i, foot, end), at(i, neck, rim), at(i + 1, neck, rim)], STRAW, candle, GLOW);
+    m.beam(at(i, foot, end), at(i, neck, rim), 0.022, 0.022, wood, rng());
+    if (bars) m.beam(at(i, foot, end).lerp(at(i, neck, rim), 0.78), at(i + 1, foot, end).lerp(at(i + 1, neck, rim), 0.78), 0.012, 0.012, wood, rng());
+    const tip = v3(0, peak, 0);
+    m.slab([at(i, eave, rim - 0.012), at(i + 1, eave, rim - 0.012), tip.clone().addScaledVector(at(i + 1, 1, 0), 0.008), tip.clone().addScaledVector(at(i, 1, 0), 0.008)], wood, rng());
+  }
+  m.beam(v3(0, end - 0.022, 0), v3(0, end + 0.004, 0), foot * 2 + 0.030, foot * 2 + 0.030, OAK[1], rng());
+  return m.geometry();
+}
+
+/** A plank footbridge along x. Its top follows `bridgeDeckHeight`, which is where raiders put their feet. */
+function bridge(variant: number): THREE.BufferGeometry {
+  const rng = mulberry(6263 + variant * 977);
+  const q = quirks(variant, 53);
+  const extra = EXTRAS.bridge[variant % 7];
+  const m = new Model();
+  const BOARDS = 8, WIDE = 0.255, THICK = 0.045, END = BRIDGE_HALF_LENGTH;
+  const top = (x: number, z: number, lift = 0) => v3(x, bridgeDeckHeight(x) + lift, z);
+  for (const side of [-1, 1]) {
+    // Two bent timbers carry the boards, on posts driven into the stream
+    const at = [-END, -0.2, 0.2, END].map((x) => top(x, side * 0.19, -THICK - 0.03));
+    for (let i = 0; i < 3; i++) m.hewn(at[i], at[i + 1], 0.060, 0.066, OAK[2], rng(), { taper: 0, bow: 0.01 });
+    for (const x of [-0.30, 0.30]) m.hewn(v3(x * 1.08, -0.14, side * 0.215), top(x, side * 0.19, -0.05), 0.076, 0.076, OAK[2], rng(), { round: 0.9 });
+  }
+  const mended = extra === 'mended' ? 2 + Math.floor(q.rng() * 4) : -1;
+  // Split boards, each as wide as its log allowed
+  const widths = Array.from({ length: BOARDS }, () => q.between(0.68, 1.32)), total = widths.reduce((a, b) => a + b, 0);
+  let reached = -END;
+  for (let i = 0; i < BOARDS; i++) {
+    const pace = (widths[i] / total) * END * 2, x = reached + pace / 2, lean = q.between(-0.014, 0.014);
+    reached += pace;
+    const along = top(x + pace / 2, 0).sub(top(x - pace / 2, 0)).normalize();
+    const color = i === mended ? STRAW.clone().lerp(OAK[1], 0.35) : OAK[i % 2].clone().multiplyScalar(q.between(0.92, 1.18));
+    m.hewn(top(x - lean, -WIDE - q.between(-0.020, 0.045), -THICK / 2), top(x + lean, WIDE + q.between(-0.010, 0.045), -THICK / 2), pace - 0.010, THICK, color, rng(), { across: along, round: 0.55, taper: q.between(-0.07, 0.07), bow: 0.010 });
+  }
+  // A worn stone step at each bank
+  for (const side of [-1, 1]) m.stone(v3(side * (END + 0.035), 0.030, q.between(-0.03, 0.03)), 0.066, 0.055, q.between(0.18, 0.24), q.pick(SANDSTONE), rng);
+  // Every third one was only ever given one rail
+  const rails = variant % 3 === 2 ? [1] : [1, -1];
+  const post = new Map<number, V3[]>();
+  for (const side of rails) {
+    const z = side * (WIDE - 0.012);
+    const heads = [-0.46, 0, 0.46].map((x) => top(x + q.between(-0.015, 0.015), z + side * q.between(0, 0.022), q.between(0.20, 0.245)));
+    heads.forEach((head, i) => m.hewn(top([-0.46, 0, 0.46][i], z, -0.06), head, 0.064, 0.064, OAK[0], rng(), { round: 0.9, taper: 0.16, bow: 0.05 }));
+    for (let i = 0; i < 2; i++) {
+      const drop = v3(0, -0.045, 0);
+      const a = heads[i].clone().add(drop), b = heads[i + 1].clone().add(drop), on = b.clone().sub(a).normalize().multiplyScalar(0.045);
+      m.hewn(a.sub(on), b.add(on), 0.042, 0.042, OAK[1], rng(), { round: 0.9, taper: q.between(-0.2, 0.2), bend: v3(0, q.between(-0.032, 0.004), 0) });
+    }
+    for (const head of heads) m.lashing(head.clone().add(v3(0, -0.045, 0)), UP, 0.040, rng());
+    post.set(side, heads);
+  }
+  const near = post.get(1)!, end = near[q.rng() < 0.5 ? 0 : 2];
+  if (extra === 'rod') {
+    // Somebody is hoping for a trout
+    const tip = v3(0.20, 0.50, WIDE + 0.27);
+    m.limb([top(0.06, WIDE - 0.10, 0.01), v3(0.13, 0.38, WIDE + 0.08), tip], [0.013, 0.010, 0.006], OAK[1], rng(), PLAIN, 2, 0, 5);
+    m.limb([tip, tip.clone().setY(0.28), tip.clone().setY(0.03)], [0.005, 0.005], STRAW, rng(), PLAIN, 2, 0, 5);
+    m.core(tip.clone().setY(0.03), 0.026, 0.030, 0.026, CLOTH[0], rng(), PLAIN);
+  } else if (extra === 'ribbon') {
+    const color = q.pick(CLOTH), at = end.clone().add(v3(0, -0.085, 0));
+    m.beam(at.clone().add(v3(0, -0.018, 0)), at.clone().add(v3(0, 0.018, 0)), 0.070, 0.070, color, rng());
+    m.slab([at.clone().add(v3(-0.030, -0.13, 0.060)), at.clone().add(v3(0.020, -0.12, 0.064)), at.clone().add(v3(0.014, 0, 0.038)), at.clone().add(v3(-0.014, 0, 0.038))], color, rng());
+  } else if (extra === 'ivy') {
+    for (let i = 0; i < 9; i++) {
+      const t = i / 8, a = i * 2.2;
+      const at = end.clone().setY(THREE.MathUtils.lerp(0.06, end.y, t)).add(v3(Math.cos(a) * 0.034, 0, Math.sin(a) * 0.034));
+      const out = v3(Math.cos(a), 0.3, Math.sin(a)).normalize();
+      m.dab(at, out, out, out, 0.07, 0.085, MOSS[i % 2].clone(), rng());
+    }
+  } else if (extra === 'bucket') {
+    const at = top(end.x * 0.72, WIDE - 0.095, 0);
+    m.turned(at, [[0.045, 0], [0.060, 0.085], [0.048, 0.085], [0.01, 0.065]], OAK[1], PLAIN, rng(), 12);
+  }
   return m.geometry();
 }
 
@@ -519,7 +953,7 @@ function glowroot(): THREE.BufferGeometry {
   return m.geometry();
 }
 
-const MODELS = { pine, bramble, acorn_tower: acornTower, beehive, campfire, ember_heart: emberHeart, glowroot };
+const MODELS = { bridge, pine, bramble, acorn_tower: acornTower, beehive, hearth, lantern_post: lanternPost, lantern_lamp: lanternLamp, ember_heart: emberHeart, glowroot };
 const modelCache = new Map<string, THREE.BufferGeometry>();
 
 const VERTEX = /* glsl */ `
@@ -530,10 +964,12 @@ attribute vec4 aMark;
 attribute vec4 aPivot;
 uniform float uTime;
 uniform float uSways;
+uniform float uNightFactor;
 uniform float uCalm;
+uniform float uWhole;
+uniform float uClose;
 uniform mat4 uShadowMatrix;
-uniform sampler2D uLightMap;
-uniform float uLightMapWorldHalf;
+${LIGHT_GLSL}
 varying vec3 vPigment;
 varying vec4 vMark;
 varying vec3 vNormalW;
@@ -542,30 +978,37 @@ varying float vHeight;
 varying float vLuck;
 varying vec4 vShadowCoord;
 varying vec3 vView;
+varying vec3 vStand; // where it stands
+varying vec2 vHome; // the light where the whole thing stands
 void main() {
   mat4 model = modelMatrix;
 #ifdef USE_INSTANCING
   model = modelMatrix * instanceMatrix;
 #endif
   vec3 home = (model * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+  vStand = home;
   float size = length(model[0].xyz);
   vec3 p = position;
   float kind = aMark.w;
   float luck = aPivot.w;
-  float lit = texture2D(uLightMap, clamp(home.xz / (uLightMapWorldHalf * 2.0) + 0.5, 0.0, 1.0)).r;
+  vHome = lightAt(home.xz).rg;
+  float lit = vHome.r;
   bool leaf = kind == ${LEAF}.0 || kind == ${NEEDLE}.0;
 
   // An unlit thicket keeps its berries hidden and its canes thin until light opens it
-  float shut = uCalm * (1.0 - smoothstep(0.06, 0.56, lit));
+  float shut = uCalm * (1.0 - smoothstep(${colourFrom('grown')}, lit));
   if (kind == ${CORE}.0 && distance(p, aPivot.xyz) < 0.06) p = mix(p, aPivot.xyz, shut);
   if (kind == ${PLAIN}.0) p = mix(p, aPivot.xyz, 0.25 * shut);
   if (leaf) p += normal * 0.05 * clamp(aMark.y, 0.0, 1.0) * shut;
 
+  // Moss and tufts on a building or relic come with the light: small and unlit, they are only scribble
+  if (leaf) p = mix(p, aPivot.xyz, uWhole * (1.0 - uClose) * (1.0 - smoothstep(${colourFrom('built')}, lit)));
+
   if (kind == ${BEE}.0) {
-    // Bees come out with the light
+    // Bees come out with the light, and go in for the night
     float a = uTime * (1.3 + luck * 0.9) + luck * 40.0;
     float out_ = 0.40 + 0.11 * sin(uTime * 1.7 + luck * 25.0);
-    vec3 o = (p - aPivot.xyz) * step(0.25, lit);
+    vec3 o = (p - aPivot.xyz) * step(0.25, lit) * (1.0 - uNightFactor);
     float ca = cos(a + 1.57), sa = sin(a + 1.57);
     p = vec3(cos(a) * out_, aPivot.y + 0.06 * sin(uTime * 2.6 + luck * 31.0), sin(a) * out_) + vec3(o.x * ca - o.z * sa, o.y, o.x * sa + o.z * ca);
   } else if (kind == ${FLAME}.0) {
@@ -573,14 +1016,14 @@ void main() {
     float rise = clamp(aMark.y, 0.0, 1.1);
     vec3 axis = aPivot.xyz;
     float beat = uTime * (5.2 + luck * 2.4) + luck * 30.0;
-    p.xz = mix(p.xz, axis.xz * 0.6, clamp(pow(rise, 1.9) * 0.95, 0.0, 0.95));
+    p.xz = mix(p.xz, axis.xz, clamp(pow(rise, 1.9) * 0.95, 0.0, 0.95));
     p.y = axis.y + (p.y - axis.y) * (0.90 + 0.16 * sin(beat) + 0.06 * sin(beat * 2.3));
     p.x += (sin(beat * 0.7) * 0.040 + sin(uTime * 1.3) * 0.030) * rise * rise;
     p.z += cos(beat * 0.6) * 0.035 * rise * rise;
   } else {
     // In the dark a tree is a drawing and hardly stirs. Light lets the wind in:
     // the crown leans with it and every leaf answers late
-    float alive = mix(0.05, 1.0, smoothstep(0.1, 0.6, lit));
+    float alive = mix(0.05, 1.0, smoothstep(${colourFrom('wind')}, lit));
     float phase = home.x * 0.34 + home.z * 0.27;
     float gust = sin(uTime * 0.85 + phase) * 0.65 + sin(uTime * 1.55 + phase * 1.7) * 0.35;
     float bend = p.y * p.y * 0.0095 * alive * uSways;
@@ -610,62 +1053,41 @@ void main() {
     if (fills) front.xz = (floor(home.xz / TILE - HALF_TILE + 0.5) + HALF_TILE) * TILE;
     front += normalize(cameraPosition - front) * (fills ? 0.42 : 0.40 * size) * (kind == ${PLAIN}.0 ? 1.03 : 1.0);
     vec4 flat_ = projectionMatrix * viewMatrix * vec4(front, 1.0);
-    gl_Position.z = mix(gl_Position.z, flat_.z / flat_.w * gl_Position.w, shut);
+    // A trace of the real depth is kept, or near and far leaves fight over each pixel and it comes out speckled
+    gl_Position.z = mix(gl_Position.z, flat_.z / flat_.w * gl_Position.w, shut * 0.97);
   }
 }
 `;
 
 const FRAGMENT = /* glsl */ `
-uniform sampler2D uParchmentGrain;
-uniform sampler2D uLightMap;
-uniform float uLightMapWorldHalf;
-uniform sampler2D uShadowMap;
-uniform float uHasShadowMap;
-uniform vec2 uShadowTexelSize;
-uniform float uNightFactor;
-uniform float uTime;
+${PAINT_GLSL}
+uniform float uWhole; // 1 = coloured all at once when its tile is lit, and not at all before, never cut in two by the edge of the light
 uniform float uCalm; // 1 = no leaf is drawn on its own in the dark
-uniform vec3 uLightDir;
-uniform vec3 uParchment;
-uniform vec3 uTwilight;
 uniform vec3 uSeasonFoliage;
 varying vec3 vPigment;
 varying vec4 vMark;
 varying vec3 vNormalW;
 varying vec3 vWorldPos;
+varying vec2 vHome;
+varying vec3 vStand;
 varying float vHeight;
 varying float vLuck;
 varying vec4 vShadowCoord;
 varying vec3 vView;
-
-float lum(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
-float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-float noise(vec2 p) {
-  vec2 i = floor(p), f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + 1.0), f.x), f.y);
-}
-float sun(vec2 o) {
-  vec3 sc = vShadowCoord.xyz / vShadowCoord.w;
-  return sc.z - 0.0045 > texture2D(uShadowMap, sc.xy + o * uShadowTexelSize * 2.4).r ? 0.0 : 0.25;
-}
-/** A pen line at whole numbers of x, dropped once lines would crowd together. */
-float pen(float x, float w) {
-  float f = max(fwidth(x), 0.0001);
-  float d = abs(fract(x + 0.5) - 0.5);
-  return (1.0 - smoothstep(w, w + f, d)) * (1.0 - smoothstep(0.22, 0.45, f));
-}
 
 void main() {
   float kind = floor(vMark.w + 0.5);
   vec3 N = normalize(vNormalW);
   if (!gl_FrontFacing && kind < 1.0) N = -N;
   vec2 at = vMark.xy;
-  vec4 lm = texture2D(uLightMap, clamp(vWorldPos.xz / (uLightMapWorldHalf * 2.0) + 0.5, 0.0, 1.0));
+  vec4 lm = lightAt(vWorldPos.xz);
+  float whole = uWhole * smoothstep(${colourFrom('built')}, vHome.r);
+  lm.r = mix(lm.r, whole, uWhole);
+  lm.g = mix(lm.g, max(lm.g, vHome.g * 0.6) * whole, uWhole);
   vec4 paper = texture2D(uParchmentGrain, vWorldPos.xz * 0.21 + vWorldPos.y * vec2(0.17, 0.29));
   // Colour is drawn up from the roots
   float climb = (1.0 - lm.r) * clamp(vHeight * 0.30, 0.0, 0.7);
-  float paint = smoothstep(0.06, 0.56, lm.r - climb + (paper.a - 0.5) * 0.30 * step(0.02, lm.r));
+  float paint = smoothstep(${colourFrom('grown')}, lm.r - climb + (paper.a - 0.5) * 0.30 * step(0.02, lm.r));
 
   bool leafy = kind == ${LEAF}.0 || kind == ${NEEDLE}.0;
   vec3 pigment = vPigment;
@@ -693,7 +1115,7 @@ void main() {
     pigment *= 0.82 + 0.36 * wander;
     // Moss climbs the damp side
     float moss = smoothstep(0.42, 0.62, noise(vWorldPos.xz * 6.0 + vHeight * 4.0) + (0.32 - vHeight) * 0.55 - N.x * 0.16);
-    pigment = mix(pigment, vec3(0.45, 0.53, 0.25), moss * 0.72);
+    pigment = mix(pigment, vec3(0.45, 0.53, 0.25), moss * mix(0.72, 0.28, uWhole));
   } else if (kind == ${STONE}.0) {
     // A crack or two, and lichen where the light sits
     float wander = noise(vWorldPos.xz * 5.0 + vWorldPos.y * 7.0 + vLuck * 30.0);
@@ -701,15 +1123,73 @@ void main() {
     pigment *= 0.86 + 0.30 * wander;
     pigment = mix(pigment, vec3(0.56, 0.58, 0.36), smoothstep(0.56, 0.72, noise(vWorldPos.xz * 9.0 + 3.0)) * smoothstep(0.1, 0.8, N.y) * 0.45);
     pigment *= mix(0.74, 1.0, smoothstep(-0.02, 0.16, vHeight));
+  } else if (kind == ${PLAIN}.0 && uCalm < 0.5 && vMark.z < 0.5) {
+    // Small things get a wash that runs too, never one flat colour
+    float run = noise(vWorldPos.xz * 11.0 + vWorldPos.y * 9.0 + vLuck * 30.0);
+    pigment *= mix(1.26, 0.72, smoothstep(0.22, 0.80, run));
   } else if (kind == ${PLAIN}.0 && vMark.z > 0.5) {
     float spot = smoothstep(0.17, 0.13, min(min(length(at - vec2(0.30, 0.34)), length(at - vec2(-0.42, 0.22))), min(length(at - vec2(0.04, -0.36)), length(at - vec2(-0.08, 0.72)))));
     pigment = mix(pigment, vec3(0.96, 0.91, 0.80), spot);
   }
 
+  if (leafy && uCalm > 0.5) {
+    // A thicket is one broad wash that wanders from light to dark. Single leaves are only hinted at
+    float drift = noise(vWorldPos.xz * 4.5 + vWorldPos.y * 3.0);
+    pigment = mix(pigment, mix(vec3(0.27, 0.37, 0.19), vec3(0.47, 0.56, 0.29), smoothstep(0.25, 0.75, drift * 0.7 + clamp(N.y, 0.0, 1.0) * 0.3)), 0.62);
+    tuck = mix(0.86, tuck, 0.45);
+    line *= 0.5;
+  }
+  // Small on screen, a thicket or a pine is a few big washes: lit on one side, shaded on the other
+  float far_ = (1.0 - uWhole) * (1.0 - uClose);
+  float mound = smoothstep(-0.26, 0.26, (vWorldPos.x - vStand.x) - (vWorldPos.z - vStand.z) + (noise(vWorldPos.xz * 6.0 + vWorldPos.y * 5.0) - 0.5) * 0.22);
+  if (far_ > 0.0) {
+    vec3 green = uCalm > 0.5 ? mix(vec3(0.30, 0.40, 0.21), vec3(0.47, 0.56, 0.29), mound) : mix(vPigment, vec3(0.44, 0.58, 0.42), 0.45) * mix(0.84, 1.08, mound);
+    if (leafy || kind == ${CORE}.0) pigment = mix(pigment, green, far_ * (uCalm > 0.5 ? 0.88 : 0.70));
+    if (uCalm > 0.5) {
+      if (kind == ${PLAIN}.0) pigment = mix(pigment, green * 0.62, far_ * 0.7);
+      tuck = mix(tuck, 1.0, far_ * 0.75);
+    } else tuck = mix(tuck, mix(0.84, 1.04, smoothstep(0.1, 0.8, at.y)), far_ * 0.7);
+    line *= 1.0 - 0.8 * far_;
+  }
+  if (kind == ${TIMBER}.0) {
+    if (vMark.z > 0.5) {
+      // Cut ends are paler, with a ring or two
+      float ring_ = length(at) * 2.1 + noise(at * 2.0 + vLuck * 20.0) * 0.5;
+      pigment *= 1.20 - 0.24 * smoothstep(0.30, 0.10, abs(fract(ring_) - 0.5));
+    } else {
+      // One wash along the log, silvered where weather got at it, with soft streaks that follow the grain round a knot
+      float long_ = at.y * 7.0 + vLuck * 40.0;
+      float cell = floor(long_ * 0.55);
+      vec2 eye = vec2((at.x - 0.15 - 0.7 * hash(vec2(cell, vLuck * 9.0))) * 5.0, (fract(long_ * 0.55) - 0.5) * 2.2);
+      float knot = length(eye) + (noise(eye * 3.0 + cell) - 0.5) * 0.25;
+      float has = step(0.45, hash(vec2(cell + 3.0, vLuck * 31.0)));
+      float bendy = at.x * 15.0 + has * exp(-knot * knot * 2.0) * 1.3 * sign(eye.x) + noise(vec2(long_ * 0.7, 3.0)) * 1.2;
+      float streak = noise(vec2(bendy, long_ * 0.55));
+      float run = noise(vec2(at.x * 4.0, long_ * 0.45) + 17.0);
+      pigment = mix(pigment * 1.20, pigment * 0.80, smoothstep(0.15, 0.85, run * 0.65 + streak * 0.35));
+      pigment = mix(pigment, vec3(lum(pigment)) * vec3(1.10, 1.06, 0.98), 0.40 * smoothstep(0.45, 0.75, noise(vec2(at.x * 3.0, long_ * 0.3) + 50.0)));
+      pigment *= 1.0 - 0.15 * smoothstep(0.55, 0.80, streak);
+      pigment *= 1.0 - has * (0.34 * smoothstep(0.34, 0.10, knot) + 0.14 * smoothstep(0.12, 0.0, abs(knot - 0.52)));
+      // Damp and moss creep up from the ground
+      pigment = mix(pigment, vec3(0.42, 0.47, 0.27), 0.45 * smoothstep(0.17, 0.0, vHeight + (run - 0.5) * 0.14));
+      line = (1.0 - paint) * 0.42 * max(smoothstep(0.64, 0.70, streak), has * smoothstep(0.10, 0.0, abs(knot - 0.42)));
+    }
+  }
+  if (kind == ${SLAB}.0) {
+    // One wash: it runs thin, pools at the far end and along the edges, and is never ruled in ink
+    vec2 in_ = min(at, 1.0 - at);
+    float run = noise(vec2(at.x * 1.6, at.y * 2.6) + vLuck * 30.0);
+    pigment = mix(pigment * 1.20, pigment * 0.80, smoothstep(0.15, 0.95, at.y * 0.45 + run * 0.60));
+    pigment *= 1.0 - 0.22 * smoothstep(0.16, 0.02, min(in_.x, in_.y * 2.0));
+    // Without paint to tell one board from the next, a pencil line does it
+    line = smoothstep(0.10, 0.03, in_.x) * 0.55 * (1.0 - paint);
+  }
   if (kind == ${SKEP}.0) {
     // Rope, laid round and round and stitched down
     float round_ = at.y * 8.6;
-    line = max(pen(round_, 0.075) * 0.95, pen(at.x * 34.0 + round_ * 0.9, 0.07) * 0.42);
+    // The line between rounds is pressed harder in some places than others
+    float press = 0.30 + 0.55 * smoothstep(0.30, 0.70, noise(vec2(at.x * 9.0, round_ * 1.3)));
+    line = max(pen(round_, 0.060) * press, pen(at.x * 34.0 + round_ * 0.9, 0.07) * 0.18);
     pigment *= 0.84 + 0.26 * noise(vec2(at.x * 40.0, round_ * 2.0));
     pigment = mix(pigment, vec3(0.80, 0.52, 0.20), smoothstep(0.30, 0.02, abs(fract(round_ + 0.5) - 0.5)) * 0.40);
   } else if (kind == ${SCALE}.0) {
@@ -724,13 +1204,32 @@ void main() {
     line = max(smoothstep(0.80, 0.92, max(abs(at.x), abs(at.y))) * vMark.z, step(abs(at.x), 0.09));
   }
 
+  // Seen from playing distance a painter lays one wash on each face and lets the small things go
+  float afar = uWhole * (1.0 - uClose);
+  if (leafy) { line *= 1.0 - 0.85 * afar; tuck = mix(tuck, 1.0, 0.6 * afar); }
+  float drift = noise(vWorldPos.xz * 3.6 + vWorldPos.y * 4.0);
+  if (kind == ${SCALE}.0) {
+    bool clay = vPigment.r > vPigment.g * 1.55;
+    vec3 flat_ = clay ? mix(vec3(0.71, 0.39, 0.26), vec3(0.52, 0.25, 0.18), smoothstep(0.25, 0.75, drift)) : vPigment;
+    pigment = mix(pigment, flat_ * (0.94 + 0.12 * vLuck), afar * 0.86);
+    tuck = mix(tuck, mix(0.90, 1.04, smoothstep(0.05, 0.65, at.y)), afar);
+    line *= 1.0 - 0.92 * afar;
+  } else if (kind == ${TIMBER}.0) {
+    pigment = mix(pigment, vPigment * mix(1.16, 0.90, drift), afar * 0.80);
+    line *= 1.0 - 0.8 * afar;
+  } else if (kind == ${SKEP}.0) {
+    line *= 1.0 - 0.45 * afar;
+  } else if (kind == ${BARK}.0) {
+    line *= 1.0 - 0.8 * afar;
+  }
+  // One side of everything built faces the light and the other turns away, so its shape reads without a line
+  if (uWhole > 0.5) pigment *= mix(vec3(1.0), mix(vec3(0.76, 0.74, 0.80), (vPigment.r > vPigment.g * 1.55 ? vec3(1.12, 1.02, 1.06) : vec3(1.18, 1.16, 1.10)), smoothstep(-0.55, 0.55, N.x - N.z)), mix(0.45, 1.0, afar));
+
   float ndl = dot(N, normalize(uLightDir)) + (paper.b - 0.5) * 0.34;
   float body = smoothstep(-0.30, 0.12, ndl) * 0.55 + smoothstep(0.30, 0.62, ndl) * 0.45;
-  if (uHasShadowMap > 0.5) {
-    float open = sun(vec2(-0.7, -0.6)) + sun(vec2(0.7, -0.6)) + sun(vec2(-0.6, 0.7)) + sun(vec2(0.6, 0.7));
-    body *= mix(0.62, 1.0, open);
-  }
+  body *= mix(0.62, 1.0, sunAt(vShadowCoord, 0.0045, 2.4));
 
+  body = mix(body, mix(0.30, 0.74, mound), far_ * (uCalm > 0.5 ? 0.85 : 0.55));
   // Light bounces back up onto a trunk from the grass
   if (kind == ${BARK}.0) body = max(body, 0.22);
 
@@ -745,7 +1244,7 @@ void main() {
   if (uCalm > 0.5) {
     // One flat wash, a second one round the shaded foot, and only the canes in ink
     float foot = smoothstep(0.02, -0.02, vHeight - 0.085 + (noise(vWorldPos.xz * 7.0) - 0.5) * 0.07);
-    value = kind == ${PLAIN}.0 ? 0.52 : 0.84 - 0.12 * foot;
+    value = kind == ${PLAIN}.0 ? mix(0.80, 0.52, uClose) : 0.84 - 0.12 * foot;
     nib = 0.0;
   }
   vec3 sketch = mix(uParchment * vec3(1.0, 0.985, 0.96) * value, vec3(0.27, 0.21, 0.18), nib * 0.86);
@@ -756,14 +1255,15 @@ void main() {
   vec3 shade = wash * vec3(0.60, 0.68, 0.76);
   vec3 crest = mix(wash * vec3(1.20, 1.15, 1.02), vec3(0.98, 0.94, 0.78), 0.10);
   vec3 lit = mix(mix(shade, wash, smoothstep(0.08, 0.46, body)), crest, smoothstep(0.62, 0.92, body));
-  lit = mix(lit, mix(vec3(0.22, 0.16, 0.12), pigment * 0.42, 0.5), line * 0.66);
+  // In the light a line is only the same paint, a little stronger. Leaves hardly need one
+  lit = mix(lit, pigment * 0.46, line * (leafy ? 0.26 : 0.52));
 
   // Night: one quiet indigo wash in the dark, lamplit colour in the light
   float v = lum(sketch);
   float edge = pow(1.0 - clamp(dot(N, normalize(vView)), 0.0, 1.0), 2.5);
   vec3 moon = uTwilight * (0.60 + 0.95 * v) + vec3(0.18, 0.21, 0.32) * edge * 0.6 * (1.0 - uCalm) + uTwilight * 0.22 * uCalm;
-  float amber = min(lm.g * 1.15, 1.15);
-  float flame = smoothstep(0.30, 1.05, amber);
+  float amber = amberOf(lm);
+  float flame = flameOf(amber);
   vec3 lamp = mix(lit * vec3(0.80, 0.80, 0.86), lit * vec3(1.10, 1.0, 0.84), flame) + vec3(1.0, 0.80, 0.50) * (0.03 * amber + 0.06 * flame) * body;
   vec3 col = mix(mix(sketch, lit, paint), mix(moon, lamp, paint), uNightFactor);
 
@@ -771,8 +1271,9 @@ void main() {
     vec3 hole = mix(mix(vec3(0.30, 0.24, 0.21), vec3(0.17, 0.11, 0.09), paint), vec3(0.07, 0.065, 0.12), uNightFactor);
     col = mix(hole, col * 0.55, smoothstep(0.80, 1.0, vMark.z));
   } else if (kind == ${WINDOW}.0) {
-    vec3 pane = mix(vec3(0.30, 0.22, 0.17), vec3(1.0, 0.80, 0.40), paint * mix(0.25, 1.0, uNightFactor));
-    col = mix(pane, vec3(0.20, 0.13, 0.09), line * 0.9);
+    // Unlit glass is cold: a warm dark would glow orange at night
+    vec3 pane = mix(mix(vec3(0.30, 0.22, 0.17), vec3(0.07, 0.065, 0.12), uNightFactor), vec3(1.0, 0.80, 0.40), paint * mix(0.25, 1.0, uNightFactor));
+    col = mix(pane, mix(vec3(0.20, 0.13, 0.09), moon * 0.7, uNightFactor * (1.0 - paint)), line * 0.9);
   } else if (kind == ${EMBER}.0) {
     // Cold and dark until light arrives, then it breathes
     float breath = 0.86 + 0.14 * sin(uTime * 1.6 + vLuck * 12.0);
@@ -787,7 +1288,25 @@ void main() {
     vec3 hot = mix(vec3(1.0, 0.84, 0.36), pigment, smoothstep(0.05, 0.50, up));
     col = mix(hot, vec3(0.80, 0.22, 0.08), smoothstep(0.70, 0.98, vMark.z) * smoothstep(0.15, 0.5, up) * 0.6);
   }
-  gl_FragColor = vec4(pow(max(col, vec3(0.0)), vec3(2.2)), 1.0);
+  if (kind == ${GLOW}.0) {
+    // One candle behind horn, seen in the middle whichever panes face the player. Deep amber at the corners
+    vec2 past = normalize(vec2(-vView.z, vView.x));
+    float wick = 0.20 + 0.16 * vLuck;
+    vec2 from = vec2(dot(vWorldPos.xz - vStand.xz, past) / 0.21, at.y - wick);
+    float glowing = exp(-dot(from * vec2(2.3, 1.7), from * vec2(2.3, 1.7)) * 2.2);
+    float up = clamp(from.y / 0.50, 0.0, 1.0);
+    float wide = 0.27 * sqrt(up) * (1.0 - up) * 2.3 * (1.0 + 0.10 * sin(uTime * 6.0 + vLuck * 30.0));
+    float tongue = smoothstep(0.05, -0.03, abs(from.x) - wide) * step(0.0, from.y) * step(from.y, 0.50);
+    vec3 hot = mix(vec3(0.74, 0.36, 0.10), vec3(0.98, 0.70, 0.26), glowing);
+    hot = mix(hot, vec3(1.0, 0.95, 0.68), tongue);
+    col = mix(mix(sketch, moon, uNightFactor), hot, paint);
+  }
+  float cover = uWhole > 0.5 ? ${STANDS_UP} : 1.0;
+#ifdef SOFT
+  cover = smoothstep(1.0, 0.25, vMark.z) * 0.95 * paint * (1.0 - uNightFactor);
+  col = vPigment;
+#endif
+  gl_FragColor = vec4(toLight(col), cover);
 }
 `;
 
@@ -803,20 +1322,10 @@ function treeMaterial(shared: PainterlyUniforms, kind: WoodlandKind): THREE.Shad
   if (!mat) {
     mat = new THREE.ShaderMaterial({
       uniforms: {
-        uTime: shared.uTime,
+        ...paintUniforms(shared),
         uSways: { value: Number(sways) },
         uCalm: { value: Number(calm) },
-        uParchmentGrain: shared.uParchmentGrain,
-        uLightMap: shared.uLightMap,
-        uLightMapWorldHalf: shared.uLightMapWorldHalf,
-        uShadowMap: shared.uShadowMap,
-        uShadowMatrix: shared.uShadowMatrix,
-        uShadowTexelSize: shared.uShadowTexelSize,
-        uHasShadowMap: shared.uHasShadowMap,
-        uNightFactor: shared.uNightFactor,
-        uLightDir: shared.uLightDir,
-        uParchment: shared.uParchment,
-        uTwilight: shared.uTwilight,
+        uWhole: { value: Number(!sways && !calm) },
         uSeasonFoliage: shared.uSeasonFoliage,
       },
       vertexShader: VERTEX,
@@ -830,9 +1339,31 @@ function treeMaterial(shared: PainterlyUniforms, kind: WoodlandKind): THREE.Shad
   return mat;
 }
 
+const softMaterials = new WeakMap<object, THREE.ShaderMaterial>();
+/** The bees round a hive. They are left out of the depth picture, so the finishing pass never draws round them. */
+export function createBees(shared: PainterlyUniforms): THREE.Mesh {
+  let geo = modelCache.get('bees');
+  if (!geo) modelCache.set('bees', geo = bees());
+  let mat = softMaterials.get(shared);
+  if (!mat) {
+    const whole = treeMaterial(shared, 'beehive');
+    mat = new THREE.ShaderMaterial({ uniforms: whole.uniforms, vertexShader: VERTEX, fragmentShader: FRAGMENT, side: THREE.DoubleSide, defines: { SOFT: 1 }, transparent: true, depthWrite: false });
+    mat.userData.sharedMaterial = mat.userData.sharedTexture = true;
+    softMaterials.set(shared, mat);
+  }
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.name = 'bees';
+  mesh.renderOrder = 3;
+  mesh.frustumCulled = false;
+  mesh.raycast = () => {};
+  mesh.userData.sharedGeometry = mesh.userData.sharedMaterial = mesh.userData.noShadowCaster = true;
+  return mesh;
+}
+
 /** One tree, thicket, building or relic. Those of the same kind and variant share a model, so many can be drawn at once. */
 export function createTree(shared: PainterlyUniforms, kind: WoodlandKind, variant: number, scale: number): THREE.Mesh {
-  const v = ((variant % TREE_VARIANTS) + TREE_VARIANTS) % TREE_VARIANTS;
+  const count = BUILT.has(kind) ? BUILDING_VARIANTS : TREE_VARIANTS;
+  const v = ((variant % count) + count) % count;
   const key = kind + v;
   let geo = modelCache.get(key);
   if (!geo) modelCache.set(key, geo = MODELS[kind](v));

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { getEnemyFireDamage, getEnemyName, isFireLow } from '../game/rules';
+import { fireLoss, getEnemyFireDamage, getEnemyName, isFireLow } from '../game/rules';
 import { WEAVE_FLIPS, WEAVE_RELICS, WEAVE_RELIC_TEXT, WEAVE_RAIDER_TEXT, WEAVE_SPECIAL_ADVICE, WEAVE_SPECIAL_FROM, WEAVE_SPECIAL_NAME, weaveShort } from '../game/weave';
 import type { HitChoice, Snapshot } from '../game/runTypes';
 import type { EnemyKind } from '../game/types';
@@ -20,6 +20,7 @@ export interface GameHudProps {
   onSelectCard: (uid: string) => void;
   onLiftPath: () => void;
   onHitView: (view: HitChoice) => void;
+  onForecastOpen?: () => void;
   onRingBell: () => void;
   onContinueDawn: () => void;
   onToggleSpeed: () => void;
@@ -46,19 +47,23 @@ export interface GameHudProps {
   enemyInfo: string;
   onPostcard: () => void;
   postcardImage: string | null;
+  /** Whether play data is shared, and whether the title still has to say so. */
+  sharing?: boolean;
+  tellSharing?: boolean;
+  onShare?: (share: boolean) => void;
   tips?: boolean;
   seenTips?: string[];
   onDismissTip?: (id: string) => void;
 }
 
 
-function Forecast({ snap: s, onHitView }: GameHudProps) {
+function Forecast({ snap: s, onHitView, onForecastOpen }: GameHudProps) {
   const { falls, special } = s.weavePlan;
   const [asked, setAsked] = useState<EnemyKind | null>(null);
   const name = WEAVE_SPECIAL_NAME[special.kind];
   const coming = s.day < WEAVE_SPECIAL_FROM;
   const through = falls.filter(f => !f.at);
-  const loss = through.reduce((sum, f) => sum + f.count * getEnemyFireDamage(f.kind), 0);
+  const loss = fireLoss(through);
   return (
     <div className="hud-forecast paper">
       <button className="forecast-toggle" popoverTarget="tonight">
@@ -78,7 +83,7 @@ function Forecast({ snap: s, onHitView }: GameHudProps) {
           <small className={short ? 'hud-danger' : 'hud-heal'}>{short ? `Needs ${short} damage` : 'Stopped'}</small>
         </button>;
       })}</div>
-      <section id="tonight" popover="auto" className="forecast-details paper" aria-label="Tonight’s forecast">
+      <section id="tonight" popover="auto" onToggle={e => { if (e.newState === 'open') onForecastOpen?.(); }} className="forecast-details paper" aria-label="Tonight’s forecast">
         <button className="close-note" aria-label="Close forecast" popoverTarget="tonight" popoverTargetAction="hide">×</button>
         <h3>{name}s {coming ? `come from Night ${WEAVE_SPECIAL_FROM}` : 'raid this run'}</h3>
         <p>{WEAVE_SPECIAL_ADVICE[special.kind]}</p>

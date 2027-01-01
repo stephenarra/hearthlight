@@ -1,7 +1,7 @@
 <h1 align="center">The Unfaded Wood</h1>
 
 <p align="center">
-  <strong>Shape the paths. Keep the warmth.</strong><br />
+  <strong>Shape the paths. Keep the light.</strong><br />
   A cozy storybook woodland strategy-roguelite built with React, Three.js, and TypeScript.
 </p>
 
@@ -41,8 +41,8 @@ Some maps change one rule:
 
 ### Relics
 
-- **Ember Heart:** Lanterns hit raiders too.
-- **Glowroot:** Brambles light the tiles next to them.
+- **Ember Heart:** Light burns raiders on every lit path tile.
+- **Glowroot:** Buildings hit harder while your path is short.
 
 ### Maps
 
@@ -85,8 +85,10 @@ npm run dev
 | `npm run test:watch` | Run the tests in watch mode |
 | `npm run balance` | Let bots compare planning with simpler habits (see [`docs/metrics.md`](docs/metrics.md)) |
 | `npm run replay -- <file>` | Replay a run exported from the game |
+| `npm run players` | Report on real players from the live game's play data (see [`docs/metrics.md`](docs/metrics.md#the-players-report)) |
 | `npm run playtest:clarity` | An LLM playing a non-gamer tries the real screen (`--style jumper` or `--style reader`; calls a model through `opencode`) |
 | `npm run assets` | Rebuild the 3D `.glb` models with Blender |
+| `npm run look` | Take the same pictures of the same village and compare them with the ones kept by `npm run look -- keep`; `-- time` measures frames |
 | `npm run perf:browser` | Check frame timing in headless Chrome (run `npm run build` first) |
 
 To look at single 3D models, open `?demo=studio` (optionally `&asset=<id>` or `&lineup=<name>`).
@@ -123,6 +125,7 @@ The code for the earlier game's berries, relics, drafts, Crows and Berry Patches
 - [`AGENTS.md`](AGENTS.md): project principles and commands
 - [`docs/story.md`](docs/story.md): premise, neighbors, raiders and copy rules
 - [`docs/style.md`](docs/style.md): the look of the board, ink and watercolour
+- [`docs/models.md`](docs/models.md): what each thing looks like, for its 3D model and its picture
 - [`docs/storybook-design-system.md`](docs/storybook-design-system.md): paper, pigment, type and controls
 - [`docs/storybook-art.md`](docs/storybook-art.md): illustration and sprite-sheet notes
 - [`docs/review-method.md`](docs/review-method.md): how we review and tune, and the decision log

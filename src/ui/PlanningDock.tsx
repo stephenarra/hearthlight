@@ -9,7 +9,7 @@ import type { Card, Snapshot } from '../game/runTypes';
 import type { GameHudProps } from './GameHud';
 import { getTip } from './tips';
 import { WEAVE_MIN_PATH } from '../game/weave';
-import { BellIcon, TileCardArt } from './icons';
+import { MoonIcon, TileCardArt } from './icons';
 
 export { getCardFamily, type CardFamily };
 
@@ -102,8 +102,8 @@ export function PlanningDock(props: GameHudProps) {
         {info?.valid && !props.enemyInfo && <span className="touch-confirm">Tap again to confirm</span>}
       </div>}
       {tip && <div role="note" className="hud-tip paper">
-        <span>{tip.text}</span>
-        <button className="hud-text" onClick={() => props.onDismissTip?.(tip.id)}>Got it</button>
+        <span>{tip.step && <b className="tip-step">{tip.step} of 3</b>}{tip.text}</span>
+        {(!tip.step || tip.step === 3) && <button className="hud-text" onClick={() => props.onDismissTip?.(tip.id)}>Got it</button>}
       </div>}
       <div className="hud-day-dock paper">
         <Hand {...props} />
@@ -139,7 +139,7 @@ export function PlanningDock(props: GameHudProps) {
           </div>
           <button className="storybook-btn storybook-btn--bell hud-btn-bell"
             onClick={onRingBell} title="Discard unplayed cards and begin the night (Space)">
-            <BellIcon size={25} />Start night
+            <MoonIcon size={25} />Start night
           </button>
         </section>
       </div>

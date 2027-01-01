@@ -129,6 +129,11 @@ export function Menu(props: GameHudProps & { close: () => void }) {
             onChange={e => onVolumes({ [key]: Number(e.target.value) })} /></label>)}
         <button className="hud-text" onClick={props.onToggleMute}>{s.muted ? 'Unmute' : 'Mute'}</button>
       </section>
+      {props.onShare && <label className="hud-share">
+        <input type="checkbox" checked={!!props.sharing} onChange={e => props.onShare?.(e.target.checked)} />
+        <span>Share anonymous play data to help improve the game
+          <small>Your moves, your results, and how well the game runs on this device. No name or account.</small></span>
+      </label>}
       {exportRun && <div className="hud-sheet-actions">
         <button className="hud-text hud-export" onClick={() => exportRun('all')} title="Saves a file of your runs on this device">Export run</button>
       </div>}
@@ -173,7 +178,7 @@ export function AfterNight(props: GameHudProps) {
   const dawn = s.phase === 'DAWN_PHASE';
   const [viewing, setViewing] = useState(false);
   const returnButton = useRef<HTMLButtonElement>(null);
-  const { exportRun, mapBest } = useContext(RunReportContext);
+  const { exportRun, mapBest, hindsight, retryDay } = useContext(RunReportContext);
   // Coming back from a look at the board, the sun is already up
   const seenDay = useRef<number | null>(null);
   const afterSunrise = seenDay.current !== s.day;
@@ -210,6 +215,7 @@ export function AfterNight(props: GameHudProps) {
           {!victory && s.defenseSummary !== s.resultSummary && <p>{s.defenseSummary}</p>}
           {!victory && s.bossHealthLeft && <p><strong>{s.bossHealthLeft}</strong></p>}
           {!victory && mapBest && <p>{mapBest}</p>}
+          {!victory && hindsight && <p className="hud-hindsight">{hindsight.text}</p>}
         </div>
       </div>
       <figure className="run-painting">
@@ -225,7 +231,10 @@ export function AfterNight(props: GameHudProps) {
         {exportRun && <button className="storybook-btn" onClick={() => exportRun('finished')}>Export run</button>}
       </div>
       <div className="hud-sheet-actions">
-        <button className={victory ? 'storybook-btn' : 'storybook-btn storybook-btn--bell hud-btn-play'} onClick={props.onReplayMap}>
+        {!victory && retryDay && <button className="storybook-btn storybook-btn--bell hud-btn-play" onClick={() => retryDay(hindsight?.day ?? s.day)}>
+          Retry Day {hindsight?.day ?? s.day}
+        </button>}
+        <button className="storybook-btn" onClick={props.onReplayMap}>
           Replay map
         </button>
         <button className="storybook-btn" onClick={props.onNewRun}>New run</button>

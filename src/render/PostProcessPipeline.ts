@@ -190,7 +190,8 @@ float hash12(vec2 p) {
 void main() {
   // Wobble, brushwork, and pigment pooling live in WATERCOLOR_FRAG so edges are only filtered once.
   vec2 centered = vUv - 0.5;
-  vec3 baseCol = texture2D(uScene, vUv).rgb;
+  vec4 drawn = texture2D(uScene, vUv);
+  vec3 baseCol = drawn.rgb;
 
   // Warm grounded SSAO contact shadows (protected off bright lantern flames)
   float ao = texture2D(uAo, vUv).r;
@@ -265,7 +266,8 @@ void main() {
   // Clean creamy canvas output without a second screen-space grain overlay
   // Static tiny triangular dither prevents 8-bit banding without shimmer
   float dither = (hash12(gl_FragCoord.xy) - 0.5) / 255.0;
-  gl_FragColor = vec4(clamp(srgb + dither, 0.0, 1.0), 1.0);
+  // The finishing pass still needs to know what stands up off the page
+  gl_FragColor = vec4(clamp(srgb + dither, 0.0, 1.0), drawn.a);
 }
 `;
 
@@ -351,6 +353,10 @@ export class PostProcessPipeline {
   private turnMat: THREE.ShaderMaterial;
   /** Holds the painting being left behind; only exists while the light turns. */
   private turnRT: THREE.WebGLRenderTarget | null = null;
+  private turnView = new THREE.Matrix4();
+  private turnSeen = new THREE.Matrix4();
+  private turnOdd = false;
+  private turnDrawn: LightTurn | null = null;
 
   private paperPoint = new THREE.Vector3();
 
@@ -477,6 +483,7 @@ export class PostProcessPipeline {
         uPaperOrigin: { value: new THREE.Vector2() },
         uPxPerTile: { value: 60 },
         uPxScale: { value: 1 },
+        uClose: { value: 1 },
         uNear: { value: 0.5 },
         uFar: { value: 140 },
         uViewToWorld: { value: new THREE.Matrix4() },
@@ -513,6 +520,9 @@ export class PostProcessPipeline {
         uLightMap: { value: null as THREE.Texture | null },
         uViewToWorld: { value: new THREE.Matrix4() },
         uFire: { value: new THREE.Vector2() },
+        uOldView: { value: new THREE.Matrix4() },
+        uOldFrom: { value: 0 },
+        uOldTo: { value: 0 },
         uProgress: { value: 0 },
         uToNight: { value: 0 },
         uDrowns: { value: 0 },
@@ -537,7 +547,9 @@ export class PostProcessPipeline {
     this.sceneRT.setSize(w, h);
     this.fxaaInputRT.setSize(w, h);
     this.gradedRT.setSize(w, h);
-    this.turnRT?.setSize(w, h);
+    // A resized picture is blank until it is painted again
+    this.turnRT?.dispose();
+    this.turnRT = this.turnDrawn = null;
 
     const halfW = Math.max(1, Math.floor(w * 0.5));
     const halfH = Math.max(1, Math.floor(h * 0.5));
@@ -608,6 +620,11 @@ export class PostProcessPipeline {
     this.turnMat.uniforms.uLightMap = light;
   }
 
+  /** It also leaves out the same small detail as everything else when the map is small on screen. */
+  public followDetail(close: { value: number }): void {
+    this.watercolorMat.uniforms.uClose = close;
+  }
+
   /** Tell the watercolour pass where the ground sits on screen, so its paper grain travels with it. */
   private pinPaperToGround(camera: THREE.PerspectiveCamera): void {
     const u = this.watercolorMat.uniforms;
@@ -631,12 +648,27 @@ export class PostProcessPipeline {
   ): void {
     let page = this.fxaaInputRT;
     if (turn) {
-      // The painting we are leaving, then the one arriving, then the wet front between them
+      // The painting we are leaving, the one arriving, and the wet front between them.
+      // The two are freshened in turn, so a frame costs one painting, not two. The older one is carried
+      // along with the camera, and the front itself moves every frame.
+      // Once the light has changed only the drying paint is left, so the old painting is not needed.
+      const changing = turn.progress < 1;
+      const first = this.turnDrawn !== turn;
+      this.turnDrawn = turn;
       this.turnRT ??= this.fxaaInputRT.clone();
-      this.paint(scene, camera, turn.showBefore(), time, this.turnRT);
-      this.paint(scene, camera, turn.showAfter(), time, this.fxaaInputRT);
+      this.turnOdd = !this.turnOdd;
+      const view = this.turnView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      const old = this.turnMat.uniforms.uOldView.value;
+      if (changing && (first || this.turnOdd)) this.paint(scene, camera, turn.showBefore(), time, this.turnRT);
+      const night = turn.showAfter();
+      if (!changing || first || !this.turnOdd) this.paint(scene, camera, night, time, this.fxaaInputRT);
+      old.copy(this.turnSeen);
+      this.turnSeen.copy(view);
+      const moved = changing && !first && !old.equals(view);
+      this.turnMat.uniforms.uOldFrom.value = Number(moved && !this.turnOdd);
+      this.turnMat.uniforms.uOldTo.value = Number(moved && this.turnOdd);
       const u = this.turnMat.uniforms;
-      u.uFrom.value = this.turnRT.texture;
+      u.uFrom.value = (changing ? this.turnRT : this.fxaaInputRT).texture;
       u.uTo.value = this.fxaaInputRT.texture;
       u.uViewToWorld.value.copy(this.watercolorMat.uniforms.uViewToWorld.value);
       u.uFire.value.set(turn.fireX, turn.fireZ);

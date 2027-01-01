@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { readBestRuns, readRun, readWins, recordBestRun, saveWin } from './storage';
+import { nextRunNumber, readBestRuns, readRun, readWins, recordBestRun, saveWin } from './storage';
 
 const store = new Map<string, string>();
 vi.stubGlobal('localStorage', {
@@ -46,4 +46,11 @@ it('remembers the furthest night on each map', () => {
   store.clear();
   for (const [seed, day] of [[1, 6], [1, 4], [12, 2]]) recordBestRun({ seed, day, fireHp: 0, won: false });
   expect(readBestRuns().mapBestDay).toEqual({ 1: 6, 12: 2 });
+});
+
+it('counts runs on this device, and survives a damaged count', () => {
+  store.clear();
+  expect([nextRunNumber(), nextRunNumber()]).toEqual([1, 2]);
+  put('game.runCount', 'lots');
+  expect(nextRunNumber()).toBe(1);
 });

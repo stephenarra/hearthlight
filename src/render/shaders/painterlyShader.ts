@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { MAX_LIGHTS, PALETTE, SEASON_THEMES } from '../../game/constants';
+import { PALETTE, SEASON_THEMES } from '../../game/constants';
 import type { SeasonTheme } from '../../game/types';
-import { LIGHTMAP_WORLD_HALF } from '../lightmap';
+import { LIGHT_GLSL, STANDS_UP, PAINT_GLSL, colourFrom, paintUniforms } from './paint';
 import { getPbrMapsForTexture, getParchmentGrainTexture, getUnitWashTexture } from '../textures';
 
 /**
@@ -16,13 +16,11 @@ import { getPbrMapsForTexture, getParchmentGrainTexture, getUnitWashTexture } fr
  */
 
 export interface PainterlyUniforms {
-  uLights: { value: THREE.Vector4[] };
-  uLightCount: { value: number };
   uLightMap: { value: THREE.Texture };
-  uHasLightMap: { value: number };
-  uLightMapWorldHalf: { value: number };
   uNightFactor: { value: number };
   uNightSweep: { value: number };
+  /** How much small detail to paint: 0 at the size the map is normally played, 1 zoomed in. */
+  uClose: { value: number };
   uTime: { value: number };
   uLightDir: { value: THREE.Vector3 };
   uParchmentGrain: { value: THREE.Texture };
@@ -51,9 +49,7 @@ export interface PainterlyMaterialOptions {
   /** Soften dark enemy ink-wash toward surrounding unlit sketch tones when outside light (0..1). */
   unlitEnemySoftness?: number;
   isUnit?: boolean;
-  isTerrain?: boolean;
   isFoliage?: boolean;
-  isBloomCrown?: boolean;
   alpha?: number;
   doubleSided?: boolean;
   alwaysLit?: boolean;
@@ -95,8 +91,9 @@ export function toSrgbColor(input: string | number): THREE.Color {
   return c.set(trimmed).convertLinearToSRGB();
 }
 
-function createZeroLightMapTexture(): THREE.DataTexture {
-  const data = new Uint8Array([0, 0, 0, 255]);
+/** The same light everywhere, for showing one model on its own: how painted it is, and how much lamplight falls on it. */
+export function flatLight(paint = 0, lamplight = 0): THREE.DataTexture {
+  const data = new Uint8Array([paint * 255, lamplight * 255, 0, 255]);
   const tex = new THREE.DataTexture(data, 1, 1, THREE.RGBAFormat);
   tex.colorSpace = THREE.NoColorSpace;
   tex.wrapS = THREE.ClampToEdgeWrapping;
@@ -110,22 +107,15 @@ function createZeroLightMapTexture(): THREE.DataTexture {
 
 /**
  * Shared global uniform bundle referenced directly by every painterly material.
- * Updating `uLights`, `uLightCount`, `uLightMap`, `uNightFactor`, or `uTime` once per frame
+ * Updating `uLightMap`, `uNightFactor`, or `uTime` once per frame
  * updates the entire diorama in sync.
  */
 export function createSharedUniforms(): PainterlyUniforms {
-  const lights: THREE.Vector4[] = [];
-  for (let i = 0; i < MAX_LIGHTS; i++) {
-    lights.push(new THREE.Vector4(0, 0, 0, 0));
-  }
   return {
-    uLights: { value: lights },
-    uLightCount: { value: 0 },
-    uLightMap: { value: createZeroLightMapTexture() },
-    uHasLightMap: { value: 0.0 },
-    uLightMapWorldHalf: { value: LIGHTMAP_WORLD_HALF },
+    uLightMap: { value: flatLight() },
     uNightFactor: { value: 0.0 },
     uNightSweep: { value: 0.0 },
+    uClose: { value: 1.0 },
     uTime: { value: 0.0 },
     uLightDir: { value: new THREE.Vector3(0.45, 0.85, 0.35).normalize() },
     uParchmentGrain: { value: getParchmentGrainTexture() },
@@ -134,10 +124,10 @@ export function createSharedUniforms(): PainterlyUniforms {
     uTwilight: { value: toSrgbColor(PALETTE.twilightIndigo) },
     uSeasonGrass: { value: toSrgbColor(PALETTE.grassLit) },
     uSeasonFoliage: { value: toSrgbColor(PALETTE.grassLit) },
-    uEnvMapDay: { value: createZeroLightMapTexture() },
-    uEnvMapNight: { value: createZeroLightMapTexture() },
+    uEnvMapDay: { value: flatLight() },
+    uEnvMapNight: { value: flatLight() },
     uHasEnvMap: { value: 0.0 },
-    uShadowMap: { value: createZeroLightMapTexture() },
+    uShadowMap: { value: flatLight() },
     uShadowMatrix: { value: new THREE.Matrix4() },
     uShadowTexelSize: { value: new THREE.Vector2(1 / 2048, 1 / 2048) },
     uHasShadowMap: { value: 0.0 },
@@ -155,13 +145,8 @@ export function applySeasonThemeToUniforms(
 }
 
 const VERTEX_SHADER = /* glsl */ `
-#define MAX_LIGHTS ${MAX_LIGHTS}
-
-uniform vec4 uLights[MAX_LIGHTS];
-uniform int uLightCount;
 uniform float uTime;
 uniform float uIsFoliage;
-uniform float uIsBloomCrown;
 uniform mat4 uShadowMatrix;
 
 varying vec3 vWorldPos;
@@ -190,26 +175,9 @@ void main() {
   vec3 pos = position;
   vec4 baseWorld = instModel * vec4(pos, 1.0);
 
-  // Bloom crown scales gently from hidden bare-branch bud into lush canopy as warm light arrives.
-  // Keep vertex light loop here (safe across older mobile GPUs without vertex texture fetches).
-  if (uIsBloomCrown > 0.5) {
-    float crownLight = 0.0;
-    vec3 originWorld = (instModel * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
-    for (int i = 0; i < MAX_LIGHTS; i++) {
-      if (i >= uLightCount) break;
-      float rBase = uLights[i].w;
-      if (rBase <= 0.001) continue;
-      float d = length(originWorld.xz - uLights[i].xz);
-      float f = 1.0 - smoothstep(max(0.0, rBase - 1.15), rBase + 0.45, d);
-      crownLight = max(crownLight, f);
-    }
-    float bloomScale = mix(0.28, 1.0, smoothstep(0.05, 0.75, crownLight));
-    pos *= bloomScale;
-  }
-
   // Gentle cohesive storybook breeze sway for bushes & tree canopies.
   // Locked at ground level (y <= 0.08) and low spatial frequency so crowns breathe calmly without shearing.
-  if (uIsFoliage > 0.5 || uIsBloomCrown > 0.5) {
+  if (uIsFoliage > 0.5) {
     float heightMask = smoothstep(0.08, 1.35, pos.y) * 0.65;
     float phase = baseWorld.x * 0.34 + baseWorld.z * 0.27;
     float gust = sin(uTime * 1.15 + phase) * 0.72 + sin(uTime * 1.95 + phase * 1.3) * 0.28;
@@ -240,34 +208,14 @@ void main() {
 }
 `;
 
-/** About a sixtieth of a tile on the finely painted board, in texture space. */
-const GROUND_SWAY = 0.0011;
-
 const FRAGMENT_SHADER = /* glsl */ `
-#define MAX_LIGHTS ${MAX_LIGHTS}
-
-uniform vec4 uLights[MAX_LIGHTS];
-uniform int uLightCount;
-uniform sampler2D uLightMap;
-uniform float uHasLightMap;
-uniform float uLightMapWorldHalf;
-uniform float uNightFactor;
-uniform float uNightSweep;
-uniform float uTime;
-uniform vec3 uLightDir;
-uniform sampler2D uParchmentGrain;
+${PAINT_GLSL}
 uniform sampler2D uUnitWashMap;
-uniform vec3 uParchment;
-uniform vec3 uTwilight;
-uniform vec3 uSeasonGrass;
 uniform vec3 uSeasonFoliage;
 // AAA HDRI / IBL & Shadow Map uniforms
 uniform sampler2D uEnvMapDay;
 uniform sampler2D uEnvMapNight;
 uniform float uHasEnvMap;
-uniform sampler2D uShadowMap;
-uniform vec2 uShadowTexelSize;
-uniform float uHasShadowMap;
 
 uniform vec3 uBaseColor;
 uniform sampler2D uMap;
@@ -285,9 +233,7 @@ uniform float uEmissiveStrength;
 uniform float uIsEnemy;
 uniform float uUnlitEnemySoftness;
 uniform float uIsUnit;
-uniform float uIsTerrain;
 uniform float uIsFoliage;
-uniform float uIsBloomCrown;
 uniform float uAlpha;
 uniform float uAlwaysLit;
 uniform vec3 uUnlitTint;
@@ -414,35 +360,6 @@ vec3 fresnelSchlickRoughness(float cosTheta, vec3 F0, float roughness) {
   return F0 + (max(vec3(1.0 - roughness), F0) - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
 }
 
-float hash21(vec2 p) {
-  p = fract(p * vec2(123.34, 456.21));
-  p += dot(p, p + 45.32);
-  return fract(p.x * p.y);
-}
-
-float valueNoise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  float a = hash21(i);
-  float b = hash21(i + vec2(1.0, 0.0));
-  float c = hash21(i + vec2(0.0, 1.0));
-  float d = hash21(i + vec2(1.0, 1.0));
-  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-}
-
-float fbm2(vec2 p) {
-  float v = 0.0;
-  float a = 0.5;
-  mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
-  for (int i = 0; i < 3; i++) {
-    v += a * valueNoise(p);
-    p = rot * p * 2.03 + vec2(13.7, 7.3);
-    a *= 0.5;
-  }
-  return v;
-}
-
 // Anti-aliased dip-pen stroke line with variable width, irregular spacing & pen lifts
 // (inspired by gothic-world/src/hatch.blood). Fades cleanly past Nyquist to avoid moire.
 float penStroke(float phase, float halfWidth, float liftMask) {
@@ -531,7 +448,6 @@ void main() {
   vec3 russetEdge   = vec3(0.7333, 0.4157, 0.2588); // warm russet-terracotta drying edge
 
   // Soft cloudy watercolor wash field using pre-baked seamless tea-stain & blotch masks
-  // (eliminates 3-octave fbm2 / 12 hash evaluations per pixel)
   float washCloud = clamp(backrunCloud * 0.66 + blotchMask * 0.34, 0.0, 1.0);
 
   // 1. Base albedo (+ animated spline-following watercolor & ink when water)
@@ -548,17 +464,10 @@ void main() {
   float furry = 0.0;
   float garment = 0.0;
 #endif
+  vec3 pure = baseCol;
 
   if (uHasMap > 0.5) {
-    vec2 drawnUv = scaledUv;
-    if (uIsTerrain > 0.5) {
-      // Grass and flowers painted on lit ground bow as the wind passes; in the dark the drawing is still
-      float alive = smoothstep(0.15, 0.7, texture2D(uLightMap, clamp(vWorldPos.xz / (uLightMapWorldHalf * 2.0) + 0.5, 0.0, 1.0)).r);
-      float gust = sin(uTime * 1.2 + vWorldPos.x * 2.9 + vWorldPos.z * 2.1) * 0.6 + sin(uTime * 2.1 + vWorldPos.x * 5.3 - vWorldPos.z * 3.7) * 0.4;
-      drawnUv += vec2(1.0, 1.0) * gust * alive * ${GROUND_SWAY.toFixed(5)};
-    }
-    vec3 texCol = texture2D(uMap, drawnUv).rgb;
-    baseCol = uBaseColor * texCol;
+    baseCol = uBaseColor * texture2D(uMap, scaledUv).rgb;
   } else if (uIsUnit > 0.5 && uAlwaysLit < 0.5) {
     // Soft translucent watercolor blotch & dry-brush breakup (no harsh stripes!)
     vec4 uWash = sampleTriplanarWash(vLocalPos, vLocalNormal, 2.2);
@@ -569,21 +478,13 @@ void main() {
     baseCol = clamp(baseCol * (1.0 + washMod), 0.0, 1.0);
   } else {
     // Subtle watercolor wash variation on untextured props using paper cloud + noise
-    float mottle = backrunCloud * 0.6 + valueNoise(vWorldPos.xz * 3.2 + vWorldPos.y * 1.8) * 0.4;
+    float mottle = backrunCloud * 0.6 + noise(vWorldPos.xz * 3.2 + vWorldPos.y * 1.8) * 0.4;
     baseCol *= 0.92 + 0.16 * mottle;
   }
 
-  // Recolor green meadow pigment while retaining the texture's ink, paths and creek banks.
   float luma = dot(baseCol, vec3(0.299, 0.587, 0.114));
   vec3 paintedAlbedo = baseCol;
-  if (uIsTerrain > 0.5) {
-    float meadowMask = smoothstep(0.00, 0.12, baseCol.g - baseCol.r)
-                     * smoothstep(0.05, 0.18, baseCol.g - baseCol.b);
-    float washStrength = mix(0.22, 0.44, smoothstep(0.24, 0.76, washCloud));
-    paintedAlbedo = mix(baseCol, uSeasonGrass * (0.35 + luma), meadowMask * washStrength);
-  }
-
-  if (uIsFoliage > 0.5 || uIsBloomCrown > 0.5) {
+  if (uIsFoliage > 0.5) {
     paintedAlbedo = mix(baseCol, uSeasonFoliage * (0.42 + luma), 0.26);
   }
 
@@ -600,25 +501,24 @@ void main() {
 
   if (uAlwaysLit < 0.5) {
     vec2 warpShift = vec2(backrunCloud - 0.5, blotchMask - 0.5) * 1.75;
-    float lobeLow  = valueNoise((vWorldPos.xz + warpShift) * vec2(0.50, 0.64) + vec2(1.9, -2.3));
-    lobeBroad = valueNoise((vWorldPos.xz - warpShift * 0.48) * vec2(0.32, 0.26) + vec2(-4.1, 2.7));
-    lobeMid  = valueNoise((vWorldPos.xz - warpShift * 0.72) * 1.55 + vec2(-3.1, 4.2));
+    float lobeLow  = noise((vWorldPos.xz + warpShift) * vec2(0.50, 0.64) + vec2(1.9, -2.3));
+    lobeBroad = noise((vWorldPos.xz - warpShift * 0.48) * vec2(0.32, 0.26) + vec2(-4.1, 2.7));
+    lobeMid  = noise((vWorldPos.xz - warpShift * 0.72) * 1.55 + vec2(-3.1, 4.2));
     float edgeNoise = (lobeMid - 0.5) * 0.92
                     + (blotchMask - 0.5) * 0.80
                     + (backrunCloud - 0.5) * 0.52;
     float puddleLobe = (lobeLow - 0.5) * 1.38 + (lobeBroad - 0.5) * 0.95 + (backrunCloud - 0.5) * 0.58;
     float paintFadeWidth = mix(0.82, 1.12, lobeBroad);
     tealLobeField = clamp(
-      0.52 + (valueNoise((vWorldPos.xz + vec2(1.6, -0.9)) * 0.46 + warpShift * 0.62) - 0.5) * 1.56
+      0.52 + (noise((vWorldPos.xz + vec2(1.6, -0.9)) * 0.46 + warpShift * 0.62) - 0.5) * 1.56
       + (blotchMask - 0.5) * 0.62 - (vWorldPos.x * 0.045),
       0.0,
       1.0
     );
 
-    // 3. Dynamic Fire/Lantern light pool bloom (single baked fetch on mobile!)
-    if (uHasLightMap > 0.5) {
-    vec2 lmUv = clamp(vWorldPos.xz / (uLightMapWorldHalf * 2.0) + 0.5, 0.0, 1.0);
-    vec4 lm = texture2D(uLightMap, lmUv);
+    // 3. The light it stands in
+    vec2 lmUv = lightUv(vWorldPos.xz);
+    vec4 lm = lightAt(vWorldPos.xz);
     float lmPaint = lm.r;
     // Domain-warped wet-on-wet puddle offset pushes pigment into irregular painted bays & fingers
     float edgeWindow = smoothstep(0.0, 0.16, lmPaint) * (1.0 - smoothstep(0.76, 1.0, lmPaint));
@@ -646,51 +546,15 @@ void main() {
     // Carry terrain pigment into the same irregular field as the outer wash.
     // Otherwise the core reaches bare paper well before the drying edge.
     float connectedPaint = max(rawPaint, ochreField * 0.7);
-    colorFactor = smoothstep(0.02, mix(0.84, 0.78, uNightFactor) * paintFadeWidth, connectedPaint);
-    amberBounce = min(lm.g * 1.15, 1.15);
+    // A wash dries with a clear edge: colour is full a little way in, not faded across a whole tile
+    vec2 edgeDay = vec2(${colourFrom('ground')}), edgeLamp = vec2(${colourFrom('groundNight')});
+    colorFactor = smoothstep(edgeDay.x, mix(edgeDay.y, edgeLamp.y, uNightFactor) * paintFadeWidth, connectedPaint);
+    amberBounce = amberOf(lm);
     wetRipple = lm.b;
-  } else {
-    for (int i = 0; i < MAX_LIGHTS; i++) {
-      if (i >= uLightCount) break;
-      float rBase = uLights[i].w;
-      if (rBase <= 0.001) continue;
-
-      float dist = length(vWorldPos.xz - uLights[i].xz);
-      float r = max(0.02, rBase + edgeNoise * 0.26 + puddleLobe * 0.24);
-      float f = 1.0 - smoothstep(max(0.0, r - 0.86), r + 0.82, dist);
-      rawPaint = max(rawPaint, f);
-
-      float inner = 1.0 - smoothstep(0.0, r * 1.04, dist);
-      float heightAtten = 1.0 - clamp(abs(vWorldPos.y - uLights[i].y) * 0.12, 0.0, 0.42);
-      float flicker =
-        0.94 +
-        0.045 * sin(uTime * 7.0 + uLights[i].x * 3.1 + uLights[i].z * 2.3) +
-        0.025 * sin(uTime * 13.3 + uLights[i].x * 5.7 - uLights[i].z * 4.1);
-      amberBounce += inner * inner * heightAtten * flicker * 0.62;
-    }
-    ochreField = rawPaint;
-    tealField = rawPaint;
-    colorFactor = smoothstep(mix(0.32, 0.28, uNightFactor), mix(0.84, 0.78, uNightFactor) * paintFadeWidth, rawPaint);
-    amberBounce = min(amberBounce, 1.15);
-    }
   }
 
-  // Softly fade bloom crowns out when completely unlit so bare ink twigs read cleanly
   float finalAlpha = uAlpha;
-  if (uIsBloomCrown > 0.5) {
-    float crownReveal = smoothstep(0.08, 0.62, colorFactor);
-    finalAlpha *= crownReveal;
-    if (finalAlpha < 0.02) discard;
-  }
-
-  // Optional radial twilight sweep (edge-inward Dusk / Fire-outward Dawn)
-  float localNight = uNightFactor;
-  if (uNightSweep > 0.001) {
-    float rDist = length(vWorldPos.xz);
-    float sweepEdge = mix(12.5, -1.5, clamp(uNightSweep, 0.0, 1.0));
-    float radialMask = smoothstep(sweepEdge - 1.8, sweepEdge + 1.8, rDist);
-    localNight = max(uNightFactor, radialMask);
-  }
+  float localNight = nightAt(vWorldPos.xz);
 
   // 4. Subtle painterly cel/stepped diffuse shading + soft hemisphere fill
   float ndotl = dot(N, L);
@@ -711,12 +575,7 @@ void main() {
   // Airy tone curve leaving plenty of bare cream paper between fine pen lines
   float inkTone = clamp(shadowDepth * (1.06 + uInkBias * 0.55) - 0.10 * smoothstep(0.66, 1.0, shadowDepth), 0.0, 0.94);
   // Unlit objects always carry some pen shading, even on faces the sun reaches (the bare map is mostly linework)
-  inkTone = max(inkTone, 0.28 * (1.0 - uIsTerrain));
-  if (uIsTerrain > 0.5) {
-    // Keep gentle rolling unlit meadow spotless; hatch only crisp slopes & riverbanks
-    inkTone *= smoothstep(0.14, 0.48, sideMask);
-  }
-
+  inkTone = max(inkTone, 0.28);
   // Local plane-aligned coordinates so primary lines & brushwork wrap naturally around forms
   vec2 horizTang = normalize(vec2(-N.z, N.x) + vec2(0.0001, 0.0));
   float uWall = dot(vWorldPos.xz, horizTang);
@@ -754,10 +613,10 @@ void main() {
     float p2 = ((vWorldPos.x * 0.939 - vWorldPos.z * 0.342) * 0.78 - vWorldPos.y * 0.62) * (strokePitch * 1.12) + wobbleLow * 1.15;
 
     // Generous organic pen-lift gaps so strokes breathe like delicate storybook dip-pen shading
-    float lift0 = smoothstep(0.16, 0.38, valueNoise(planeUv * 2.5 + vec2(1.3, 4.1)));
-    float lift1 = smoothstep(0.22, 0.46, valueNoise(vWorldPos.xz * 2.9 + vec2(-2.7, vWorldPos.y * 2.0)));
+    float lift0 = smoothstep(0.16, 0.38, noise(planeUv * 2.5 + vec2(1.3, 4.1)));
+    float lift1 = smoothstep(0.22, 0.46, noise(vWorldPos.xz * 2.9 + vec2(-2.7, vWorldPos.y * 2.0)));
     float lift2 = inkTone > 0.62
-      ? smoothstep(0.34, 0.58, valueNoise(vWorldPos.xz * 3.3 + vec2(5.1, -vWorldPos.y * 2.4)))
+      ? smoothstep(0.34, 0.58, noise(vWorldPos.xz * 3.3 + vec2(5.1, -vWorldPos.y * 2.4)))
       : 0.0;
 
     // Fine dip-pen nib width tracks tone cleanly without heavy ruler-stripe bars
@@ -770,7 +629,7 @@ void main() {
     hSet2 = w2 > 0.001 ? penStroke(p2, w2, lift2) : 0.0;
     hatchMask = clamp(hSet0 + hSet1 * 0.78 + hSet2 * 0.64, 0.0, 1.0);
 
-    if (uIsTerrain < 0.5) {
+    {
       // Screen-space normal curvature creases for ledges, trunks & foliage lobes
       float normalCurve = length(dNx) + length(dNy);
       float creaseWob = (blotchMask - 0.5) * 0.08 + (backrunCloud - 0.5) * 0.04;
@@ -778,7 +637,7 @@ void main() {
       float creaseLine = smoothstep(0.18, 0.42, normalCurve * creaseWeight + creaseWob)
                        * (1.0 - smoothstep(0.85, 1.55, normalCurve));
       if (creaseLine > 0.005) {
-        float creaseBreak = smoothstep(0.10, 0.28, valueNoise(vWorldPos.xz * 4.5 + vWorldPos.yy * 3.6));
+        float creaseBreak = smoothstep(0.10, 0.28, noise(vWorldPos.xz * 4.5 + vWorldPos.yy * 3.6));
         creaseInk = creaseLine * mix(0.54, 0.92, inkTone) * mix(creaseBreak, 1.0, smoothstep(0.36, 0.74, inkTone));
       }
     }
@@ -787,31 +646,12 @@ void main() {
     if (uIsFoliage > 0.5 && inkTone > 0.24) {
       float nyquistStip = 1.0 - smoothstep(0.06, 0.16, fwStip);
       if (nyquistStip > 0.01) {
-        float dotField = valueNoise(vWorldPos.xz * 22.0 + vec2(vWorldPos.y * 17.0, -vWorldPos.y * 13.0));
+        float dotField = noise(vWorldPos.xz * 22.0 + vec2(vWorldPos.y * 17.0, -vWorldPos.y * 13.0));
         float stipple = smoothstep(0.84, 0.94, dotField) * smoothstep(0.24, 0.78, inkTone) * nyquistStip;
         float edgeShade = smoothstep(0.18, 0.62, 1.0 - softStep + undersideMask * 0.8);
         canopyArcInk = clamp(stipple * edgeShade * 0.58, 0.0, 0.42);
       }
     }
-  }
-
-  // Open unlit meadow: loose clumps of diagonal pen hatching with bare paper left between them.
-  // Paths and other non-green ground are skipped so paths stay readable.
-  float groundHatch = 0.0;
-  if (uIsTerrain > 0.5 && colorFactor < 0.995) {
-    float meadowGate = smoothstep(0.00, 0.12, baseCol.g - baseCol.r)
-                     * smoothstep(0.05, 0.18, baseCol.g - baseCol.b);
-    vec2 gp = vWorldPos.xz;
-    float gWob = (backrunCloud - 0.5) * 0.9 + (blotchMask - 0.5) * 0.5;
-    float gp0 = (gp.x * 0.62 + gp.y * 0.78) * 9.5 + gWob * 1.6;
-    float gp1 = (gp.x * 0.62 - gp.y * 0.78) * 9.5 - gWob * 1.4;
-    float gClump = smoothstep(0.44, 0.64, valueNoise(gp * 0.85 + vec2(7.3, -2.1)));
-    float gDense = smoothstep(0.62, 0.82, valueNoise(gp * 1.15 + vec2(-5.2, 3.7)));
-    float gLift = smoothstep(0.22, 0.46, valueNoise(gp * 3.1 + vec2(2.2, 9.1)));
-    groundHatch = penStroke(gp0, 0.062, gLift) * gClump;
-    groundHatch = max(groundHatch, penStroke(gp1, 0.050, gLift) * gDense);
-    groundHatch *= meadowGate;
-    hatchMask = max(hatchMask, groundHatch);
   }
 
   // Palette anchors for authentic storybook dip-pen hierarchy (warm contour + cool indigo-slate shadow)
@@ -827,42 +667,29 @@ void main() {
 
   // 6. Daytime blend (uNightFactor = 0): warm creamy canvas paper + crisp dip-pen sketch -> lush watercolor
   vec3 parchmentBase = uParchment;
-  // Keep bare canvas luminous & creamy warm instead of cooling toward grey-lavender
-  vec3 linenCreamWash = vec3(0.9451, 0.8980, 0.8039); // #F1E5CD soft warm linen-cream wash
-  vec3 terrainCloudWash = mix(teaStainWash, linenCreamWash, smoothstep(0.32, 0.78, washCloud));
   vec3 objectCloudWash = mix(teaStainWash, lavenderWash, smoothstep(0.34, 0.78, washCloud));
-  vec3 mistyCloudWash = mix(objectCloudWash, terrainCloudWash, uIsTerrain);
   vec3 washedParchment = mix(
     parchmentBase,
-    mistyCloudWash,
+    objectCloudWash,
     0.025 + 0.03 * (1.0 - flatMask) + 0.02 * (1.0 - softStep)
   );
   // Subtle cool slate-indigo grisaille shadow wash tucked into deeper recesses (gives volume beneath hatching)
-  float grisailleAmt = smoothstep(0.28, 0.88, inkTone) * (1.0 - uIsTerrain * 0.72);
-  float coolTintGate = 1.0 - uIsTerrain * 0.84;
-  vec3 sketchPaper = mix(washedParchment, lavenderWash, ((1.0 - softStep) * 0.12 + sideMask * 0.08 + undersideMask * 0.10) * coolTintGate);
+  float grisailleAmt = smoothstep(0.28, 0.88, inkTone);
+  vec3 sketchPaper = mix(washedParchment, lavenderWash, ((1.0 - softStep) * 0.12 + sideMask * 0.08 + undersideMask * 0.10));
   sketchPaper = mix(sketchPaper, grisailleWash, grisailleAmt * 0.34);
   vec3 sketchTarget = mix(sketchPaper, uUnlitTint, uHasUnlitTint * 0.20);
   // Ground-contact ink wash seam where unlit trunks, ledges, logs & walls sit on the paper
-  float baseGroundAo = (1.0 - smoothstep(0.05, 0.30, vWorldPos.y)) * sideMask * (1.0 - uIsTerrain) * (1.0 - uIsFoliage * 0.6);
+  float baseGroundAo = (1.0 - smoothstep(0.05, 0.30, vWorldPos.y)) * sideMask * (1.0 - uIsFoliage * 0.6);
   sketchTarget = mix(sketchTarget, grisailleWash * 0.78, baseGroundAo * 0.42);
   // Preserve clear monochrome sepia-graphite tonal separation on unlit objects/props/landmarks
   // (so wood, stone, roofs, paths, pines & birch read clearly for gameplay before lighting!),
   // while keeping open unlit meadow ground airy bare cream paper.
-  float texChroma = max(baseCol.r, max(baseCol.g, baseCol.b)) - min(baseCol.r, min(baseCol.g, baseCol.b));
-  float isNeutralInk = 1.0 - smoothstep(0.05, 0.12, texChroma);
-  float terrainInk = (1.0 - smoothstep(0.32, 0.66, luma)) * isNeutralInk * uIsTerrain;
   float objValue = mix(0.62, 1.0, smoothstep(0.08, 0.82, luma));
-  float sketchLuma = mix(objValue, 0.94, uIsTerrain * 0.86);
-  float toneWeight = mix(0.66 + sideMask * 0.24, 0.30 + sideMask * 0.16, uIsTerrain);
+  float sketchLuma = objValue;
+  float toneWeight = 0.66 + sideMask * 0.24;
   // Subtle warm-sepia vs cool-slate sketch wash based on object value so roofs, trunks & stone pop
   vec3 graphiteTone = mix(sketchTarget * 0.72, sketchTarget, sketchLuma);
   vec3 unlitDay = mix(sketchTarget, graphiteTone, toneWeight);
-  if (uIsTerrain > 0.5) {
-    float inkDistTerrain = smoothstep(11.5, 23.0, length(vWorldPos.xz));
-    vec3 mapInkCol = mix(mix(inkWalnut, inkCoolCross, 0.25), vec3(0.46, 0.42, 0.39), inkDistTerrain * 0.48);
-    unlitDay = mix(unlitDay, mapInkCol, clamp(terrainInk * 0.24 + (1.0 - smoothstep(0.30, 0.56, luma)) * (1.0 - smoothstep(0.12, 0.20, texChroma)) * 0.60, 0.0, 0.78));
-  }
   if (colorFactor < 0.995) {
     // Distant aerial ink perspective: stay razor-crisp, shifting walnut -> refined sepia-graphite far out
     float inkDist = smoothstep(11.0, 23.0, length(vWorldPos.xz));
@@ -876,28 +703,23 @@ void main() {
     edgeInkCol = mix(edgeInkCol, vec3(0.42, 0.36, 0.31), 0.34);
 
     // Apply delicate storybook pen hatching: gentle form strokes, whispered slate cross-hatch in recesses
-    float hatchGain = uIsTerrain > 0.5 ? 0.42 : (uIsFoliage > 0.5 ? 0.74 : 0.70);
+    float hatchGain = uIsFoliage > 0.5 ? 0.74 : 0.70;
     unlitDay = mix(unlitDay, formInkCol, clamp(hSet0 * (0.64 + 0.22 * inkTone) * hatchGain, 0.0, 0.66));
     unlitDay = mix(unlitDay, crossInkCol, clamp((hSet1 * 0.56 + hSet2 * 0.42) * hatchGain, 0.0, 0.54));
-    // Loose pen hatching on open unlit meadow so the bare map reads as inked ground, not blank paper
-    if (uIsTerrain > 0.5) {
-      unlitDay = mix(unlitDay, mix(formInkCol, crossInkCol, 0.3), clamp(groundHatch * 0.50, 0.0, 0.50));
-    }
     // Subtle fine stippling inside shaded foliage lobes
     if (uIsFoliage > 0.5) {
       unlitDay = mix(unlitDay, mix(formInkCol, crossInkCol, 0.45), canopyArcInk * 0.85);
     }
 
     // Keep shader rim subtle so the BackSide addInkOutline hull cleanly owns crisp outer silhouettes
-    // (skip echo noise on flat terrain where terrainMute zeroes it out).
-    if (uIsTerrain < 0.5) {
+    {
       float penBreak = (blotchMask - 0.5) * 0.08 + (backrunCloud - 0.5) * 0.04;
       float silWeight = mix(0.42, 0.72, inkTone);
       float rimScale = uIsFoliage > 0.5 ? 0.50 : 0.66;
       float primaryRim = smoothstep(0.62, 0.80, rim + penBreak) * (1.0 - flatMask * 0.62) * silWeight * rimScale;
       float echoRim = 0.0;
       if (rim > 0.42) {
-        float echoBreak = smoothstep(0.54, 0.80, valueNoise(vWorldPos.xz * 2.3 + vec2(-1.7, vWorldPos.y * 2.1)));
+        float echoBreak = smoothstep(0.54, 0.80, noise(vWorldPos.xz * 2.3 + vec2(-1.7, vWorldPos.y * 2.1)));
         echoRim = smoothstep(0.48, 0.60, rim + penBreak * 1.2) * (1.0 - flatMask * 0.76) * echoBreak * 0.18 * (uIsFoliage > 0.5 ? 0.5 : 1.0);
       }
       float unlitEdgeAmt = clamp(max(primaryRim, echoRim), 0.0, 0.50);
@@ -919,8 +741,8 @@ void main() {
     vec2(vWorldPos.x * 1.6, vWorldPos.z * 5.0),
     isFlatPlane
   );
-  float brushStroke = valueNoise(brushUv + vec2(backrunCloud * 0.55, 0.0));
-  float brushGain = uIsTerrain > 0.5 ? 0.06 : 0.10;
+  float brushStroke = noise(brushUv + vec2(backrunCloud * 0.55, 0.0));
+  float brushGain = 0.10;
   litDay *= (1.0 - brushGain * 0.5) + brushStroke * brushGain;
 
   // Fresh wet-on-wet chromatic bloom (warm honey-ochre & cool cerulean-teal)
@@ -977,6 +799,15 @@ void main() {
     float fur = penFur(vLocalPos, vLocalNormal) * furry;
     litDay = mix(litDay, penCol, fur * mix(0.62, 0.80, uShade));
     litDay = mix(litDay, penCol, uHatch * uShade * 0.42);
+
+    // Small on screen an animal is flat washes like a building: one side lit, one shaded, no fur ticks.
+    // Dark and pale markings are pushed apart, or a mask, a throat or a banded tail melts into the coat.
+    float v = lum(pure);
+    vec3 marking = pure * clamp(0.56 + (v - 0.56) * 1.7, 0.10, 0.98) / max(v, 0.05);
+    // The final grading warms everything, so fur starts out greyer or every coat ends up the same rust
+    marking = mix(vec3(lum(marking)), marking, 1.0 - 0.38 * furry);
+    float side = smoothstep(-0.35, 0.35, N.x - N.z + (N.y - 0.5) * 0.6);
+    litDay = mix(litDay, marking * mix(vec3(0.64, 0.62, 0.72), vec3(1.08, 1.05, 1.0), side), 0.88 * (1.0 - uClose));
   }
   // Keep engraved cross-hatching strictly in unlit ink areas so colored washes stay clean
 
@@ -1110,6 +941,8 @@ void main() {
     // Raiders are ink themselves: wet and black where it pools, dry and grey where the brush ran out
     float pooled = 1.0 - smoothstep(0.02, 0.62, vWorldPos.y + (blotchMask - 0.5) * 0.4);
     vec3 wetInk = mix(vec3(0.060, 0.062, 0.095), vec3(0.27, 0.28, 0.35), tone * tone * (1.0 - pooled * 0.7));
+    // Small on screen it is one black shape: pale fur would break it into pieces
+    wetInk = mix(wetInk, vec3(0.075, 0.078, 0.115), 0.72 * (1.0 - uClose));
     wetInk = mix(wetInk, faded * 0.45, garment * 0.30) * mix(0.80, 1.06, form);
     // Old brush marks drift over the body, thin and cold: something is written there
     vec3 q = vLocalPos * 9.0;
@@ -1128,13 +961,16 @@ void main() {
     // The bleed climbs the figure, with a dark tide line where the wet edge stops
     float height = clamp(vWorldPos.y * 1.15 + (sampleTriplanarWash(vLocalPos, vLocalNormal, 1.6).r - 0.5) * 0.55, 0.0, 1.2);
     float soak = smoothstep(0.04, 0.62, colorFactor) * 1.5;
-    float wet = smoothstep(height - 0.05, height + 0.09, soak);
+    float wet = smoothstep(height - 0.05, height + 0.09, soak) * smoothstep(0.0, 0.05, colorFactor);
     float tide = wet * (1.0 - smoothstep(height + 0.07, height + 0.22, soak)) * step(0.02, colorFactor) * (1.0 - smoothstep(0.90, 1.0, colorFactor));
     // By lamplight it is the same paint, a little warmer and lower
     vec3 painted = mix(litDay, mix(litDay, litNight, 0.22) * vec3(0.97, 0.90, 0.84), localNight);
     painted = mix(painted, painted * vec3(0.62, 0.52, 0.50), tide * 0.7);
     finalColor = mix(finalColor, mix(sketch, painted, wet), 1.0 - uUnlitEnemySoftness);
   }
+
+  // Noses and dark eyes are plain black. A warm black would glow orange at night
+  if (uIsUnit > 0.5 && uAlwaysLit > 0.5 && uEmissiveStrength < 0.001) finalColor = vec3(0.07, 0.07, 0.09);
 
   // 12. Emissive lanterns / embers / glowing eyes stay luminous day & night
   if (uEmissiveStrength > 0.001) {
@@ -1203,6 +1039,8 @@ void main() {
   vec3 basePoolTint = mix(vec3(0.84, 0.78, 0.74), vec3(1.06, 1.03, 0.96), verticalWash);
   if (uAlwaysLit < 0.5) {
     float gouachePoolAmt = mix(0.28, 0.16, localNight) * (1.0 - distFade * 0.65);
+    // Warming a black raider's feet would turn them green at night
+    gouachePoolAmt *= 1.0 - uIsEnemy * (1.0 - colorFactor);
     finalColor = mix(finalColor, finalColor * basePoolTint, gouachePoolAmt);
     // Soft matte highlight letting a hint of paper breathe through upward faces
     float topWash = smoothstep(0.45, 0.95, N.y) * colorFactor * (1.0 - localNight * 0.55);
@@ -1277,15 +1115,15 @@ void main() {
   float specScale = mix(0.06, 1.02, metalness) * keySpecAtten;
   litHdr += keySpec * keyRadiance * pbrNdotL * shadowVis * specScale;
 
-  // Dynamic point-light GGX specular sheen from nearest warm Fire / Lanterns
-  if (uLightCount > 0 && (metalness > 0.25 || roughness < 0.52)) {
+  // A warm sheen on metal from lamplight
+  if (metalness > 0.25 || roughness < 0.52) {
     vec3 lanternSpecCol = vec3(1.38, 1.04, 0.72) * mix(0.42, 0.68, localNight);
     float sheen = pow(max(pbrNdotV, 0.0), mix(16.0, 3.5, roughness));
     litHdr += lanternSpecCol * amberBounce * sheen * metalness * 0.55;
   }
 
   // Warm golden-green subsurface scattering (SSS) through backlit tree canopies & bushes
-  if ((uIsFoliage > 0.5 || uIsBloomCrown > 0.5) && colorFactor > 0.05) {
+  if (uIsFoliage > 0.5 && colorFactor > 0.05) {
     vec3 backDir = normalize(L + pbrN * 0.35);
     float sss = pow(clamp(dot(V, -backDir), 0.0, 1.0), 3.0) * (1.0 - localNight * 0.72);
     vec3 sssTint = vec3(0.88, 1.02, 0.38);
@@ -1298,7 +1136,7 @@ void main() {
     vec3 emLin = srgbToLinear(uEmissive);
     litHdr += emLin * uEmissiveStrength * eFlicker * mix(1.08, 1.48, localNight);
     // Flames and lamps are washes too: bare paper at the heart, amber around it, a deep orange edge
-    float lick = valueNoise(vLocalPos.xy * 9.0 + vec2(vLocalPos.z * 7.0, -uTime * 2.6));
+    float lick = noise(vLocalPos.xy * 9.0 + vec2(vLocalPos.z * 7.0, -uTime * 2.6));
     float heart = clamp(ndotv + (lick - 0.5) * 0.55, 0.0, 1.0);
     vec3 flameEdge = emLin * emLin * vec3(0.92, 0.62, 0.40);
     vec3 flameWash = mix(flameEdge, emLin * vec3(1.02, 0.96, 0.80), smoothstep(0.18, 0.56, heart));
@@ -1322,7 +1160,7 @@ void main() {
   litHdr = mix(litHdr, flashLin * 1.4, clamp(uFlash, 0.0, 1.0));
 
   // Output linear HDR radiance (PostProcessPipeline applies ACES Filmic + Linear->sRGB!)
-  gl_FragColor = vec4(max(vec3(0.0), litHdr), finalAlpha);
+  gl_FragColor = vec4(max(vec3(0.0), litHdr), uIsUnit > 0.5 && uAlpha > 0.99 ? ${STANDS_UP} : finalAlpha);
 }
 `;
 
@@ -1346,11 +1184,11 @@ export function createPainterlyMaterial(
   const isGoldBrassHue =
     baseSrgb.r > 0.62 && baseSrgb.g > 0.45 && baseSrgb.b < 0.45 && sat > 0.35;
   const isSteelSilver =
-    !opts.map && maxC > 0.68 && sat < 0.14 && !opts.isFoliage && !opts.isBloomCrown;
+    !opts.map && maxC > 0.68 && sat < 0.14 && !opts.isFoliage;
 
   const autoMetalness =
     opts.metalness ??
-    (opts.isFoliage || opts.isBloomCrown || opts.isEnemy
+    (opts.isFoliage || opts.isEnemy
       ? 0.0
       : isGoldBrassHue
         ? 0.78
@@ -1362,7 +1200,7 @@ export function createPainterlyMaterial(
     opts.roughness ??
     (autoMetalness > 0.5
         ? 0.26
-        : opts.isFoliage || opts.isBloomCrown
+        : opts.isFoliage
           ? 0.64
           : opts.map
             ? 0.72
@@ -1371,29 +1209,13 @@ export function createPainterlyMaterial(
   const mat = new THREE.ShaderMaterial({
     uniforms: {
       // Shared references (updated once per frame by DioramaEngine)
-      uLights: shared.uLights,
-      uLightCount: shared.uLightCount,
-      uLightMap: shared.uLightMap,
-      uHasLightMap: shared.uHasLightMap,
-      uLightMapWorldHalf: shared.uLightMapWorldHalf,
-      uNightFactor: shared.uNightFactor,
-      uNightSweep: shared.uNightSweep,
-      uTime: shared.uTime,
-      uLightDir: shared.uLightDir,
-      uParchmentGrain: shared.uParchmentGrain,
+      ...paintUniforms(shared),
       uUnitWashMap: shared.uUnitWashMap,
-      uParchment: shared.uParchment,
-      uTwilight: shared.uTwilight,
-      uSeasonGrass: shared.uSeasonGrass,
       uSeasonFoliage: shared.uSeasonFoliage,
       // AAA HDRI / IBL & Shadow Map references
       uEnvMapDay: shared.uEnvMapDay,
       uEnvMapNight: shared.uEnvMapNight,
       uHasEnvMap: shared.uHasEnvMap,
-      uShadowMap: shared.uShadowMap,
-      uShadowMatrix: shared.uShadowMatrix,
-      uShadowTexelSize: shared.uShadowTexelSize,
-      uHasShadowMap: shared.uHasShadowMap,
       // Per-material parameters
       uBaseColor: { value: baseSrgb },
       uMap: { value: opts.map ?? null },
@@ -1411,9 +1233,7 @@ export function createPainterlyMaterial(
       uIsEnemy: { value: opts.isEnemy ? 1.0 : 0.0 },
       uUnlitEnemySoftness: { value: opts.unlitEnemySoftness ?? 0.0 },
       uIsUnit: { value: opts.isUnit ? 1.0 : 0.0 },
-      uIsTerrain: { value: opts.isTerrain ? 1.0 : 0.0 },
       uIsFoliage: { value: opts.isFoliage ? 1.0 : 0.0 },
-      uIsBloomCrown: { value: opts.isBloomCrown ? 1.0 : 0.0 },
       uAlpha: { value: alpha },
       uAlwaysLit: { value: opts.alwaysLit ? 1.0 : 0.0 },
       uUnlitTint: { value: toSrgbColor(opts.unlitTint ?? PALETTE.parchment) },
@@ -1438,15 +1258,8 @@ export function createPainterlyMaterial(
 // Ink lines read the baked light map so linework is heavy on the unlit pen-and-ink map
 // and thins into a few broken accent strokes once watercolor light arrives.
 const INK_LIT_GLSL = /* glsl */ `
-uniform sampler2D uLightMap;
-uniform float uHasLightMap;
-uniform float uLightMapWorldHalf;
-
-float inkLitAmount(vec3 worldPos) {
-  if (uHasLightMap < 0.5) return 0.0;
-  vec2 lmUv = clamp(worldPos.xz / (uLightMapWorldHalf * 2.0) + 0.5, 0.0, 1.0);
-  return smoothstep(0.05, 0.72, texture2D(uLightMap, lmUv).r);
-}
+${LIGHT_GLSL}
+float inkLitAmount(vec3 at) { return smoothstep(${colourFrom('pen')}, lightAt(at.xz).r); }
 `;
 
 const OUTLINE_VERTEX_SHADER = /* glsl */ `
@@ -1455,6 +1268,7 @@ uniform float uTime;
 uniform float uIsFoliage;
 uniform float uKeepInk;
 uniform float uIsUnit;
+uniform float uClose;
 ${INK_LIT_GLSL}
 varying float vWorldDist;
 varying vec3 vWorldPos;
@@ -1490,6 +1304,7 @@ void main() {
   // Bold nib on the bare map, fine accent nib inside the painted clearing.
   // Enemies belong to the ink world, so keep a crisp fine dip-pen contour inside firelight too.
   float litThickness = mix(0.96, 0.34, lit * (1.0 - uKeepInk * 0.68));
+  litThickness = mix(litThickness, 0.45, uIsUnit * (1.0 - uClose));
 
   // Subtle dip-pen nib thickness wobble (+/- 12%) so borders read hand-inked, not uniform plastic.
   float wobble =
@@ -1515,6 +1330,9 @@ void main() {
   // (lily pads, creek pebbles, cobbles, watermill wheel) stay continuous dip-pen ink
   // instead of breaking into sub-pixel dotted specks.
   float minNdc = 0.00145 * mix(1.0, 0.45, lit) * smoothstep(0.0018, 0.0055, uThickness) * nibWeight;
+  // Small on screen an animal gets one firm line round the outside, as buildings do
+  float firm = uIsUnit * (1.0 - uClose);
+  minNdc = mix(minNdc, 0.0020, firm);
   if (minNdc > 0.0 && baseClip.w > 0.001 && extClip.w > 0.001) {
     vec2 deltaNdc = extClip.xy / extClip.w - baseClip.xy / baseClip.w;
     float lenNdc = length(deltaNdc);
@@ -1523,12 +1341,17 @@ void main() {
     }
   }
   gl_Position = extClip;
+  // Kept just behind the body, or its far side shows through as specks
+  vec4 behind = projectionMatrix * vec4(extMv.xyz * (1.0 + 0.07 * firm / length(extMv.xyz)), 1.0);
+  gl_Position.z = behind.z / behind.w * extClip.w;
 }
 `;
 
 const OUTLINE_FRAGMENT_SHADER = /* glsl */ `
 uniform vec3 uColor;
 uniform float uKeepInk;
+uniform float uIsUnit;
+uniform float uClose;
 
 varying float vWorldDist;
 varying vec3 vWorldPos;
@@ -1542,7 +1365,8 @@ void main() {
     vec3 cell = uKeepInk > 0.5 ? floor(vLocalPos * 18.0) : floor(vWorldPos * 6.5);
     float gap = fract(sin(dot(cell, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
     float liftThresh = uKeepInk > 0.5 ? 0.08 : (0.12 + vLit * 0.40);
-    if (gap < liftThresh) discard;
+    // Small on screen a broken line round an animal is only dots
+    if (gap < liftThresh * mix(1.0, uClose, uIsUnit)) discard;
   }
   // Rich warm walnut-espresso dip-pen ink at the Fire focal center, lifting gracefully
   // toward finer warm sepia-graphite on distant/unlit arches, cliffs & river margins.
@@ -1559,23 +1383,27 @@ void main() {
   // Unlit map ink is soft graphite-sepia; lit accents are softer still (enemies stay crisp sepia-charcoal!).
   col = mix(col, vec3(0.50, 0.43, 0.37), 0.34 * (1.0 - vLit) * (1.0 - uKeepInk));
   col = mix(col, mix(col, vec3(0.40, 0.31, 0.24), 0.45), vLit * (1.0 - uKeepInk));
+  // In the dark a raider is black ink to its very edge
+  col = mix(col, vec3(0.09, 0.09, 0.13), uIsUnit * uKeepInk * (1.0 - uClose) * (1.0 - vLit));
   // Output linear HDR space to match the ACES Filmic post-processing pipeline
-  gl_FragColor = vec4(pow(max(col, vec3(0.0)), vec3(2.2)), 1.0);
+  gl_FragColor = vec4(pow(max(col, vec3(0.0)), vec3(2.2)), uIsUnit > 0.5 ? ${STANDS_UP} : 1.0);
 }
 `;
 
 /** Light-map uniforms shared by every ink outline / edge material (bound once by the engine). */
 const inkLightUniforms = {
-  uLightMap: { value: createZeroLightMapTexture() as THREE.Texture },
-  uHasLightMap: { value: 0.0 },
-  uLightMapWorldHalf: { value: LIGHTMAP_WORLD_HALF },
+  uClose: { value: 1.0 },
+  uLightMap: { value: flatLight() as THREE.Texture },
 };
 
 /** Point all ink linework at the live light map so it thins out inside lit areas. */
 export function bindInkLightMap(texture: THREE.Texture): void {
   inkLightUniforms.uLightMap.value = texture;
-  inkLightUniforms.uHasLightMap.value = 1.0;
-  inkLightUniforms.uLightMapWorldHalf.value = LIGHTMAP_WORLD_HALF;
+}
+
+/** And how closely the map is being looked at, so lines follow the same rule as paint. */
+export function bindInkDetail(close: number): void {
+  inkLightUniforms.uClose.value = close;
 }
 
 const outlineMaterialCache = new Map<string, THREE.ShaderMaterial>();

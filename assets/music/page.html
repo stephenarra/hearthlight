@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Music sketch</title>
+<title>Unfaded Wood: music and sounds</title>
 <style>
 :root{--fg:var(--foreground,light-dark(#34251d,#f3e8d6));--dim:var(--muted-foreground,light-dark(#6b594e,#b9a995));--line:var(--border,light-dark(#d8c8ae,#55483d));--on:var(--primary,#b45f28);--onfg:var(--primary-foreground,#fff);--soft:var(--secondary,light-dark(#f3eadb,#3a3029));color-scheme:light dark}
 *{box-sizing:border-box}
@@ -25,6 +25,7 @@ li.off{color:var(--dim)}
 .bar i{display:block;height:100%;width:100%;transform-origin:left;transform:scaleX(0);background:var(--on)}
 .foot{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
 .foot label{flex:1;min-width:150px;grid-template-columns:auto 1fr;align-items:center;gap:10px}
+#fx{display:grid;gap:14px}#fx h2{font-size:16px;margin:0 0 8px}#fx div{display:flex;flex-wrap:wrap;gap:8px}
 #state{color:var(--dim);margin:0;min-height:1.45em}
 @media(max-width:520px){.modes{grid-template-columns:1fr 1fr}.stage{grid-template-columns:100px 1fr;gap:14px}li{grid-template-columns:130px 1fr}}
 </style></head><body><main>
@@ -36,115 +37,106 @@ li.off{color:var(--dim)}
 <label id="lowL" class="row"><input id="low" type="checkbox">The Fire is nearly out</label>
 </div></div>
 <ul id="layers" aria-label="What is playing"></ul>
-<div class="foot"><button id="stop" disabled>Stop</button><label>Volume<input id="vol" type="range" min="0" max="100" value="75"></label></div>
+<div class="foot"><button id="stop" disabled>Stop</button><label>Volume<input id="vol" type="range" min="0" max="100" value="60"></label></div>
 <p id="state" role="status">Pick a moment to start the music.</p>
+<section id="fx" aria-label="Sounds"></section>
 </main>
+<script>%%PLAYER%%</script>
 <script>
-const AUDIO = %%AUDIO%%;
-const LOOP = %%LOOP%%, PAD = .25;   // files repeat .5s of the loop at each end; start a little way in
+const AUDIO = %%AUDIO%%, PLACES = %%PLACES%%;
+const bytes = id => Uint8Array.from(atob(AUDIO[id]), c => c.charCodeAt(0)).buffer;
+// The game's player asks for music/<name>.mp3; here they are already in the page
+window.fetch = async url => ({ ok: true, arrayBuffer: async () => bytes(url.match(/(\w+)\.mp3/)[1]) });
 const LAYERS = {
-  day_harp: ['day', 'Harp'], day_clarinet: ['day', 'Clarinet, the tune'],
-  day_strings: ['day', 'Warm strings'], day_bloom: ['day', 'Flute and bells'],
-  night_harp: ['night', 'Low harp'], night_pulse: ['night', 'Quiet pulse'],
-  night_tune: ['night', 'Cello, the tune slowed'], night_warm: ['night', 'Soft chords'],
-  dread: ['night', 'Cold drone and drum'], victory: ['win', 'Everyone, full tune'],
+  day_recorder: ['day', 'Recorder'], day_fiddle: ['day', 'Fiddle'], day_lute: ['day', 'Lute'],
+  day_low: ['day', 'Bassoon and cello'], day_hall: ['day', 'Organ, strings, drum'],
+  night_tune: ['night', 'Cellos'], night_chant: ['night', 'Organ chant'], night_drone: ['night', 'Low drone'],
+  night_pulse: ['night', 'Slow footsteps'], night_recorder: ['night', 'Far-off recorder'], dread: ['night', 'War drums and horns'],
+  victory: ['win', 'Everyone'],
+};
+const PHASE = { day: 'DAY_PHASE', night: 'NIGHT_PHASE', boss: 'NIGHT_PHASE', win: 'VICTORY' };
+const GROUPS = {
+  'Wood: your hands': { click: 'Button', invalid: 'Not allowed', place_path: 'Lay path', place_building: 'Place building' },
+  'Lute, recorder and organ: light and home': { select: 'Pick a card', place_lantern: 'Place Lantern', link: 'Lanterns join', relic: 'Relic wakes', dawn: 'Dawn', win: 'Win' },
+  'Brush, drum and horn: ink, raiders and fighting': { nightfall: 'Nightfall', shot: 'Throw', hit: 'Hit', sting_bee: 'Bees', sting_ember: 'Embers', stopped: 'Raider stopped', snap: 'Light lost', fire_hit: 'Fire is hit', boss: 'Boss arrives', lose: 'Fire goes out' },
 };
 const $ = id => document.getElementById(id);
-const ramp = (x, a, b) => Math.max(0, Math.min(1, (x - a) / (b - a)));
-let mode = null, ctx, master, group = null, buffers = {}, turn = 0;
+let mode = null, ctx, player, fxOut, sounds;
+const last = {};
 
-/** The whole idea: what the game is doing decides how loud each layer is. */
-function mix(mode, lit, low) {
-  if (mode === 'day') return {
-    day_harp: 1, day_clarinet: ramp(lit, .1, .35) * (low ? .35 : 1),
-    day_strings: low ? 0 : ramp(lit, .35, .65), day_bloom: low ? 0 : ramp(lit, .65, .95) };
-  if (mode === 'night') return {
-    night_harp: 1, night_pulse: .8, night_tune: low ? .35 : 1,
-    night_warm: low ? 0 : ramp(lit, .2, .8), dread: low ? .7 : 0 };
-  if (mode === 'boss') return { night_harp: .7, night_pulse: 1, night_tune: 0, night_warm: 0, dread: low ? 1.2 : 1 };
-  if (mode === 'win') return { victory: 1 };
-  return {};
+function start() {
+  if (!ctx) {
+    ctx = new AudioContext();
+    player = new Music.MusicPlayer(ctx);
+    fxOut = ctx.createGain(); fxOut.connect(ctx.destination);
+    sounds = new OfflineAudioContext(1, 1, 24000).decodeAudioData(bytes('sounds'));
+    volume();
+  }
+  ctx.resume();
 }
-const levels = () => mix(mode, $('lit').value / 100, $('low').checked);
-
+function volume() {
+  const v = $('vol').value / 100;
+  player?.setVolume(v);
+  if (fxOut) fxOut.gain.value = .3 * (v / .6) ** 2;   // the balance the game starts with
+}
+function mood() {
+  player?.setMood({ phase: mode ? PHASE[mode] : 'GAME_OVER', lit: $('lit').value / 200, fireLow: $('low').checked, bossNight: mode === 'boss' });
+  show();
+}
+async function play(name) {
+  start();
+  const buffer = await sounds, all = PLACES[name];
+  let k = Math.floor(Math.random() * all.length);
+  if (k === last[name]) k = (k + 1) % all.length;
+  last[name] = k;
+  const src = ctx.createBufferSource(); src.buffer = buffer; src.connect(fxOut); src.start(0, ...all[k]);
+}
+function go(next) {
+  const night = m => m === 'night' || m === 'boss';
+  start();
+  if (night(next) && !night(mode)) play('nightfall');
+  if (next === 'day' && night(mode)) play('dawn');
+  if (next === 'win' && mode !== 'win') play('win');
+  mode = next; mood();
+}
 const meters = {};
 for (const [id, [, name]] of Object.entries(LAYERS)) {
   const li = document.createElement('li');
   li.innerHTML = `<span>${name}</span><span class="bar"><i></i></span>`;
   $('layers').append(li); meters[id] = li;
 }
-async function load(id) {
-  if (!buffers[id]) {
-    const bin = atob(AUDIO[id]), bytes = Uint8Array.from(bin, c => c.charCodeAt(0));
-    buffers[id] = ctx.decodeAudioData(bytes.buffer);
-  }
-  return buffers[id];
-}
-function leave(g, secs) {
-  if (!g) return;
-  g.out.gain.setTargetAtTime(0, ctx.currentTime, secs / 4);
-  for (const l of Object.values(g.layers)) { l.src.onended = null; l.src.stop(ctx.currentTime + secs * 1.5); }
-}
-async function go(next) {
-  const mine = ++turn;
-  mode = next; show();
-  ctx ??= new AudioContext();
-  if (!master) { master = ctx.createGain(); master.connect(ctx.destination); volume(); }
-  ctx.resume();
-  const kind = next === 'boss' ? 'night' : next;
-  if (group?.kind === kind && kind !== 'win') return apply(1.2);
-  $('state').textContent = 'Loading…';
-  const ids = Object.keys(LAYERS).filter(id => LAYERS[id][0] === kind);
-  const got = await Promise.all(ids.map(load));
-  if (mine !== turn) return;
-  leave(group, 3);
-  const g = group = { kind, out: ctx.createGain(), layers: {} };
-  const at = ctx.currentTime + .1, want = levels();
-  g.out.gain.setValueAtTime(0, at); g.out.gain.linearRampToValueAtTime(1, at + (kind === 'win' ? .03 : .6));
-  g.out.connect(master);
-  ids.forEach((id, i) => {
-    const src = ctx.createBufferSource(), gain = ctx.createGain(), ear = ctx.createAnalyser();
-    src.buffer = got[i]; ear.fftSize = 2048;
-    if (kind !== 'win') { src.loop = true; src.loopStart = PAD; src.loopEnd = PAD + LOOP; }
-    gain.gain.value = want[id] ?? 0;
-    src.connect(gain).connect(ear).connect(g.out);
-    src.start(at, kind === 'win' ? 0 : .5);
-    g.layers[id] = { src, gain, ear };
-  });
-  if (kind === 'win') g.layers.victory.src.onended = () => { if (group === g) halt(); };
-  show();
-}
-function apply(secs = .8) {
-  if (!group) return;
-  const want = levels();
-  for (const [id, l] of Object.entries(group.layers)) l.gain.gain.setTargetAtTime(want[id] ?? 0, ctx.currentTime, secs);
-}
-function halt() { turn++; leave(group, 1); group = null; mode = null; show(); }
-function volume() { master?.gain.setTargetAtTime((($('vol').value / 100) ** 2) * 2, ctx.currentTime, .05); }
 function show() {
   for (const b of document.querySelectorAll('[data-m]')) b.setAttribute('aria-pressed', b.dataset.m === mode);
-  const lit = $('lit').value / 100, used = mode !== 'win' && mode !== 'boss';
-  $('litL').classList.toggle('dis', !used); $('lit').disabled = !used;
-  $('lowL').classList.toggle('dis', mode === 'win'); $('low').disabled = mode === 'win';
+  const lit = $('lit').value / 100;
   $('pic').style.filter = `grayscale(${mode === 'win' ? 0 : 1 - lit}) contrast(${1.15 - lit * .15})`;
   $('stop').disabled = !mode;
-  $('state').textContent = { day: 'Day: calm, with room to think.', night: 'Night: the same tune, slower and lower.',
-    boss: 'Boss night: the tune goes quiet.', win: 'Win: the whole tune, played once.' }[mode] ?? 'Pick a moment to start the music.';
-  const kind = mode === 'boss' ? 'night' : mode ?? 'day', want = levels();
-  for (const [id, li] of Object.entries(meters)) { li.hidden = LAYERS[id][0] !== kind; li.style.display = li.hidden ? 'none' : ''; li.classList.toggle('off', !(want[id] > .02)); }
+  const kind = mode === 'boss' ? 'night' : mode ?? 'day';
+  for (const [id, li] of Object.entries(meters)) li.style.display = LAYERS[id][0] === kind ? '' : 'none';
 }
-const wave = new Float32Array(2048);
+let said = '';
 (function draw() {
+  const now = player?.playing;
   for (const [id, li] of Object.entries(meters)) {
-    const l = group?.layers[id]; let v = 0;
-    if (l) { l.ear.getFloatTimeDomainData(wave); v = Math.sqrt(wave.reduce((a, x) => a + x * x, 0) / 2048); }
-    li.querySelector('i').style.transform = `scaleX(${Math.min(1, Math.sqrt(v) * 2)})`;
+    const v = now?.layers.get(id)?.gain.gain.value ?? 0;
+    li.classList.toggle('off', v < .02);
+    li.querySelector('i').style.transform = `scaleX(${Math.min(1, v)})`;
   }
+  const text = !mode ? 'Pick a moment to start the music.' : !now ? 'Loading…'
+    : mode === 'win' ? 'The whole tune, played once.' : mode === 'boss' ? 'No tune tonight, only what is coming.'
+    : now.lead ? `${LAYERS[now.lead][1]} has the tune. It may change every 24 seconds.` : 'The tune is resting. It comes back within 24 seconds.';
+  if (text !== said) $('state').textContent = said = text;
   requestAnimationFrame(draw);
 })();
-for (const b of document.querySelectorAll('[data-m]')) b.onclick = () => go(b.dataset.m).catch(e => { $('state').textContent = 'Could not play: ' + e.message; });
-$('stop').onclick = halt;
-$('lit').oninput = $('low').onchange = () => { show(); apply(); };
+for (const [title, list] of Object.entries(GROUPS)) {
+  const box = document.createElement('div'), h = document.createElement('h2'), wrap = document.createElement('section');
+  h.textContent = title; wrap.append(h, box); $('fx').append(wrap);
+  for (const [name, label] of Object.entries(list)) {
+    const b = document.createElement('button'); b.textContent = label; b.onclick = () => play(name); box.append(b);
+  }
+}
+for (const b of document.querySelectorAll('[data-m]')) b.onclick = () => go(b.dataset.m);
+$('stop').onclick = () => { mode = null; mood(); };
+$('lit').oninput = $('low').onchange = mood;
 $('vol').oninput = volume;
 if (window.top === window) document.body.style.padding = '20px 16px';   // opened as its own page
 show();

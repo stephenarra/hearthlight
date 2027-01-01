@@ -72,7 +72,7 @@ def build():
 
     def hide(p, n):
         # Fawn along the spine, bare paper below, a few rib strokes where he has gone thin.
-        c = mix(BONE, FAWN, step(-0.35, 0.75, n.z))
+        c = mix(BONE, FAWN, 0.6 * step(-0.1, 0.9, n.z))
         c = mix(c, ROSE, 0.7 * step(0.05, 0.015, abs(p.x)) * step(0.5, 0.9, n.z))
         ribs = step(0.5, 0.95, math.sin((p.y + p.z * 0.25) * 74)) * step(-0.12, -0.06, p.y) * step(0.22, 0.14, p.y) * step(0.85, 0.77, p.z) * step(0.58, 0.64, p.z)
         c = mix(c, ROSE, 0.6 * ribs)
@@ -89,7 +89,7 @@ def build():
     ], hide, M, tris=1060, voxel=0.013, soften=9)
 
     def shank(p, _n):
-        c = mix(ROSE, BONE, step(0.2, 0.62, p.z))
+        c = mix(ROSE, BONE, 0.45 + 0.55 * step(0.08, 0.34, p.z))
         return mix(HOOF, c, step(0.066, 0.08, p.z))
 
     for key, (upper, shin, s, y) in legs.items():
@@ -110,7 +110,7 @@ def build():
         locks += [limb((s * 0.05, -0.40, 1.02, 0.055), (s * 0.11, -0.36, 0.86, 0.066), (s * 0.14, -0.37, 0.68, 0.05), (s * 0.13, -0.42, 0.49, 0.012)),
                   limb((s * 0.07, -0.33, 1.0, 0.05), (s * 0.145, -0.25, 0.86, 0.06), (s * 0.195, -0.26, 0.69, 0.044), (s * 0.2, -0.32, 0.54, 0.012)),
                   limb((s * 0.05, -0.27, 0.98, 0.05), (s * 0.14, -0.14, 0.87, 0.052), (s * 0.19, -0.11, 0.76, 0.032), (s * 0.2, -0.13, 0.68, 0.01))]
-    clay("Mane", neck, locks, lambda p, n: mix(mix(ROSE, BONE, 0.2 + 0.5 * step(0.78, 0.5, p.z)), ROSE, 0.6 * step(0.2, 0.8, math.sin(p.x * 62 + p.z * 9))), M, tris=900, voxel=0.0115, soften=5)
+    clay("Mane", neck, locks, lambda p, n: mix(mix(ROSE, BONE, 0.82 + 0.15 * step(0.78, 0.5, p.z)), ROSE, 0.42 * step(0.3, 0.9, math.sin(p.x * 62 + p.z * 9))), M, tris=900, voxel=0.0115, soften=5)
 
     def face(p, n):
         x = abs(p.x)

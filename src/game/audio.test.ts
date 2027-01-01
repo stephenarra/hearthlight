@@ -57,7 +57,13 @@ class TestAudioContext {
     return { sampleRate, duration: length / sampleRate, getChannelData: () => new Float32Array(length) };
   }
 
-  createBufferSource = audioNode;
+  sources: (ReturnType<typeof audioNode> & { playbackRate: ReturnType<typeof audioParam> })[] = [];
+  createBufferSource() {
+    const src = { ...audioNode(), playbackRate: audioParam(1) };
+    this.sources.push(src);
+    return src;
+  }
+  decodeAudioData = async () => ({});
   createOscillator = () => ({ ...audioNode(), frequency: audioParam() });
   close = async () => {};
 }
@@ -72,6 +78,7 @@ describe('AudioEngine', () => {
       setInterval: vi.fn(),
       clearInterval: vi.fn(),
     });
+    vi.stubGlobal('fetch', async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) }));
     audio = new AudioEngine();
   });
 
@@ -105,24 +112,21 @@ describe('AudioEngine', () => {
     expect(ambience.gain.setTargetAtTime).toHaveBeenLastCalledWith(0.42, 2, 0.28);
   });
 
-  it('ducks hit sounds already playing while the Fire is hit', () => {
+  it('ducks hit sounds already playing while the Fire is hit', async () => {
     audio.unlock();
-    const { gains } = TestAudioContext.latest!;
+    await new Promise((done) => setTimeout(done));
+    const { gains, sources } = TestAudioContext.latest!;
     const [, effects, combat, duck] = gains;
     expect(duck.connect).toHaveBeenCalledWith(combat);
     expect(combat.connect).toHaveBeenCalledWith(effects);
 
-    const firstHitGain = gains.length;
     audio.playEvent({ type: 'ENEMY_HIT', pos: { x: 0, y: 0 }, damage: 1, killed: false });
-    expect(gains.slice(firstHitGain)).toHaveLength(2);
-    for (const voice of gains.slice(firstHitGain)) expect(voice.connect).toHaveBeenCalledWith(duck);
+    expect(sources.at(-1)!.connect).toHaveBeenCalledWith(duck);
 
-    const firstWarningGain = gains.length;
     audio.playEvent({ type: 'FIRE_DAMAGED', amount: 1, pos: { x: 0, y: 0 } } as never);
+    expect(sources.at(-1)!.connect).toHaveBeenCalledWith(effects);
     expect(duck.gain.cancelScheduledValues).toHaveBeenCalledWith(2);
     expect(duck.gain.setTargetAtTime).toHaveBeenNthCalledWith(1, 0.18, 2, 0.008);
     expect(duck.gain.setTargetAtTime).toHaveBeenNthCalledWith(2, 1, 2.55, 0.12);
-    expect(gains.length).toBeGreaterThan(firstWarningGain);
-    for (const voice of gains.slice(firstWarningGain)) expect(voice.connect).toHaveBeenCalledWith(effects);
   });
 });

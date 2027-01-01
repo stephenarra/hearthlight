@@ -1,4 +1,4 @@
-import { LIGHTMAP_WORLD_HALF } from './lightmap';
+import { LIGHT_GLSL, STANDS_UP } from './shaders/paint';
 import { PIGMENT_GLSL } from './pigments';
 
 /** Labels and health bars live on this layer: they are laid over the finished painting, never painted. */
@@ -22,12 +22,13 @@ uniform vec2 uTexelSize;
 uniform vec2 uPaperOrigin;   // screen pixel under the Fire
 uniform float uPxPerTile;    // on-screen size of one tile, in pixels
 uniform float uPxScale;      // 1 at 900px tall, so strokes look the same on any display
+uniform float uClose;        // 0 at the size the map is played, 1 zoomed in
 uniform float uNear;
 uniform float uFar;
 uniform float uNightFactor;
 uniform mat4 uViewToWorld;   // clip space back to the ground, for the edge of the sheet
 uniform float uSheetHalf;    // half the board, in world units
-uniform sampler2D uLightMap;  // r = painted, a = over half where paint is arriving, under half where ink is
+${LIGHT_GLSL}
 uniform float uTime;
 uniform float uDetail;       // 1 = full brushwork, 0 = pigment and ink only
 
@@ -82,7 +83,7 @@ void main() {
 
   // Buildings and creatures stand up off the page: they are drawn with a fine brush, the ground with a loose one
   vec4 stands = uViewToWorld * vec4(vUv * 2.0 - 1.0, texture2D(uDepth, vUv).r * 2.0 - 1.0, 1.0);
-  float fine0 = smoothstep(0.26, 0.40, stands.y / stands.w);
+  float fine0 = max(smoothstep(0.26, 0.40, stands.y / stands.w), 1.0 - smoothstep(0.10, 0.30, abs(texture2D(uInput, vUv).a - ${STANDS_UP})));
 
   // A hand never draws the same edge twice
   vec2 waver = (vec2(bloom.b, wash.a) - 0.5) * 1.6 + (grain.rb - vec2(0.84, 0.5)) * 1.4;
@@ -94,7 +95,7 @@ void main() {
   vec3 col = raw;
   float chroma = max(raw.r, max(raw.g, raw.b)) - min(raw.r, min(raw.g, raw.b));
   float painted = smoothstep(0.10, 0.26, chroma - uNightFactor * 0.05);
-  float brushAmt = (0.22 + 0.40 * painted) * (1.0 - 0.90 * fine0);
+  float brushAmt = (0.22 + 0.40 * painted) * mix(0.55, 1.0, uClose) * (1.0 - mix(0.92, 0.62, uClose) * fine0);   // small things blur if the brush is loose
   if (uDetail > 0.5 && brushAmt > 0.08) col = mix(raw, brush(uv, st * 1.15), brushAmt);
 
   // Pigment gathers just inside the edge of a wash and leaves the outside clean
@@ -112,7 +113,7 @@ void main() {
   float backrun = exp(-ringAt * ringAt);
   float grit = (0.84 - grain.r) * 3.4 + (0.97 - grain.g) * 0.4;
   float glow = smoothstep(0.80, 0.97, lum(raw)) * mix(0.0, 1.0, uNightFactor) + smoothstep(0.5, 0.75, chroma) * smoothstep(0.62, 0.80, lum(raw));
-  float loose = 1.0 - 0.70 * fine0;
+  float loose = 1.0 - 0.30 * fine0 * uClose;
   float density = 1.0 + 0.10 * painted + pool * 0.75 + painted * (flow * 0.62 + backrun * 0.16) * loose + grit * mix(0.34, 0.80, painted) * loose;
   // At night the bare map is one quiet indigo wash, so only its value should wander
   float dusk = uNightFactor * smoothstep(0.02, 0.16, raw.b - raw.r);
@@ -130,16 +131,25 @@ void main() {
     abs(viewZ(uv + oy) + viewZ(uv - oy) - 2.0 * z)
   );
   float tile = 60.0 / max(uPxPerTile, 1.0);
-  float line = smoothstep(0.035 * tile, 0.16 * tile, curve);
+  // Small on screen, only the outside of a building is drawn: a line round every board would fill it with black
+  float outer = fine0 * mix(0.75, 1.0, painted) * (1.0 - uClose);
+  float line = smoothstep(mix(0.035, 0.11, outer) * tile, mix(0.16, 0.24, outer) * tile, curve);
   float lift = mix(0.55, 1.0, smoothstep(0.30, 0.55, bloom.b * 0.6 + grain.b * 0.4));
   vec3 ink = mix(vec3(0.235, 0.165, 0.125), vec3(0.150, 0.120, 0.185), uNightFactor);
-  col = mix(col, min(col, ink + col * 0.16), line * mix(lift, 1.0, fine0) * mix(mix(0.58, 0.84, near), 1.0, fine0) * mix(1.0, 0.72, uNightFactor) * (1.0 - clamp(glow, 0.0, 1.0)));
+  // On lit things the line is the same paint, mixed stronger, and it lifts off the page here and there
+  ink = mix(ink, col * col * 0.50, mix(0.18, 0.30, uClose) * fine0 * painted);
+  // Round leaves the same line is a deep green, or it turns red
+  ink = mix(ink, vec3(0.13, 0.17, 0.11), 0.85 * painted * fine0 * smoothstep(0.0, 0.07, col.g - col.r));
+  float press = mix(lift, mix(0.66, 1.0, smoothstep(0.34, 0.62, bloom.a * 0.6 + grain.b * 0.4)), fine0 * painted);
+  // Small on screen the line doesn't break, or it would look smudged
+  press = mix(press, 1.0, fine0 * max(1.0 - painted, 1.0 - uClose));
+  col = mix(col, min(col, ink + col * 0.16), line * press * mix(mix(0.58, 0.84, near), mix(1.0, 0.95, painted), fine0) * mix(1.0, 0.72, uNightFactor) * (1.0 - clamp(glow, 0.0, 1.0)));
 
   // The edge of the light is wet. New paint floods out deep and honeyed, then lifts as it dries;
   // when light goes, ink feels its way in along the fibres.
   vec2 floorAt = stands.xz / stands.w;
   vec2 fibres = (vec2(bloom.b, wash.a) - 0.5) * 0.9 + (texture2D(uParchmentGrain, floorAt * 0.42 + uTime * 0.004).ba - 0.5) * 1.1;
-  vec4 lm = texture2D(uLightMap, clamp((floorAt + fibres) / ${(LIGHTMAP_WORLD_HALF * 2).toFixed(1)} + 0.5, 0.0, 1.0));
+  vec4 lm = lightAt(floorAt + fibres);
   float change = (lm.a - 0.502) * 2.0;
   float arriving = smoothstep(0.04, 0.60, change);
   float leaving = smoothstep(0.04, 0.60, -change);
@@ -159,7 +169,7 @@ void main() {
   float tide = smoothstep(0.02, 0.16, lm.r) * smoothstep(0.62, 0.22, lm.r + 0.07 * sin(uTime * 0.55 + floorAt.x * 1.3 - floorAt.y * 0.9));
   col = mix(col, col * vec3(0.46, 0.47, 0.58), tide * uNightFactor * 0.62 * (0.55 + 0.9 * bloom.b) * (1.0 - fine0 * 0.6));
 
-  // A sliver of bare paper left round whatever stands in front, the way an illustrator lifts a figure off its background
+  // The wash behind runs a little thin where something stands in front of it. Any stronger and it looks cut out and stuck on
   float gap = 0.0;
   for (int k = 0; k < 8; k++) {
     float a = float(k) * 0.7854;
@@ -167,7 +177,7 @@ void main() {
     vec4 q = uViewToWorld * vec4((uv + o) * 2.0 - 1.0, texture2D(uDepth, uv + o).r * 2.0 - 1.0, 1.0);
     gap = max(gap, smoothstep(0.25, 0.60, z - viewZ(uv + o)) * smoothstep(0.30, 0.45, q.y / q.w));
   }
-  col = mix(col, mix(vec3(0.97, 0.94, 0.84), vec3(0.96, 0.86, 0.62), uNightFactor), gap * (1.0 - fine0) * painted * mix(0.50, 0.30, uNightFactor));
+  col = mix(col, mix(vec3(0.97, 0.94, 0.84), vec3(0.96, 0.86, 0.62), uNightFactor), gap * (1.0 - fine0) * painted * mix(0.16, 0.12, uNightFactor));
 
   // By day the undrawn ground is quiet pencil, so the eye goes to the colour. At night the dark does this by itself.
   float away = (1.0 - smoothstep(0.06, 0.45, lm.r)) * (1.0 - uNightFactor);

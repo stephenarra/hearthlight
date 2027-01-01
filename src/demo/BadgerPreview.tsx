@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { attachGlbAsset } from '../render/meshes/glbLoader';
-import { createSharedUniforms } from '../render/shaders/painterlyShader';
+import { createSharedUniforms, flatLight } from '../render/shaders/painterlyShader';
 
 type ClipName = 'idle' | 'walk' | 'attack';
 type UnitId = 'badger' | 'hare' | 'otter' | 'squirrel';
@@ -66,9 +66,7 @@ export function BadgerPreview() {
     controls.update();
 
     const shared = createSharedUniforms();
-    shared.uLightCount.value = 1;
-    shared.uLights.value[0].set(0, 0.6, 0.5, 4.5);
-    shared.uHasLightMap.value = 0.0;
+    shared.uLightMap.value = flatLight(1, 0.5);
     shared.uHasShadowMap.value = 0.0;
     shared.uHasEnvMap.value = 0.0;
 

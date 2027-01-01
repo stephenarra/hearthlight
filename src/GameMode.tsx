@@ -2,13 +2,17 @@ import './GameMode.css';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AudioEngine } from './game/audio';
 import { getDailyLabel, getDailySeed } from './game/constants';
-import { addTime, leaveDawn, newCheckpoint, nightEntry, playAction, replayCheckpoint, runRecord, undoIndex, type Checkpoint, type PlanAction, type RunRecord } from './game/journal';
+import { addTime, leaveDawn, newCheckpoint, nightEntry, playAction, replayCheckpoint, RULES_VERSION, runRecord, undoIndex, type Checkpoint, type PlanAction, type RunRecord } from './game/journal';
 import { WEAVE_RAIDER_TEXT, isWeaveRaider } from './game/weave';
 import { GAME_TITLE, RUN_DEFAULT_SEEDS, getEnemyBlurb, getEnemyName, isFireLow } from './game/rules';
+import { addNightResult, factsFor, mapInfo, nightFacts, refusalCode, type RunSource } from './game/dayFacts';
+import { findHindsight, rewindTo, type Hindsight } from './game/hindsight';
 import { litShare } from './game/network';
 import { Sim } from './game/sim';
 import { DioramaEngine } from './render/DioramaEngine';
-import { readSeenTips, readBestRuns, readRun, readSound, readWins, readRuns, recordBestRun, saveFinishedRun, saveWin, writeLocal, type SoundSettings } from './storage';
+import { newId, noteError, notePerformance, visit } from './visit';
+import { sendPlayData } from './playData';
+import { nextRunNumber, readShare, readSeenTips, readBestRuns, readRun, readSound, readWins, readRuns, recordBestRun, saveFinishedRun, saveWin, writeLocal, type SoundSettings } from './storage';
 import { downloadPostcard, makePostcard, mapName } from './ui/postcard';
 import { GameHud } from './ui/GameHud';
 import { RunReportContext, describeMapBest, downloadRuns } from './ui/runExport';
@@ -38,6 +42,17 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
   const winBook = useRef(wins);
   const [bestRuns, setBestRuns] = useState(readBestRuns);
   const [mapBest, setMapBest] = useState<string | null>(null);
+  const [hindsight, setHindsight] = useState<Hindsight | null>(null);
+  // On unless turned off. Browsers that ask sites not to share data start with it off.
+  const [toldShare] = useState(() => readShare() !== null);
+  const [sharing, setSharing] = useState(() => readShare() ?? !(navigator as { globalPrivacyControl?: boolean }).globalPrivacyControl);
+  const sharingNow = useRef(sharing);
+  const send = useCallback((run: RunRecord | null) => {
+    if (engineRef.current) notePerformance(engineRef.current.getPerformance());
+    sendPlayData(run, sharingNow.current);
+  }, []);
+  // Nothing is sent until the player starts a run or leaves, so the title can say so first.
+  const acceptShare = () => { if (readShare() === null) writeLocal('share', sharingNow.current); };
   const [seenTips, setSeenTips] = useState(readSeenTips);
   const dailySeed = getDailySeed();
   const dailyLabel = getDailyLabel();
@@ -90,17 +105,24 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
       tick();
       audio.setHidden(document.hidden);
       if (document.hidden && activeRun.current && journal.current) save();
+      if (document.hidden) send(activeRun.current && journal.current ? runRecord(journal.current, sim, null) : finishedRun.current);
     };
     document.addEventListener('visibilitychange', visibility);
     return () => document.removeEventListener('visibilitychange', visibility);
-  }, [audio, tick, save]);
+  }, [audio, tick, save, send, sim]);
 
   const sync = useCallback(() => {
     tick();
+    if (activeRun.current && pendingNight.current && sim.phase !== 'NIGHT_PHASE') {
+      const { night } = factsFor(journal.current!, sim.day);
+      if (night) addNightResult(night, sim);
+      if (engineRef.current) notePerformance(engineRef.current.getPerformance());
+    }
     if (activeRun.current && pendingNight.current && sim.phase === 'DAWN_PHASE') {
       pendingNight.current = false;
       journal.current!.entries.push(nightEntry(sim));
       save();
+      send(runRecord(journal.current!, sim, null));
     }
     if (activeRun.current && (sim.phase === 'GAME_OVER' || sim.phase === 'VICTORY')) {
       const wasPendingNight = pendingNight.current;
@@ -116,6 +138,7 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
         finishedRun.current = runRecord(completedJournal.current, sim,
           { won, day: sim.day, fireHp: sim.fireHp });
         saveFinishedRun(finishedRun.current);
+        send(finishedRun.current);
       }
       if (won) {
         const book = { ...winBook.current, [sim.seed]: (winBook.current[sim.seed] ?? 0) + 1 };
@@ -146,17 +169,28 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
       fireLow: isFireLow(sim.fireHp, sim.fireMaxHp),
       bossNight: !!sim.wavePlan.bossKind,
     });
-  }, [audio, dailyLabel, dailySeed, sim, save, tick]);
+  }, [audio, dailyLabel, dailySeed, sim, save, send, tick]);
+
+  const noteLook = useCallback((kind: 'hitViews' | 'forecastOpens') => {
+    if (activeRun.current && journal.current && sim.phase === 'DAY_PHASE') factsFor(journal.current, sim.day)[kind]++;
+  }, [sim]);
 
   const plan = useCallback((action: PlanAction) => {
     if (!activeRun.current || !journal.current || sim.phase !== 'DAY_PHASE') return false;
+    const refused = action.type === 'tile' ? refusalCode(sim, action.pos) : null;
     const ok = playAction(sim, action);
     if (ok) {
       journal.current.entries.push(action);
       save();
       setEnemyInfo('');
       if (action.type !== 'tile') audio.playUi('select');
-    } else audio.playUi('invalid');
+    } else {
+      if (refused) {
+        const { refused: counts } = factsFor(journal.current, sim.day);
+        counts[refused] = (counts[refused] ?? 0) + 1;
+      }
+      audio.playUi('invalid');
+    }
     sync();
     return ok;
   }, [audio, save, sim, sync]);
@@ -169,16 +203,23 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
       engine = new DioramaEngine(container, sim, {
         onSnapshot: sync,
         onAudioEvent: ev => audio.playEvent(ev),
-        onPreviewEnemy: kind => setEnemyInfo(isWeaveRaider(kind) ? `${getEnemyName(kind)}: ${WEAVE_RAIDER_TEXT[kind]}` : getEnemyBlurb(kind)),
+        onPreviewEnemy: kind => {
+          noteLook('forecastOpens');
+          setEnemyInfo(isWeaveRaider(kind) ? `${getEnemyName(kind)}: ${WEAVE_RAIDER_TEXT[kind]}` : getEnemyBlurb(kind));
+        },
         onAnnounce: setAnnouncement,
         onBoardAction: pos => plan({ type: 'tile', pos }),
         onContextLost: lost => {
+          if (lost) visit.contextLost++;
           if (lost && sim.phase === 'NIGHT_PHASE' && !sim.isPaused) sim.togglePause();
           setStatus(lost ? 'lost' : 'ready');
         },
       });
     } catch (error) {
       console.error('Could not start the woodland renderer', error);
+      visit.status = 'error';
+      noteError(error);
+      send(null);
       setStatus('error');
       return;
     }
@@ -186,12 +227,16 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
     if (import.meta.env.DEV) Object.assign(window, { __sim: sim, __engine: engine, __audio: audio });
     let cancelled = false;
     const markReady = () => {
-      if (!cancelled) setStatus('ready');
+      if (cancelled) return;
+      visit.status = 'ready';
+      visit.readyMs ??= Math.round(performance.now());
+      setStatus('ready');
     };
     const fallbackTimer = window.setTimeout(markReady, 2500);
     const frame = requestAnimationFrame(() => {
       void engine.whenAssetsReady().then(() => {
         window.clearTimeout(fallbackTimer);
+        if (!cancelled) visit.assetsMs ??= Math.round(performance.now());
         markReady();
       });
     });
@@ -203,7 +248,7 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
       engineRef.current = null;
       audio.dispose();
     };
-  }, [audio, sim, plan, sync]);
+  }, [audio, sim, plan, send, sync, noteLook]);
 
   useEffect(() => {
     engineRef.current?.setNetworkVisible(networkVisible);
@@ -241,20 +286,38 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
     engineRef.current?.resetCamera();
   };
 
-  const start = (seed: number) => {
+  const describeRun = useCallback((source: RunSource, fromDay = 1): Checkpoint['info'] => ({
+    id: newId(), visit: visit.id, n: nextRunNumber(), source, fromDay, startedAt: new Date().toISOString(),
+    rules: RULES_VERSION, builds: [visit.build], ...mapInfo(sim),
+  }), [sim]);
+
+  const start = (seed: number, source: RunSource) => {
+    // A run left unfinished is the clearest sign that something was dull or confusing, so keep it.
+    if (activeRun.current) tick();
+    const left = journal.current;
+    if (left) {
+      const record: RunRecord = { ...runRecord(left, null, null), left: true };
+      if (left.entries.length || left.facts?.length) saveFinishedRun(record);
+      send(record);
+    }
+    acceptShare();
     resetControls();
     completedJournal.current = null;
     audio.playUi('click');
     sim.startGame(seed);
     setSelectedSeed(seed);
-    journal.current = newCheckpoint(sim);
+    journal.current = { ...newCheckpoint(sim), info: describeRun(source) };
     activeRun.current = true;
     save();
+    send(runRecord(journal.current, sim, null));
     sync();
   };
 
   const title = () => {
-    if (activeRun.current && journal.current) save();
+    if (activeRun.current && journal.current) {
+      save();
+      send(runRecord(journal.current, sim, null));
+    }
     activeRun.current = false;
     completedJournal.current = null;
     resetControls();
@@ -266,11 +329,14 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
 
   const resume = () => {
     if (!saved) return;
+    acceptShare();
     resetControls();
     try {
       if (!replayCheckpoint(sim, saved)) throw new Error('Incompatible saved decisions');
       activeRun.current = true;
-      journal.current = saved;
+      const info = saved.info;
+      journal.current = info && info.builds.at(-1) !== visit.build
+        ? { ...saved, info: { ...info, rules: RULES_VERSION, builds: [...info.builds, visit.build] } } : saved;
       setSelectedSeed(saved.seed);
       audio.playUi('click');
       sync();
@@ -279,6 +345,23 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
       setNotice('Couldn’t load your saved game. Start a new run to play.');
     }
   };
+
+  const retryDay = useCallback((day: number) => {
+    const lost = completedJournal.current;
+    if (!lost) return;
+    const earlier = rewindTo(lost, day);
+    if (!replayCheckpoint(sim, earlier)) { setNotice('Couldn’t go back to that day.'); return; }
+    inspecting.current = menuPaused.current = pendingNight.current = false;
+    clock.current.at = null;
+    engineRef.current?.setInteractionBlocked(false);
+    completedJournal.current = null;
+    journal.current = { ...earlier, info: describeRun('retry', day) };
+    activeRun.current = true;
+    audio.playUi('click');
+    save();
+    send(runRecord(journal.current, sim, null));
+    sync();
+  }, [audio, describeRun, save, send, sim, sync]);
 
   const undo = useCallback(() => {
     const log = journal.current;
@@ -292,6 +375,7 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
       setNotice('Couldn’t undo that move.');
     } else {
       journal.current = previous;
+      factsFor(previous, sim.day).undos++;
       save();
       audio.playUi('select');
       setAnnouncement('Undid your last move.');
@@ -301,7 +385,10 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
   }, [audio, save, sim, sync]);
 
   const bell = useCallback(() => {
-    if (!activeRun.current || !sim.ringBell()) return;
+    if (!activeRun.current || !journal.current || sim.phase !== 'DAY_PHASE') return;
+    const night = nightFacts(sim);
+    if (!sim.ringBell()) return;
+    factsFor(journal.current, sim.day).night = night;
     pendingNight.current = true;
     setEnemyInfo('');
     audio.playUi('click');
@@ -373,6 +460,15 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
     return () => { live = false; window.clearTimeout(timer); };
   }, [finished, sim]);
 
+  // Look back over a lost run while the Fire goes out.
+  const isLost = runSnap.phase === 'GAME_OVER';
+  useEffect(() => {
+    setHindsight(null);
+    if (!isLost) return;
+    const timer = window.setTimeout(() => { if (completedJournal.current) setHindsight(findHindsight(completedJournal.current)); }, 400);
+    return () => window.clearTimeout(timer);
+  }, [isLost]);
+
   const postcard = async () => {
     try {
       const image = postcardImage ?? (engineRef.current && await makePostcard(engineRef.current.captureBoard(), runSnap));
@@ -381,6 +477,7 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
   };
 
   const exportRun = useCallback((scope: 'finished' | 'all') => {
+    if (engineRef.current) notePerformance(engineRef.current.getPerformance());
     if (scope === 'finished') {
       if (finishedRun.current) downloadRuns([finishedRun.current]);
       return;
@@ -392,7 +489,7 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
     }
     downloadRuns(runs);
   }, [save, sim]);
-  const runReport = useMemo(() => ({ exportRun, mapBest }), [exportRun, mapBest]);
+  const runReport = useMemo(() => ({ exportRun, mapBest, hindsight, retryDay }), [exportRun, mapBest, hindsight, retryDay]);
 
   const isNight = runSnap.phase === 'NIGHT_PHASE';
 
@@ -547,7 +644,8 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
         onResume={resume}
         canUndo={!!journal.current && undoIndex(journal.current.entries) >= 0}
         onUndo={undo}
-        onPlay={() => start(selectedSeed ?? randomSeed())}
+        onPlay={() => selectedSeed === null ? start(randomSeed(), 'random') : start(selectedSeed,
+          selectedSeed === dailySeed ? 'daily' : RUN_DEFAULT_SEEDS.some(map => map.seed === selectedSeed) ? 'menu' : 'seed')}
         dailySeed={dailySeed}
         dailyLabel={dailyLabel}
         bestRuns={bestRuns}
@@ -557,12 +655,16 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
         onRingBell={bell}
         onLiftPath={() => plan({ type: 'tile', pos: { ...sim.pathheads[0].tiles[0] } })}
         onContinueDawn={dawn}
-        onHitView={view => { sim.setHitView(view); audio.playUi('select'); sync(); }}
+        onForecastOpen={() => noteLook('forecastOpens')}
+        onHitView={view => { sim.setHitView(view); if (sim.hitView !== 'none') noteLook('hitViews'); audio.playUi('select'); sync(); }}
         onToggleSpeed={() => speed(runSnap.speedPreference === 1 ? 2 : 1)}
         onTogglePause={pause}
         onToggleMute={() => changeSound({ ...sound, muted: !sound.muted })}
         onVolumes={change => changeSound({ ...sound, ...change })}
         sound={sound}
+        sharing={sharing}
+        tellSharing={!toldShare}
+        onShare={share => { sharingNow.current = share; setSharing(share); writeLocal('share', share); }}
         onMenuChange={menuChange}
         onViewBoard={viewing => { inspecting.current = viewing; engineRef.current?.setInspecting(viewing); }}
         enemyInfo={enemyInfo}
@@ -576,9 +678,9 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
           writeLocal('tips', next);
         }}
         onResetCamera={() => { engineRef.current?.resetCamera(); audio.playUi('click'); }}
-        onRestart={() => start(sim.seed)}
-        onReplayMap={() => start(sim.seed)}
-        onNewRun={() => start(randomSeed())}
+        onRestart={() => start(sim.seed, 'restart')}
+        onReplayMap={() => start(sim.seed, 'replay')}
+        onNewRun={() => start(randomSeed(), 'new')}
         onBackToTitle={title}
       /></RunReportContext.Provider>}
     </div>
