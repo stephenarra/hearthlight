@@ -24,5 +24,6 @@ Follow [`docs/review-method.md`](docs/review-method.md) for any change to rules,
 ## Archive
 - The game before path weaving is preserved in git tag `archive/before-path-weaving`. Its berries, relic drafts, Crows, Berry Patches, Landmarks and Light Loops are gone from the code; get them from the tag. Today's relics are two places on the map.
 - Legacy Hearthlight (`GameSim`), `Expedition`, and `Short Campaign` are preserved in git tag `archive/legacy-and-prototypes`.
+- Paintings the game no longer uses are in `assets/legacy/art`. They are not shipped.
 - Character and enemy 3D meshes remain in `src/render/meshes/unitMeshes.ts`.
 - Bot measurements are explained in `docs/metrics.md`. Notes on older games are in `docs/archive/`.

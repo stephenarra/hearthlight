@@ -16,7 +16,7 @@ export interface EnemyGlyphSpec {
  * High-contrast 64×64 dip-pen & watercolor ink emblems shared between
  * HUD forecast chips and 3D diorama wave badges.
  * Built for instant silhouette readability from afar — distinct from
- * the muted full-bust portraits in public/art/enemies/portraits/.
+ * the muted full-bust portraits in assets/legacy/art/enemies/portraits/.
  */
 const BASE_GLYPHS: Record<EnemyKind, EnemyGlyphSpec> = {
   // Boar: heavy head seen from the front, bristled crest, broad snout and upturned tusks.
