@@ -74,7 +74,6 @@ interface FloatingTextItem {
 }
 
 interface FireflyItem {
-  mesh: THREE.Mesh;
   phase: number;
   speed: number;
   orbitR: number;
@@ -92,7 +91,6 @@ interface EmberItem {
 }
 
 interface PollenMote {
-  mesh: THREE.Mesh;
   baseX: number;
   baseY: number;
   baseZ: number;
@@ -1057,7 +1055,13 @@ export class EffectsManager {
   private embers: EmberItem[] = [];
   private emberSpawnAccum = 0;
   private fireflies: FireflyItem[] = [];
+  private fireflyInst!: THREE.InstancedMesh;
   private pollenMotes: PollenMote[] = [];
+  private pollenInst!: THREE.InstancedMesh;
+  private readonly instMatrix = new THREE.Matrix4();
+  private readonly instPos = new THREE.Vector3();
+  private readonly instQuat = new THREE.Quaternion();
+  private readonly instScale = new THREE.Vector3();
   private duskBirds: DuskBirdItem[] = [];
   private stingFlights: StingFlight[] = [];
   private currentGrid: TileNode[][] | null = null;
@@ -1234,14 +1238,18 @@ export class EffectsManager {
       );
     }
 
-    // Pre-allocate fireflies
+    // Pre-allocate fireflies as a single InstancedMesh (1 draw call instead of MAX_FIREFLIES)
+    this.fireflyInst = new THREE.InstancedMesh(this.fireflyGeo, this.fireflyMat, MAX_FIREFLIES);
+    this.fireflyInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.fireflyInst.frustumCulled = false;
+    this.fireflyInst.visible = false;
+    this.fireflyInst.userData.sharedGeometry = true;
+    this.fireflyInst.userData.sharedMaterial = true;
+    this.fireflyInst.userData.noShadowCaster = true;
+    this.fireflyInst.raycast = () => {};
+    this.ambientLayer.add(this.fireflyInst);
     for (let i = 0; i < MAX_FIREFLIES; i++) {
-      const m = new THREE.Mesh(this.fireflyGeo, this.fireflyMat);
-      m.visible = false;
-      m.raycast = () => {};
-      this.ambientLayer.add(m);
       this.fireflies.push({
-        mesh: m,
         phase: (i / MAX_FIREFLIES) * Math.PI * 2 + i * 0.37,
         speed: 0.55 + (i % 5) * 0.14,
         orbitR: 0.35 + (i % 4) * 0.32,
@@ -1250,21 +1258,22 @@ export class EffectsManager {
       });
     }
 
-    // Pre-allocate daytime floating pollen motes
+    // Pre-allocate daytime floating pollen motes as a single InstancedMesh (1 draw call instead of MAX_POLLEN)
+    this.pollenInst = new THREE.InstancedMesh(this.pollenGeo, this.pollenMat, MAX_POLLEN);
+    this.pollenInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.pollenInst.frustumCulled = false;
+    this.pollenInst.userData.sharedGeometry = true;
+    this.pollenInst.userData.sharedMaterial = true;
+    this.pollenInst.userData.noShadowCaster = true;
+    this.pollenInst.raycast = () => {};
+    this.ambientLayer.add(this.pollenInst);
     for (let i = 0; i < MAX_POLLEN; i++) {
-      const m = new THREE.Mesh(this.pollenGeo, this.pollenMat);
-      m.userData.sharedGeometry = true;
-      m.userData.sharedMaterial = true;
-      m.raycast = () => {};
       const angle = (i / MAX_POLLEN) * Math.PI * 2 + (i % 3) * 0.41;
       const dist = 1.0 + (i % 5) * 0.85;
       const baseX = Math.cos(angle) * dist;
       const baseZ = Math.sin(angle) * dist;
       const baseY = 0.5 + (i % 4) * 0.28;
-      m.position.set(baseX, baseY, baseZ);
-      this.ambientLayer.add(m);
       this.pollenMotes.push({
-        mesh: m,
         baseX,
         baseY,
         baseZ,
@@ -1272,7 +1281,12 @@ export class EffectsManager {
         speed: 0.32 + (i % 4) * 0.1,
         driftR: 0.28 + (i % 3) * 0.18,
       });
+      this.instPos.set(baseX, baseY, baseZ);
+      this.instScale.setScalar(1);
+      this.instMatrix.compose(this.instPos, this.instQuat, this.instScale);
+      this.pollenInst.setMatrixAt(i, this.instMatrix);
     }
+    this.pollenInst.instanceMatrix.needsUpdate = true;
   }
 
   private getTileTopY(grid: TileNode[][], gx: number, gy: number): number {
@@ -2207,43 +2221,50 @@ export class EffectsManager {
     // 2. Drifting fireflies inside active lights at night
     this.fireflyMat.opacity = Math.max(0, (nightFactor - 0.15) * 0.92);
     const showFlies = nightFactor > 0.18 && lights.length > 0;
-    for (let i = 0; i < this.fireflies.length; i++) {
-      const f = this.fireflies[i];
-      if (!showFlies) {
-        f.mesh.visible = false;
-        continue;
+    this.fireflyInst.visible = showFlies;
+    if (showFlies) {
+      for (let i = 0; i < this.fireflies.length; i++) {
+        const f = this.fireflies[i];
+        const src = lights[f.sourceIdx % lights.length];
+        if (src.radius <= 0.2 || src.intensity <= 0.1) {
+          this.instScale.setScalar(0);
+          this.instMatrix.compose(this.instPos, this.instQuat, this.instScale);
+          this.fireflyInst.setMatrixAt(i, this.instMatrix);
+          continue;
+        }
+        const ang = time * f.speed + f.phase;
+        this.instPos.set(
+          src.x + Math.cos(ang) * f.orbitR,
+          f.baseY + Math.sin(time * 1.9 + f.phase) * 0.18,
+          src.z + Math.sin(ang * 0.85) * f.orbitR
+        );
+        const blink = 0.6 + Math.sin(time * 5.2 + f.phase * 2) * 0.4;
+        this.instScale.setScalar(blink);
+        this.instMatrix.compose(this.instPos, this.instQuat, this.instScale);
+        this.fireflyInst.setMatrixAt(i, this.instMatrix);
       }
-      const src = lights[f.sourceIdx % lights.length];
-      if (src.radius <= 0.2 || src.intensity <= 0.1) {
-        f.mesh.visible = false;
-        continue;
-      }
-      f.mesh.visible = true;
-      const ang = time * f.speed + f.phase;
-      f.mesh.position.set(
-        src.x + Math.cos(ang) * f.orbitR,
-        f.baseY + Math.sin(time * 1.9 + f.phase) * 0.18,
-        src.z + Math.sin(ang * 0.85) * f.orbitR
-      );
-      const blink = 0.6 + Math.sin(time * 5.2 + f.phase * 2) * 0.4;
-      f.mesh.scale.setScalar(blink);
+      this.fireflyInst.instanceMatrix.needsUpdate = true;
     }
 
     // 2b. Daytime floating pollen motes (fade gently into Night fireflies)
     const pollenAlpha = Math.max(0, 1 - nightFactor * 2.0) * 0.56;
     this.pollenMat.opacity = pollenAlpha;
     const showPollen = pollenAlpha > 0.02;
-    for (let i = 0; i < this.pollenMotes.length; i++) {
-      const m = this.pollenMotes[i];
-      m.mesh.visible = showPollen;
-      if (!showPollen) continue;
-      const t = time * m.speed + m.phase;
-      m.mesh.position.set(
-        m.baseX + Math.sin(t) * m.driftR,
-        m.baseY + Math.sin(t * 0.8 + m.phase) * 0.22,
-        m.baseZ + Math.cos(t * 0.75) * m.driftR
-      );
-      m.mesh.scale.setScalar(0.75 + Math.sin(t * 2.4) * 0.25);
+    this.pollenInst.visible = showPollen;
+    if (showPollen) {
+      for (let i = 0; i < this.pollenMotes.length; i++) {
+        const m = this.pollenMotes[i];
+        const t = time * m.speed + m.phase;
+        this.instPos.set(
+          m.baseX + Math.sin(t) * m.driftR,
+          m.baseY + Math.sin(t * 0.8 + m.phase) * 0.22,
+          m.baseZ + Math.cos(t * 0.75) * m.driftR
+        );
+        this.instScale.setScalar(0.75 + Math.sin(t * 2.4) * 0.25);
+        this.instMatrix.compose(this.instPos, this.instQuat, this.instScale);
+        this.pollenInst.setMatrixAt(i, this.instMatrix);
+      }
+      this.pollenInst.instanceMatrix.needsUpdate = true;
     }
 
 

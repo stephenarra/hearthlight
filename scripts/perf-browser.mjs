@@ -326,6 +326,13 @@ async function main() {
     if (!started) throw new Error('playPerfNight(9) failed to enter active NIGHT_PHASE');
     const nightRes = await collectScenario(cdp, 'Night 9 (active wave)', WARMUP, FRAMES);
     printScenario(nightRes);
+    const nightBreakdown = await cdp.eval('window.__UNFADED_WOOD_PERF__.getSceneBreakdown ? window.__UNFADED_WOOD_PERF__.getSceneBreakdown() : null');
+    if (nightBreakdown) {
+      console.log('\n[Scene Breakdown (Night 9)]');
+      for (const [k, v] of Object.entries(nightBreakdown)) {
+        console.log(`  ${k.padEnd(8)}: meshes=${v.meshes} (outlines=${v.outlines}, inst=${v.instanced ?? 0}) sprites=${v.sprites} hidden=${v.hidden} tris=${v.tris}`);
+      }
+    }
     if (nightRes.phase !== 'NIGHT_PHASE' || nightRes.enemies === 0) {
       throw new Error(`Expected active NIGHT_PHASE with enemies, got phase=${nightRes.phase} enemies=${nightRes.enemies}`);
     }

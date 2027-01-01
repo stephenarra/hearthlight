@@ -174,7 +174,7 @@ export class DioramaEngine {
   private postProcess: PostProcessPipeline;
   private isCoarsePointer: boolean;
   private qualityTier: QualityTier;
-  private lowDprCap = 1.0;
+  private lowDprCap = 1.25;
   private frameEmaMs = 16.6;
   private slowFrameStreak = 0;
   private governorWarmup = 4.0;
@@ -182,6 +182,7 @@ export class DioramaEngine {
   private motionPreference: MediaQueryList | undefined;
   private reducedMotion = false;
   private tempKeyLightDir = new THREE.Vector3();
+  private raiderPositions: THREE.Vector3[] = [];
 
   private dioramaBase: THREE.Group | null = null;
   private tileGroup = new THREE.Group();
@@ -951,8 +952,8 @@ export class DioramaEngine {
 
   private getEffectiveMaxDpr(): number {
     if (this.qualityTier === 'low') return this.isCoarsePointer ? this.lowDprCap : 1.25;
-    if (this.qualityTier === 'balanced') return this.isCoarsePointer ? 1.25 : 1.5;
-    return this.isCoarsePointer ? 1.5 : 2.0;
+    if (this.qualityTier === 'balanced') return this.isCoarsePointer ? 1.75 : 1.5;
+    return 2.0;
   }
 
   private applyQualityTier(next: QualityTier): void {
@@ -977,8 +978,8 @@ export class DioramaEngine {
     if (rawFrameMs <= 0 || rawFrameMs > 2500) return;
     const clamped = Math.min(250, rawFrameMs);
     this.frameEmaMs = this.frameEmaMs * 0.85 + clamped * 0.15;
-    const downgradeMs = this.isCoarsePointer ? 32 : 42;
-    const neededStreak = this.isCoarsePointer ? 24 : 45;
+    const downgradeMs = this.isCoarsePointer ? 36 : 42;
+    const neededStreak = this.isCoarsePointer ? 36 : 45;
     if (this.frameEmaMs > downgradeMs) {
       this.slowFrameStreak++;
       if (this.slowFrameStreak >= neededStreak) {
@@ -987,8 +988,8 @@ export class DioramaEngine {
           this.applyQualityTier('balanced');
         } else if (this.qualityTier === 'balanced') {
           this.applyQualityTier('low');
-        } else if (this.isCoarsePointer && this.frameEmaMs > 55 && this.lowDprCap > 0.85) {
-          this.lowDprCap = 0.85;
+        } else if (this.isCoarsePointer && this.frameEmaMs > 60 && this.lowDprCap > 1.0) {
+          this.lowDprCap = 1.0;
           this.handleResize();
         }
       }
@@ -1764,6 +1765,10 @@ export class DioramaEngine {
     // Sync world visuals
     this.syncTiles(this.elapsedTime);
     this.syncEnemies(this.elapsedTime, realDt);
+    this.raiderPositions.length = 0;
+    for (const v of this.enemyVisuals.values()) {
+      this.raiderPositions.push(v.group.position);
+    }
     this.storyCritters.update(
       {
         phase: this.sim.phase,
@@ -1775,7 +1780,7 @@ export class DioramaEngine {
         fireMaxHp: 10,
         reducedMotion: this.reducedMotion,
         getElevation: (gx, gy) => this.getElevationAtContinuous(gx, gy),
-        raiders: [...this.enemyVisuals.values()].map((v) => v.group.position),
+        raiders: this.raiderPositions,
       },
       this.elapsedTime,
       realDt,

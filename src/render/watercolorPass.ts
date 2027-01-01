@@ -94,7 +94,8 @@ void main() {
   vec3 col = raw;
   float chroma = max(raw.r, max(raw.g, raw.b)) - min(raw.r, min(raw.g, raw.b));
   float painted = smoothstep(0.10, 0.26, chroma - uNightFactor * 0.05);
-  if (uDetail > 0.5) col = mix(raw, brush(uv, st * 1.15), (0.22 + 0.40 * painted) * (1.0 - 0.90 * fine0));
+  float brushAmt = (0.22 + 0.40 * painted) * (1.0 - 0.90 * fine0);
+  if (uDetail > 0.5 && brushAmt > 0.08) col = mix(raw, brush(uv, st * 1.15), brushAmt);
 
   // Pigment gathers just inside the edge of a wash and leaves the outside clean
   float r = 5.0;
