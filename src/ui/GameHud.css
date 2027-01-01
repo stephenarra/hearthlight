@@ -494,8 +494,9 @@ button.paper-tab:hover, .paper-tab button:hover { color: #9c491b; box-shadow: va
   align-items: center;
   gap: 12px;
 }
-.hud-audio { flex-wrap: wrap; justify-content: space-between; }
-.hud-audio input { width: 100px; accent-color: var(--leaf); cursor: pointer; }
+.hud-audio { flex-wrap: wrap; justify-content: center; }
+.hud-audio label { justify-content: space-between; width: 100%; }
+.hud-audio input { width: 60%; accent-color: var(--leaf); cursor: pointer; }
 .hud-stamps { width: 100%; border-collapse: collapse; }
 .hud-stamps th:first-child { text-align: left; }
 .hud-stamps tr { border-bottom: var(--rule); }
@@ -590,8 +591,6 @@ button.paper-tab:hover, .paper-tab button:hover { color: #9c491b; box-shadow: va
   .hud-sheet > * + * { margin-top: 10px; }
   .hud-sheet-actions { gap: 7px; }
   .hud-sheet-actions .storybook-btn { padding-inline: 11px; font-size: 16px; }
-  .hud-audio label { justify-content: space-between; width: 100%; }
-  .hud-audio input { width: 60%; }
   .turn-actions, .play-counter, .day-tools { gap: 4px; }
   .turn-actions { padding-inline: 0; flex-wrap: wrap; }
   .turn-actions .hud-btn-bell { font-size: 16px; padding: 6px 12px; gap: 2px; }

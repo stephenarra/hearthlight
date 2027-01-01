@@ -4,7 +4,8 @@ import { AudioEngine } from './game/audio';
 import { getDailyLabel, getDailySeed } from './game/constants';
 import { addTime, leaveDawn, newCheckpoint, nightEntry, playAction, replayCheckpoint, runRecord, undoIndex, type Checkpoint, type PlanAction, type RunRecord } from './game/journal';
 import { WEAVE_RAIDER_TEXT, isWeaveRaider } from './game/weave';
-import { GAME_TITLE, RUN_DEFAULT_SEEDS, getEnemyBlurb, getEnemyName } from './game/rules';
+import { GAME_TITLE, RUN_DEFAULT_SEEDS, getEnemyBlurb, getEnemyName, isFireLow } from './game/rules';
+import { litShare } from './game/network';
 import { Sim } from './game/sim';
 import { DioramaEngine } from './render/DioramaEngine';
 import { readSeenTips, readBestRuns, readRun, readSound, readWins, readRuns, recordBestRun, saveFinishedRun, saveWin, writeLocal, type SoundSettings } from './storage';
@@ -45,7 +46,7 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
     const initial = new Sim(DEFAULT_SEED);
     initial.returnToTitle();
     initial.setMuted(sound.muted);
-    audio.setVolumes(sound.effects, sound.ambience);
+    audio.setVolumes(sound.effects, sound.ambience, sound.music);
     audio.setMuted(sound.muted);
     return initial;
   });
@@ -87,11 +88,12 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
   useEffect(() => {
     const visibility = () => {
       tick();
+      audio.setHidden(document.hidden);
       if (document.hidden && activeRun.current && journal.current) save();
     };
     document.addEventListener('visibilitychange', visibility);
     return () => document.removeEventListener('visibilitychange', visibility);
-  }, [tick, save]);
+  }, [audio, tick, save]);
 
   const sync = useCallback(() => {
     tick();
@@ -136,7 +138,14 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
       save();
     }
     setRunSnap(sim.getRunSnapshot());
-    audio.setState({ phase: sim.phase, isPaused: sim.isPaused, isSlowMo: false });
+    audio.setState({
+      phase: sim.phase,
+      isPaused: sim.isPaused,
+      isSlowMo: false,
+      lit: litShare(sim.grid),
+      fireLow: isFireLow(sim.fireHp, sim.fireMaxHp),
+      bossNight: !!sim.wavePlan.bossKind,
+    });
   }, [audio, dailyLabel, dailySeed, sim, save, tick]);
 
   const plan = useCallback((action: PlanAction) => {
@@ -174,7 +183,7 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
       return;
     }
     engineRef.current = engine;
-    if (import.meta.env.DEV) Object.assign(window, { __sim: sim, __engine: engine });
+    if (import.meta.env.DEV) Object.assign(window, { __sim: sim, __engine: engine, __audio: audio });
     let cancelled = false;
     const markReady = () => {
       if (!cancelled) setStatus('ready');
@@ -217,7 +226,7 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
     setSound(settings);
     writeLocal('sound', settings);
     sim.setMuted(settings.muted);
-    audio.setVolumes(settings.effects, settings.ambience);
+    audio.setVolumes(settings.effects, settings.ambience, settings.music);
     audio.setMuted(settings.muted);
     if (!settings.muted) audio.unlock();
     sync();
@@ -552,9 +561,8 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
         onToggleSpeed={() => speed(runSnap.speedPreference === 1 ? 2 : 1)}
         onTogglePause={pause}
         onToggleMute={() => changeSound({ ...sound, muted: !sound.muted })}
-        onVolumes={(effects, ambience) => changeSound({ muted: sound.muted, effects, ambience })}
-        effectsVolume={sound.effects}
-        ambienceVolume={sound.ambience}
+        onVolumes={change => changeSound({ ...sound, ...change })}
+        sound={sound}
         onMenuChange={menuChange}
         onViewBoard={viewing => { inspecting.current = viewing; engineRef.current?.setInspecting(viewing); }}
         enemyInfo={enemyInfo}

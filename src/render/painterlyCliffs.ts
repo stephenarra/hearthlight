@@ -428,8 +428,6 @@ export function buildPainterlyCliffGroup(
       return { h, hNorm, plateau: plateauMask, sd };
     };
 
-    surfaces.push({ minX, maxX, minZ, maxZ, height: (x, z) => evalField(x, z).h });
-
     const nx = Math.ceil((maxX - minX) / step) + 1;
     const nz = Math.ceil((maxZ - minZ) / step) + 1;
     const hGrid = new Float32Array(nx * nz);
@@ -447,6 +445,18 @@ export function buildPainterlyCliffGroup(
         pGrid[idx] = res.plateau;
       }
     }
+
+    // Read heights off the mesh itself, split into the same triangles, so what is laid on the rock follows it exactly
+    const height = (x: number, z: number): number => {
+      const fx = Math.min((x - minX) / step, nx - 1.001);
+      const fz = Math.min((z - minZ) / step, nz - 1.001);
+      const i = Math.floor(fz) * nx + Math.floor(fx);
+      const u = fx % 1;
+      const v = fz % 1;
+      const [a, b, c, d] = [hGrid[i], hGrid[i + 1], hGrid[i + nx], hGrid[i + nx + 1]];
+      return u + v < 1 ? a + (b - a) * u + (c - a) * v : d + (c - d) * (1 - u) + (b - d) * (1 - v);
+    };
+    surfaces.push({ minX, maxX, minZ, maxZ, height });
 
     // Emit only active vertices touching at least one visible cliff quad
     const vertIndex = new Int32Array(nx * nz).fill(-1);

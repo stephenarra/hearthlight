@@ -13,6 +13,10 @@ export function createWatercolorIndicator(
   const material = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
+    // Lies on the land, so it wins against the slope right under it
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -4,
     side: THREE.DoubleSide,
     uniforms: {
       pigment: { value: new THREE.Color(color) },

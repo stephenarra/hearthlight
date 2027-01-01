@@ -67,11 +67,19 @@ void main() {
   // Lamplight is yellow, so the blue has to be stronger to stay blue
   pigment *= mix(vec3(1.0), vec3(0.58, 0.80, 1.02), l.night);
 
-  // Unlit: a grey wash down the shaded side, and the current in a few pen strokes
-  float inked = ripple(vec2(vUv.x * 1.6, vUv.y * 7.0 + 0.3), 0.035) * smoothstep(0.76, 0.60, bank);
-  float grey = smoothstep(0.35, 0.90, vUv.y + (noise(w * 1.3) - 0.5) * 0.3) * 0.5 + second * 0.25;
-  vec3 sketch = mix(uParchment * 0.985, vec3(0.72, 0.70, 0.665), grey * 0.85);
-  sketch = mix(sketch, vec3(0.50, 0.45, 0.40), inked * 0.55);
+  // Unlit, drawn as on an old map: a soft wash pooled along each bank, two broken lines that
+  // follow the shore and thin out toward bare paper in midstream, and a few strokes of current
+  float pooled = smoothstep(0.30, 0.86, bank + (noise(w * 1.3) - 0.5) * 0.30);
+  float shore = 0.0;
+  for (int i = 0; i < 2; i++) {
+    float k = float(i);
+    float at = 0.72 - 0.17 * k + (noise(vec2(vUv.x * 2.2, side + 90.0 + k * 11.0)) - 0.5) * 0.07;
+    float gaps = smoothstep(0.38 + 0.08 * k, 0.56 + 0.08 * k, noise(vec2(vUv.x * 1.5 + k * 5.0, side + 110.0 + k * 7.0)));
+    shore = max(shore, (1.0 - smoothstep(0.010, 0.034, abs(bank - at))) * gaps * (1.0 - 0.35 * k));
+  }
+  float current = ripple(vec2(vUv.x * 1.1, vUv.y * 7.0 + 0.3), 0.035) * smoothstep(0.42, 0.30, bank);
+  vec3 sketch = mix(uParchment * 0.985, vec3(0.66, 0.635, 0.59), pooled * 0.62 + second * 0.10);
+  sketch = mix(sketch, vec3(0.42, 0.36, 0.31), max(shore * 0.62, current * 0.50) * vJoin.x);
 
   // One thin pen line follows each bank and lifts now and then
   float lifts = smoothstep(0.22, 0.42, noise(vec2(vUv.x * 2.3, side + 50.0)));

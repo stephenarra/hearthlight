@@ -11,6 +11,8 @@ export const GAME_TITLE = 'Unfaded Wood';
 export const GAME_TAGLINE = 'Shape the paths. Keep the warmth.';
 export const RUN_MAX_DAYS = 9;
 export const RUN_STARTING_FIRE_HP = 10;
+/** When the HUD warns about the Fire and the music thins out. */
+export const isFireLow = (hp: number, maxHp: number): boolean => hp <= maxHp / 3;
 /** Fire health restored after surviving the mid-run boss. */
 /** Each boss in a pair hits the Fire for this much. */
 export const RUN_HAND_SIZE = 4;

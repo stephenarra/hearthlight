@@ -10,14 +10,17 @@ The **last Fire** burns with its last logs, in the middle of your clearing. Wher
 
 ## The Neighbors
 
-Badger, Hare, Otter and Squirrel share the clearing. None of them leads, and none is chosen: they are neighbors who came back with the color. They stroll the lit ground, stop for a while, and wander on.
+Hare is in the clearing from the start. Squirrel moves in when the first Acorn Tower goes up. Neither leads, and neither is chosen: they are neighbors who came back with the color. They stroll the lit ground, stop for a while, and wander on.
 
-- **Badger**: Steady and practical. Stays close to the Fire.
 - **Hare**: Restless lantern-runner. Likes to be by a lit Lantern and hurries over when one lights.
-- **Otter**: Watches the water. Lingers by Creeks and Bridges.
 - **Squirrel**: Keeps an eye out. Likes to be near Acorn Towers.
 
-They duck when the Fire is hurt and keep off the raiders' path at night. On Victory, all four gather around the Fire as watercolor washes across the whole valley.
+Saved for later, not in the game yet:
+
+- **Badger**: Steady and practical. Stays close to the Fire.
+- **Otter**: Watches the water. Lingers by Creeks and Bridges.
+
+They duck when the Fire is hurt and keep off the raiders' path at night. On Victory, they gather around the Fire as watercolor washes across the whole valley.
 
 ## Relics
 

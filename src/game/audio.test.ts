@@ -82,7 +82,7 @@ describe('AudioEngine', () => {
   });
 
   it('retains volume settings before unlock and keeps mute independent', () => {
-    audio.setState({ phase: 'NIGHT_PHASE', isSlowMo: false, isPaused: false });
+    audio.setState({ phase: 'NIGHT_PHASE', isSlowMo: false, isPaused: false, lit: 0.1, fireLow: false, bossNight: false });
     audio.setVolumes(0.5, 0.25);
     audio.setMuted(true);
     audio.unlock();

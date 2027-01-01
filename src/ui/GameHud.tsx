@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { getEnemyFireDamage, getEnemyName } from '../game/rules';
+import { getEnemyFireDamage, getEnemyName, isFireLow } from '../game/rules';
 import { WEAVE_FLIPS, WEAVE_RELICS, WEAVE_RELIC_TEXT, WEAVE_RAIDER_TEXT, WEAVE_SPECIAL_ADVICE, WEAVE_SPECIAL_FROM, WEAVE_SPECIAL_NAME, weaveShort } from '../game/weave';
 import type { HitChoice, Snapshot } from '../game/runTypes';
 import type { EnemyKind } from '../game/types';
-import type { BestRuns } from '../storage';
+import type { BestRuns, SoundSettings } from '../storage';
 import { EnemyGlyph, FireIcon, PauseIcon, PlayIcon, ResetCameraIcon, CompassDotsIcon } from './icons';
 import { PlanningDock } from './PlanningDock';
 import { AfterNight, Menu } from './GameSheets';
@@ -39,9 +39,8 @@ export interface GameHudProps {
   dailyLabel: string;
   bestRuns: BestRuns;
   wins: Record<string, number>;
-  effectsVolume: number;
-  ambienceVolume: number;
-  onVolumes: (effects: number, ambience: number) => void;
+  sound: SoundSettings;
+  onVolumes: (change: Partial<SoundSettings>) => void;
   onMenuChange: (open: boolean) => void;
   onViewBoard: (viewing: boolean) => void;
   enemyInfo: string;
@@ -174,7 +173,7 @@ export function GameHud(props: GameHudProps) {
           <header className="hud-top-bar">
             <div className="hud-stats-strip paper ui-tnum">
               <strong>{day ? 'Day' : 'Night'} {s.day}<small>{' / ' + s.maxDays}</small></strong>
-              <span title="Fire health. Raiders that reach the Fire take some away." className={s.fireHp <= s.fireMaxHp / 3 ? 'hud-danger' : ''}>
+              <span title="Fire health. Raiders that reach the Fire take some away." className={isFireLow(s.fireHp, s.fireMaxHp) ? 'hud-danger' : ''}>
                 <FireIcon size={26} />
                 <span className="stat"><span className="stat-label">Fire health</span><span>{s.fireHp}<small>/{s.fireMaxHp}</small></span></span>
               </span>

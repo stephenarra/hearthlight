@@ -1115,7 +1115,8 @@ export class Sim implements DioramaSim {
     return { count: Math.round(this.nightElapsed / COMBAT_STEP_SECONDS), toNext: Math.min(1, this.combatAccumulator / COMBAT_STEP_SECONDS) };
   }
 
-  step(realDt: number): void {
+  /** `hold` keeps the night from starting its clock while the screen is still getting dark. */
+  step(realDt: number, hold = false): void {
     const dt = Math.max(0, Math.min(0.1, realDt));
     const effectiveDt = this.isPaused ? 0 : dt * this.speedPreference;
     this.timeScale = this.isPaused ? 0 : this.speedPreference;
@@ -1133,7 +1134,7 @@ export class Sim implements DioramaSim {
       }
     }
 
-    if (this.phase !== 'NIGHT_PHASE' || this.isPaused) return;
+    if (this.phase !== 'NIGHT_PHASE' || this.isPaused || hold) return;
 
     this.combatAccumulator += effectiveDt;
     while (this.combatAccumulator >= COMBAT_STEP_SECONDS && this.phase === 'NIGHT_PHASE') {

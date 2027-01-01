@@ -35,8 +35,12 @@ Everything is one of these. New art picks a row; if it fits none, leave it out.
 | Background: the woods round the map | One flat misty wash, no line | `mistyWoods.ts` |
 | Marks: footprints, one heap of earth where Moles come up | Small, pale, mixed from the colour underneath | `weaveMarks.ts`, `effects.ts` |
 
-- The river is two clear blues with a few long pale ripples. Never white foam, never grey.
+- In the light the river is two clear blues with a few long pale ripples. Never white foam, never grey.
+- Outside the light the river is drawn as on an old map: a soft warm wash along each bank, broken lines that follow the shore, bare paper in the middle. Lily pads open only in the light.
+- Lily pads are painted on the water (`lilyPads.ts`): two or three wet greens, a dark pooled rim, a little colour bleeding into the river. No pen line.
+- Outside the light a bramble thicket is one flat pale wash with a ruffled outline. No leaf is drawn on its own. Leaves and berries open when light arrives.
 - A ledge has the meadow's grass on top, a little paler, and a warm stone wall with uneven cracks. Grass hangs over the lip.
+- The edge of the board has no line. Its wash feathers unevenly into the paper, as if the paper were damp.
 - Past the edge of the board there is only bare paper, the river and the misty woods. No drawn hills or paths.
 - By lamplight all of the land turns the same yellow-olive. A new colour that looks right by day must be checked at night.
 

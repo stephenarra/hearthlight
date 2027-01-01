@@ -41,6 +41,17 @@ describe('run pacing', () => {
     expect(sim.weavePlan.damage).toBe(before);
   });
 
+  it('sends no raiders while the dark is still coming in', () => {
+    const sim = new Sim(12);
+    expect(sim.ringBell()).toBe(true);
+    for (let i = 0; i < 100; i++) sim.step(0.05, true);
+    expect(sim.enemies).toHaveLength(0);
+    expect(sim.nightStep.count).toBe(0);
+    expect(sim.nightFactor).toBeGreaterThan(0.98);
+    while (!sim.enemies.length && sim.nightStep.count < 200) sim.step(0.05);
+    expect(sim.enemies.length).toBeGreaterThan(0);
+  });
+
   it('says how much health a boss had left when the Fire went out', () => {
     const lose = (share: number) => {
       const sim = new Sim(1);

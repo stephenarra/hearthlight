@@ -340,6 +340,13 @@ export function isPointLit(
   return false;
 }
 
+/** Share of the whole map that is lit, 0 to 1. */
+export function litShare(grid: TileNode[][]): number {
+  let lit = 0;
+  for (let y = 0; y < GRID_SIZE; y++) for (let x = 0; x < GRID_SIZE; x++) if (isPointLit(grid, x, y)) lit++;
+  return lit / (GRID_SIZE * GRID_SIZE);
+}
+
 /**
  * Previews which connected relay nodes would link to a newly placed Lantern
  */

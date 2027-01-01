@@ -124,10 +124,9 @@ export function Menu(props: GameHudProps & { close: () => void }) {
         <Guide />
       </details>
       <section className="hud-audio" aria-label="Volume">
-        <label>Effects<input type="range" min="0" max="1" step="0.05" value={props.effectsVolume}
-          onChange={e => onVolumes(Number(e.target.value), props.ambienceVolume)} /></label>
-        <label>Ambience<input type="range" min="0" max="1" step="0.05" value={props.ambienceVolume}
-          onChange={e => onVolumes(props.effectsVolume, Number(e.target.value))} /></label>
+        {([['Music', 'music'], ['Effects', 'effects'], ['Ambience', 'ambience']] as const).map(([label, key]) =>
+          <label key={key}>{label}<input type="range" min="0" max="1" step="0.05" value={props.sound[key]}
+            onChange={e => onVolumes({ [key]: Number(e.target.value) })} /></label>)}
         <button className="hud-text" onClick={props.onToggleMute}>{s.muted ? 'Unmute' : 'Mute'}</button>
       </section>
       {exportRun && <div className="hud-sheet-actions">

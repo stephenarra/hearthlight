@@ -9,7 +9,7 @@ import { resolvePathBadgeAnchor } from './boardView';
 import type {
   CardTileKind, GridPos, EnemyKind, LightSource, Projectile, LightLink, TileNode, WavePlan,
 } from '../game/types';
-import { disposeObject3D, getBridgeRotationY } from './meshes/tileMeshes';
+import { disposeObject3D, getBridgeRotationY, landHeightAt } from './meshes/tileMeshes';
 import { getGlowHaloTexture } from './textures';
 import { LANTERN_LINK_HEIGHT, structureClearance } from './villageLayout';
 import { createWatercolorIndicator, selectionPaint } from './watercolorIndicator';
@@ -985,6 +985,21 @@ function getTileTopY(grid: TileNode[][], x: number, y: number): number {
   return tile.tileId === 'path' ? base + 0.042 : base;
 }
 
+/** A sheet of paint that follows the land, ledges and all. x and z are from `center`, y is in the world. */
+function drapedPaint(
+  center: { x: number; z: number }, left: number, right: number, top: number, bottom: number, lift: number,
+): THREE.BufferGeometry {
+  // As fine as the ledge mesh, so it hugs the rock face
+  const nx = Math.ceil((right - left) / 0.068);
+  const nz = Math.ceil((bottom - top) / 0.068);
+  const geometry = new THREE.PlaneGeometry(right - left, bottom - top, nx, nz);
+  geometry.rotateX(-Math.PI * 0.5);
+  geometry.translate((left + right) / 2, 0, (top + bottom) / 2);
+  const at = geometry.getAttribute('position');
+  for (let i = 0; i < at.count; i++) at.setY(i, landHeightAt(center.x + at.getX(i), center.z + at.getZ(i)) + lift);
+  return geometry;
+}
+
 function createSmokeDabTexture(): THREE.CanvasTexture {
   const size = 128;
   const c = document.createElement('canvas');
@@ -1185,9 +1200,8 @@ export class EffectsManager {
       depthWrite: false,
     });
     ghostFillMat.userData.sharedTexture = true;
-    this.ghostFill = new THREE.Mesh(new THREE.PlaneGeometry(1.18, 1.18), ghostFillMat);
-    this.ghostFill.rotation.x = -Math.PI * 0.5;
-    this.ghostFill.position.y = 0.01;
+    this.placementBrushTex.center.set(0.5, 0.5);
+    this.ghostFill = new THREE.Mesh(new THREE.BufferGeometry(), ghostFillMat);
     this.ghostFill.renderOrder = 13;
     this.ghostFill.userData.sharedTexture = true;
     this.ghostFill.raycast = () => {};
@@ -1911,13 +1925,14 @@ export class EffectsManager {
     const colorHex = valid ? (willAutoBridge ? '#6AA4B0' : '#6DA35D') : '#C24B4A';
 
     this.ghostGroup.visible = true;
-    this.ghostGroup.position.set(w.x, y, w.z);
+    this.ghostGroup.position.set(w.x, 0, w.z);
+    this.ghostOutline.position.y = y;
     const outlineMat = this.ghostOutline.material as THREE.LineBasicMaterial;
     const fillMat = this.ghostFill.material as THREE.MeshBasicMaterial;
     outlineMat.color.set(colorHex);
     fillMat.color.set(colorHex);
     fillMat.opacity = (valid ? 0.68 : 0.72) + Math.sin(time * 5.0) * 0.1;
-    this.ghostFill.rotation.z = Math.sin(time * 0.9) * 0.05;
+    this.placementBrushTex.rotation = Math.sin(time * 0.9) * 0.05;
 
     const lanternLinks = valid && (cardTileId === 'lantern' || (cardTileId === 'path' && previewLinks?.neighborPositions.length))
       ? previewLinks ?? previewPlacementLinks(grid, pos, cardTileId, linkRange)
@@ -1926,6 +1941,8 @@ export class EffectsManager {
     const key = `${pos.x},${pos.y}|${cardTileId}|${valid ? 1 : 0}|${willAutoBridge ? 1 : 0}|${linkRange.toFixed(2)}|${lanternRadius.toFixed(2)}|${neighborKey}`;
     if (key !== this.lastPreviewKey) {
       this.lastPreviewKey = key;
+      this.ghostFill.geometry.dispose();
+      this.ghostFill.geometry = drapedPaint(w, -0.59, 0.59, -0.59, 0.59, 0.05);
       this.previewPulseMats = [];
       this.clearGroup(this.placementRangeGroup);
       this.clearGroup(this.previewLinkGroup);
@@ -1968,30 +1985,14 @@ export class EffectsManager {
   ): void {
     const center = gridToWorld(pos.x, pos.y);
     const extent = (radius + 0.25) * (footprint ? 1.2 : 1);
-    const halfTile = TILE_SIZE / 2;
-    const span = extent / TILE_SIZE + 0.5;
-    const positions: number[] = [];
-    const indices: number[] = [];
-    // Lay each patch at the surface of its tile. The shader samples the same
-    // ground coordinates across patches, even where elevations step.
-    for (let y = Math.max(0, Math.ceil(pos.y - span)); y <= Math.min(grid.length - 1, Math.floor(pos.y + span)); y++) {
-      for (let x = Math.max(0, Math.ceil(pos.x - span)); x <= Math.min(grid[y].length - 1, Math.floor(pos.x + span)); x++) {
-        const world = gridToWorld(x, y);
-        const left = Math.max(-extent, world.x - center.x - halfTile);
-        const right = Math.min(extent, world.x - center.x + halfTile);
-        const top = Math.max(-extent, world.z - center.z - halfTile);
-        const bottom = Math.min(extent, world.z - center.z + halfTile);
-        const elevation = this.getTileTopY(grid, x, y) + 0.047;
-        const first = positions.length / 3;
-        positions.push(left, elevation, top, left, elevation, bottom,
-                       right, elevation, bottom, right, elevation, top);
-        indices.push(first, first + 1, first + 2, first, first + 2, first + 3);
-      }
-    }
-
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    geometry.setIndex(indices);
+    // The wash stops at the edge of the board
+    const edge = (grid.length * TILE_SIZE) / 2;
+    const geometry = drapedPaint(
+      center,
+      Math.max(-extent, -edge - center.x), Math.min(extent, edge - center.x),
+      Math.max(-extent, -edge - center.z), Math.min(extent, edge - center.z),
+      0.047,
+    );
     const mark = createWatercolorIndicator(geometry, radius, color, footprint);
     mark.position.set(center.x, 0, center.z);
     parent.add(mark);

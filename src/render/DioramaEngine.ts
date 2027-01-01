@@ -12,7 +12,7 @@ import {
 } from '../game/rules';
 import type { Sim } from '../game/sim';
 import { playPerfNight } from './perfScenario';
-import { DROWN_SECONDS, TURN_SECONDS, type LightTurn } from './turnPass';
+import { DAWN_SECONDS, DROWN_SECONDS, DUSK_SECONDS, type LightTurn } from './turnPass';
 import { createBoardMark, createPathLabel } from './boardMarks';
 import { createHitPips, createInkMark } from './weaveMarks';
 import type { WeavePlan } from '../game/weave';
@@ -111,7 +111,7 @@ export interface DioramaSim {
     tileId: CardTileKind,
   ): NetworkPreview;
   getWavePlanPreview?(pos: GridPos, card: TileCard): WavePlan | null;
-  step(realDt: number): void;
+  step(realDt: number, hold?: boolean): void;
   drainEvents(): SimEvent[];
   getLightSources(): LightSource[];
   fireHp: number;
@@ -571,7 +571,7 @@ export class DioramaEngine {
       const { x, z } = gridToWorld(fire.x, fire.y);
       this.turn = played && !this.reducedMotion && this.qualityTier !== 'low'
         ? {
-          progress: 0, seconds: look === 'out' ? DROWN_SECONDS : TURN_SECONDS,
+          progress: 0, seconds: look === 'out' ? DROWN_SECONDS : look === 'night' ? DUSK_SECONDS : DAWN_SECONDS,
           ink: look !== 'day', drowns: look === 'out', fireX: x, fireZ: z,
           showBefore: show(from), showAfter: show(look),
         }
@@ -586,6 +586,11 @@ export class DioramaEngine {
     const target = Number(look !== 'day');
     if (look === 'out' || Math.abs(this.sim.nightFactor - target) < 0.02) show(look)();
     else this.showLight(this.sim.nightFactor);
+  }
+
+  /** Raiders wait until the dark has finished coming in, whichever way this device shows it. */
+  private nightIsFalling(): boolean {
+    return this.sim.phase === 'NIGHT_PHASE' && (this.look !== 'night' || !!this.turn || this.sim.nightFactor < 0.98);
   }
 
   /** Shadows swing round slowly while the light turns. */
@@ -1087,6 +1092,8 @@ export class DioramaEngine {
   private syncTiles(time: number): void {
     const grid = this.sim.grid;
     let geometryChanged = false;
+    // The steps raiders walk, from the open end to the Fire
+    const route = [...(this.sim.pathheads?.[0]?.tiles ?? []), this.sim.firePos ?? FIRE_POS];
     for (let y = 0; y < GRID_SIZE; y++) {
       const row = grid[y];
       for (let x = 0; x < GRID_SIZE; x++) {
@@ -1103,7 +1110,7 @@ export class DioramaEngine {
             this.tileGroup.remove(entry.visual.group);
             disposeObject3D(entry.visual.group);
           }
-          const visual = buildTileMesh(this.sharedUniforms, tile, grid);
+          const visual = buildTileMesh(this.sharedUniforms, tile, grid, route);
           if (tile.isBramble) addBrambles(visual.group, this.sharedUniforms, tile);
           // Keep empty meadow calm like a watercolor painting — matching spots illuminate when a card is selected.
           const world = gridToWorld(x, y);
@@ -1140,7 +1147,7 @@ export class DioramaEngine {
           entry.visual.group.scale.setScalar(1);
         }
 
-        updateTileVisualState(entry.visual, tile, time, this.sim.nightFactor);
+        updateTileVisualState(entry.visual, tile, time, this.sim.nightFactor, route);
       }
     }
     if (this.lastTerrainSeed !== this.sim.seed) {
@@ -1696,7 +1703,7 @@ export class DioramaEngine {
       this.hitstopTimer = Math.max(0, this.hitstopTimer - realDt);
       this.sim.step(0);
     } else {
-      this.sim.step(realDt);
+      this.sim.step(realDt, this.nightIsFalling());
     }
     const events = this.sim.drainEvents();
     if (events.length > 0) {

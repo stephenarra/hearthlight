@@ -48,7 +48,7 @@ Some maps change one rule:
 
 Pick one of the menu maps, or play a **Random**, **Daily** or **Seed** map. Wins on the menu maps are kept in the **Stamp Book**, on your device.
 
-Badger, Hare, Otter and Squirrel wander the lit ground. They are scenery.
+Hare wanders the lit ground, and Squirrel joins once you place an Acorn Tower. They are scenery.
 
 All rules and their numbers are in [`src/game/weave.ts`](src/game/weave.ts). The map list and other shared numbers are in [`src/game/rules.ts`](src/game/rules.ts).
 

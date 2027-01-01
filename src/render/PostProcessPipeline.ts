@@ -736,6 +736,7 @@ export class PostProcessPipeline {
         uTo: { value: null },
         uDepth: { value: depthTex },
         uParchmentGrain: { value: getParchmentGrainTexture() },
+        uLightMap: { value: null as THREE.Texture | null },
         uViewToWorld: { value: new THREE.Matrix4() },
         uFire: { value: new THREE.Vector2() },
         uProgress: { value: 0 },
@@ -831,7 +832,10 @@ export class PostProcessPipeline {
   }
 
   /** The painting pass watches the same light as everything else, to wet the page where it is moving. */
-  public followLight(light: { value: THREE.Texture | null }): void { this.watercolorMat.uniforms.uLightMap = light; }
+  public followLight(light: { value: THREE.Texture | null }): void {
+    this.watercolorMat.uniforms.uLightMap = light;
+    this.turnMat.uniforms.uLightMap = light;
+  }
 
   /** Tell the watercolour pass where the ground sits on screen, so its paper grain travels with it. */
   private pinPaperToGround(camera: THREE.PerspectiveCamera): void {

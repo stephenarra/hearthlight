@@ -172,7 +172,7 @@ void main() {
   float away = (1.0 - smoothstep(0.06, 0.45, lm.r)) * (1.0 - uNightFactor);
   col = mix(col, vec3(0.965, 0.942, 0.890), away * HUSH * (1.0 - 0.5 * painted));
 
-  // The board is the painting. Its wash stops at an uneven dried edge; past that only faint pencil on bare paper.
+  // The board is the painting. Its wash thins out into damp paper with no line round it; past that only faint pencil on bare paper.
   vec4 at = uViewToWorld * vec4(uv * 2.0 - 1.0, texture2D(uDepth, uv).r * 2.0 - 1.0, 1.0);
   vec2 ground = at.xz / at.w;
   vec4 rough = texture2D(uParchmentGrain, ground * 0.11 + 0.23);
@@ -185,37 +185,31 @@ void main() {
   float edge = past - 0.42 + (coast.b - 0.5) * 0.7;
   float upper = edge + (rough.b - 0.5) * 0.5 + (fine.a - 0.5) * 0.10;
   float lower = edge - 0.20 + (rough.a - 0.5) * 0.6 + (fine.b - 0.5) * 0.12;
-  float bareUpper = smoothstep(0.0, 0.07, upper);
-  float bareLower = smoothstep(0.0, 0.09, max(lower, upper - 0.05));
+  // Brushed onto damp paper: the wash feathers out, further where the paper was wetter, and catches in the grain
+  float damp = (bloom.b - 0.5) * 0.9 + (fine.b - 0.5) * 0.7 + grit * 0.14;
+  float soft = mix(0.22, 0.60, smoothstep(0.35, 0.65, rough.a));
+  float bareUpper = smoothstep(-soft, soft, upper - 0.10 + damp * 0.8);
+  float bareLower = smoothstep(-soft, soft * 1.8, lower - 0.25 + damp);
   vec3 sheetCol = mix(vec3(0.962, 0.938, 0.888), vec3(0.330, 0.310, 0.400), uNightFactor);
   sheetCol *= 1.0 - grit * 0.10;
   float pencil = clamp((lum(sheetCol) - lum(col)) * 0.30, 0.0, mix(0.11, 0.30, uNightFactor)) * (1.0 - 0.6 * smoothstep(1.0, 7.0, upper));
   vec3 beyond = sheetCol * (1.0 - pencil);
-  float broken = 0.25 + 0.75 * smoothstep(0.38, 0.60, fine.b * 0.5 + rough.a * 0.5);
   // The unlit woods: layered ink washes that darken away from the clearing and frame it
   float woods = upper + 0.45 + (coast.a - 0.5) * 1.5 + (rough.b - 0.5) * 0.9 + (fine.b - 0.5) * 0.16;
-  float wetA = smoothstep(0.70, 0.86, woods);
-  float wetB = smoothstep(2.60, 2.90, woods + (rough.a - 0.5) * 1.4);
+  float wetA = smoothstep(0.55 - soft * 0.5, 0.85 + soft, woods + damp * 0.5);
+  float wetB = smoothstep(2.30, 3.30, woods + (rough.a - 0.5) * 1.4);
   float wetC = smoothstep(5.0, 5.9, woods);
-  // Each layer dries with a dark lip, then thins toward its middle
-  float lips = exp(-pow((woods - 0.86) / 0.07, 2.0)) * broken * 0.16 + exp(-pow((woods + (rough.a - 0.5) * 1.4 - 2.92) / 0.09, 2.0)) * 0.13;
-  float layers = wetA * (0.24 + 0.16 * wash.b) + wetB * (0.20 + 0.14 * bloom.a) + wetC * 0.24 + lips;
+  float layers = wetA * (0.24 + 0.16 * wash.b) + wetB * (0.20 + 0.14 * bloom.a) + wetC * 0.24;
   // By day a pale wash is enough to say where the clearing ends
   float settle = clamp(layers + wetA * (grit * 0.34 + backrun * 0.07), 0.0, 1.0) * mix(WOODS, 1.0, uNightFactor);
   vec3 dayInk = mix(vec3(0.40, 0.50, 0.49), vec3(0.47, 0.44, 0.50), smoothstep(0.35, 0.65, coast.b));
   beyond *= mix(vec3(1.0), mix(dayInk, vec3(0.42, 0.42, 0.56), uNightFactor), settle);
   // Whatever watches from the hollows is the only colour out there at night
   beyond = mix(beyond, col, smoothstep(0.58, 0.66, raw.r - raw.b) * uNightFactor);
-  // Pigment dries darkest in a thin broken line at the edge of each wash
-  float tideUpper = exp(-pow((upper + 0.015) / 0.024, 2.0)) * broken;
-  float tideLower = exp(-pow((lower + 0.015) / 0.022, 2.0)) * (1.2 - broken) * bareUpper;
-  float thin = smoothstep(-1.6, 0.0, upper) * (1.0 - bareUpper);
-  vec3 tint = mix(vec3(0.945, 0.900, 0.815), vec3(0.80, 0.78, 0.90), uNightFactor);
-  vec3 rim = mix(vec3(0.84, 0.75, 0.62), vec3(0.76, 0.74, 0.88), uNightFactor);
+  float thin = smoothstep(-1.6, 0.0, upper);
+  vec3 tint = mix(vec3(0.965, 0.940, 0.895), vec3(0.80, 0.78, 0.90), uNightFactor);
   vec3 painting = mix(col, col * mix(vec3(1.0), vec3(1.03, 1.03, 1.03), 1.0 - uNightFactor), thin * 0.6);
-  painting *= mix(vec3(1.0), rim, tideUpper * 0.8);
   vec3 under = beyond * mix(vec3(1.0), tint, 1.0 - bareLower);
-  under *= mix(vec3(1.0), rim, tideLower * 0.5);
   col = mix(painting, under, bareUpper);
 
   gl_FragColor = vec4(fromPaintbox(col, uNightFactor), 1.0);

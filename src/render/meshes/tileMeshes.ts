@@ -13,9 +13,10 @@ import {
   isInBounds,
 } from '../../game/constants';
 import type { GridPos, TileNode } from '../../game/types';
-import { BRIDGE_HALF_LENGTH, FIRE_PROP_OFFSET, bridgeDeckHeight, getVillageFootpaths } from '../villageLayout';
+import { BRIDGE_HALF_LENGTH, FIRE_PROP_OFFSET, PATH_SIDES, bridgeDeckHeight, getPathLinks, getVillageFootpaths } from '../villageLayout';
 import { drawFind, placeDrawings } from '../woodlandDrawings';
 import { buildMistyWoods } from '../mistyWoods';
+import { buildLilyPad } from '../lilyPads';
 import { createRiverMaterial } from '../riverWash';
 import { drawFernFrond, drawFlowers, drawGrassTuft, paintMeadowWashes } from '../meadowPainting';
 import { traceWaterLayout, type CreekPath } from '../waterLayout';
@@ -39,7 +40,7 @@ export interface BuiltTileAnimRefs {
   lanternGlowMat?: THREE.ShaderMaterial;
   lilyPads?: THREE.Object3D[];
   hitGroup?: THREE.Object3D;
-  syncPath?: () => void;
+  syncPath?: (route: readonly GridPos[]) => void;
   litOverlay?: THREE.Object3D;
   smokeAnchor?: THREE.Vector3;
   glowHalos?: THREE.Sprite[];
@@ -869,69 +870,6 @@ export function buildReedTuft(shared: PainterlyUniforms, seed: number, x: number
   return reeds;
 }
 
-
-function buildLilyPad(
-  shared: PainterlyUniforms,
-  rng: () => number,
-  withBlossom: boolean
-): THREE.Group {
-  const pad = new THREE.Group();
-  const padMat = getSharedTileMat(shared, {
-    color: rng() > 0.4 ? '#6B9951' : '#588542',
-    doubleSided: true,
-    inkBias: 0.08,
-  });
-  const shape = wobbleGeo(
-    new THREE.CylinderGeometry(
-      0.115 + rng() * 0.035,
-      0.115 + rng() * 0.035,
-      0.014,
-      14,
-      1,
-      false,
-      0.26,
-      Math.PI * 1.82
-    ),
-    0.005,
-    18,
-    rng() * 10
-  );
-  const disc = setMatColorMesh(shape, padMat, 0.01);
-  disc.rotation.y = rng() * Math.PI * 2;
-  disc.renderOrder = 2;
-  pad.add(disc);
-
-  if (withBlossom) {
-    const petalMat = getSharedTileMat(shared, { color: '#F2C6CE' });
-    const budMat = getSharedTileMat(shared, { color: '#F5D376' });
-    const petalGeos: THREE.BufferGeometry[] = [];
-    const dummy = new THREE.Object3D();
-    for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * Math.PI * 2;
-      const g = new THREE.SphereGeometry(0.024, 6, 4);
-      dummy.scale.set(0.75, 0.5, 1.32);
-      dummy.position.set(Math.cos(a) * 0.024, 0.024, Math.sin(a) * 0.024);
-      dummy.rotation.set(0, -a + Math.PI * 0.5, 0);
-      dummy.updateMatrix();
-      g.applyMatrix4(dummy.matrix);
-      petalGeos.push(g);
-    }
-    const mergedPetals = mergeGeometries(petalGeos, false);
-    for (const g of petalGeos) g.dispose();
-    if (mergedPetals) {
-      pad.add(new THREE.Mesh(mergedPetals, petalMat));
-    }
-    const bud = new THREE.Mesh(new THREE.SphereGeometry(0.016, 6, 4), budMat);
-    bud.position.y = 0.028;
-    pad.add(bud);
-  }
-
-  pad.traverse((o) => {
-    o.raycast = () => {};
-  });
-  return pad;
-}
-
 function buildGrassClump(shared: PainterlyUniforms, rng: () => number): THREE.Group {
   return buildPlantCard(shared, 'grass', 0.30 + rng() * 0.09, rng, '#E4E2C6');
 }
@@ -1303,6 +1241,7 @@ function paintFinds(ctx: CanvasRenderingContext2D, grid: TileNode[][], creekSamp
 /** Heights of the terrain mesh as built, so flat paintings and small plants can sit exactly on it. */
 const GROUND_CELLS = 84;
 const GROUND_STEP = 58 / GROUND_CELLS;
+const WATER_Y = 0.036;
 const groundHeights = new Float32Array((GROUND_CELLS + 1) ** 2);
 
 function groundHeightAt(x: number, z: number): number {
@@ -1314,6 +1253,11 @@ function groundHeightAt(x: number, z: number): number {
   const [a, b, c, d] = [groundHeights[i], groundHeights[i + 1], groundHeights[i + GROUND_CELLS + 1], groundHeights[i + GROUND_CELLS + 2]];
   // PlaneGeometry splits each cell from its far-right to its near-left corner
   return u + v < 1 ? a + (b - a) * u + (c - a) * v : d + (c - d) * (1 - u) + (b - d) * (1 - v);
+}
+
+/** Top of whatever is drawn here: ground, ledge or water. Flat paint laid on this never sinks into the land. */
+export function landHeightAt(x: number, z: number): number {
+  return Math.max(groundHeightAt(x, z), cliffHeightAt(x, z), WATER_Y);
 }
 
 /** Half-width, in tiles, of the finely painted ground around the board (11 terrain cells). */
@@ -1660,7 +1604,8 @@ export function buildDioramaBase(shared: PainterlyUniforms, grid: TileNode[][]):
     const t = grid[cy]?.[cx];
     if (!t) return 0.08;
     // Keep base grid flat-ish around dry land; the smooth spline carves the actual riverbed!
-    const topY = Math.max(0.08, t.elevation || 0.12);
+    // A ledge is its own mesh, so the ground stays level under it instead of ramping up over its foot.
+    const topY = t.isCliff ? 0.12 : Math.max(0.08, t.elevation || 0.12);
     return Math.max(0.066, topY - 0.009);
   };
 
@@ -1947,7 +1892,7 @@ export function buildDioramaBase(shared: PainterlyUniforms, grid: TileNode[][]):
     root.add(roseMesh);
   }
 
-  const waterY = 0.036;
+  const waterY = WATER_Y;
   const addWater = (geo: THREE.BufferGeometry) => {
     const mat = createRiverMaterial(shared, geo.hasAttribute('aWaterBlend'));
     const mesh = new THREE.Mesh(geo, mat);
@@ -2263,19 +2208,6 @@ function getPathMat(shared: PainterlyUniforms): THREE.ShaderMaterial {
   return mat;
 }
 
-const PATH_SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
-
-/** Per side in PATH_SIDES order: 0 = grass bank, 1 = the track runs on, 2 = it fades into the Fire's clearing. */
-function getPathLinks(tile: TileNode, grid: TileNode[][] | null): number[] {
-  const { x, y } = tile.gridPos;
-  const near = PATH_SIDES.map(([dx, dy]) => grid?.[y + dy]?.[x + dx]?.tileId);
-  const links = near.map((id) => (id === 'path' || id === 'bridge' ? 1 : id === 'fire' ? 2 : 0));
-  // A lone end at the edge of the board is where the road comes in from the wood
-  const outward = PATH_SIDES.findIndex(([dx, dy]) => !isInBounds(x + dx, y + dy));
-  if (outward >= 0 && links.filter(Boolean).length < 2) links[outward] = 1;
-  return links;
-}
-
 /** Goat Path: the road runs over a ledge here, or onto one from the next tile. */
 function roadClimbs(tile: TileNode, grid: TileNode[][] | null): boolean {
   const { x, y } = tile.gridPos;
@@ -2336,12 +2268,12 @@ function buildPathGeometry(links: number[], seed: number, center: { x: number; z
 }
 
 function buildPathProp(
-  shared: PainterlyUniforms, tile: TileNode, grid: TileNode[][] | null, animRefs: BuiltTileAnimRefs,
+  shared: PainterlyUniforms, tile: TileNode, grid: TileNode[][] | null, route: readonly GridPos[], animRefs: BuiltTileAnimRefs,
 ): THREE.Mesh {
   const seed = tile.variant + tile.gridPos.x * 0.17 + tile.gridPos.y * 0.31;
   const topY = Math.max(0.08, tile.elevation || 0.12);
   const center = gridToWorld(tile.gridPos.x, tile.gridPos.y);
-  let links = getPathLinks(tile, grid);
+  let links = getPathLinks(tile.gridPos, route);
   let climbs = roadClimbs(tile, grid);
   let version = cliffVersion();
   const mesh = new THREE.Mesh(buildPathGeometry(links, seed, center, topY, climbs), getPathMat(shared));
@@ -2349,9 +2281,9 @@ function buildPathProp(
   mesh.renderOrder = 2;
   mesh.raycast = () => {};
   mesh.userData.sharedTexture = true;
-  // Neighbouring tiles come and go during a run, so the track follows them
-  animRefs.syncPath = () => {
-    const next = getPathLinks(tile, grid);
+  // The route grows and shrinks during a run, so the track follows it
+  animRefs.syncPath = (now) => {
+    const next = getPathLinks(tile.gridPos, now);
     const climbing = roadClimbs(tile, grid);
     if (next.every((side, i) => side === links[i]) && climbing === climbs && (!climbs || version === cliffVersion())) return;
     links = next;
@@ -2674,7 +2606,8 @@ export function getBridgeRotationY(
 export function buildTileMesh(
   shared: PainterlyUniforms,
   tile: TileNode,
-  grid?: TileNode[][]
+  grid?: TileNode[][],
+  route: readonly GridPos[] = [],
 ): BuiltTileVisual {
   const group = new THREE.Group();
   group.name = `tile_${tile.gridPos.x}_${tile.gridPos.y}_${tile.tileId}`;
@@ -2740,7 +2673,6 @@ export function buildTileMesh(
         const wx = s.x + s.tx * along + s.nx * lateral;
         const wz = s.z + s.tz * along + s.nz * lateral;
         pad.position.set(wx - tileWorld.x, topY + 0.016, wz - tileWorld.z);
-        pad.userData.baseY = topY + 0.016;
         pad.userData.phase = rng() * Math.PI * 2;
         group.add(pad);
         lilyPads.push(pad);
@@ -2766,7 +2698,7 @@ export function buildTileMesh(
       break;
     }
     case 'path':
-      hitGroup.add(buildPathProp(shared, tile, activeGrid, animRefs));
+      hitGroup.add(buildPathProp(shared, tile, activeGrid, route, animRefs));
       break;
     case 'bridge': {
       const bridge = buildBridgeProp(shared);
@@ -2879,10 +2811,11 @@ export function updateTileVisualState(
   visual: BuiltTileVisual,
   tile: TileNode,
   time: number,
-  nightFactor: number
+  nightFactor: number,
+  route: readonly GridPos[] = [],
 ): void {
   const { animRefs } = visual;
-  animRefs.syncPath?.();
+  animRefs.syncPath?.(route);
 
   if (animRefs.lanternPivot) {
     const phase = tile.gridPos.x * 1.3 + tile.gridPos.y * 0.9;
@@ -2911,11 +2844,17 @@ export function updateTileVisualState(
   }
 
   if (animRefs.lilyPads) {
+    // Lily pads open in the light. In the dark the river is only a drawing of water.
+    const open = tile.isConnectedToFire ? 1 : 0;
     for (const pad of animRefs.lilyPads) {
-      const baseY = (pad.userData.baseY as number) ?? 0.04;
+      const was = (pad.userData.open as number) ?? open;
+      const now = Math.abs(open - was) < 0.02 ? open : was + (open - was) * 0.06;
+      pad.userData.open = now;
+      pad.visible = now > 0;
+      pad.scale.setScalar(Math.max(now, 0.01));
+      // They lie flat on the water and only turn a little: a tilted pad would dip under the river bed
       const phase = (pad.userData.phase as number) ?? 0;
-      pad.position.y = baseY + Math.sin(time * 1.9 + phase) * 0.008;
-      pad.rotation.z = Math.sin(time * 1.4 + phase) * 0.035;
+      pad.rotation.y = Math.sin(time * 0.45 + phase) * 0.10;
     }
   }
 

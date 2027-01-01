@@ -1,4 +1,5 @@
-// Badger, Hare, Otter and Squirrel are neighbors who share the clearing. They are
+// Neighbors who share the clearing: the Hare from the start, and the Squirrel once
+// there is an Acorn Tower. Badger and Otter are kept here for later. They are
 // scenery: they stroll on lit ground, never take a click, and nothing here reads
 // or changes the game's rules or random numbers.
 import * as THREE from 'three';
@@ -9,7 +10,6 @@ import { disposeObject3D } from './meshes/tileMeshes';
 import { buildCritterFigure, updateCritterFigure, type CritterFigure } from './meshes/unitMeshes';
 import type { PainterlyUniforms } from './shaders/painterlyShader';
 
-const SPECIES: readonly SquadSpecies[] = ['badger', 'hare', 'otter', 'squirrel'];
 const STROLL_SPEED = 0.55;
 const HURRY_SPEED = 1.6;
 /** A walk covers a few tiles at most, so they drift toward favorite spots. */
@@ -60,7 +60,7 @@ interface CritterActor {
   fear: number;
   hopTimer: number;
   walks: number;
-  /** A Lantern that just lit up, which the Hare goes to see. */
+  /** Somewhere to go and see: a Lantern that just lit up, or the Squirrel's first Acorn Tower. */
   interest: GridPos | null;
 }
 
@@ -134,16 +134,27 @@ export class StoryCritters {
     this.clear();
   }
 
-  private ensureCast(): void {
-    if (this.actors.length) return;
-    this.actors = SPECIES.map((species) => {
-      const figure = buildCritterFigure(this.shared, species, `neighbor_${species}`);
-      this.group.add(figure.group);
-      return {
-        species, figure, position: new THREE.Vector3(), tile: null, route: [], onMarked: false, squeezed: false,
-        wait: 0, retry: 0, hurry: false, facing: 0.45, pace: 0, fear: 0, hopTimer: 0, walks: 0, interest: null,
-      };
+  private addActor(species: SquadSpecies, interest: GridPos | null): void {
+    const figure = buildCritterFigure(this.shared, species, `neighbor_${species}`);
+    this.group.add(figure.group);
+    this.actors.push({
+      species, figure, position: new THREE.Vector3(), tile: null, route: [], onMarked: false, squeezed: false,
+      wait: 0, retry: 0, hurry: false, facing: 0.45, pace: 0, fear: 0, hopTimer: 0, walks: 0, interest,
     });
+  }
+
+  /** Read from the board, so undo, a new run and a resumed run all show the right animals. */
+  private syncCast(grid: TileNode[][]): void {
+    if (!this.actors.length) this.addActor('hare', null);
+    const tower = grid.flat().find((t) => t.tileId === 'acorn_tower');
+    const squirrel = this.actors.find((a) => a.species === 'squirrel');
+    if (tower && !squirrel) {
+      this.addActor('squirrel', { ...tower.gridPos });
+    } else if (!tower && squirrel) {
+      this.group.remove(squirrel.figure.group);
+      disposeObject3D(squirrel.figure.group);
+      this.actors = this.actors.filter((a) => a !== squirrel);
+    }
   }
 
   private preference(a: CritterActor, ctx: StoryCritterContext, pos: GridPos): number {
@@ -154,9 +165,9 @@ export class StoryCritters {
       return -fromFire * 0.9;
     }
     let score = -fromFire * 0.15;
+    if (a.interest && gridDist(a.interest, pos) <= 1.5) score += 8;
     if (a.species === 'hare') {
       if (besides(grid, pos, (t) => t.tileId === 'lantern' && t.isConnectedToFire)) score += 2.5;
-      if (a.interest && gridDist(a.interest, pos) <= 1.5) score += 8;
     } else if (a.species === 'otter') {
       if (CARDINAL_DIRS.some((d) => grid[pos.y + d.y]?.[pos.x + d.x]?.terrain === 'creek')) score += 2.5;
     } else {
@@ -259,7 +270,7 @@ export class StoryCritters {
 
   public update(ctx: StoryCritterContext, time: number, dt: number): void {
     const step = Math.min(0.1, Math.max(0.001, dt));
-    this.ensureCast();
+    this.syncCast(ctx.grid);
     this.cowerTimer = Math.max(0, this.cowerTimer - step);
 
     const night = ctx.phase === 'NIGHT_PHASE';

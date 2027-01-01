@@ -2,7 +2,7 @@ import { isCheckpoint, isRunRecord, type Checkpoint, type RunRecord } from './ga
 
 const prefix = 'game.';
 const legacyPrefix = 'hearthlight.trailcraft.';
-export type SoundSettings = { muted: boolean; effects: number; ambience: number };
+export type SoundSettings = { muted: boolean; effects: number; ambience: number; music: number };
 /** Wins per map, keyed by seed. */
 export type WinBook = Record<string, number>;
 export type BestRuns = {
@@ -49,8 +49,13 @@ export function readRun(): Checkpoint | null {
 
 export function readSound(): SoundSettings {
   const values = read('sound') as Partial<SoundSettings> | null;
-  const level = (v?: number) => typeof v === 'number' && v >= 0 && v <= 1 ? v : 1;
-  return { muted: values?.muted === true, effects: level(values?.effects), ambience: level(values?.ambience) };
+  const level = (v: number | undefined, unset: number) => typeof v === 'number' && v >= 0 && v <= 1 ? v : unset;
+  return {
+    muted: values?.muted === true,
+    effects: level(values?.effects, 1),
+    ambience: level(values?.ambience, 1),
+    music: level(values?.music, 0.6),
+  };
 }
 
 // Stored wins are keyed by seed. Older saves split each map by animal

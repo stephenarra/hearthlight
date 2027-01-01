@@ -1,4 +1,4 @@
-import { FIRE_POS, gridToWorld } from '../game/constants';
+import { FIRE_POS, gridToWorld, isInBounds } from '../game/constants';
 import type { GridPos, TileNode } from '../game/types';
 
 export const BRIDGE_HALF_LENGTH = 0.54;
@@ -89,3 +89,21 @@ export function bridgeDeckHeight(along: number): number {
   return (0.12 + Math.cos(Math.min(Math.abs(along) / BRIDGE_HALF_LENGTH, 1) * Math.PI * 0.5) * 0.155) * 0.78;
 }
 
+export const PATH_SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
+
+/**
+ * Where the road leaves a tile, per side in PATH_SIDES order: 0 = grass bank, 1 = it runs on, 2 = it fades into the
+ * Fire's clearing. `route` is the steps raiders walk, ending at the Fire. Only those steps join, so two stretches
+ * that touch never look like a shortcut.
+ */
+export function getPathLinks({ x, y }: GridPos, route: readonly GridPos[]): number[] {
+  const at = route.findIndex((p) => p.x === x && p.y === y);
+  const links = PATH_SIDES.map(([dx, dy]) => {
+    const next = at < 0 ? -1 : [at - 1, at + 1].find((i) => route[i]?.x === x + dx && route[i].y === y + dy) ?? -1;
+    return next < 0 ? 0 : next === route.length - 1 ? 2 : 1;
+  });
+  // The open end at the edge of the board is where the road comes in from the wood
+  const outward = PATH_SIDES.findIndex(([dx, dy]) => !isInBounds(x + dx, y + dy));
+  if (outward >= 0 && links.filter(Boolean).length < 2) links[outward] = 1;
+  return links;
+}

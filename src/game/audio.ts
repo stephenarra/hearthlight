@@ -1,9 +1,9 @@
-import type { GamePhase, SimEvent } from './types';
+import { MusicPlayer, type MusicMood } from './music';
+import type { SimEvent } from './types';
 
 export type UiSoundKind = 'select' | 'click' | 'repair' | 'invalid';
 
-export interface AudioStateInput {
-  phase: GamePhase;
+export interface AudioStateInput extends MusicMood {
   isSlowMo: boolean;
   isPaused: boolean;
 }
@@ -22,6 +22,9 @@ export class AudioEngine {
   private combatDuckGain: GainNode | null = null;
   private effectsVolume = 1;
   private ambienceVolume = 1;
+  private musicVolume = 1;
+  private music: MusicPlayer | null = null;
+  private hidden = false;
   private combatDuckUntil = 0;
   private noiseBuffer: AudioBuffer | null = null;
 
@@ -35,6 +38,9 @@ export class AudioEngine {
   private muted = false;
   private state: AudioStateInput = {
     phase: 'TITLE',
+    lit: 0,
+    fireLow: false,
+    bossNight: false,
     isSlowMo: false,
     isPaused: false,
   };
@@ -121,13 +127,15 @@ export class AudioEngine {
         this.masterGain = masterGain;
         this.ensureNoiseBuffer(ctx);
         this.setupAmbientBed(ctx, masterFilter);
+        this.music = new MusicPlayer(ctx);
+        this.music.setMood(this.state);
         this.applyStateMix();
       } catch {
         return null;
       }
     }
 
-    if (this.ctx.state === 'suspended') {
+    if (this.ctx.state === 'suspended' && !this.hidden) {
       void this.ctx.resume().catch(() => {});
     }
     return this.ctx;
@@ -226,6 +234,8 @@ export class AudioEngine {
     const ctx = this.ctx;
     if (!ctx || !this.masterFilter || !this.ambientGain || !this.breezeFilter || !this.breezeGain) return;
 
+    this.music?.setVolume(this.muted ? 0 : this.musicVolume * (this.state.isPaused ? 0.7 : 1));
+
     const now = ctx.currentTime;
     const isNight = this.state.phase === 'NIGHT_PHASE';
     const isPlayable =
@@ -258,13 +268,22 @@ export class AudioEngine {
     this.state = next;
     this.listenForPresses();
     if (!this.ctx) return;
+    this.music?.setMood(next);
     this.applyStateMix();
   }
 
-  public setVolumes(effects: number, ambience: number): void {
+  /** Goes quiet while the tab is in the background. */
+  public setHidden(hidden: boolean): void {
+    this.hidden = hidden;
+    if (!this.ctx) return;
+    void (hidden ? this.ctx.suspend() : this.ctx.resume()).catch(() => {});
+  }
+
+  public setVolumes(effects: number, ambience: number, music = this.musicVolume): void {
     this.listenForPresses();
     if (Number.isFinite(effects)) this.effectsVolume = Math.max(0, Math.min(1, effects));
     if (Number.isFinite(ambience)) this.ambienceVolume = Math.max(0, Math.min(1, ambience));
+    if (Number.isFinite(music)) this.musicVolume = Math.max(0, Math.min(1, music));
     if (!this.ctx) return;
 
     const now = this.ctx.currentTime;
@@ -278,6 +297,7 @@ export class AudioEngine {
     const ctx = this.ensureContext();
     if (!ctx || !this.combatDuckGain) return;
 
+    this.music?.duck(duration + 0.4);
     const now = ctx.currentTime;
     this.combatDuckUntil = Math.max(this.combatDuckUntil, now + duration);
     const gain = this.combatDuckGain.gain;
@@ -309,6 +329,8 @@ export class AudioEngine {
       }
       this.breezeSrc = null;
     }
+    this.music?.dispose();
+    this.music = null;
     if (this.ctx) {
       void this.ctx.close().catch(() => {});
       this.ctx = null;

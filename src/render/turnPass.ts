@@ -1,3 +1,5 @@
+import { LIGHTMAP_WORLD_HALF } from './lightmap';
+
 /** A change between day and night, while one painting runs into the other. */
 export interface LightTurn {
   /** 0 to 1. */
@@ -14,13 +16,16 @@ export interface LightTurn {
   showAfter: () => number;
 }
 
-/** How long the light takes to turn, in seconds. */
-export const TURN_SECONDS = 2.7;
+/** How long nightfall takes, in seconds. Raiders wait for it, so it is quick. */
+export const DUSK_SECONDS = 1.5;
+/** Dawn, and the colour coming back after a win, take their time. */
+export const DAWN_SECONDS = 2.7;
 /** The last ink of a lost run is slower. */
 export const DROWN_SECONDS = 3.4;
 
 /**
- * Dusk is ink spilled at the edge of the sheet: it seeps in from the woods with a dark wet lip.
+ * Dusk is ink spilled at the edge of the sheet: it seeps in from the woods with a dark wet lip,
+ * and stops where the light begins. Lit ground only eases into its evening colours.
  * Dawn is a fresh wash laid from the Fire outward: it goes on wet and deep, then dries to its true colour.
  * The front is pinned to the ground, so panning or zooming never slides it.
  */
@@ -29,6 +34,7 @@ uniform sampler2D uFrom;
 uniform sampler2D uTo;
 uniform sampler2D uDepth;
 uniform sampler2D uParchmentGrain;
+uniform sampler2D uLightMap;  // r = painted by light
 uniform mat4 uViewToWorld;
 uniform vec2 uFire;
 uniform float uProgress;
@@ -60,14 +66,19 @@ void main() {
   float past = mix(-0.42, 1.46, uProgress) - arrives;
   float settling = 1.0 - smoothstep(mix(0.80, 0.90, uDrowns), 1.0, uProgress);
   float turned = max(smoothstep(0.0, mix(0.055, 0.045, uToNight), past), smoothstep(0.93, 1.0, uProgress));
+
+  // Only the ink of a lost run gets past the light
+  float light = texture2D(uLightMap, clamp(ground / ${(LIGHTMAP_WORLD_HALF * 2).toFixed(1)} + 0.5, 0.0, 1.0)).r;
+  float kept = smoothstep(0.12, 0.55, light + ragged * 0.25) * uToNight * (1.0 - uDrowns);
+  turned = mix(turned, smoothstep(0.0, 1.0, uProgress), kept);
   vec3 col = mix(before, after, turned);
 
   if (uToNight > 0.5) {
     // Damp creeps ahead of the ink, and the ink stands darkest just inside its edge
     float damp = smoothstep(-0.16, 0.0, past) * (1.0 - turned);
-    col *= mix(vec3(1.0), vec3(0.76, 0.78, 0.84), damp * (0.55 + ragged) * settling);
+    col *= mix(vec3(1.0), vec3(0.76, 0.78, 0.84), damp * (0.55 + ragged) * settling * (1.0 - kept));
     float lip = exp(-pow((past - 0.035) / mix(0.030, 0.085, uDrowns), 2.0));
-    col *= mix(vec3(1.0), vec3(0.38, 0.40, 0.48), lip * mix(0.80, 1.0, uDrowns) * settling);
+    col *= mix(vec3(1.0), vec3(0.38, 0.40, 0.48), lip * mix(0.80, 1.0, uDrowns) * settling * (1.0 - kept));
   } else {
     // Clean water loosens the night first, then a honey wash floods in: deep while wet, lifting as it dries
     float loosened = smoothstep(-0.20, 0.0, past) * (1.0 - turned) * settling;

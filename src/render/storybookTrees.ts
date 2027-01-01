@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GRID_SIZE, TILE_SIZE } from '../game/constants';
 import type { PainterlyUniforms } from './shaders/painterlyShader';
 import { toSrgbColor } from './shaders/painterlyShader';
 
@@ -522,11 +523,14 @@ const MODELS = { pine, bramble, acorn_tower: acornTower, beehive, campfire, embe
 const modelCache = new Map<string, THREE.BufferGeometry>();
 
 const VERTEX = /* glsl */ `
+#define TILE ${TILE_SIZE.toFixed(3)}
+#define HALF_TILE ${GRID_SIZE % 2 ? '0.0' : '0.5'}  // tile middles fall on halves when the board is even
 attribute vec3 aPigment;
 attribute vec4 aMark;
 attribute vec4 aPivot;
 uniform float uTime;
 uniform float uSways;
+uniform float uCalm;
 uniform mat4 uShadowMatrix;
 uniform sampler2D uLightMap;
 uniform float uLightMapWorldHalf;
@@ -550,6 +554,12 @@ void main() {
   float luck = aPivot.w;
   float lit = texture2D(uLightMap, clamp(home.xz / (uLightMapWorldHalf * 2.0) + 0.5, 0.0, 1.0)).r;
   bool leaf = kind == ${LEAF}.0 || kind == ${NEEDLE}.0;
+
+  // An unlit thicket keeps its berries hidden and its canes thin until light opens it
+  float shut = uCalm * (1.0 - smoothstep(0.06, 0.56, lit));
+  if (kind == ${CORE}.0 && distance(p, aPivot.xyz) < 0.06) p = mix(p, aPivot.xyz, shut);
+  if (kind == ${PLAIN}.0) p = mix(p, aPivot.xyz, 0.25 * shut);
+  if (leaf) p += normal * 0.05 * clamp(aMark.y, 0.0, 1.0) * shut;
 
   if (kind == ${BEE}.0) {
     // Bees come out with the light
@@ -592,6 +602,16 @@ void main() {
   vShadowCoord = uShadowMatrix * wp;
   vView = normalize(cameraPosition - wp.xyz);
   gl_Position = projectionMatrix * viewMatrix * wp;
+  if (shut > 0.0) {
+    // The pen follows folds in depth. Give an unlit thicket a single depth and only its outer edge is drawn.
+    // Clumps filling an open tile share one; the small ones beside a path keep their own, so raiders pass between them.
+    bool fills = size > 0.55;
+    vec3 front = home + vec3(0.0, 0.15 * size, 0.0);
+    if (fills) front.xz = (floor(home.xz / TILE - HALF_TILE + 0.5) + HALF_TILE) * TILE;
+    front += normalize(cameraPosition - front) * (fills ? 0.42 : 0.40 * size) * (kind == ${PLAIN}.0 ? 1.03 : 1.0);
+    vec4 flat_ = projectionMatrix * viewMatrix * vec4(front, 1.0);
+    gl_Position.z = mix(gl_Position.z, flat_.z / flat_.w * gl_Position.w, shut);
+  }
 }
 `;
 
@@ -604,6 +624,7 @@ uniform float uHasShadowMap;
 uniform vec2 uShadowTexelSize;
 uniform float uNightFactor;
 uniform float uTime;
+uniform float uCalm; // 1 = no leaf is drawn on its own in the dark
 uniform vec3 uLightDir;
 uniform vec3 uParchment;
 uniform vec3 uTwilight;
@@ -721,6 +742,12 @@ void main() {
   if (kind == ${CORE}.0) value *= 0.74;
   if (kind == ${STONE}.0) value *= 0.93;
   float nib = clamp(max(line, hatch), 0.0, 1.0);
+  if (uCalm > 0.5) {
+    // One flat wash, a second one round the shaded foot, and only the canes in ink
+    float foot = smoothstep(0.02, -0.02, vHeight - 0.085 + (noise(vWorldPos.xz * 7.0) - 0.5) * 0.07);
+    value = kind == ${PLAIN}.0 ? 0.52 : 0.84 - 0.12 * foot;
+    nib = 0.0;
+  }
   vec3 sketch = mix(uParchment * vec3(1.0, 0.985, 0.96) * value, vec3(0.27, 0.21, 0.18), nib * 0.86);
 
   // Three washes: cool shade, true colour, and a warm crest where the paper shows through
@@ -734,7 +761,7 @@ void main() {
   // Night: one quiet indigo wash in the dark, lamplit colour in the light
   float v = lum(sketch);
   float edge = pow(1.0 - clamp(dot(N, normalize(vView)), 0.0, 1.0), 2.5);
-  vec3 moon = uTwilight * (0.60 + 0.95 * v) + vec3(0.18, 0.21, 0.32) * edge * 0.6;
+  vec3 moon = uTwilight * (0.60 + 0.95 * v) + vec3(0.18, 0.21, 0.32) * edge * 0.6 * (1.0 - uCalm) + uTwilight * 0.22 * uCalm;
   float amber = min(lm.g * 1.15, 1.15);
   float flame = smoothstep(0.30, 1.05, amber);
   vec3 lamp = mix(lit * vec3(0.80, 0.80, 0.86), lit * vec3(1.10, 1.0, 0.84), flame) + vec3(1.0, 0.80, 0.50) * (0.03 * amber + 0.06 * flame) * body;
@@ -767,15 +794,18 @@ void main() {
 const materials = new WeakMap<object, THREE.ShaderMaterial>();
 
 const stillMaterials = new WeakMap<object, THREE.ShaderMaterial>();
+const calmMaterials = new WeakMap<object, THREE.ShaderMaterial>();
 
-function treeMaterial(shared: PainterlyUniforms, sways: boolean): THREE.ShaderMaterial {
-  const known = sways ? materials : stillMaterials;
+function treeMaterial(shared: PainterlyUniforms, kind: WoodlandKind): THREE.ShaderMaterial {
+  const sways = kind === 'pine', calm = kind === 'bramble';
+  const known = sways ? materials : calm ? calmMaterials : stillMaterials;
   let mat = known.get(shared);
   if (!mat) {
     mat = new THREE.ShaderMaterial({
       uniforms: {
         uTime: shared.uTime,
         uSways: { value: Number(sways) },
+        uCalm: { value: Number(calm) },
         uParchmentGrain: shared.uParchmentGrain,
         uLightMap: shared.uLightMap,
         uLightMapWorldHalf: shared.uLightMapWorldHalf,
@@ -806,7 +836,7 @@ export function createTree(shared: PainterlyUniforms, kind: WoodlandKind, varian
   const key = kind + v;
   let geo = modelCache.get(key);
   if (!geo) modelCache.set(key, geo = MODELS[kind](v));
-  const mesh = new THREE.Mesh(geo, treeMaterial(shared, kind === 'pine'));
+  const mesh = new THREE.Mesh(geo, treeMaterial(shared, kind));
   mesh.name = 'tree_' + kind;
   mesh.scale.setScalar(scale);
   mesh.castShadow = true;
