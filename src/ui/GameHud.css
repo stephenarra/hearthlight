@@ -393,7 +393,9 @@ button.paper-tab:hover, .paper-tab button:hover { color: #9c491b; box-shadow: va
 .play-counter strong { font-size: 16px; white-space: nowrap; }
 .day-tools button { display: inline-flex; align-items: center; gap: 5px; min-height: 34px; padding: 3px 5px; font-size: 16px; }
 .turn-actions .hud-btn-bell { min-height: 46px; padding: 5px 8px; }
-.hud-inspect-bar { display: flex; gap: 8px; align-items: center; padding: 8px 12px; }
+.hud-inspect-bar { display: grid; justify-items: center; gap: 4px; padding: 8px 12px; }
+.hud-inspect-bar p { text-align: center; font-size: 15px; }
+.inspect-row { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; }
 
 /* Night */
 .is-night .paper {
@@ -504,7 +506,9 @@ button.paper-tab:hover, .paper-tab button:hover { color: #9c491b; box-shadow: va
 .hud-stamps button:is(:hover,[aria-pressed=true]) { color: #894419; background: #e5b65838; }
 .hud-win-mark { width: 28px; height: 28px; background: #f4d182; }
 .hud-seed input { width: 100%; font: inherit; margin-top: 8px; padding: 10px; background: #fffaf0; border: var(--rule); }
-.hud-hits { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; color: var(--berry-red); }
+.hud-hits { display: grid; gap: 8px; }
+.hud-hits strong { display: block; color: var(--berry-red); }
+.hud-hits small { font-size: 15px; }
 .hud-dawn-forecast { display: grid; gap: 5px; }
 .hud-meta-badges { display: flex; justify-content: center; gap: 3px 7px; flex-wrap: wrap; color: var(--ink-soft); font-size: 14px; font-weight: 700; }
 .hud-micro-pill + .hud-micro-pill::before { content: "·"; margin-right: 7px; color: var(--ink-soft); }

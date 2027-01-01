@@ -1,4 +1,4 @@
-import type { WeaveFlip, WeaveRelic } from './weave';
+import type { WeaveFlip, WeaveHit, WeaveRelic } from './weave';
 import type { EnemyKind, GamePhase, GridPos, MapArchetype, RunRaiderKind, TileKind, WavePlan } from './types';
 
 export type { RunRaiderKind };
@@ -28,6 +28,19 @@ export interface DawnReport {
   dayCompleted: number;
   fireDamage: number;
   damageByEnemyAndPath: Array<{ kind: EnemyKind; damage: number; count: number }>;
+}
+
+/** What was wrong with the path near a building that hit nobody. */
+export type IdleReason = 'far' | 'dark' | 'light';
+
+/** What one raider went through last night, for the board at dawn or after a loss. */
+export interface LookBack {
+  hits: { pos: GridPos; hits: WeaveHit[] }[];
+  /** Where it was stopped, or null if nothing stopped it. */
+  stopped: GridPos | null;
+  /** Damage still missing when it got past everything. */
+  short: number;
+  idle: { pos: GridPos; why: IdleReason }[];
 }
 
 export interface Breach {
@@ -87,6 +100,8 @@ export interface Snapshot {
   activeCardUnplaceable: boolean;
   pathheads: PathheadState[];
   dawnReport: DawnReport | null;
+  /** Buildings that hit nobody last night. Counted once the night is over. */
+  hitNobody: number;
   defenseSummary: string;
   bossOutcome: string;
   /** How close the player came to stopping the boss that was still up when the Fire went out. */

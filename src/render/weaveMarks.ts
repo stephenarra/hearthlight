@@ -65,16 +65,22 @@ function toSprite(canvas: HTMLCanvasElement): THREE.Sprite {
   return sprite;
 }
 
-/** The hits a raider takes on one tile, in order. Small and pale means half damage. */
-export function createHitPips(hits: readonly WeaveHit[]): THREE.Sprite {
-  const step = 42;
+/** The hits a raider takes on one tile, in order. Small and pale means half damage. `numbered` writes the damage beside each. */
+export function createHitPips(hits: readonly WeaveHit[], numbered = false): THREE.Sprite {
+  const step = numbered ? 84 : 42;
   const canvas = document.createElement('canvas');
   canvas.width = hits.length * step + 26;
   canvas.height = 64;
   const ctx = canvas.getContext('2d')!;
   paper(ctx, canvas.width, canvas.height, 'rgba(251, 240, 213, 0.84)', hits.length);
   hits.forEach((h, i) => {
-    const x = 13 + step * (i + 0.5);
+    const x = 13 + step * i + 21;
+    if (numbered) {
+      ctx.font = '700 40px Caveat, Georgia, serif';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#3d2413';
+      ctx.fillText(String(h.damage), x + 21, 33);
+    }
     const r = h.half ? 9.5 : 16;
     if (h.kind === 'bramble') {
       // A cane with three thorns.

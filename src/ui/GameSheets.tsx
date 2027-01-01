@@ -4,7 +4,7 @@ import { RunReportContext } from './runExport';
 import { RUN_DEFAULT_SEEDS, RUN_MAX_DAYS, RUN_PLAYS_PER_DAY, getEnemyName } from '../game/rules';
 import { WEAVE_RELICS, WEAVE_RELIC_KINDS, WEAVE_RELIC_TEXT, WEAVE_FLIPS, WEAVE_FLIPS_IN_PLAY, WEAVE_LIFTS_PER_DAY, WEAVE_PATH_PER_DAY, WEAVE_GROUND_TEXT, WEAVE_SPECIAL_ADVICE } from '../game/weave';
 import type { Snapshot } from '../game/runTypes';
-import { ResetCameraIcon } from './icons';
+import { EnemyGlyph, ResetCameraIcon } from './icons';
 import type { GameHudProps } from './GameHud';
 
 interface SheetProps {
@@ -153,19 +153,21 @@ function Dawn({ snap: s, onContinueDawn, view, afterSunrise }: GameHudProps & { 
       subtitle={'Dawn after Night ' + r.dayCompleted} close={view} advance={onContinueDawn}
       wait={afterSunrise ? SUNRISE_MS : 0}>
       {r.fireDamage > 0 && <div className="hud-hits">
-        {r.damageByEnemyAndPath.map(b => (
-          <span key={b.kind}>
-            {b.count > 1 && b.count + ' × '}{getEnemyName(b.kind)}
-            {' · −' + b.damage}
-          </span>
-        ))}
+        {r.damageByEnemyAndPath.map(b => {
+          const fall = s.weavePlan.falls.find(f => f.kind === b.kind);
+          return <p key={b.kind}>
+            <strong>{b.count > 1 && b.count + ' × '}{getEnemyName(b.kind)} reached the Fire</strong>
+            {fall && <small>{b.count > 1 ? 'Each took' : 'It took'} {fall.damage} damage. Stopping {b.count > 1 ? 'one' : 'it'} takes {fall.hp}.</small>}
+          </p>;
+        })}
+        {s.hitNobody > 0 && <p>{s.hitNobody === 1 ? '1 building' : `${s.hitNobody} buildings`} hit nobody.</p>}
       </div>}
       {s.bossOutcome && <p>{s.bossOutcome}</p>}
       <div className="hud-dawn-forecast">
         {s.day + 1 === 5 || s.day + 1 === s.maxDays ? <strong className="hud-danger">Next night · Boss</strong> : null}
       </div>
       <div className="hud-sheet-actions">
-        <button className="storybook-btn" onClick={view}>View board</button>
+        <button className="storybook-btn" onClick={view}>See last night</button>
         <button className="storybook-btn storybook-btn--bell hud-btn-play" onClick={onContinueDawn}>Next day</button>
       </div>
     </Sheet>
@@ -177,12 +179,17 @@ export function AfterNight(props: GameHudProps) {
   const victory = s.phase === 'VICTORY';
   const dawn = s.phase === 'DAWN_PHASE';
   const [viewing, setViewing] = useState(false);
+  // Opens on a raider that got through, if one did
+  const { falls } = s.weavePlan;
+  const [raider, setRaider] = useState(() => (falls.find(f => !f.at) ?? falls[0])?.kind ?? null);
+  const idle = s.hitNobody;
+  const lookAt = (kind: typeof raider) => { setRaider(kind); onViewBoard(true, kind); };
   const returnButton = useRef<HTMLButtonElement>(null);
   const { exportRun, mapBest, hindsight, retryDay } = useContext(RunReportContext);
   // Coming back from a look at the board, the sun is already up
   const seenDay = useRef<number | null>(null);
   const afterSunrise = seenDay.current !== s.day;
-  const setView = (view: boolean) => { seenDay.current = s.day; setViewing(view); onViewBoard(view); };
+  const setView = (view: boolean) => { seenDay.current = s.day; setViewing(view); onViewBoard(view, victory ? null : raider); };
   useLayoutEffect(() => {
     if (!viewing) return;
     returnButton.current?.focus();
@@ -193,11 +200,20 @@ export function AfterNight(props: GameHudProps) {
 
   if (viewing) {
     return <div className="hud-inspect-bar paper">
-      <button className="ui-stationery-icon-btn" onClick={props.onResetCamera} aria-label="Reset camera" title="Reset camera"><ResetCameraIcon /></button>
-      {!dawn && <button className="hud-text" onClick={props.onPostcard}>Save painting</button>}
-      <button ref={returnButton} className="storybook-btn" onClick={() => setView(false)}>
-        {dawn ? 'Back to dawn' : 'Back to results'}
-      </button>
+      {!victory && <p>Damage each raider took{idle ? `. ${idle === 1 ? '1 building' : `${idle} buildings`} hit nobody` : ''}.</p>}
+      <div className="inspect-row">
+        {!victory && <div className="raider-row" role="group" aria-label="Raiders last night">{falls.map(f =>
+          <button key={f.kind} aria-pressed={raider === f.kind} onClick={() => lookAt(f.kind)} title={`${getEnemyName(f.kind)}: show every hit it took`}>
+            <span><EnemyGlyph kind={f.kind} size={30} label={getEnemyName(f.kind)} />×{f.count}</span>
+            <small className={f.at ? 'hud-heal' : 'hud-danger'}>{f.at ? 'Stopped' : `Took ${f.damage} of ${f.hp}`}</small>
+          </button>)}
+        </div>}
+        <button className="ui-stationery-icon-btn" onClick={props.onResetCamera} aria-label="Reset camera" title="Reset camera"><ResetCameraIcon /></button>
+        {!dawn && <button className="hud-text" onClick={props.onPostcard}>Save painting</button>}
+        <button ref={returnButton} className="storybook-btn" onClick={() => setView(false)}>
+          {dawn ? 'Back to dawn' : 'Back to results'}
+        </button>
+      </div>
     </div>;
   }
   if (dawn && s.dawnReport) return <Dawn {...props} view={() => setView(true)} afterSunrise={afterSunrise} />;
@@ -226,7 +242,7 @@ export function AfterNight(props: GameHudProps) {
         <span><strong>{s.stats.raidersStopped}</strong>Raiders stopped</span>
       </div>
       <div className="hud-sheet-actions">
-        <button className="storybook-btn" onClick={() => setView(true)}>{victory ? 'View village' : 'View breach'}</button>
+        <button className="storybook-btn" onClick={() => setView(true)}>{victory ? 'View village' : 'See last night'}</button>
         <button className="storybook-btn" onClick={props.onPostcard}>Save painting</button>
         {exportRun && <button className="storybook-btn" onClick={() => exportRun('finished')}>Export run</button>}
       </div>

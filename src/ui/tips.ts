@@ -31,18 +31,18 @@ export function getTip(s: Snapshot, seen: readonly string[] = []): Tip | null {
   const fresh = (id: string) => !seen.includes(id);
   if (s.phase !== 'DAY_PHASE') return null;
   if (s.day === 1) return fresh('w-start') ? firstDay(s) : null;
-  const raider = `w-${s.runRaider}`;
-  const raiderTip = { id: raider, text: `${WEAVE_SPECIAL_NAME[s.runRaider]}s come from Night ${WEAVE_SPECIAL_FROM}. ${WEAVE_SPECIAL_ADVICE[s.runRaider]}` };
-  if (s.day === 2) {
-    if (s.flip && fresh(`w-flip-${s.flip}`)) return { id: `w-flip-${s.flip}`, text: `This map’s rule is ${WEAVE_FLIPS[s.flip].name}. ${WEAVE_FLIPS[s.flip].text}` };
-    if (fresh('w-hit')) return { id: 'w-hit', text: 'A building hits each raider once when it walks into reach. If the path leaves and comes back, it hits again.' };
-  }
-  if (s.day <= WEAVE_SPECIAL_FROM && fresh(raider)) return raiderTip;
-  if (s.relics.length && !s.relicAwake && fresh('w-relic')) return { id: 'w-relic', text: WEAVE_RELIC_TEXT };
-  const grounds = weaveMap(s.seed) === 'bramble' ? ['bramble', 'high'] as const : ['high', 'bramble'] as const;
-  for (const ground of grounds) if (s.day <= WEAVE_SPECIAL_FROM && fresh(`w-ground-${ground}`)) return { id: `w-ground-${ground}`, text: WEAVE_GROUND_TEXT[ground] };
-  if (fresh('w-view')) return { id: 'w-view', text: 'Pick a raider at the top to see every hit it takes along the path.' };
-  if (s.liftsLeft > 0 && s.flip !== 'thorn' && fresh('w-lift')) return { id: 'w-lift', text: 'Click the ring on the end of the path to pick it up, then lay it somewhere better. Bring it back past your buildings for more hits.' };
-  if (fresh('w-mix')) return { id: 'w-mix', text: 'The same kind of building twice in a row does half damage. Pick a raider at the top to check: small, pale marks are half hits.' };
-  return null;
+  // One tip a day, most useful first. What the cards and hints already say comes last.
+  const [ground, otherGround] = weaveMap(s.seed) === 'bramble' ? ['bramble', 'high'] as const : ['high', 'bramble'] as const;
+  const tips: (Tip | false | null)[] = [
+    s.day === WEAVE_SPECIAL_FROM && { id: `w-${s.runRaider}`, text: `${WEAVE_SPECIAL_NAME[s.runRaider]}s come from Night ${WEAVE_SPECIAL_FROM}. ${WEAVE_SPECIAL_ADVICE[s.runRaider]}` },
+    s.flip && { id: `w-flip-${s.flip}`, text: `This map’s rule is ${WEAVE_FLIPS[s.flip].name}. ${WEAVE_FLIPS[s.flip].text}` },
+    s.relics.length > 0 && !s.relicAwake && { id: 'w-relic', text: WEAVE_RELIC_TEXT },
+    { id: 'w-mix', text: 'The same kind of building twice in a row does half damage. Pick a raider at the top to check: small, pale marks are half hits.' },
+    s.liftsLeft > 0 && s.flip !== 'thorn' && { id: 'w-lift', text: 'Click the ring on the end of the path to pick it up, then lay it somewhere better. Bring it back past your buildings for more hits.' },
+    { id: 'w-view', text: 'Pick a raider at the top to see every hit it takes along the path.' },
+    { id: `w-ground-${ground}`, text: WEAVE_GROUND_TEXT[ground] },
+    { id: 'w-hit', text: 'A building hits each raider once when it walks into reach. If the path leaves and comes back, it hits again.' },
+    { id: `w-ground-${otherGround}`, text: WEAVE_GROUND_TEXT[otherGround] },
+  ];
+  return tips.find((tip): tip is Tip => !!tip && fresh(tip.id)) ?? null;
 }

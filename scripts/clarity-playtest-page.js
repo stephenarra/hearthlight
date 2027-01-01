@@ -221,6 +221,24 @@
     return lines;
   }
 
+  // The board when looking back at a night, in words
+  function describeLastNight() {
+    const e = engine(), back = e.lookingBackAt && e.sim.lookBack(e.lookingBackAt);
+    if (!back) return [];
+    const look = { acorn: 'acorn', hive: 'bee', bramble: 'thorny twig' };
+    const len = e.sim.pathheads[0].tiles.length;
+    const lines = ['The woodland by daylight, as it was last night. Notes are drawn on it:'];
+    for (const { pos, hits } of back.hits) for (const h of hits) {
+      if (!look[h.kind]) continue;
+      const along = h.step / len;
+      lines.push(`- a small ${h.half ? 'pale ' : ''}${look[h.kind]} with the number ${h.damage}, on the path ${along < 0.34 ? 'near where raiders come in' : along < 0.67 ? 'about halfway' : 'close to the campfire'}`);
+    }
+    lines.push(back.stopped ? '- a paper tag on the path: "Stopped here"' : `- a red tag at the campfire: "${back.short} damage short"`);
+    const name = { acorn_tower: 'wooden lookout tower', beehive: 'straw beehive' };
+    for (const { pos, why } of back.idle) lines.push(`- a tag on a ${name[e.sim.grid[pos.y][pos.x].tileId]}: "Path too ${why}"`);
+    return lines;
+  }
+
   window.__CLARITY__ = {
     observe(seed) {
       targets = [];
@@ -232,6 +250,7 @@
       const sim = engine().sim;
       let map = [];
       if (!dialogs.length && !pop && sim.phase === 'DAY_PHASE') map = describeMap(seed);
+      else if (!dialogs.length && !pop) map = describeLastNight();
       return {
         modal: dialogs.length ? 'A window covers the screen.' : pop ? 'A small panel popped open.' : '',
         popover: !!pop,

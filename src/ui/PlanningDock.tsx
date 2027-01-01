@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useRef } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import {
   getCardCategoryMeta,
   getCardFamily,
@@ -93,7 +93,9 @@ export function PlanningDock(props: GameHudProps) {
   const info = s.hoverInfo;
   const hint = props.enemyInfo || info?.hints.join(' · ') || (s.playsLeft || path ? info?.reason : '') || '';
   const found = props.tips ? getTip(s, props.seenTips) : null;
-  const tip = found && !props.seenTips?.includes(found.id) ? found : null;
+  // The dock is made new each day, so closing today's tip doesn't bring up another
+  const [todaysTip] = useState(found?.id);
+  const tip = found?.id === todaysTip ? found : null;
   const canLift = s.liftsLeft > 0 && s.pathheads[0]?.tiles.length > WEAVE_MIN_PATH;
   return (
     <div className="hud-bottom-zone is-planning">

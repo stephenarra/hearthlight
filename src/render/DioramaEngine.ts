@@ -7,7 +7,7 @@ import { canPlaceTile } from '../game/pathfinding';
 import type {
   CardTileKind, EdgeSide, EnemyState, EnemyKind, GamePhase, GridPos, LightSource, Projectile, SeasonTheme, SimEvent, LightLink, TileCard, TileNode, WavePlan,
 } from '../game/types';
-import type { Card, HitChoice, NetworkPreview, PathheadState } from '../game/runTypes';
+import type { Card, HitChoice, LookBack, NetworkPreview, PathheadState } from '../game/runTypes';
 import {
   getEnemyName,
 } from '../game/rules';
@@ -81,6 +81,7 @@ export interface DioramaSim {
   relicAwake: import('../game/weave').WeaveRelic | null;
   weavePlan?: WeavePlan;
   hitView?: HitChoice;
+  lookBack?(kind: EnemyKind): LookBack | null;
   canLiftPath?(pos: GridPos): boolean;
   firePos?: GridPos;
   pathheads?: PathheadState[];
@@ -191,6 +192,8 @@ export class DioramaEngine {
   private nightShown = 0;
   private look: Look = 'day';
   private inspecting = false;
+  /** The raider whose night is drawn on the board, at dawn or after a loss. */
+  private lookingBackAt: EnemyKind | null = null;
   private lampsOut = false;
   private lamps: THREE.Object3D[] = [];
   private readonly noLight = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
@@ -546,8 +549,9 @@ export class DioramaEngine {
   }
 
   /** After a loss the board stays drowned in ink, unless the player asks to see it. */
-  public setInspecting(inspecting: boolean): void {
+  public setInspecting(inspecting: boolean, raider: EnemyKind | null = null): void {
     this.inspecting = inspecting;
+    this.lookingBackAt = inspecting ? raider : null;
   }
 
   /** At dusk and dawn, let one painting run into the other instead of fading. */
@@ -1355,13 +1359,14 @@ export class DioramaEngine {
   /** Hit order along the path for the raider picked at the top, for the board as it would be after this card. */
   private syncWeaveMarks(): void {
     const plan = this.sim.weavePlan;
-    this.weaveLayer.visible = this.sim.phase === 'DAY_PHASE' && !!plan;
+    const back = this.lookingBackAt && this.sim.lookBack?.(this.lookingBackAt);
+    this.weaveLayer.visible = (this.sim.phase === 'DAY_PHASE' || !!back) && !!plan;
     if (!plan || !this.weaveLayer.visible) return;
     const asked = this.sim.hitView ?? 'none';
     // Lit path already shows where light burns. Marking every tile would bury the rest.
-    const shown = asked === 'none' ? [] : (asked === 'special' ? plan.special : plan).hits
+    const shown = (back ? back.hits : asked === 'none' ? [] : (asked === 'special' ? plan.special : plan).hits)
       .map(({ pos, hits }) => ({ pos, hits: hits.filter((h) => h.kind !== 'light') })).filter((h) => h.hits.length);
-    const key = `${this.worldRevision}|` + JSON.stringify(shown.map((h) => [h.pos, h.hits.map((x) => [x.kind, x.half])]));
+    const key = `${this.worldRevision}|${!!back}|` + JSON.stringify(shown.map((h) => [h.pos, h.hits.map((x) => [x.kind, x.half])]));
     if (key !== this.lastWeaveKey) {
       this.lastWeaveKey = key;
       for (const child of [...this.weaveLayer.children]) {
@@ -1376,7 +1381,7 @@ export class DioramaEngine {
       };
       const end = this.sim.pathheads?.[0]?.tiles[0];
       // Lifted clear of the handle on the end of the path.
-      for (const { pos, hits } of shown) put(createHitPips(hits), pos, end && sameTile(end, pos) ? 0.5 : 0.16, 23);
+      for (const { pos, hits } of shown) put(createHitPips(hits, !!back), pos, end && sameTile(end, pos) ? 0.5 : 0.16, 23);
     }
     const perPx = (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2)) / Math.max(1, this.boardHeight);
     for (const sprite of this.weaveLayer.children) {
@@ -1386,11 +1391,19 @@ export class DioramaEngine {
   }
 
   private syncPathLabels(): void {
-    const show = this.sim.phase === 'DAY_PHASE';
+    const back = this.lookingBackAt && this.sim.lookBack?.(this.lookingBackAt);
+    const show = this.sim.phase === 'DAY_PHASE' || !!back;
     this.pathLabelLayer.visible = show;
     if (!show) return;
     const { bossKind, groups } = this.sim.wavePlan;
-    const labels: { tip: GridPos; text: string; tone: 'boss' | 'open' | 'closed'; lift: number }[] = (this.sim.pathheads ?? []).flatMap((th) => {
+    const labels: { tip: GridPos; text: string; tone: 'boss' | 'open' | 'closed'; lift: number }[] = back ? [
+      back.stopped ? { tip: back.stopped, text: 'Stopped here', tone: 'open', lift: 0.95 } : { tip: this.sim.firePos ?? FIRE_POS, text: `${back.short} damage short`, tone: 'boss', lift: -0.75 },
+      // Neighbours' tags sit at different heights so they don't cover each other
+      ...back.idle.map(({ pos, why }, i) => ({
+        tip: pos, text: `Path too ${why}`, tone: 'closed' as const,
+        lift: -0.15 - 0.45 * (back.idle.slice(0, i).filter((b) => Math.hypot(b.pos.x - pos.x, b.pos.y - pos.y) < 3).length % 2),
+      })),
+    ] : (this.sim.pathheads ?? []).flatMap((th) => {
       const tip = th.tiles[0];
       if (!tip) return [];
       const boss = !!bossKind && groups.some((g) => g.enemyCounts[bossKind]);
@@ -1398,7 +1411,7 @@ export class DioramaEngine {
       const tone = boss ? 'boss' as const : 'open' as const;
       return this.sim.day === 1 || boss ? [{ tip, text, tone, lift: 1.3 }] : [];
     });
-    {
+    if (!back) {
       // Paths often come up side by side, so one label covers neighbouring spots.
       const named: GridPos[] = [];
       for (const tile of this.sim.getMoleSurfaceTiles?.() ?? []) {
@@ -1408,7 +1421,7 @@ export class DioramaEngine {
       }
     }
     // Sleeping relics carry their name until one is chosen
-    if (!this.sim.relicAwake) for (const tile of this.sim.grid.flat()) {
+    if (!back && !this.sim.relicAwake) for (const tile of this.sim.grid.flat()) {
       if (tile.relic) labels.push({ tip: tile.gridPos, text: WEAVE_RELICS[tile.relic].name, tone: 'closed' as const, lift: 1.25 });
     }
     const key = `${this.worldRevision}|` + labels.map((l) => `${l.tip.x},${l.tip.y}:${l.text}:${l.tone}`).join(';');

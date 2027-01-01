@@ -43,7 +43,8 @@ export interface GameHudProps {
   sound: SoundSettings;
   onVolumes: (change: Partial<SoundSettings>) => void;
   onMenuChange: (open: boolean) => void;
-  onViewBoard: (viewing: boolean) => void;
+  /** `raider` is the one whose night to draw on the board. */
+  onViewBoard: (viewing: boolean, raider?: EnemyKind | null) => void;
   enemyInfo: string;
   onPostcard: () => void;
   postcardImage: string | null;

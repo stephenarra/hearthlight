@@ -164,6 +164,12 @@ Where raiders come out of the wood.
 - **Never:** built, sawn, symmetrical, or leafy.
 - **3D:** `buildPathheadArch` in `src/render/pathheadArch.ts`
 
+## Last night's marks
+- **Is:** ink notes on the board, drawn when the player looks back at a night.
+- **Shows, for one raider:** each hit on the tile where it landed, with its damage beside it. A parchment tag says "Stopped here", or a red one at the Fire says how much damage was missing. A tag at the foot of any building that hit nobody says the path was too far, too dark or too light.
+- **Night and saved paintings:** never drawn on either.
+- **Drawn by:** `createHitPips` in `src/render/weaveMarks.ts` and `createPathLabel` in `src/render/boardMarks.ts`
+
 ---
 
 # Relics

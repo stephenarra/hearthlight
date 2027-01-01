@@ -666,7 +666,7 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
         tellSharing={!toldShare}
         onShare={share => { sharingNow.current = share; setSharing(share); writeLocal('share', share); }}
         onMenuChange={menuChange}
-        onViewBoard={viewing => { inspecting.current = viewing; engineRef.current?.setInspecting(viewing); }}
+        onViewBoard={(viewing, raider) => { inspecting.current = viewing; engineRef.current?.setInspecting(viewing, raider); }}
         enemyInfo={enemyInfo}
         onPostcard={postcard}
         postcardImage={postcardImage}

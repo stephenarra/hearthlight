@@ -9,7 +9,7 @@ import {
   getEnemyHpScale, getEnemyName, getEnemyFireDamage, RUN_LANTERN_HP_MULT, RUN_CARD_SPECS, RUN_ENEMY_HP_MULT, RUN_ENEMY_SPEED_MULT, RUN_FIRST_ENEMY_ARRIVAL, RUN_HAND_SIZE, RUN_INTRO_WEASEL_INTERVAL, RUN_MAX_DAYS, RUN_PLAYS_PER_DAY, RUN_STARTING_FIRE_HP, RUN_LINK_RANGE, getTowerRange, isWithinTowerRange, flipFor, rollRunRaider,
 } from './rules';
 import type {
-  Breach, Card, CardKind, DawnReport, HitChoice, HoverInfo, NetworkPreview, Snapshot, PathheadState, RunRaiderKind,
+  Breach, Card, CardKind, DawnReport, HitChoice, IdleReason, LookBack, HoverInfo, NetworkPreview, Snapshot, PathheadState, RunRaiderKind,
 } from './runTypes';
 import type {
   BossEnemyKind, CardTileKind, EdgeSide, EnemyKind, EnemyState, GamePhase, GridPos, LightSource, MapArchetype, Projectile, SimEvent, SpawnGroupPlan, LightLink, TileCard, TileNode, WavePlan,
@@ -925,6 +925,9 @@ export class Sim implements DioramaSim {
     const open = (p: GridPos) => this.isLitForPlanning(p);
     this.nightHits = planHits(this.pathheads[0].tiles, this.getWeaveBuildings(), open, undefined, this.groundAt, this.flip, this.relicAwake);
     this.specialHits = planHits(this.pathheads[0].tiles, this.getWeaveBuildings(), open, this.runRaider, this.groundAt, this.flip, this.relicAwake);
+    // The plan may still show a card the player was only hovering with
+    this.hoveredTile = null;
+    this.weavePlan = this.planWeave();
     this.hitQueues.clear();
     this.pendingSpawns = this.buildSpawnSchedule(this.day);
     this.wavePlan = this.buildWavePlan(this.day, this.pathheads, this.pendingSpawns);
@@ -1518,12 +1521,7 @@ export class Sim implements DioramaSim {
     const woken = this.relicInReach(pos, glow);
     if (woken) hints.push(`Wakes the ${WEAVE_RELICS[woken].name}. ${WEAVE_RELICS[woken].text}`);
     if (card.kind !== 'lantern') {
-      if (!hitsBy(after, pos)) {
-        const reach = weaveReach(card.kind, this.groundAt(pos) === 'high');
-        const near = path.some((p) => gridDist(p, pos) <= reach + 0.04);
-        hints.push(!near ? 'Won’t hit anyone: the path is out of reach'
-          : this.flip === 'bees' && card.kind === 'hive' ? 'Won’t sting anyone: the path in reach is lit' : 'Won’t hit anyone: the path in reach is dark');
-      }
+      if (!hitsBy(after, pos)) hints.push(`Won’t ${card.kind === 'hive' ? 'sting' : 'hit'} anyone: the path ${{ far: 'is out of reach', dark: 'in reach is dark', light: 'in reach is lit' }[this.whyIdle({ pos, kind: card.kind })]}`);
     } else {
       const fresh = this.grid.flat().filter((t) => gridDist(t.gridPos, pos) <= glow && !this.isLitForPlanning(t.gridPos));
       const onPath = fresh.filter((t) => this.isPathTile(t.gridPos)).length;
@@ -1537,6 +1535,30 @@ export class Sim implements DioramaSim {
     const stopped = this.getWeaveBuildings().filter((b) => b.kind === 'hive' && hitsBy(before, b.pos) && !hitsBy(after, b.pos)).length;
     if (stopped) hints.push(stopped === 1 ? 'A Beehive stops stinging: its path is lit' : `${stopped} Beehives stop stinging: their path is lit`);
     return hints;
+  }
+
+  /** Why a building that hits nobody can't. */
+  private whyIdle({ pos, kind }: PlacedBuilding): IdleReason {
+    const reach = weaveReach(kind, this.groundAt(pos) === 'high');
+    if (!this.pathheads[0].tiles.some((p) => gridDist(p, pos) <= reach + 0.04)) return 'far';
+    return this.flip === 'bees' && kind === 'hive' ? 'light' : 'dark';
+  }
+
+  /** Buildings with no one to hit, out of the raiders that came. */
+  private idleBuildings(): LookBack['idle'] {
+    const { falls, hits, special } = this.weavePlan;
+    const came = [...(falls.some((f) => f.kind !== special.kind) ? hits : []), ...(falls.some((f) => f.kind === special.kind) ? special.hits : [])];
+    return this.getWeaveBuildings().filter((b) => !came.some((h) => h.hits.some((x) => sameTile(x.from, b.pos))))
+      .map((b) => ({ pos: b.pos, why: this.whyIdle(b) }));
+  }
+
+  /** What happened to this kind of raider last night. The night always goes the way its forecast said. */
+  lookBack(kind: EnemyKind): LookBack | null {
+    const fall = this.weavePlan?.falls.find((f) => f.kind === kind);
+    if (!fall || (this.phase !== 'DAWN_PHASE' && this.phase !== 'GAME_OVER')) return null;
+    const hits = (kind === this.weavePlan.special.kind ? this.weavePlan.special : this.weavePlan).hits
+      .filter((h) => fall.step === null || h.hits[0].step <= fall.step);
+    return { hits, stopped: fall.at, short: weaveShort(fall), idle: this.idleBuildings() };
   }
 
   /** Asking for the same raider again puts the marks away. */
@@ -1640,6 +1662,7 @@ export class Sim implements DioramaSim {
         tiles: th.tiles.map((p) => ({ ...p })),
       })),
       dawnReport: this.dawnReport ? { ...this.dawnReport } : null,
+      hitNobody: this.phase === 'DAWN_PHASE' || this.phase === 'GAME_OVER' ? this.idleBuildings().length : 0,
       defenseSummary: this.defenseSummary,
       bossOutcome: this.bossOutcome,
       bossHealthLeft: this.bossHealthLeft,
