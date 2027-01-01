@@ -373,11 +373,10 @@ function createTrackTexture(bird: boolean, seed: number): THREE.CanvasTexture {
         ctx.ellipse(x, y, rx * (0.92 + rand() * 0.16), ry * (0.92 + rand() * 0.16), turn, 0, Math.PI * 2);
         ctx.fill();
       };
-      pad(0, -6, 17, 14, 0);
-      pad(-20, 9, 6.5, 9, 0.5);
-      pad(-7.5, 19, 7, 10, 0.12);
-      pad(7.5, 19, 7, 10, -0.12);
-      pad(20, 9, 6.5, 9, -0.5);
+      pad(0, -9, 15, 12, 0);
+      pad(-17, 14, 5.5, 8, 0.4);
+      pad(0, 21, 6, 9, 0);
+      pad(17, 14, 5.5, 8, -0.4);
     }
     ctx.restore();
   }
@@ -1741,47 +1740,8 @@ export class EffectsManager {
 
           const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal', 0.5);
           const totalLen = Math.max(0.5, curve.getLength());
-          const litColor = new THREE.Color(this.waveRouteColor(kind));
-          // Secondary wet-on-wet bleed color echoing the clearing's warm ochre / cool teal wash
-          const bleedColor = new THREE.Color(isBoss ? '#3E6E80' : '#CE9A52');
+          const litColor = new THREE.Color(isBoss ? this.waveRouteColor(kind) : '#5A4A40');
           const seedBase = grp.spawnTile.x * 3.7 + grp.spawnTile.y * 1.9 + kIdx * 5.3;
-
-          const ribbonW = isBoss ? 0.34 : 0.26;
-          const ribbonSegs = Math.max(22, Math.round(totalLen * 6.0));
-          // Outer translucent wet-on-wet watercolor bleed halo slightly offset sideways
-          const bleedGeo = buildPathRibbonGeometry(curve, ribbonW * 1.56, ribbonSegs, seedBase + 11.7);
-          const bleedMat = new THREE.MeshBasicMaterial({
-            map: this.routeWashStripTex,
-            color: bleedColor,
-            transparent: true,
-            opacity: 0.09,
-            side: THREE.DoubleSide,
-            depthWrite: false,
-          });
-          bleedMat.userData.sharedTexture = true;
-          const bleedMesh = new THREE.Mesh(bleedGeo, bleedMat);
-          bleedMesh.position.set(0.04, -0.011, -0.02);
-          bleedMesh.userData.sharedTexture = true;
-          bleedMesh.renderOrder = 6;
-          bleedMesh.raycast = () => {};
-          this.waveLayer.add(bleedMesh);
-
-          const ribbonGeo = buildPathRibbonGeometry(curve, ribbonW, ribbonSegs, seedBase);
-          const ribbonMat = new THREE.MeshBasicMaterial({
-            map: this.routeWashStripTex,
-            color: litColor,
-            transparent: true,
-            opacity: 0.14,
-            side: THREE.DoubleSide,
-            depthWrite: false,
-          });
-          ribbonMat.userData.sharedTexture = true;
-          const ribbonMesh = new THREE.Mesh(ribbonGeo, ribbonMat);
-          ribbonMesh.position.y = -0.008;
-          ribbonMesh.userData.sharedTexture = true;
-          ribbonMesh.renderOrder = 7;
-          ribbonMesh.raycast = () => {};
-          this.waveLayer.add(ribbonMesh);
 
           // Longer, curve-conforming static mop-brush strokes that bend smoothly around corners
           let prng = Math.floor(Math.abs(seedBase * 997)) + 131;
@@ -1791,7 +1751,7 @@ export class EffectsManager {
           };
 
           // The route is where they will walk, so it is drawn as their footprints
-          const baseW = isBoss ? 0.30 : 0.21;
+          const baseW = isBoss ? 0.28 : 0.19;
           const baseLen = baseW * 1.5;
           const maxLat = 0.05;
           const tracks = this.pawTexs;
@@ -1811,7 +1771,7 @@ export class EffectsManager {
             const wScale = 0.94 + rand() * 0.12;
             const dashTex = tracks[Math.floor(rand() * tracks.length)];
             // Translucent strokes let overlapping routes and washes mingle like wet pigment.
-            const baseOpacity = isBoss ? 0.86 : 0.82;
+            const baseOpacity = isBoss ? 0.62 : 0.44;
             const opacity = baseOpacity * (0.76 + rand() * 0.24);
 
             const fillMat = new THREE.MeshBasicMaterial({
@@ -1843,7 +1803,7 @@ export class EffectsManager {
             this.waveRibbonMats.push(fillMat);
             this.waveRibbonMeta.push({ mesh: dashMesh, pathT: (dStart + dEnd) * 0.5 / totalLen, isBoss });
 
-            dist += strokeLen * (1.75 + rand() * 0.06);
+            dist += strokeLen * (2.9 + rand() * 0.2);
             strokeIdx++;
           }
         }

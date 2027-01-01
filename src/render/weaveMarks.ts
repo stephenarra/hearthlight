@@ -131,16 +131,9 @@ function inkTexture(kind: InkMark): THREE.Texture {
   const ctx = canvas.getContext('2d')!;
   ctx.lineCap = 'round';
   if (kind === 'hill') {
-    // A molehill: a heap of turned earth with a few crumbs.
-    dab(ctx, 128, 146, 72, 40, '#7a5636', '#3f2917', 21, 0.92);
-    dab(ctx, 124, 122, 46, 32, '#94693f', '#4d331d', 25, 0.95);
-    ctx.fillStyle = '#4d331d';
-    for (let i = 0; i < 9; i++) {
-      const a = wobble(i + 110) * TAU;
-      blob(ctx, 128 + Math.cos(a) * 88, 146 + Math.sin(a) * 52, 4 + wobble(i + 120) * 6, 3 + wobble(i + 130) * 5, i, 0.2);
-      ctx.globalAlpha = 0.7;
-      ctx.fill();
-    }
+    // A few clods of turned earth, a shade darker than the road they came out of.
+    const clods = [[128, 150, 58, 26], [96, 146, 26, 18], [164, 148, 24, 17], [122, 122, 40, 24], [146, 130, 22, 16], [104, 126, 17, 12]];
+    clods.forEach(([x, y, rx, ry], i) => dab(ctx, x, y, rx, ry, i % 2 ? '#a39485' : '#93836f', '#57493d', 21 + i * 4, 0.92));
   } else {
     // A loose brushed ring with a curl: take hold of the path here.
     ctx.strokeStyle = '#fff6de';

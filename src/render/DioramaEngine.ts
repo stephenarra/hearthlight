@@ -79,7 +79,6 @@ export interface DioramaSim {
   relicAwake: import('../game/weave').WeaveRelic | null;
   weavePlan?: WeavePlan;
   hitView?: HitChoice;
-  getTunnelTiles?(): GridPos[];
   canLiftPath?(pos: GridPos): boolean;
   firePos?: GridPos;
   pathheads?: PathheadState[];
@@ -1314,19 +1313,20 @@ export class DioramaEngine {
 
   /** Marks the path tiles towers could hit from the hovered spot. */
   private syncPlanMarks(): void {
-    const tunnel = this.sim.getTunnelTiles?.() ?? [];
-    while (this.hillMarks.length < tunnel.length) {
+    // One heap of turned earth where Moles come up; the rest of the road stays clear.
+    const exits = this.sim.getMoleSurfaceTiles?.() ?? [];
+    while (this.hillMarks.length < exits.length) {
       const mark = createInkMark('hill', this.hillMarks.length);
-      mark.scale.setScalar(0.92);
+      mark.scale.setScalar(0.72);
       mark.renderOrder = 11;
       this.markLayer.add(mark);
       this.hillMarks.push(mark);
     }
     this.hillMarks.forEach((mark, i) => {
-      mark.visible = i < tunnel.length;
+      mark.visible = i < exits.length;
       if (!mark.visible) return;
-      const at = gridToWorld(tunnel[i].x, tunnel[i].y);
-      mark.position.set(at.x, this.getElevationAtContinuous(tunnel[i].x, tunnel[i].y) + 0.15, at.z);
+      const at = gridToWorld(exits[i].x, exits[i].y);
+      mark.position.set(at.x, this.getElevationAtContinuous(exits[i].x, exits[i].y) + 0.15, at.z);
     });
     if (!this.grip) {
       this.grip = createInkMark('grip');

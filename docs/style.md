@@ -25,6 +25,21 @@ No blood red or purple.
 
 Colour belongs to the light. Lit things can be rich; the unlit wood stays almost colourless, so home stands out.
 
+## How each thing is painted
+Everything is one of these. New art picks a row; if it fits none, leave it out.
+
+| Kind | How it is painted | Code |
+|---|---|---|
+| Land: meadow, road, river, ledges | Two or three flat washes laid over each other with clear edges. No fine texture, no shine. At most one thin brown pen line, which breaks now and then | `groundWash.ts`, `riverWash.ts`, `painterlyCliffs.ts` |
+| Things standing on it: buildings, pines, brambles | A few broad brush dabs, a dark pen line, a sliver of bare paper round it. Few big leaves, not many small ones | `storybookTrees.ts` |
+| Background: the woods round the map | One flat misty wash, no line | `mistyWoods.ts` |
+| Marks: footprints, one heap of earth where Moles come up | Small, pale, mixed from the colour underneath | `weaveMarks.ts`, `effects.ts` |
+
+- The river is two clear blues with a few long pale ripples. Never white foam, never grey.
+- A ledge has the meadow's grass on top, a little paler, and a warm stone wall with uneven cracks. Grass hangs over the lip.
+- Past the edge of the board there is only bare paper, the river and the misty woods. No drawn hills or paths.
+- By lamplight all of the land turns the same yellow-olive. A new colour that looks right by day must be checked at night.
+
 ## The ink world
 - Outside the light a raider is a black shape with ember eyes, against a little cold mist. In the light it is an ordinary animal in colour.
 - A stopped raider melts and leaves a blot that dries away (`src/render/inkworld.ts`).
@@ -49,7 +64,7 @@ Colour belongs to the light. Lit things can be rich; the unlit wood stays almost
 - No cool grey on the map by day. Beside cream paper it looks blue and does not belong.
 - Say what happens in plain words ("Stopped", "Needs 10 damage"), in the forecast at the top. No forecast tags on the map. Show hits on the map only for a raider the player picked.
 - Each kind of thing has one shape and one colour: earth road, blue river, dark green thickets, pale ledges.
-- Nothing decorative stands on the road. Animals may cross it but not stop on it.
+- Nothing decorative stands or lies on the road: no stones, leaves or heaps. The only marks are faint footprints and the one heap where Moles come up. Animals may cross it but not stop on it.
 - Test: take away the colour and blur the picture. The road should still be the clearest line.
 - The ground is painted loosely. Anything standing on it is drawn sharply, with dark pen lines and a sliver of bare paper round it.
 - River edges are thin brown pen lines. The road has none. No red edges or bleeding colour.

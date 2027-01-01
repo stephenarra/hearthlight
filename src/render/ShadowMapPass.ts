@@ -101,9 +101,8 @@ export class ShadowMapPass {
     if (obj instanceof THREE.Mesh) {
       const mat = obj.material as THREE.Material & {
         transparent?: boolean;
-        uniforms?: { uIsWater?: { value: number } };
       };
-      if (mat?.transparent || (mat?.uniforms?.uIsWater && mat.uniforms.uIsWater.value > 0.5)) {
+      if (mat?.transparent) {
         return true;
       }
     }

@@ -16,6 +16,7 @@ import type { GridPos, TileNode } from '../../game/types';
 import { BRIDGE_HALF_LENGTH, FIRE_PROP_OFFSET, bridgeDeckHeight, getVillageFootpaths } from '../villageLayout';
 import { drawFind, placeDrawings } from '../woodlandDrawings';
 import { buildMistyWoods } from '../mistyWoods';
+import { createRiverMaterial } from '../riverWash';
 import { drawFernFrond, drawFlowers, drawGrassTuft, paintMeadowWashes } from '../meadowPainting';
 import { traceWaterLayout, type CreekPath } from '../waterLayout';
 import { attachGlbAsset, getCachedSockets } from './glbLoader';
@@ -28,7 +29,7 @@ import {
   type PainterlyUniforms,
 } from '../shaders/painterlyShader';
 import {
-  getCobbleTexture, getGlowHaloTexture, getWaterTexture, getWoodTexture,
+  getCobbleTexture, getGlowHaloTexture, getWoodTexture,
 } from '../textures';
 
 export interface BuiltTileAnimRefs {
@@ -99,7 +100,6 @@ function getSharedTileMat(
     String(opts.emissive ?? 0),
     String(opts.emissiveStrength ?? 0),
     opts.isEnemy ? 1 : 0,
-    opts.isWater ? 1 : 0,
     opts.isFoliage ? 1 : 0,
     opts.isBloomCrown ? 1 : 0,
     String(opts.alpha ?? 1),
@@ -1064,10 +1064,9 @@ interface ExitRay {
   dz: number;
 }
 
-/** Derive natural path & creek exit rays directly from the 10x10 grid. */
-function computeMapExits(grid: TileNode[][]): { creeks: ExitRay[]; paths: ExitRay[] } {
+/** Where the river leaves the board, and which way it heads. */
+function creekExits(grid: TileNode[][]): ExitRay[] {
   const creeks: ExitRay[] = [];
-  const paths: ExitRay[] = [];
   const seenCreekEdge = new Set<string>();
 
   for (let gy = 0; gy < GRID_SIZE; gy++) {
@@ -1092,25 +1091,11 @@ function computeMapExits(grid: TileNode[][]): { creeks: ExitRay[]; paths: ExitRa
           seenCreekEdge.add(key);
           creeks.push({ x: w.x + dx * 0.48, z: w.z + dz * 0.48, dx, dz });
         }
-      } else if (tile.tileId === 'path' || tile.tileId === 'bridge') {
-        paths.push({ x: w.x + dx * 0.48, z: w.z + dz * 0.48, dx, dz });
       }
     }
   }
 
-  // Always sketch 4 charming meandering paths exiting N/E/W/S into the wilds
-  const edgeMid = (GRID_SIZE - 1) * 0.5;
-  const defaultPaths: ExitRay[] = [
-    { x: 0.4, z: -edgeMid, dx: 0.08, dz: -1 },
-    { x: edgeMid, z: -0.6, dx: 1, dz: -0.1 },
-    { x: -edgeMid, z: 0.5, dx: -1, dz: 0.08 },
-    { x: 0.5, z: edgeMid, dx: 0.06, dz: 1 },
-  ];
-  for (const dp of defaultPaths) {
-    const hasSide = paths.some((p) => Math.sign(p.dx) === Math.sign(dp.dx) && Math.sign(p.dz) === Math.sign(dp.dz));
-    if (!hasSide) paths.push(dp);
-  }
-  return { creeks, paths };
+  return creeks;
 }
 
 /** Deterministic world-space organic riverbank width modulation. */
@@ -1441,7 +1426,6 @@ const CLEARING_HALF = (58 / 84) * 11;
 function paintWorldSplatTexture(
   grid: TileNode[][],
   worldSize: number,
-  exits: { creeks: ExitRay[]; paths: ExitRay[] },
   creekSamples: CreekSplineSample[],
   clearing = false
 ): THREE.CanvasTexture {
@@ -1666,120 +1650,8 @@ function paintWorldSplatTexture(
     'rgba(212, 180, 130, 0.62)', 'rgba(200, 164, 116, 0.34)', 'rgba(200, 164, 116, 0)'
   );
 
-  // Helper inspired by gothic-world/src/outline.blood & hatch.blood:
-  // organic dip-pen polyline with variable pressure, subtle wobble, tapered ends & pen lifts.
-  const drawPenPath = (
-    pathPts: Array<{ x: number; y: number }>,
-    baseWidth: number,
-    rgbaPrefix: string,
-    alphaBase: number,
-    seed: number,
-    gapChance = 0.0,
-    doublePass = false
-  ) => {
-    if (pathPts.length < 2) return;
-    const passes = doublePass ? 2 : 1;
-    for (let pass = 0; pass < passes; pass++) {
-      const startIdx = pass === 0 ? 0 : Math.floor(pathPts.length * (0.08 + rng() * 0.22));
-      const endIdx = pass === 0 ? pathPts.length : Math.min(pathPts.length, Math.floor(pathPts.length * (0.68 + rng() * 0.28)));
-      const passScale = pass === 0 ? 1.0 : 0.52;
-      const shiftBase = pass === 0 ? 0 : (rng() - 0.5) * 4.2;
-      let liftLeft = 0;
-      for (let i = startIdx; i < endIdx - 1; i++) {
-        if (liftLeft > 0) {
-          liftLeft--;
-          continue;
-        }
-        if (gapChance > 0 && rng() < gapChance) {
-          liftLeft = 1 + Math.floor(rng() * 2);
-          continue;
-        }
-        const a = pathPts[i];
-        const b = pathPts[i + 1];
-        const dx = b.x - a.x;
-        const dy = b.y - a.y;
-        const segLen = Math.hypot(dx, dy) || 1;
-        const nx = -dy / segLen;
-        const ny = dx / segLen;
-        const t = i / Math.max(1, pathPts.length - 1);
-        const taper = Math.min(1, Math.min(t, 1 - t) * 7.5 + 0.32);
-        const wobA = Math.sin(i * 0.72 + seed) * 1.15 + shiftBase;
-        const wobB = Math.sin((i + 1) * 0.72 + seed) * 1.15 + shiftBase;
-        const press = 0.76 + 0.48 * (0.5 + 0.5 * Math.sin(i * 0.55 + seed * 1.9));
-        ctx.strokeStyle = `${rgbaPrefix}${(alphaBase * taper * (pass === 0 ? 1.0 : 0.62)).toFixed(3)})`;
-        ctx.lineWidth = Math.max(0.55, baseWidth * press * taper * passScale) * nib;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(a.x + nx * wobA, a.y + ny * wobA);
-        ctx.lineTo(b.x + nx * wobB, b.y + ny * wobB);
-        ctx.stroke();
-      }
-    }
-  };
-
-  // 7. Meandering continuous uncolored ink path extensions winding into the wilds
+  // Past the board the ground stays bare paper: a drawn path or hill there would look like something to use.
   ctx.save();
-  for (let idx = 0; idx < exits.paths.length; idx++) {
-    const ex = exits.paths[idx];
-    const dLen = Math.hypot(ex.dx, ex.dz) || 1;
-    const ux = ex.dx / dLen;
-    const uz = ex.dz / dLen;
-    const px = -uz;
-    const pz = ux;
-
-    const pts: Array<{ x: number; z: number }> = [];
-    const steps = 32;
-    const totalLen = 17.5;
-    for (let k = 0; k <= steps; k++) {
-      const dist = (k / steps) * totalLen;
-      const sway =
-        Math.sin(dist * 0.38 + idx * 1.9) * (0.45 + dist * 0.1) +
-        Math.cos(dist * 0.21 - idx * 1.1) * 0.35;
-      const pt = { x: ex.x + ux * dist + px * sway, z: ex.z + uz * dist + pz * sway };
-      // On the board, path tiles draw the road
-      if (Math.max(Math.abs(pt.x), Math.abs(pt.z)) > boardEdge) pts.push(pt);
-    }
-
-    // Whisper-light warm tea-ochre path wash
-    ctx.strokeStyle = 'rgba(206, 192, 166, 0.34)';
-    ctx.lineWidth = 0.70 * pxPerUnit;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    pts.forEach((pt, i) => {
-      const q = toPx(pt.x, pt.z);
-      if (i === 0) ctx.moveTo(q.x, q.y);
-      else ctx.lineTo(q.x, q.y);
-    });
-    ctx.stroke();
-
-    // Organic broken variable-weight dip-pen path borders (no digital dashed lines!)
-    for (const side of [-1, 1]) {
-      const edgePx = pts.map((pt) => toPx(pt.x + px * side * 0.34, pt.z + pz * side * 0.34));
-      drawPenPath(edgePx, 1.85, 'rgba(66, 50, 38, ', 0.48, idx * 4.7 + side * 2.1, 0.16, true);
-    }
-
-    // Hand-inked stepping stones with tiny crescent shadow arcs along the uncolored path
-    for (let k = 1; k < pts.length - 1; k += 2) {
-      const pt = pts[k];
-      const q = toPx(pt.x + (rng() - 0.5) * 0.26, pt.z + (rng() - 0.5) * 0.26);
-      const rx = 4.0 + rng() * 2.6;
-      const ry = 2.6 + rng() * 1.8;
-      const ang = rng() * Math.PI;
-      ctx.fillStyle = 'rgba(232, 222, 204, 0.58)';
-      ctx.strokeStyle = 'rgba(64, 48, 36, 0.42)';
-      ctx.lineWidth = 1.25;
-      ctx.beginPath();
-      ctx.ellipse(q.x, q.y, rx, ry, ang, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.strokeStyle = 'rgba(56, 48, 54, 0.36)';
-      ctx.lineWidth = 1.0 * nib;
-      ctx.beginPath();
-      ctx.ellipse(q.x + 0.8, q.y + 0.8, rx * 0.9, ry * 0.9, ang, 0.15, Math.PI * 0.85);
-      ctx.stroke();
-    }
-  }
-
   // 8. Grouped tapered dip-pen bank hachures, ink reeds, cattails & lily-pad rings along the outer creek
   if (creekSamples.length > 0) {
     ctx.lineCap = 'round';
@@ -1827,71 +1699,6 @@ function paintWorldSplatTexture(
   }
   ctx.restore();
 
-  // Hill marks stop at the board, where light would show them as smears across the painted meadow
-  const onBoard = (wx: number, wz: number) => Math.max(Math.abs(wx), Math.abs(wz)) < meadowReach + 0.9;
-
-  // 9. Expressive cartographic topographic hill contours (variable weight, double-pass & tapered hachures)
-  ctx.save();
-  const hillCenters: Array<[number, number, number, number]> = [
-    [-10.8, -10.2, 5.2, 3.6],
-    [-2.0, -12.4, 6.2, 3.8],
-    [7.2, -11.4, 5.6, 3.6],
-    [12.6, -4.2, 4.2, 5.2],
-    [-12.8, -2.6, 4.4, 5.4],
-  ];
-  for (let hi = 0; hi < hillCenters.length; hi++) {
-    const [cx, cz, rx, rz] = hillCenters[hi];
-    for (let ring = 1; ring <= 4; ring++) {
-      const f = ring * 0.28;
-      const segs = 40;
-      const ringPts: Array<{ x: number; y: number }> = [];
-      for (let k = 0; k <= segs; k++) {
-        const a = (k / segs) * Math.PI * 2;
-        const wob = Math.sin(a * 4 + hi + ring) * 0.24 + Math.cos(a * 3 - ring * 1.7) * 0.16;
-        ringPts.push(toPx(cx + Math.cos(a) * (rx * f + wob), cz + Math.sin(a) * (rz * f + wob)));
-      }
-      // Double-struck broken contour rings like gothic-world outline.blood
-      drawPenPath(ringPts, ring === 1 ? 1.85 : 1.35, 'rgba(70, 56, 46, ', 0.44 - ring * 0.05, hi * 7.3 + ring * 2.1, 0.08, ring <= 2);
-
-      // Lush tapered directional slope hachures clustered on lower-right shaded slope
-      const hatchCount = 13 + ring * 2;
-      for (let h = 0; h < hatchCount; h++) {
-        const ang = 0.05 + (h / hatchCount) * 2.15 + (hi % 2) * 0.18 + (rng() - 0.5) * 0.08;
-        const hx = cx + Math.cos(ang) * rx * f;
-        const hz = cz + Math.sin(ang) * rz * f;
-        if (onBoard(hx, hz)) continue;
-        const q = toPx(hx, hz);
-        const shadeBias = 0.5 + 0.5 * Math.sin(ang - 0.45);
-        const len = (8 + (h % 3) * 4.2) * (0.7 + shadeBias * 0.6);
-        ctx.strokeStyle = `rgba(60, 52, 58, ${(0.24 + shadeBias * 0.16).toFixed(3)})`;
-        ctx.lineWidth = (0.9 + shadeBias * 0.65) * nib;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(q.x - len * 0.36, q.y - len * 0.52);
-        ctx.lineTo(q.x + len * 0.42, q.y + len * 0.56);
-        ctx.stroke();
-      }
-    }
-  }
-
-  // Sweeping broken contour arcs gently ringing the outer glade
-  for (let ring = 0; ring < 6; ring++) {
-    const rUnits = 5.4 + ring * 1.65;
-    for (let s = 0; s < 4; s++) {
-      const a0 = rng() * Math.PI * 2;
-      const span = 0.52 + rng() * 0.78;
-      const arcPts: Array<{ x: number; y: number }> = [];
-      for (let k = 0; k <= 16; k++) {
-        const ang = a0 + (k / 16) * span;
-        const wob = Math.sin(ang * 5 + ring) * 0.26 + Math.cos(ang * 3 - ring * 2) * 0.16;
-        arcPts.push(toPx(Math.cos(ang) * (rUnits + wob), Math.sin(ang) * (rUnits + wob)));
-      }
-      if (ring === 0) continue;
-      drawPenPath(arcPts, 1.35, 'rgba(84, 68, 56, ', 0.30, ring * 5.1 + s * 1.7, 0.10, false);
-    }
-  }
-  ctx.restore();
-
   // 10. Pen-drawn plants
   if (clearing) {
     ctx.save();
@@ -1902,40 +1709,7 @@ function paintWorldSplatTexture(
     ctx.restore();
   }
 
-  ctx.save();
-  ctx.lineCap = 'round';
-  for (let i = 0; i < 240; i++) {
-    const a = rng() * Math.PI * 2;
-    const rad = 3.9 + Math.sqrt(rng()) * 13.8;
-    const wx = Math.cos(a) * rad;
-    const wz = Math.sin(a) * rad;
-    // Keep calm space open around the lower-left compass rose
-    if (Math.hypot(wx - -7.2, wz - 2.3) < 2.2 || onBoard(wx, wz)) continue;
-    const p = toPx(wx, wz);
-    const blades = 2 + Math.floor(rng() * 3);
-    ctx.strokeStyle = i % 4 === 0 ? 'rgba(56, 56, 68, 0.52)' : 'rgba(64, 48, 36, 0.54)';
-    ctx.lineWidth = (1.25 + rng() * 0.45) * nib;
-    for (let b = 0; b < blades; b++) {
-      const ox = (b - (blades - 1) * 0.5) * 4.6;
-      const bh = 7.5 + rng() * 9.5;
-      const lean = (rng() - 0.5) * 8;
-      ctx.beginPath();
-      ctx.moveTo(p.x + ox, p.y);
-      ctx.quadraticCurveTo(p.x + ox + lean * 0.5, p.y - bh * 0.6, p.x + ox + lean, p.y - bh);
-      ctx.stroke();
-    }
-    // Occasional tiny curved fern-arc motif beside tufts
-    if (i % 6 === 0) {
-      ctx.strokeStyle = 'rgba(72, 58, 48, 0.34)';
-      ctx.lineWidth = 1.0;
-      ctx.beginPath();
-      ctx.arc(p.x + 12, p.y - 3, 5.0, Math.PI * 1.1, Math.PI * 1.9);
-      ctx.stroke();
-    }
-  }
-  ctx.restore();
-
-  // 11. Gentle outer dissolve (max 0.35!) so sketched hills, paths, creeks & washes stay vividly visible
+  // Gentle outer dissolve
   const edgeDissolve = ctx.createRadialGradient(
     S * 0.5,
     S * 0.5,
@@ -1968,7 +1742,7 @@ export function buildDioramaBase(shared: PainterlyUniforms, grid: TileNode[][]):
   root.name = 'diorama_base';
   const rng = makeRng(0.4242);
 
-  const exits = computeMapExits(grid);
+  const exits = creekExits(grid);
   const { paths, junctions } = traceWaterLayout(grid);
   const creekRibbons = paths.map((path) => buildCreekSplineSamples(path, grid, junctions));
   const creekSamples = creekRibbons.flat();
@@ -2045,7 +1819,7 @@ export function buildDioramaBase(shared: PainterlyUniforms, grid: TileNode[][]):
 
   // Keep trees gently nudged away from meandering creek exits so rivers flow cleanly
   const isNearCreekExit = (x: number, z: number): boolean => {
-    for (const cr of exits.creeks) {
+    for (const cr of exits) {
       const rx = x - cr.x;
       const rz = z - cr.z;
       const proj = rx * cr.dx + rz * cr.dz;
@@ -2090,7 +1864,7 @@ export function buildDioramaBase(shared: PainterlyUniforms, grid: TileNode[][]):
   for (const [geo, clearing] of [[terrainGeo, false], [clearingGeo, true]] as const) {
     const terrainMat = createPainterlyMaterial(shared, {
       color: '#FFFFFF',
-      map: paintWorldSplatTexture(grid, worldSize, exits, creekSamples, clearing),
+      map: paintWorldSplatTexture(grid, worldSize, creekSamples, clearing),
       isTerrain: true,
       unlitTint: PALETTE.parchment,
       inkBias: 0.08,
@@ -2277,16 +2051,7 @@ export function buildDioramaBase(shared: PainterlyUniforms, grid: TileNode[][]):
 
   const waterY = 0.036;
   const addWater = (geo: THREE.BufferGeometry) => {
-    const mat = createPainterlyMaterial(shared, {
-      color: '#6BA9B4',
-      map: getWaterTexture(),
-      isWater: true,
-      alpha: 0.94,
-      unlitTint: PALETTE.parchment,
-      inkBias: 0.14,
-      doubleSided: true,
-    });
-    if (geo.hasAttribute('aWaterBlend')) mat.defines.CREEK_JUNCTION = 1;
+    const mat = createRiverMaterial(shared, geo.hasAttribute('aWaterBlend'));
     const mesh = new THREE.Mesh(geo, mat);
     mesh.name = 'painted_river_ribbon';
     mesh.renderOrder = 1;
@@ -2689,12 +2454,6 @@ function buildPathGeometry(links: number[], seed: number, center: { x: number; z
     }
   };
   quad(0, 0, TILE_SIZE * 1.05, TILE_SIZE * 1.05, 0, -1, climbs ? 18 : 9);
-
-  for (let i = 0; i < 2; i++) {
-    if (rng() < 0.80) continue;
-    const size = 0.10 + rng() * 0.05;
-    quad((rng() - 0.5) * 0.5, (rng() - 0.5) * 0.5, size, size, rng() * Math.PI * 2, Math.floor(rng() * 4));
-  }
 
   const tufts: Array<[number, number]> = [];
   PATH_SIDES.forEach(([dx, dz], i) => {

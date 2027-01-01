@@ -7,7 +7,7 @@ import { toSrgbColor } from './shaders/painterlyShader';
  * hundreds of overlapping leaf dabs, each one a small curved shape in space.
  * In the dark every dab is a pen scallop on paper. When light arrives, pigment climbs from the roots.
  */
-export type WoodlandKind = 'pine' | 'tuft' | 'bramble' | 'acorn_tower' | 'beehive' | 'campfire' | 'ember_heart' | 'glowroot';
+export type WoodlandKind = 'pine' | 'bramble' | 'acorn_tower' | 'beehive' | 'campfire' | 'ember_heart' | 'glowroot';
 export const TREE_VARIANTS = 3;
 
 const BARK = 0;
@@ -264,12 +264,12 @@ function pine(variant: number): THREE.BufferGeometry {
     m.limb([v3(Math.cos(a) * 0.05, 0.16, Math.sin(a) * 0.05), v3(Math.cos(a) * 0.18, 0.03, Math.sin(a) * 0.18), v3(Math.cos(a) * 0.34, -0.06, Math.sin(a) * 0.34)],
       [0.055, 0.04, 0.012], bark, rng(), BARK, 2, 1, 6);
   }
-  const tiers = [8, 7, 9][variant];
+  const tiers = [6, 5, 6][variant];
   for (let k = 0; k < tiers; k++) {
     const t = k / (tiers - 1);
     const at = spine.getPoint(0.17 + t * 0.80);
     const reach = girth * Math.pow(1 - t * 0.93, 1.02) * (0.92 + rng() * 0.18);
-    const drop = 0.50 + 0.18 * (1 - t);
+    const drop = 0.72 + 1.1 * t * t;   // boughs hang closer to the trunk near the tip
     // A dark skirt inside each tier closes the gaps between boughs
     const top = m.vertex(at.clone().add(v3(0, 0.14, 0)), UP, g[0], 0, 0.5, 0, CORE, at, rng());
     for (let i = 0; i <= 10; i++) {
@@ -278,12 +278,12 @@ function pine(variant: number): THREE.BufferGeometry {
       m.vertex(at.clone().addScaledVector(out, reach * 0.80).add(v3(0, -reach * drop * 0.84, 0)), out.clone().add(v3(0, 0.6, 0)).normalize(), g[0], 0, 0.5, 0, CORE, at, 0.5);
       if (i) m.index.push(top, top + i, top + i + 1);
     }
-    // Three rows of short boughs down each tier, the lowest reaching furthest
-    const rows = t > 0.82 ? 1 : t > 0.5 ? 2 : 3;
+    // Two rows of broad boughs down each tier, the lowest reaching furthest
+    const rows = t > 0.6 ? 1 : 2;
     for (let row = 0; row < rows; row++) {
       const near = rows === 1 ? 0 : 1 - row / (rows - 1);
       const from = 0.58 * (1 - near);
-      const boughs = Math.max(5, Math.round((12 + 17 * (1 - near)) * (0.30 + 0.70 * (1 - t))));
+      const boughs = Math.max(6, Math.round((10 + 6 * (1 - near)) * (0.50 + 0.50 * (1 - t))));
       for (let i = 0; i < boughs; i++) {
         const a = ((i + row * 0.5 + (rng() - 0.5) * 0.4) / boughs) * Math.PI * 2 + k * 0.9;
         const side = v3(Math.cos(a), 0, Math.sin(a));
@@ -294,7 +294,7 @@ function pine(variant: number): THREE.BufferGeometry {
         const color = rng() < 0.05 ? g[3].clone() : light < 0.5 ? g[0].clone().lerp(g[1], light * 2) : g[1].clone().lerp(g[2], light * 2 - 1);
         const start = reach * (from + 0.06);
         const root = at.clone().addScaledVector(side, start).add(v3(0, 0.11 - start * drop, 0));
-        const length = reach * (rows === 1 ? 1.0 : 0.52) * (0.80 + rng() * 0.42);
+        const length = reach * (rows === 1 ? 1.0 : 0.60) * (0.70 + rng() * 0.60);
         m.dab(root, down, out, form, ((start + length * 0.7) * Math.PI * 2 / boughs) * 1.24, length, color, rng(), NEEDLE, 0.26);
       }
     }
@@ -305,19 +305,11 @@ function pine(variant: number): THREE.BufferGeometry {
 const MOSS = greens('#55683A', '#83944F', '#B7BC72', '#C9A048');
 const REEDS = greens('#8A9A5C', '#A9B46F', '#CDCC92', '#C9A048');
 
-function tuft(variant: number): THREE.BufferGeometry {
-  const rng = mulberry(2027 + variant * 89);
-  const m = new Model();
-  for (let i = 0; i < 2 + variant; i++) m.blades(v3((rng() - 0.5) * 0.3, -0.02, (rng() - 0.5) * 0.24), 0.18 + rng() * 0.12, 8, REEDS, rng);
-  if (variant === 2) m.stone(v3(0.16, 0.02, 0.12), 0.11, 0.09, 0.09, toSrgbColor('#A79C8A'), rng);
-  return m.geometry();
-}
-
 /** A low dark thicket: one solid mound of leaves, a few thorny canes looping out of it, and berries. */
 function bramble(variant: number): THREE.BufferGeometry {
   const rng = mulberry(5309 + variant * 131);
   const m = new Model();
-  const cane = toSrgbColor('#6E3A34');
+  const cane = toSrgbColor('#6B4A38');
   const berry = toSrgbColor('#3E2A4A');
   const g = greens('#34492F', '#4C6638', '#6C8344', '#6C8344');
   m.clump(v3(0, 0.10, 0), 0.34, 0.19, 0.30, g, rng, 0.135);
@@ -325,8 +317,8 @@ function bramble(variant: number): THREE.BufferGeometry {
   for (let i = 0; i < 3; i++) {
     const a = (i / 3) * Math.PI * 2 + variant + rng() * 0.6;
     const out = v3(Math.cos(a), 0, Math.sin(a));
-    const curve = m.limb([out.clone().multiplyScalar(0.12).setY(0.18), out.clone().multiplyScalar(0.28).setY(0.38), out.clone().multiplyScalar(0.44).setY(0.26), out.clone().multiplyScalar(0.50).setY(0)],
-      [0.026, 0.024, 0.019, 0.010], cane, rng(), PLAIN, 3, 2, 6);
+    const curve = m.limb([out.clone().multiplyScalar(0.06).setY(0.22), out.clone().multiplyScalar(0.16).setY(0.35), out.clone().multiplyScalar(0.28).setY(0.31), out.clone().multiplyScalar(0.36).setY(0.16)],
+      [0.020, 0.019, 0.015, 0.008], cane, rng(), PLAIN, 3, 2, 6);
     for (const t of [0.35, 0.55, 0.75]) {
       const at = curve.getPoint(t);
       m.limb([at, at.clone().addScaledVector(out, 0.035).add(v3(0, 0.03, 0)), at.clone().addScaledVector(out, 0.065).add(v3(0, 0.05, 0))], [0.016, 0.009, 0.001], cane, rng(), PLAIN, 1, 0, 4);
@@ -510,7 +502,7 @@ function glowroot(): THREE.BufferGeometry {
   return m.geometry();
 }
 
-const MODELS = { pine, tuft, bramble, acorn_tower: acornTower, beehive, campfire, ember_heart: emberHeart, glowroot };
+const MODELS = { pine, bramble, acorn_tower: acornTower, beehive, campfire, ember_heart: emberHeart, glowroot };
 const modelCache = new Map<string, THREE.BufferGeometry>();
 
 const VERTEX = /* glsl */ `
@@ -792,13 +784,13 @@ function treeMaterial(shared: PainterlyUniforms, sways: boolean): THREE.ShaderMa
   return mat;
 }
 
-/** One tree, stone, log, tuft or building. Those of the same kind and variant share a model, so many can be drawn at once. */
+/** One tree, thicket, building or relic. Those of the same kind and variant share a model, so many can be drawn at once. */
 export function createTree(shared: PainterlyUniforms, kind: WoodlandKind, variant: number, scale: number): THREE.Mesh {
   const v = ((variant % TREE_VARIANTS) + TREE_VARIANTS) % TREE_VARIANTS;
   const key = kind + v;
   let geo = modelCache.get(key);
   if (!geo) modelCache.set(key, geo = MODELS[kind](v));
-  const mesh = new THREE.Mesh(geo, treeMaterial(shared, kind === 'pine' || kind === 'tuft'));
+  const mesh = new THREE.Mesh(geo, treeMaterial(shared, kind === 'pine'));
   mesh.name = 'tree_' + kind;
   mesh.scale.setScalar(scale);
   mesh.castShadow = true;

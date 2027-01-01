@@ -1522,13 +1522,6 @@ export class Sim implements DioramaSim {
       && (this.hitView === 'special' || this.weavePlan.falls.some((f) => f.kind === 'mole'));
   }
 
-  /** Path tiles where Moles are still underground, while the marks show their view. */
-  getTunnelTiles(): GridPos[] {
-    if (!this.showsMoles) return [];
-    const tiles = this.pathheads[0].tiles;
-    return tiles.slice(0, moleTunnel(tiles.length));
-  }
-
   setHoveredTile(pos: GridPos | null): void {
     this.hoveredTile = pos ? { x: pos.x, y: pos.y } : null;
     this.updateHoverInfo();
