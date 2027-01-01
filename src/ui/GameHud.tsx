@@ -116,7 +116,7 @@ function Forecast({ snap: s, onHitView, onForecastOpen }: GameHudProps) {
         <p>{SPECIAL_RAIDER_ADVICE[special.kind]}</p>
         {falls.map(f => <div key={f.kind}>
           <EnemyGlyph kind={f.kind} size={38} /><strong>×{f.count}</strong>
-          <p><b>{f.hp} health · takes {f.damage}.</b> {RAIDER_TEXT[f.kind]} {f.at ? 'Stopped.' : <span className="hud-danger">−{getEnemyFireDamage(f.kind)} Fire each.</span>}</p>
+          <p><b>{f.hp} health · takes {f.damage}.</b> {RAIDER_TEXT[f.kind]} {f.at ? 'Stopped.' : <span className="hud-danger">−{getEnemyFireDamage(f.kind)} fire each.</span>}</p>
         </div>)}
       </section>
     </div>
@@ -209,7 +209,7 @@ export function GameHud(props: GameHudProps) {
           <header className="hud-top-bar">
             <div className="hud-stats-strip paper ui-tnum">
               <strong>{day ? 'Day' : 'Night'} {s.day}<small>{' / ' + s.maxDays}</small></strong>
-              <span title="Lose all Fire health and you lose." className={isFireLow(s.fireHp, s.fireMaxHp) ? 'hud-danger' : ''}>
+              <span title="Lose all fire health and you lose." className={isFireLow(s.fireHp, s.fireMaxHp) ? 'hud-danger' : ''}>
                 <FireIcon size={26} />
                 <span className="stat"><span className="stat-label">Fire</span><span>{s.fireHp}<small>/{s.fireMaxHp}</small></span></span>
               </span>

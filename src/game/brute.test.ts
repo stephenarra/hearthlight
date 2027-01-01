@@ -42,13 +42,23 @@ describe('the Root Brute', () => {
     sim.selectCard(path.uid);
     const end = spots.find((p) => sim.canPlaceCard(p, path).valid)!;
     sim.setHoveredTile(end);
-    expect(sim.getBruteOutlook()!.line[0]).toEqual(end);
+    expect(sim.getBruteOutlook()!.at).toEqual(end);
     const tower = sim.handCards.find((c) => c.kind === 'hive' || c.kind === 'acorn')!;
     sim.selectCard(tower.uid);
     const changes = spots.filter((p) => { if (!sim.canPlaceCard(p, tower).valid) return false; sim.setHoveredTile(p); return sim.getBruteOutlook()!.text !== now.text && sim.hoverInfo!.hints.some((h) => h.includes('Root Brute')); });
     expect(changes.length).toBeGreaterThan(0);
     sim.setHoveredTile(null);
     expect(sim.getBruteOutlook()).toEqual(now);
+  });
+  it('warns early, but shows its steps only on the day it comes', () => {
+    const sim = new Sim(14); sim.forceModifier = 'none'; sim.startGame(14);
+    for (let day = STAG_NIGHT + 1; day < RUN_MAX_DAYS; day++) {
+      sim.day = day;
+      expect(sim.getBruteOutlook()).toMatchObject({ line: [], flat: [], text: expect.stringContaining(`Night ${RUN_MAX_DAYS}`) });
+    }
+    sim.day = RUN_MAX_DAYS;
+    expect(sim.getBruteOutlook()!.line).toEqual(sim.getBruteLine());
+    expect(sim.getBruteLine().length).toBeGreaterThan(0);
   });
   it.each(MAPS.map((m) => [m.label, m.seed] as const))('%s: comes alone along its line, and what it flattens stands again after', (_, seed) => {
     const sim = new Sim(seed); sim.startGame(seed);

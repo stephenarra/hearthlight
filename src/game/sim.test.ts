@@ -81,7 +81,7 @@ describe('Sim rules & initialization', () => {
     // Far corner is outside link range
     const farTile = { x: 0, y: 0 };
     expect(sim.canPlaceCard(farTile, lanternCard).valid).toBe(false);
-    expect(sim.canPlaceCard(farTile, lanternCard).reason).toBe('Too far from Fire or a Lantern');
+    expect(sim.canPlaceCard(farTile, lanternCard).reason).toBe('Too far from fire or a Lantern');
   });
 
 

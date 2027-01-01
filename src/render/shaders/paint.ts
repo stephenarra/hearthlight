@@ -46,6 +46,8 @@ vec4 lightAt(vec2 ground) { return texture2D(uLightMap, lightUv(ground)); }
  * a fine brush and one firm line, right down to its feet. Ground, plants and everything else leave 1.
  */
 export const STANDS_UP = '0.5';
+/** The alpha left by paint that is still wet, such as a flame. The finishing pass draws no line there. */
+export const WET = '0.0';
 
 /** Loose, repeatable randomness for brush and paper. */
 export const NOISE_GLSL = /* glsl */ `
@@ -90,6 +92,7 @@ uniform float uClose; // 0 at the size the map is played, where a roof is one wa
 uniform vec3 uLightDir;
 uniform vec3 uParchment;
 uniform vec3 uTwilight;
+uniform vec2 uHearth; // where the Fire stands
 ${LIGHT_GLSL}${NOISE_GLSL}
 float lum(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 /** Colours are mixed as they look, and handed on as light. */
@@ -112,6 +115,20 @@ float nightAt(vec2 ground) {
 float amberOf(vec4 light) { return min(light.g * 1.15, 1.15); }
 /** The warm heart of that lamplight, close to a flame. */
 float flameOf(float amber) { return smoothstep(0.30, 1.05, amber); }
+/**
+ * The pool of firelight on the land round the Fire, 1 at its stones and 0 a tile and a half out: two warm
+ * washes with wandering edges, over a soft one. It breathes very slowly.
+ */
+float hearthAt(vec2 ground) {
+  float away = length(ground - uHearth);
+  if (away > 2.6) return 0.0;
+  away += (noise(ground * 2.1 + 31.0) - 0.5) * 0.55 + 0.03 * sin(uTime * 0.9);
+  return 0.40 * smoothstep(2.1, 0.4, away) + 0.34 * smoothstep(0.98, 0.90, away) + 0.26 * smoothstep(1.62, 1.50, away);
+}
+/** Land with that pool laid over it: paler and more golden, as if the paper were warmed from beneath. */
+vec3 firelit(vec3 c, float pool, float night) {
+  return mix(c, c * mix(vec3(1.10, 1.02, 0.86), vec3(1.14, 0.97, 0.70), night) + vec3(0.13, 0.075, 0.03), pool * mix(0.60, 0.80, night));
+}
 /** Sunlight left after shadows, 0 to 1. Spread is how soft their edge is. */
 float sunAt(vec4 coord, float bias, float spread) {
   if (uHasShadowMap < 0.5) return 1.0;
@@ -126,6 +143,6 @@ float sunAt(vec4 coord, float bias, float spread) {
 
 /** Everything PAINT_GLSL needs, and the shadow matrix a vertex shader needs to go with it. */
 export function paintUniforms(shared: PainterlyUniforms) {
-  const { uParchmentGrain, uShadowMap, uHasShadowMap, uShadowTexelSize, uShadowMatrix, uNightFactor, uNightSweep, uTime, uClose, uLightDir, uParchment, uTwilight, uLightMap } = shared;
-  return { uParchmentGrain, uShadowMap, uHasShadowMap, uShadowTexelSize, uShadowMatrix, uNightFactor, uNightSweep, uTime, uClose, uLightDir, uParchment, uTwilight, uLightMap };
+  const { uParchmentGrain, uShadowMap, uHasShadowMap, uShadowTexelSize, uShadowMatrix, uNightFactor, uNightSweep, uTime, uClose, uLightDir, uParchment, uTwilight, uLightMap, uHearth } = shared;
+  return { uParchmentGrain, uShadowMap, uHasShadowMap, uShadowTexelSize, uShadowMatrix, uNightFactor, uNightSweep, uTime, uClose, uLightDir, uParchment, uTwilight, uLightMap, uHearth };
 }

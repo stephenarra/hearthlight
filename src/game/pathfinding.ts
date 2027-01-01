@@ -29,7 +29,7 @@ export function canPlaceTile(
     return { valid: false, reason: 'Rocky cliff' };
   }
   if (tile.tileId === 'fire') {
-    return { valid: false, reason: "Can't cover the Fire" };
+    return { valid: false, reason: "Can't cover the fire" };
   }
   if (tile.tileId === 'bridge') {
     return { valid: false, reason: 'Bridge is already here' };

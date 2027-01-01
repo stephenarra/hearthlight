@@ -66,15 +66,6 @@ interface FireflyItem {
   sourceIdx: number;
 }
 
-interface EmberItem {
-  mesh: THREE.Mesh;
-  age: number;
-  life: number;
-  driftX: number;
-  driftZ: number;
-  phase: number;
-}
-
 /** Seeds and dust riding the same wind as the grass. They show only over lit ground, and hold still with reduced motion. */
 function createPollenMaterial(shared: PainterlyUniforms): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
@@ -146,7 +137,6 @@ const EMBER_COLORS = ['#B64D2A', '#D9622F', '#FBE7AE'].map((c) => new THREE.Colo
 const MAX_FIREFLIES = 28;
 const MAX_POLLEN = 44;
 const MAX_SMOKE = 18;
-const MAX_EMBERS = 18;
 const MAX_SPARKS = 64;
 const PLACEMENT_MARKS = [
   { powered: false, useful: false },
@@ -1068,8 +1058,6 @@ export class EffectsManager {
   private floatingTexts: FloatingTextItem[] = [];
   private smokePuffs: Array<{ sprite: THREE.Sprite; age: number; life: number; driftX: number; driftZ: number }> = [];
   private smokeSpawnAccum = 0;
-  private embers: EmberItem[] = [];
-  private emberSpawnAccum = 0;
   private fireflies: FireflyItem[] = [];
   private fireflyInst!: THREE.InstancedMesh;
   private pollenInst!: THREE.InstancedMesh;
@@ -1093,7 +1081,6 @@ export class EffectsManager {
   // Shared tiny geometries for burst particles / projectiles
   private sparkGeo = new THREE.OctahedronGeometry(0.055, 0);
   private bloomRingGeo = new THREE.PlaneGeometry(2.0, 2.0);
-  private emberGeo = new THREE.OctahedronGeometry(0.025, 0);
   private fireflyGeo = new THREE.SphereGeometry(0.032, 6, 5);
   private pollenGeo = new THREE.SphereGeometry(0.013, 5, 4);
   private birdWingGeo = createBirdWing();
@@ -1122,13 +1109,6 @@ export class EffectsManager {
   private acornBodyMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#8F5A2B') });
   private acornCapMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#4B3019') });
   private streakMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#2B2430'), transparent: true, opacity: 0.6, depthWrite: false });
-  private emberMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color('#FFC65A'),
-    transparent: true,
-    opacity: 0.92,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
   private fireflyMat = new THREE.MeshBasicMaterial({
     color: new THREE.Color('#FFD985'),
     transparent: true,
@@ -1896,49 +1876,6 @@ export class EffectsManager {
       (s.sprite.material as THREE.SpriteMaterial).opacity = 0.15 * (1 - p);
     }
 
-    // 1b. Gentle rising golden Fire embers (more vivid at night)
-    if (fireSmokeAnchor) {
-      this.emberSpawnAccum += realDt;
-      const spawnInterval = 0.28 - nightFactor * 0.1;
-      if (this.emberSpawnAccum >= spawnInterval && this.embers.length < MAX_EMBERS) {
-        this.emberSpawnAccum = 0;
-        const ember = new THREE.Mesh(this.emberGeo, this.emberMat);
-        ember.position.set(
-          fireSmokeAnchor.x + (Math.random() - 0.5) * 0.14,
-          fireSmokeAnchor.y - 0.04,
-          fireSmokeAnchor.z + (Math.random() - 0.5) * 0.14
-        );
-        ember.userData.sharedGeometry = true;
-        ember.userData.sharedMaterial = true;
-        ember.raycast = () => {};
-        this.ambientLayer.add(ember);
-        this.embers.push({
-          mesh: ember,
-          age: 0,
-          life: 1.8 + Math.random() * 1.1,
-          driftX: 0.08 + (Math.random() - 0.35) * 0.16,
-          driftZ: -0.04 + (Math.random() - 0.5) * 0.14,
-          phase: Math.random() * Math.PI * 2,
-        });
-      }
-    }
-    this.emberMat.opacity = 0.42 + nightFactor * 0.52;
-    for (let i = this.embers.length - 1; i >= 0; i--) {
-      const e = this.embers[i];
-      e.age += realDt;
-      if (e.age >= e.life) {
-        this.ambientLayer.remove(e.mesh);
-        this.embers.splice(i, 1);
-        continue;
-      }
-      const p = e.age / e.life;
-      e.mesh.position.y += realDt * (0.58 + Math.sin(time * 3 + e.phase) * 0.08);
-      e.mesh.position.x += realDt * (e.driftX + Math.sin(time * 4.5 + e.phase) * 0.12);
-      e.mesh.position.z += realDt * e.driftZ;
-      const sc = (1 - p) * (0.75 + nightFactor * 0.45);
-      e.mesh.scale.setScalar(Math.max(0.05, sc));
-    }
-
     // 2. Drifting fireflies inside active lights at night
     this.fireflyMat.opacity = Math.max(0, (nightFactor - 0.15) * 0.92);
     const showFlies = nightFactor > 0.18 && lights.length > 0;
@@ -2362,7 +2299,6 @@ export class EffectsManager {
     this.rings = [];
     this.floatingTexts = [];
     this.smokePuffs = [];
-    this.embers = [];
     this.fireflies = [];
     this.waveRibbonMats = [];
     this.waveRibbonMeta = [];
@@ -2380,7 +2316,6 @@ export class EffectsManager {
 
     this.sparkGeo.dispose();
     this.bloomRingGeo.dispose();
-    this.emberGeo.dispose();
     this.fireflyGeo.dispose();
     this.pollenGeo.dispose();
     this.birdWingGeo.dispose();
@@ -2405,7 +2340,6 @@ export class EffectsManager {
     this.routeWashStripTex.dispose();
     this.acornBodyMat.dispose();
     this.acornCapMat.dispose();
-    this.emberMat.dispose();
     this.strings.dispose();
     this.fireflyMat.dispose();
     this.pollenMat.dispose();

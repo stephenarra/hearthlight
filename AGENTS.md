@@ -1,6 +1,6 @@
 # Unfaded Wood
 
-Cozy storybook woodland strategy-roguelite on an ink-and-watercolour map. Keep the Fire lit for 9 nights. Raiders walk your path to reach it. Each day, lay more path and play cards for Lanterns and buildings that hit raiders in the light. Shape the paths. Keep the light.
+Cozy storybook woodland strategy-roguelite on an ink-and-watercolour map. Keep the fire burning for 9 nights. Raiders walk your path to reach it. Each day, lay more path and play cards for Lanterns and buildings that hit raiders in the light. Shape the paths. Keep the light.
 
 ## Commands
 - `npm test`: Vitest unit, determinism, and rules checks.

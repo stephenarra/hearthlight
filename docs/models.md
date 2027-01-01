@@ -61,14 +61,17 @@ All timber is split by hand. It tapers, bends, and keeps its knots and the round
 
 ## The Fire
 The last fire, in an old village hearth. It is the warmest thing on the map, and home.
-- **Shape:** round and low, about 0.85 across. A thin iron arch stands over it, 0.86 high.
-- **Parts:** one ring of nine big dressed stones, uneven in width and height. Four crossed logs on a bed of coals. One tall flame with three smaller ones in front. Three curved iron bars meet over the flames, and the strings of lights are tied there.
-- **Colors:** sandstone, iron. Flames from yellow `#FFC24A` at the root to orange `#E8701C`. Coals `#B8401F`.
+- **Shape:** round and low, about 0.85 across. A thin iron arch stands over it, 1.04 high, and the flames nearly fill it.
+- **Parts:** one ring of nine big stones, worn round at the shoulders, uneven in width and height. Four crossed logs on a bed of coals. One tall flame with two smaller ones on each side, and a few loose drops rising off them. Three curved iron bars meet over the flames, and the strings of lights are tied there.
+- **Colors:** sandstone, iron. Flames are washes laid over each other: rust `#B8401F` pooled at the rim, orange `#F06418`, yellow `#FFB830`, and a big heart of bare paper. Mostly yellow and paper: rust is only for the tips, or it looks like another roof. Coals are blots of the same rust and yellow in a dark wash.
+- **Paint:** flames and coals are only paint. They have no outline, and their edges bleed in some places and dry clear in others.
 - **Extras:** wood, kettle, stool
-- **Dark and night:** always lit. It glows more at night.
+- **Playing size:** one fat flame with a shoulder on each side, over a plain dark bed. The smaller flames, the drops and the speckled coals appear zoomed in.
+- **Light on the ground:** a pool of warm, paler wash round it, a tile and a half wide, in two steps with wandering edges. Stronger at night.
+- **Dark and night:** always lit, until the run is lost.
 - **Picture:** the whole hearth, with the iron frame and a few stacked logs beside it.
-- **Never:** a campfire on bare ground, many small cobbles, brick, a metal brazier, or an iron bar in front of the flame.
-- **3D:** `hearth` in `src/render/storybookTrees.ts`
+- **Never:** a campfire on bare ground, many small cobbles, brick, a metal brazier, an iron bar in front of the flame, a line round a flame, or coals drawn as balls.
+- **3D:** `hearth` in `src/render/storybookTrees.ts`, flames and coals in `src/render/fireWash.ts`
 - **2D:** `public/art/tiles/fire.jpg`
 
 ## Acorn Tower

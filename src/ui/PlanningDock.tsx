@@ -49,7 +49,7 @@ function instruction(s: Snapshot, card: Card) {
     return 'No spots left.';
   }
   if (card.kind === 'path') return 'Pick a green spot.';
-  if (card.kind === 'lantern') return 'Place near the Fire or a Lantern.';
+  if (card.kind === 'lantern') return 'Place near the fire or a Lantern.';
   if (s.modifier === 'bees' && card.kind === 'hive') return 'Place in the light, near dark path.';
   return 'Place in the light.';
 }

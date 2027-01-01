@@ -60,6 +60,7 @@ The rules every row shares are in `src/render/shaders/paint.ts`: where light tur
 | Land: meadow, road, river, ledges | Two or three flat washes laid over each other with clear edges. No fine texture, no shine. At most one thin brown pen line, which breaks now and then | `groundShader.ts`, `groundWash.ts`, `riverWash.ts`, `painterlyCliffs.ts` |
 | Things standing on it: buildings, pines, brambles | A few broad brush dabs. In the light a building has a firm dark outline round the whole of it, and soft broken lines inside. Wood is darker than the ground, and shade and worn earth lie at its foot. No pale border: it makes things look cut out and stuck on. Few big leaves, not many small ones | `storybookTrees.ts` |
 | Small things: grass, flowers, bees | Loose wet dabs with no line at all in the light. In the dark, a thin pen drawing. If it only reads with an outline, leave it out | `meadowPainting.ts`, `woodlandDrawings.ts` |
+| Fire: flames and coals | Wet washes over each other, rust at the rim to bare paper at the heart. Never a line. Writes `WET` as its alpha, which keeps the pen and contact shadows off it | `fireWash.ts` |
 | Background: the woods round the map | One flat misty wash, no line | `mistyWoods.ts` |
 | Marks: footprints, one heap of earth where Moles come up | Small, pale, mixed from the colour underneath | `hitMarks.ts`, `effects.ts` |
 
@@ -107,7 +108,7 @@ The rules every row shares are in `src/render/shaders/paint.ts`: where light tur
 
 ## Keep it calm
 - Leave most of the page as bare paper.
-- One warm place to look: the Fire, an old village hearth of big sandstone blocks.
+- One warm place to look: the Fire, an old village hearth of big sandstone blocks. It is the palest, most golden thing on the board, and the land round it is warmed by it (`hearthAt` in `paint.ts`).
 - The trees round the map are flat, misty washes (`src/render/mistyWoods.ts`): grey moss and plum brown by day, dark at night, never sharp and never over the board. Winning a run paints them in.
 - By day the woods and unlit ground are faint, always quieter than the coloured ground. Blur the picture: the colour should be the first thing you see.
 - Every Lantern has one string of lights back to the nearest light, and the first ones are tied to the iron frame over the Fire. They show how far a Lantern can go, so the rope must be easy to see by day. Their beads are plain amber dots with no pen line, and glow only at night.

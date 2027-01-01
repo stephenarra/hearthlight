@@ -23,9 +23,9 @@ describe('planning controls', () => {
     const sim = new Sim(seed);
     const tip = (seen: string[] = []) => getTip(sim.getRunSnapshot(), seen);
     const html = (seenTips: string[] = []) => renderToStaticMarkup(<PlanningDock {...({ snap: sim.getRunSnapshot(), tips: true, seenTips } as unknown as GameHudProps)} />);
-    expect(html()).toContain('Raiders walk this path to your Fire');
+    expect(html()).toContain('Raiders walk this path to your fire');
     expect(html()).not.toContain('Got it');
-    expect(renderDock(sim)).not.toContain('Raiders walk this path to your Fire');
+    expect(renderDock(sim)).not.toContain('Raiders walk this path to your fire');
     expect(tip(['w-start'])).toBeNull();
     for (let left = PATH_PER_DAY; left > 0; left--) {
       expect(tip()).toMatchObject({ step: 1, text: expect.stringContaining(`${left} to go`) });

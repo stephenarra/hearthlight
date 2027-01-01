@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { getParchmentGrainTexture } from './textures';
 import { GRID_SIZE, TILE_SIZE } from '../game/constants';
 import { mixPaintbox } from './pigments';
+import { WET } from './shaders/paint';
 import { woodsView } from './mistyWoods';
 import { LABEL_LAYER, WATERCOLOR_FRAG } from './watercolorPass';
 
@@ -197,7 +198,9 @@ void main() {
   float ao = texture2D(uAo, vUv).r;
   float luma = dot(baseCol, vec3(0.2126, 0.7152, 0.0722));
   float emissiveProtect = smoothstep(0.85, 1.55, luma);
-  float aoFactor = mix(1.0, ao, uAoStrength * (1.0 - emissiveProtect));
+  // Nothing casts a shadow on a flame
+  float wet = 1.0 - smoothstep(0.10, 0.35, abs(drawn.a - ${WET}));
+  float aoFactor = mix(1.0, ao, uAoStrength * (1.0 - emissiveProtect) * (1.0 - wet));
   vec3 aoTint = mix(vec3(0.60, 0.58, 0.56), vec3(0.66, 0.64, 0.76), uNightFactor);
   baseCol *= mix(aoTint, vec3(1.0), aoFactor);
 

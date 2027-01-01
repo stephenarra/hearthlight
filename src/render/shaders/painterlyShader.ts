@@ -17,6 +17,8 @@ import { getPbrMapsForTexture, getParchmentGrainTexture, getUnitWashTexture } fr
 
 export interface PainterlyUniforms {
   uLightMap: { value: THREE.Texture };
+  /** Where the Fire stands on the ground. Far away until a map is drawn. */
+  uHearth: { value: THREE.Vector2 };
   uNightFactor: { value: number };
   uNightSweep: { value: number };
   /** How much small detail to paint: 0 at the size the map is normally played, 1 zoomed in. */
@@ -113,6 +115,7 @@ export function flatLight(paint = 0, lamplight = 0): THREE.DataTexture {
 export function createSharedUniforms(): PainterlyUniforms {
   return {
     uLightMap: { value: flatLight() },
+    uHearth: { value: new THREE.Vector2(99, 99) },
     uNightFactor: { value: 0.0 },
     uNightSweep: { value: 0.0 },
     uClose: { value: 1.0 },

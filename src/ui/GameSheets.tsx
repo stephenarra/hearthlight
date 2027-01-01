@@ -82,7 +82,7 @@ function mapLabel(s: Snapshot) {
 
 export function Guide({ modifiers }: { modifiers: boolean }) {
   return <div className="guide">
-    <p>Keep the Fire lit for {RUN_MAX_DAYS} nights. Raiders walk your path to reach it.</p>
+    <p>Keep the fire burning for {RUN_MAX_DAYS} nights. Raiders walk your path to reach it.</p>
     <ol>
       <li><strong>Add path.</strong> Lay {PATH_PER_DAY} tiles a day. To move it, tap the ring at its end to take a tile back, up to {LIFTS_PER_DAY} times a day.</li>
       <li><strong>Play {RUN_PLAYS_PER_DAY} cards.</strong> Lanterns light the dark. Towers only go in the light.</li>
@@ -210,7 +210,7 @@ export function AfterNight(props: GameHudProps) {
 
   if (viewing) {
     return <div className="hud-inspect-bar paper">
-      {hurt > 0 && <h2>Night {s.day}: −{hurt} Fire</h2>}
+      {hurt > 0 && <h2>Night {s.day}: −{hurt} fire</h2>}
       {hurt > 0 && s.bossOutcome && <p>{s.bossOutcome}</p>}
       {!victory && <p>{idle ? `${idle === 1 ? '1 building' : `${idle} buildings`} hit nobody.` : 'Tap a raider to see its hits.'}</p>}
       <div className="inspect-row">
@@ -232,7 +232,7 @@ export function AfterNight(props: GameHudProps) {
   if (dawn && s.dawnReport) return <Dawn {...props} view={() => setView(true)} afterSunrise={afterSunrise} />;
 
   return (
-    <Sheet title={victory ? 'The Fire stayed lit!' : 'The Fire went out'}
+    <Sheet title={victory ? 'The fire kept burning!' : 'The fire went out'}
       subtitle={mapLabel(s)} className={victory ? 'is-victory' : 'is-defeat'} close={() => setView(true)} wait={afterSunrise ? (victory ? SUNRISE_MS : FIRE_OUT_MS) : 0}>
       <div className="hud-result">
         <div>

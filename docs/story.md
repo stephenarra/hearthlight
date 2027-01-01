@@ -6,7 +6,7 @@
 
 Once, a great tree gave the valley its warmth and color. Then it fell, and a cold, colorless hush swept in through the trees. Everything outside firelight drained back to black-and-white ink.
 
-The **last Fire** burns with its last logs, in the middle of your clearing. Wherever its light reaches, green grass, blue creeks, and color come back. Hold the Fire for nine nights until morning breaks and the color stays for good.
+The **last fire** burns with its last logs, in the middle of your clearing. Wherever its light reaches, green grass, blue creeks, and color come back. Hold the fire for nine nights until morning breaks and the color stays for good.
 
 ## The Neighbors
 
@@ -17,10 +17,10 @@ Hare is in the clearing from the start. Squirrel moves in when the first Acorn T
 
 Saved for later, not in the game yet:
 
-- **Badger**: Steady and practical. Stays close to the Fire.
+- **Badger**: Steady and practical. Stays close to the fire.
 - **Otter**: Watches the water. Lingers by Creeks and Bridges.
 
-They duck when the Fire is hurt and keep off the raiders' path at night. On Victory, they gather around the Fire as watercolor washes across the whole valley.
+They duck when the fire is hurt and keep off the raiders' path at night. On Victory, they gather around the fire as watercolor washes across the whole valley.
 
 ## Relics
 
@@ -37,7 +37,7 @@ Raiders are creatures of ink in the dark. In the light they are ordinary woodlan
 - **Raccoon Raider**: Takes more hits.
 - **Boar** and **Mole**: Each run has one of the two.
 - **The Pale Stag**: Boss on the middle night. It waits for the others to go first, and the lights nearest the path go out before it.
-- **Rootbound Brute**: Boss on the last night. It is too old to follow paths, so it walks straight to the Fire, over anything in its way.
+- **Rootbound Brute**: Boss on the last night. It is too old to follow paths, so it walks straight to the fire, over anything in its way.
 
 What each one does in play is written in [`src/game/rules.ts`](../src/game/rules.ts).
 

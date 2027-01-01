@@ -1,6 +1,7 @@
 import { LAND_GLSL, landUniforms } from '../groundWash';
 import { createGroundMaterial } from '../shaders/groundShader';
 import { LIGHT_GLSL, PAINT_GLSL, WIND_GLSL, colourFrom, paintUniforms } from '../shaders/paint';
+import { createFlames } from '../fireWash';
 import { LAMP_HOOK, TREE_VARIANTS, buildingVariant, createBees, createTree } from '../storybookTrees';
 import { cliffHeightAt, cliffVersion } from '../painterlyCliffs';
 import * as THREE from 'three';
@@ -1733,7 +1734,7 @@ void main() {
   vec3 warm = pigment * mix(vec3(0.90, 0.87, 0.85), vec3(1.0, 0.92, 0.80), flame) + vec3(1.0, 0.83, 0.56) * (0.01 * l.amber + 0.02 * flame);
   // Colour arrives after the light does, so earth never turns red where day meets night
   warm = mix(vec3(lum(warm)), warm, smoothstep(0.55, 1.0, l.paint));
-  vec3 col = toLight(mix(mix(sketch, pigment * 1.04, l.paint), mix(dark, warm, l.paint), l.night));
+  vec3 col = toLight(mix(mix(sketch, firelit(pigment * 1.04, l.pool, 0.0), l.paint), mix(dark, firelit(warm, l.pool, 1.0), l.paint), l.night));
   col = landShade(col, l, landSun(vShadowCoord, 0.0012));
   gl_FragColor = vec4(col, alpha);
 }
@@ -1970,7 +1971,7 @@ export function buildTileMesh(
     case 'fire': {
       const fire = new THREE.Group();
       const flame = attachHeroGlb('fire', new THREE.Group(), shared, animRefs);
-      fire.add(createTree(shared, 'hearth', which, 1), flame);
+      fire.add(createTree(shared, 'hearth', which, 1), createFlames(shared), flame);
       fire.position.set(FIRE_PROP_OFFSET.x, 0, FIRE_PROP_OFFSET.z);
       hitGroup.add(fire);
       break;

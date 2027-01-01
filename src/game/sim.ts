@@ -758,7 +758,7 @@ export class Sim implements DioramaSim {
 
     if (card.kind === 'lantern') {
       if (!this.isWithinRelayLinkRange(pos)) {
-        return { valid: false, code: 'lantern_far', reason: 'Too far from Fire or a Lantern', tooFar: true };
+        return { valid: false, code: 'lantern_far', reason: 'Too far from fire or a Lantern', tooFar: true };
       }
       return { valid: true };
     }
@@ -1168,8 +1168,8 @@ export class Sim implements DioramaSim {
       this.rebuild();
       const last = this.breaches[this.breaches.length - 1];
       const cause = last
-        ? `${getEnemyName(last.kind)} put out the Fire.`
-        : `The Fire went out.`;
+        ? `${getEnemyName(last.kind)} put out the fire.`
+        : `The fire went out.`;
       this.defenseSummary = cause;
       this.resultSummary = cause;
       this.bossHealthLeft = this.describeBossHealthLeft();
@@ -1282,7 +1282,7 @@ export class Sim implements DioramaSim {
           kind: e.kind, damage, path: e.path.map((p) => ({ ...p })),
           healthLeft: Math.max(0, e.hp / e.maxHp),
         });
-        if (e.isBoss) this.bossOutcome = `${getEnemyName(e.kind)} reached the Fire.`;
+        if (e.isBoss) this.bossOutcome = `${getEnemyName(e.kind)} reached the fire.`;
         this.events.push({ type: 'FIRE_DAMAGED', hp: this.fireHp, maxHp: this.fireMaxHp, pos: { ...this.firePos } });
         this.events.push({ type: 'CAMERA_SHAKE', intensity: 0.3, duration: 0.25 });
         this.enemies.splice(i, 1);
@@ -1338,8 +1338,8 @@ export class Sim implements DioramaSim {
     this.rebuild();
     if (this.day >= RUN_MAX_DAYS) {
       this.phase = 'VICTORY';
-      this.defenseSummary = this.bossOutcome || `Stayed lit with ${this.fireHp}/${this.fireMaxHp} Fire health.`;
-      this.resultSummary = `Stayed lit with ${this.fireHp}/${this.fireMaxHp} Fire health.`;
+      this.defenseSummary = this.bossOutcome || `Kept burning with ${this.fireHp}/${this.fireMaxHp} fire health.`;
+      this.resultSummary = `Kept burning with ${this.fireHp}/${this.fireMaxHp} fire health.`;
       this.events.push({ type: 'GAME_VICTORY' });
       return;
     }
@@ -1353,7 +1353,7 @@ export class Sim implements DioramaSim {
 
     if (breakdown.fireDamage > 0) {
       const firstHit = breakdown.damageByEnemyAndPath[0];
-      this.defenseSummary = `Lost ${breakdown.fireDamage} Fire health${firstHit ? ` (${getEnemyName(firstHit.kind)})` : ''}.`;
+      this.defenseSummary = `Lost ${breakdown.fireDamage} fire health${firstHit ? ` (${getEnemyName(firstHit.kind)})` : ''}.`;
     } else {
       this.defenseSummary = 'Fire safe.';
     }
@@ -1580,15 +1580,16 @@ export class Sim implements DioramaSim {
     return fall ? damageShort(fall) : 0;
   }
 
-  /** What the map says about the Root Brute until the last night. */
-  getBruteOutlook(): { line: GridPos[]; text: string; flat: GridPos[] } | null {
+  /** What the map says about the Root Brute: a warning at the path's end, and on the last day also its steps and what they flatten. */
+  getBruteOutlook(): { at: GridPos; line: GridPos[]; text: string; flat: GridPos[] } | null {
     const line = this.getBruteLine();
     if (!line.length) return null;
     const at = this.hoveredTile, card = this.activeCard;
     const trying = !!at && !!card && this.canPlaceCard(at, card).valid;
     const short = trying ? this.bruteShort(at, card) : this.bruteShort();
-    const flat = line.filter((p) => ['lantern', 'acorn_tower', 'beehive'].includes(this.grid[p.y][p.x].tileId) || (trying && card.kind !== 'path' && sameTile(p, at)));
-    return { line, flat, text: `Root Brute${this.day === RUN_MAX_DAYS ? '' : `, Night ${RUN_MAX_DAYS}`}: ${short ? `needs ${short} more` : 'stopped'}` };
+    const tonight = this.day === RUN_MAX_DAYS;
+    const flat = !tonight ? [] : line.filter((p) => ['lantern', 'acorn_tower', 'beehive'].includes(this.grid[p.y][p.x].tileId) || (trying && card.kind !== 'path' && sameTile(p, at)));
+    return { at: line[0], line: tonight ? line : [], flat, text: `Root Brute${tonight ? '' : `, Night ${RUN_MAX_DAYS}`}: ${short ? `needs ${short} more` : 'stopped'}` };
   }
 
   /** The Root Brute steps on a building or Lantern. It stands again at dawn. */

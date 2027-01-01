@@ -35,7 +35,7 @@ export async function makePostcard(image: string, snap: Snapshot): Promise<strin
   ctx.font = '700 52px Fraunces, Georgia, serif';
   ctx.fillText(mapName(snap.seed), 62, height + 100);
   ctx.font = '600 36px "Crimson Pro", Georgia, serif';
-  const memory = (snap.phase !== 'VICTORY' && (snap.bossOutcome || snap.defenseSummary)) || `Stayed lit ${snap.day} ${snap.day === 1 ? 'night' : 'nights'}`;
+  const memory = (snap.phase !== 'VICTORY' && (snap.bossOutcome || snap.defenseSummary)) || `Kept burning ${snap.day} ${snap.day === 1 ? 'night' : 'nights'}`;
   ctx.fillText(memory, 62, height + 153, 1080);
   ctx.fillStyle = '#81452b';
   ctx.textAlign = 'right';

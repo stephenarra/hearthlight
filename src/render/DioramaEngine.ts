@@ -124,7 +124,7 @@ export interface DioramaSim {
   selectCard?(uid: string | null): void;
   getMoleSurfaceTiles?(): GridPos[];
   getSnuffedLanterns?(): GridPos[];
-  getBruteOutlook?(): { line: GridPos[]; text: string; flat: GridPos[] } | null;
+  getBruteOutlook?(): { at: GridPos; line: GridPos[]; text: string; flat: GridPos[] } | null;
   lightsStagPath?(pos: GridPos): number;
   planningForStag?: boolean;
   handleTileLeftClick(pos: GridPos): boolean;
@@ -1168,6 +1168,9 @@ export class DioramaEngine {
           };
           this.tileCache.set(cacheId, entry);
 
+          if (tile.tileId === 'fire') {
+            this.sharedUniforms.uHearth.value.set(world.x + FIRE_PROP_OFFSET.x, world.z + FIRE_PROP_OFFSET.z);
+          }
           if (tile.tileId === 'fire' && visual.animRefs.smokeAnchor) {
             const topY = Math.max(0.08, tile.elevation || 0.12);
             this.fireSmokeAnchor = new THREE.Vector3(
@@ -1462,7 +1465,7 @@ export class DioramaEngine {
     const brute = back ? null : this.sim.getBruteOutlook?.() ?? null;
     this.syncFootprints(brute?.line ?? []);
     if (brute) {
-      labels.push({ tip: brute.line[0], text: brute.text, tone: 'boss', lift: 1.75 });
+      labels.push({ tip: brute.at, text: brute.text, tone: 'boss', lift: 1.75 });
       for (const tip of brute.flat) labels.push({ tip, text: 'Flattened', tone: 'boss', lift: 0.45 });
     }
     // Sleeping relics carry their name until one is chosen

@@ -15,7 +15,7 @@ function firstDay(s: Snapshot): Tip {
   const weapons = s.handCards.some((c) => isWeapon(c.kind));
   const boxedIn = s.activeCard?.kind === 'path' && s.activeCardUnplaceable;
   if (s.pathLeft > 0 && !boxedIn) {
-    return { id, step: 1, text: `Raiders walk this path to your Fire. Make it longer: ${s.activeCard?.kind === 'path' ? '' : 'pick Path, then '}pick a green spot. (${s.pathLeft} to go)` };
+    return { id, step: 1, text: `Raiders walk this path to your fire. Make it longer: ${s.activeCard?.kind === 'path' ? '' : 'pick Path, then '}pick a green spot. (${s.pathLeft} to go)` };
   }
   if (!hits && s.playsLeft > 0 && weapons) {
     const rule = s.modifier === 'bees' ? ` ${MODIFIERS.bees.text}` : '';
@@ -41,7 +41,7 @@ export function getTip(s: Snapshot, seen: readonly string[] = []): Tip | null {
   // One tip a day, most useful first. What the cards and hints already say comes last.
   const [ground, otherGround] = terrainMix(s.seed) === 'bramble' ? ['bramble', 'high'] as const : ['high', 'bramble'] as const;
   const stag: Tip = { id: 'w-stag', pictures: ['pale_stag'], text: `The Pale Stag comes ${s.day === STAG_NIGHT ? 'tonight' : 'tomorrow'}. Lanterns next to the path will go out. Add a Lantern on a green spot, 2 tiles away, and it stays lit.` };
-  const brute: Tip = { id: 'w-brute', pictures: ['root_brute'], text: `The Root Brute comes ${s.day === RUN_MAX_DAYS ? 'tonight' : `on Night ${RUN_MAX_DAYS}`}. It walks straight from the path’s end to the Fire. End the path where that line passes your towers.` };
+  const brute: Tip = { id: 'w-brute', pictures: ['root_brute'], text: `The Root Brute comes ${s.day === RUN_MAX_DAYS ? 'tonight' : `on Night ${RUN_MAX_DAYS}`}. It walks straight from the path’s end to the fire. End the path where that line passes your towers.` };
   const tips: (Tip | false | null)[] = [
     s.day >= RUN_MAX_DAYS - 2 && brute,
     s.day === STAG_NIGHT && stag,

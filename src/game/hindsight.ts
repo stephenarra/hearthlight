@@ -60,7 +60,7 @@ function bestPlays(sim: Sim, morning: Village, hand: Play['kind'][], relicAtDawn
   return best;
 }
 
-const SPOT = ['at the start', 'in the middle', 'near the Fire'];
+const SPOT = ['at the start', 'in the middle', 'near the fire'];
 /** "a Beehive halfway along and a Lantern near the Fire" */
 function describePlays(plays: Play[], path: readonly GridPos[]): string {
   const named = plays.map(({ kind, pos }) => {
@@ -109,7 +109,7 @@ export function findHindsight(checkpoint: Checkpoint): Hindsight {
   const { day, cost, saved, plays, path, unused } = pick;
   return {
     day, plays,
-    text: `Day ${day}${unused ? ` (${unused} ${unused === 1 ? 'play' : 'plays'} left)` : ''}: ${describePlays(plays, path)} would have ${saved === cost ? 'stopped everyone' : `saved ${saved} Fire health`}.`,
+    text: `Day ${day}${unused ? ` (${unused} ${unused === 1 ? 'play' : 'plays'} left)` : ''}: ${describePlays(plays, path)} would have ${saved === cost ? 'stopped everyone' : `saved ${saved} fire health`}.`,
   };
 }
 

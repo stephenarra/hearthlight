@@ -1,26 +1,4 @@
-.hud-loading {
-  position: absolute;
-  inset: 0;
-  background: #f7edda url('/art/storybook/paper-tooth.png') center / 450px;
-  color: #34251d;
-  display: grid;
-  place-content: center;
-  text-align: center;
-  padding: 2rem;
-  z-index: 20;
-}
-.hud-loading img {
-  justify-self: center;
-  width: min(100%, 46rem, 95vh);
-  height: auto;
-  margin-bottom: 1rem;
-  /* A wash that fades into the paper, with no frame */
-  mask: linear-gradient(90deg, #0000, #000 12% 88%, #0000), linear-gradient(#0000, #000 14% 86%, #0000);
-  mask-composite: intersect;
-}
-.hud-loading p { justify-self: center; }
-.hud-loading h1 { font: 700 2.8rem var(--font-display, Georgia); margin: 0; }
-.hud-loading p { font-size: 1.12rem; max-width: 30em; }
+/* .hud-loading styles are inlined in index.html so the initial splash renders styled on first paint. */
 .hud-save-notice {
   position: absolute;
   top: 15%;

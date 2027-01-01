@@ -1,4 +1,4 @@
-import { LIGHT_GLSL, STANDS_UP } from './shaders/paint';
+import { LIGHT_GLSL, STANDS_UP, WET } from './shaders/paint';
 import { PIGMENT_GLSL } from './pigments';
 
 /** Labels and health bars live on this layer: they are laid over the finished painting, never painted. */
@@ -134,6 +134,7 @@ void main() {
   // Small on screen, only the outside of a building is drawn: a line round every board would fill it with black
   float outer = fine0 * mix(0.75, 1.0, painted) * (1.0 - uClose);
   float line = smoothstep(mix(0.035, 0.11, outer) * tile, mix(0.16, 0.24, outer) * tile, curve);
+  line *= smoothstep(0.10, 0.35, abs(texture2D(uInput, uv).a - ${WET}));
   float lift = mix(0.55, 1.0, smoothstep(0.30, 0.55, bloom.b * 0.6 + grain.b * 0.4));
   vec3 ink = mix(vec3(0.235, 0.165, 0.125), vec3(0.150, 0.120, 0.185), uNightFactor);
   // On lit things the line is the same paint, mixed stronger, and it lifts off the page here and there

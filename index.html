@@ -9,7 +9,7 @@
     <title>Unfaded Wood</title>
     <meta
       name="description"
-      content="Keep the Fire lit for 9 nights. Build the path, add light, and stop the raiders."
+      content="Keep the fire burning for 9 nights. Build the path, add light, and stop the raiders."
     />
     <meta id="theme-color-meta" name="theme-color" content="#F5EBD6" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
@@ -21,13 +21,13 @@
     <meta property="og:title" content="Unfaded Wood" />
     <meta
       property="og:description"
-      content="Keep the Fire lit for 9 nights. Build the path, add light, and stop the raiders."
+      content="Keep the fire burning for 9 nights. Build the path, add light, and stop the raiders."
     />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Unfaded Wood" />
     <meta
       name="twitter:description"
-      content="Keep the Fire lit for 9 nights. Build the path, add light, and stop the raiders."
+      content="Keep the fire burning for 9 nights. Build the path, add light, and stop the raiders."
     />
 
     <!-- Link previews need the full address. The picture comes from scripts/cover-tour.mjs -->
@@ -43,6 +43,48 @@
       href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600;700&family=Crimson+Pro:ital,wght@0,500;0,600;0,700;1,500&family=Fraunces:opsz,wght@9..144,600;9..144,700;9..144,800&display=swap"
       rel="stylesheet"
     />
+    <style>
+      /* Inline so the loading screen in #root is styled on first paint, before app CSS loads. */
+      html,
+      body {
+        margin: 0;
+        background: #f5ebd6;
+      }
+      .hud-loading {
+        position: fixed;
+        inset: 0;
+        box-sizing: border-box;
+        background: #f7edda url('./art/storybook/paper-tooth.png') center / 450px;
+        color: #34251d;
+        font-family: var(--font-body, 'Crimson Pro', Georgia, 'Palatino Linotype', serif);
+        display: grid;
+        place-content: center;
+        text-align: center;
+        padding: 2rem;
+        z-index: 20;
+      }
+      .hud-loading img {
+        justify-self: center;
+        width: min(100%, 46rem, 95vh);
+        height: auto;
+        margin-bottom: 1rem;
+        /* A wash that fades into the paper, with no frame */
+        -webkit-mask: linear-gradient(90deg, #0000, #000 12% 88%, #0000), linear-gradient(#0000, #000 14% 86%, #0000);
+        -webkit-mask-composite: source-in;
+        mask: linear-gradient(90deg, #0000, #000 12% 88%, #0000), linear-gradient(#0000, #000 14% 86%, #0000);
+        mask-composite: intersect;
+      }
+      .hud-loading h1 {
+        font: 700 2.8rem var(--font-display, 'Fraunces', Georgia, 'Palatino Linotype', serif);
+        margin: 0;
+      }
+      .hud-loading p {
+        justify-self: center;
+        font-size: 1.12rem;
+        max-width: 30em;
+        margin: 0;
+      }
+    </style>
   </head>
   <body>
     <div id="root">

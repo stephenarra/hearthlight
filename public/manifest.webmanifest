@@ -2,7 +2,7 @@
   "id": "./",
   "name": "Unfaded Wood",
   "short_name": "Unfaded Wood",
-  "description": "Keep the Fire lit for 9 nights. Build the path, add light, and stop the raiders.",
+  "description": "Keep the fire burning for 9 nights. Build the path, add light, and stop the raiders.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

@@ -31,7 +31,6 @@ const WINDOW = 12;
 const SCALE = 13;
 const BEE = 14;
 const EMBER = 15;
-const FLAME = 16;
 const SLAB = 17;
 const GLOW = 18;
 const TIMBER = 20;
@@ -718,10 +717,20 @@ function hearth(variant: number): THREE.BufferGeometry {
     const a0 = cuts[i] + 0.02, a1 = (cuts[i + 1] ?? cuts[0] + Math.PI * 2) - 0.02, mid = (a0 + a1) / 2;
     const top = 0.175 + rng() * 0.040, out = OUT + rng() * 0.014, luck = rng();
     const color = SANDSTONE[i % 3];
-    for (const [s, e] of [[a0, mid], [mid, a1]]) {
-      m.slab([ring(e, out + 0.015, -0.05), ring(s, out + 0.015, -0.05), ring(s, out, top), ring(e, out, top)], color, luck, STONE);
-      m.slab([ring(e, out, top), ring(s, out, top), ring(s, IN, top), ring(e, IN, top)], color, luck, STONE);
-      m.slab([ring(s, IN, 0), ring(e, IN, 0), ring(e, IN, top), ring(s, IN, top)], SANDSTONE[2], luck, CORE);
+    // A pillow of stone: its shoulders are worn round, and it draws in at both ends
+    const along = 8, around = 12, start = m.pos.length / 3, half = (a1 - a0) / 2, thick = (out - IN) / 2;
+    const place = (u: number, v: number) => {
+      const end = Math.pow(Math.max(0, 1 - Math.abs(u) ** 5), 0.2), c = Math.cos(v), n = Math.sin(v);
+      const square = Math.pow(c ** 4 + n ** 4, -0.25);
+      return ring(mid + u * half, (IN + out) / 2 + c * square * thick * (0.72 + 0.28 * end) + 0.012 * (1 - n), -0.05 + (top + 0.05) * (0.5 + 0.5 * n * square) * (0.70 + 0.30 * end));
+    };
+    for (let j = 0; j <= along; j++) for (let k = 0; k <= around; k++) {
+      const u = -1 + (j / along) * 2, v = (k / around) * Math.PI * 2, near = u * 0.96;
+      const n = place(near, v + 0.05).sub(place(near, v - 0.05)).cross(place(near + 0.03, v).sub(place(near - 0.03, v))).normalize();
+      // The side by the flames has warmed
+      const warm = color.clone().lerp(toSrgbColor('#D98A45'), 0.55 * Math.max(0, -Math.cos(v)) * Math.max(0.3, Math.sin(v)));
+      m.vertex(place(u, v), n, warm, luck, luck, 0, STONE, v3(0, 0, 0), luck);
+      if (j && k) { const d = start + j * (around + 1) + k, c = d - around - 1; m.index.push(c - 1, d - 1, c, c, d - 1, d); }
     }
   }
   const mid = m.vertex(v3(0, 0.06, 0), UP, OAK[2], 0, 0, 0, HOLLOW, v3(0, 0.06, 0), 0.37);
@@ -730,21 +739,13 @@ function hearth(variant: number): THREE.BufferGeometry {
     m.vertex(ring(a, IN + 0.01, 0.06), UP, OAK[2], Math.cos(a), Math.sin(a), 1, HOLLOW, v3(0, 0.06, 0), 0.37);
     if (i) m.index.push(mid, mid + i + 1, mid + i);
   }
-  for (let i = 0; i < 9; i++) {
-    const a = i * 2.4, q = 0.06 + 0.13 * Math.sqrt(i / 8), r = 0.034 + rng() * 0.018;
-    m.core(ring(a, q, 0.085), r * 1.3, r * 0.8, r, toSrgbColor(i % 3 ? '#B8401F' : '#E8752E'), rng(), EMBER);
-  }
   for (let i = 0; i < 4; i++) {
     const a = i * 1.57 + 0.35;
-    m.limb([ring(a, 0.23, 0.09), ring(a, 0.12, 0.14), ring(a + 0.3, 0.03, 0.20)], [0.042, 0.040, 0.032], OAK[2], rng(), PLAIN, 3, 0.4, 8);
+    m.hewn(ring(a, 0.24, 0.085), ring(a + 0.3, 0.03, 0.19), 0.082, 0.078, OAK[i % 2 ? 2 : 0], rng(), { round: 0.9, taper: 0.18, bow: 0.012 });
   }
-  // A tall flame with smaller ones in front of it, all facing the player
-  const front = v3(1, 0, 1).normalize(), right = v3(1, 0, -1).normalize();
-  const tongues: Array<[number, number, number, string]> = [[0, 0, 0.72, '#E8701C'], [-0.11, 0.04, 0.44, '#EE7A20'], [0.12, 0.04, 0.48, '#EE7A20'], [0, 0.13, 0.42, '#FFC24A']];
-  for (const [x, f, h, c] of tongues) m.dab(right.clone().multiplyScalar(x).addScaledVector(front, f).setY(0.10), UP, front, front, h * 0.46, h, toSrgbColor(c), rng(), FLAME, 0.02);
   // Three iron bars meet over the fire. None stands in front of it
   for (const a of [Math.PI / 4 + 1.45, Math.PI / 4 - 1.45, Math.PI / 4 + Math.PI]) {
-    m.limb([ring(a, 0.37, 0.10), ring(a, 0.385, 0.38), ring(a, 0.27, 0.66), ring(a, 0.02, HEARTH_TOP - 0.04)], [0.021, 0.019, 0.018, 0.018], IRON, rng(), PLAIN, 2, 0, 7);
+    m.limb([ring(a, 0.37, 0.10), ring(a, 0.395, 0.48), ring(a, 0.28, 0.83), ring(a, 0.02, HEARTH_TOP - 0.04)], [0.021, 0.019, 0.018, 0.018], IRON, rng(), PLAIN, 2, 0, 7);
   }
   m.turned(v3(0, 0, 0), [[0.045, HEARTH_TOP - 0.07], [0.05, HEARTH_TOP - 0.03], [0.02, HEARTH_TOP - 0.01], [0.022, HEARTH_TOP + 0.03], [0.004, HEARTH_TOP + 0.06]], IRON, PLAIN, 0.5, 10);
   // Something of the household's is always left beside it
@@ -1014,15 +1015,6 @@ void main() {
     vec3 o = (p - aPivot.xyz) * step(0.25, lit) * (1.0 - uNightFactor);
     float ca = cos(a + 1.57), sa = sin(a + 1.57);
     p = vec3(cos(a) * out_, aPivot.y + 0.06 * sin(uTime * 2.6 + luck * 31.0), sin(a) * out_) + vec3(o.x * ca - o.z * sa, o.y, o.x * sa + o.z * ca);
-  } else if (kind == ${FLAME}.0) {
-    // Each tongue licks up and narrows to a point that never rests
-    float rise = clamp(aMark.y, 0.0, 1.1);
-    vec3 axis = aPivot.xyz;
-    float beat = uTime * (5.2 + luck * 2.4) + luck * 30.0;
-    p.xz = mix(p.xz, axis.xz, clamp(pow(rise, 1.9) * 0.95, 0.0, 0.95));
-    p.y = axis.y + (p.y - axis.y) * (0.90 + 0.16 * sin(beat) + 0.06 * sin(beat * 2.3));
-    p.x += (sin(beat * 0.7) * 0.040 + sin(uTime * 1.3) * 0.030) * rise * rise;
-    p.z += cos(beat * 0.6) * 0.035 * rise * rise;
   } else {
     // In the dark a tree is a drawing and hardly stirs. Light lets the wind in:
     // the crown leans with it and every leaf answers late
@@ -1119,9 +1111,9 @@ void main() {
     float moss = smoothstep(0.42, 0.62, noise(vWorldPos.xz * 6.0 + vHeight * 4.0) + (0.32 - vHeight) * 0.55 - N.x * 0.16);
     pigment = mix(pigment, vec3(0.45, 0.53, 0.25), moss * mix(0.72, 0.28, uWhole));
   } else if (kind == ${STONE}.0) {
-    // A crack or two, and lichen where the light sits
+    // A second wash dried over the first, and lichen where the light sits. No cracks: they look like wood grain
     float wander = noise(vWorldPos.xz * 5.0 + vWorldPos.y * 7.0 + vLuck * 30.0);
-    line = pen(at.x * 2.3 + at.y * 0.8 + wander * 1.9, 0.035) * smoothstep(0.42, 0.60, noise(vWorldPos.zy * 8.0 + vLuck * 9.0));
+    pigment *= mix(1.06, 0.88, wash(vWorldPos.xz * 7.0 + vWorldPos.y * 6.0 + vLuck * 40.0, 0.50));
     pigment *= 0.86 + 0.30 * wander;
     pigment = mix(pigment, vec3(0.56, 0.58, 0.36), smoothstep(0.56, 0.72, noise(vWorldPos.xz * 9.0 + 3.0)) * smoothstep(0.1, 0.8, N.y) * 0.45);
     pigment *= mix(0.74, 1.0, smoothstep(-0.02, 0.16, vHeight));
@@ -1290,11 +1282,6 @@ void main() {
     vec3 warm = mix(vec3(0.80, 0.30, 0.12), vec3(1.0, 0.84, 0.42), heart * breath);
     if (dot(at, at) < 0.0001 && vMark.z < 0.5) warm = pigment * mix(0.72, 1.18, smoothstep(-0.2, 0.9, N.y) * breath);
     col = mix(cold, warm, paint);
-  } else if (kind == ${FLAME}.0) {
-    // Yellow at the root, orange above, with a red rim where the paint pooled
-    float up = clamp(at.y, 0.0, 1.0);
-    vec3 hot = mix(vec3(1.0, 0.84, 0.36), pigment, smoothstep(0.05, 0.50, up));
-    col = mix(hot, vec3(0.80, 0.22, 0.08), smoothstep(0.70, 0.98, vMark.z) * smoothstep(0.15, 0.5, up) * 0.6);
   }
   if (kind == ${GLOW}.0) {
     // One candle behind horn, seen in the middle whichever panes face the player. Deep amber at the corners

@@ -165,7 +165,8 @@ void main() {
       lamplit.g -= 0.03 * smoothstep(0.10, 0.30, lamplit.g - lamplit.b);
     }
   }
-  vec3 col = mix(mix(sketch, lit, colour), mix(inkNight, lamplit, colour), night);
+  float pool = hearthAt(at);
+  vec3 col = mix(mix(sketch, firelit(lit, pool, 0.0), colour), mix(inkNight, firelit(lamplit, pool, 1.0), colour), night);
 
   // 4. The wet edge: a honey and moss bleed, a cool one on the shaded side, and the lines where each dried
   if (edge && max(reach, teal) > 0.0) {

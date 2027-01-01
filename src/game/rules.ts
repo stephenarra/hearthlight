@@ -5,7 +5,7 @@ import type { Card, CardKind, IdleReason } from './runTypes';
 // Single source of truth for game rules, numbers, and preset maps.
 
 export const GAME_TITLE = 'Unfaded Wood';
-export const GAME_TAGLINE = 'Keep the Fire lit for 9 nights.';
+export const GAME_TAGLINE = 'Keep the fire burning for 9 nights.';
 export const RUN_MAX_DAYS = 9;
 export const RUN_STARTING_FIRE_HP = 10;
 /** When the HUD warns about the Fire and the music thins out. */
@@ -193,7 +193,7 @@ export type RaiderKind = 'weasel' | 'raccoon' | RunRaiderKind | 'pale_stag' | 'r
 /** The Pale Stag's one rule. */
 export const STAG_TEXT = 'Lanterns next to the path go out when it comes.';
 /** The Root Brute's one rule. */
-export const BRUTE_TEXT = 'It walks straight from the path’s end to the Fire, flattening what’s in the way.';
+export const BRUTE_TEXT = 'It walks straight from the path’s end to the fire, flattening what’s in the way.';
 /** What to do about each boss. */
 export const BOSS_TEXT: Record<BossEnemyKind, { rule: string; plan: string }> = {
   pale_stag: { rule: STAG_TEXT, plan: 'Light the path from 2 tiles away. Those Lanterns stay lit.' },
@@ -203,14 +203,14 @@ export const RAIDER_TEXT: Record<RaiderKind, string> = {
   weasel: 'Fast and weak.',
   raccoon: 'Takes more hits.',
   boar: 'Each building can only hit it once.',
-  mole: `Safe underground until ${RUN_MOLE_SURFACE_TILES} tiles from the Fire.`,
+  mole: `Safe underground until ${RUN_MOLE_SURFACE_TILES} tiles from the fire.`,
   pale_stag: `Boss. ${STAG_TEXT}`,
   root_brute: `Final boss. ${BRUTE_TEXT}`,
 };
 export const SPECIAL_RAIDER_NAME: Record<RunRaiderKind, string> = { boar: 'Boar', mole: 'Mole' };
 export const SPECIAL_RAIDER_ADVICE: Record<RunRaiderKind, string> = {
   boar: 'Each building can only hit a Boar once.',
-  mole: `Moles dig underground. Nothing can hit them until ${RUN_MOLE_SURFACE_TILES} tiles from the Fire.`,
+  mole: `Moles dig underground. Nothing can hit them until ${RUN_MOLE_SURFACE_TILES} tiles from the fire.`,
 };
 export interface WaveGroup { kind: RaiderKind; count: number; hp: number }
 

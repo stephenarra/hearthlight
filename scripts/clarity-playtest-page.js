@@ -212,7 +212,8 @@
     if (goOut.length) lines.push(`${goOut.length} of the lamp posts ${goOut.length === 1 ? 'has a red sign' : 'have red signs'} saying "${sim.day === 5 ? 'Goes out tonight' : 'Goes out Night 5'}".`);
     const brute = sim.getBruteOutlook();
     if (brute) {
-      lines.push(`Big dark red footprints run in a straight line from the end of the path to the campfire, with a red sign: "${brute.text}".`);
+      lines.push(`A red sign at the far end of the path says "${brute.text}".`);
+      if (brute.line.length) lines.push('Big dark red footprints run in a straight line from there to the campfire.');
       if (brute.flat.length) lines.push(`Red signs saying "Flattened" on ${brute.flat.length} of the things standing on that line.`);
     }
     if (sim.getMoleSurfaceTiles().length) lines.push('Small mounds of dirt sit along part of the path, and a sign there says "Moles come up here".');
