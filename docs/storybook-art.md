@@ -1,10 +1,12 @@
 # Unfaded Wood illustrations
 
-The cover frames the live clearing. Its branches stop at the title page so the map has clear edges during play. The smaller paintings carry through to the rules and Fire health. Both images use white paper, multiplied over the game's parchment. Keep the grid in sync with the spot index in src/ui/icons.tsx.
+The title page shows the live map with no painted border. The small paintings carry through to the rules and Fire health. They use white paper, multiplied over the game's parchment. Keep the grid in sync with the spot index in src/ui/icons.tsx.
 
 Generated with the built-in image generation tool. The game uses JPEG copies of the original paintings.
 
-## public/art/storybook/woodland.jpg
+## assets/legacy/art/storybook/woodland.jpg
+
+The old title-page border. Not used or shipped.
 
 Use case: illustration-story. Asset type: a landscape 3:2 full bleed original woodland picture book page with ornamental botanical marginalia framing pure white empty space. Illustrate ONLY the outside margins. No text, absolutely no lettering or title. The ENTIRE CENTRAL 65% of the page must be blank pure white from top to bottom. This is an open border of gorgeous natural history illustrations curling in from the sides with the center left empty for the game underneath. Traditional heirloom English children's book art. Very fine, decisive sepia dip pen outlines and hand crosshatching with expressive, luminous layered transparent watercolor washes pooling softly in the tooth of paper. Autumn gold, olive, deep leafy green, rusty red berries, teal shadows. Keep the surrounding paper pure white and clean with no vignette, no sky or ground line, no landscape or distant trees. Not symmetrical.
 Upper LEFT corner: from beyond the upper left edge a handsome gnarled oak bough reaches gently inward and bends down the outer left edge, forming a canopy of moss, clusters of beautifully painted oak leaves and acorns. Suspended by a short thin cord from this bough at about 13 percent from the left and one third down the page hangs a single gorgeous old brass camping lantern, glowing lemon yellow and warm amber, with a loose halo of luminous gold wash and tiny gold fireflies. Lantern about 15 percent of page height. Some leaves farther away from the lantern are only sepia pen outlines with no color as if the light brings the watercolor alive.

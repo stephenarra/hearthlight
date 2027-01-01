@@ -509,7 +509,7 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
       <div className={`paper-grain-overlay${isNight ? ' is-night' : ''}`} aria-hidden="true" />
       <div className={`vignette-overlay${isNight ? ' is-night' : ''}`} aria-hidden="true" />
       {status === 'ready' && runSnap.phase === 'TITLE' && (
-        <div className="cover-margin" aria-hidden="true"><div /><div /></div>
+        <div className="cover-margin" aria-hidden="true" />
       )}
       <div className="sr-only" role="status" aria-live="polite">{announcement}</div>
       {notice && <div role="alert" className="hud-save-notice">{notice}</div>}

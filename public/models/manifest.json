@@ -405,60 +405,6 @@
     "tris": 5060,
     "variant": 0
   },
-  "crooked_fence": {
-    "animNodes": [],
-    "bounds": {
-      "max": [
-        0.927,
-        0.4914,
-        0.3585
-      ],
-      "min": [
-        -1.023,
-        0.0,
-        -0.1538
-      ],
-      "size": [
-        1.95,
-        0.4914,
-        0.5123
-      ]
-    },
-    "class": "foliage",
-    "drawCalls": 9,
-    "file": "crooked_fence.glb",
-    "sizeKb": 79.2,
-    "sockets": {},
-    "tris": 2265,
-    "variant": 0
-  },
-  "crooked_fence_v1": {
-    "animNodes": [],
-    "bounds": {
-      "max": [
-        0.7833,
-        0.5234,
-        0.307
-      ],
-      "min": [
-        -0.7478,
-        0.0,
-        -0.2647
-      ],
-      "size": [
-        1.5311,
-        0.5234,
-        0.5717
-      ]
-    },
-    "class": "foliage",
-    "drawCalls": 9,
-    "file": "crooked_fence_v1.glb",
-    "sizeKb": 64.2,
-    "sockets": {},
-    "tris": 1754,
-    "variant": 1
-  },
   "crow": {
     "animNodes": [
       "ANIM_body",

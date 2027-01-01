@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { getParchmentGrainTexture } from './textures';
 import { GRID_SIZE, TILE_SIZE } from '../game/constants';
 import { mixPaintbox } from './pigments';
+import { woodsView } from './mistyWoods';
 import { LABEL_LAYER, WATERCOLOR_FRAG } from './watercolorPass';
 
 export type QualityTier = 'high' | 'balanced' | 'low';
@@ -996,6 +997,9 @@ export class PostProcessPipeline {
     this.watercolorMat.uniforms.uViewToWorld.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
     this.watercolorMat.uniforms.uNightFactor.value = nightFactor;
     this.watercolorMat.uniforms.uTime.value = time;
+    woodsView.uDepth.value = this.sceneRT.depthTexture;
+    woodsView.uScreen.value.set(this.width, this.height);
+    woodsView.uNearFar.value.set(camera.near, camera.far);
     this.watercolorMat.uniforms.uDetail.value = q === 'low' ? 0 : 1;
     this.renderPass(this.watercolorMat, target);
     const t6 = stats.enabled ? performance.now() : 0;
@@ -1019,6 +1023,8 @@ export class PostProcessPipeline {
   /** How far past the board the painting has spread, in world units. */
   public setSheetSpread(spread: number): void {
     this.watercolorMat.uniforms.uSheetHalf.value = GRID_SIZE * TILE_SIZE * 0.5 + spread;
+    woodsView.uBoardHalf.value = GRID_SIZE * TILE_SIZE * 0.5;
+    woodsView.uSpread.value = spread;
   }
 
   public dispose(): void {

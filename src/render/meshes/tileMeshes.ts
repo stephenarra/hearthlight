@@ -15,9 +15,10 @@ import {
 import type { GridPos, TileNode } from '../../game/types';
 import { BRIDGE_HALF_LENGTH, FIRE_PROP_OFFSET, bridgeDeckHeight, getVillageFootpaths } from '../villageLayout';
 import { drawFind, placeDrawings } from '../woodlandDrawings';
+import { buildMistyWoods } from '../mistyWoods';
 import { drawFernFrond, drawFlowers, drawGrassTuft, paintMeadowWashes } from '../meadowPainting';
 import { traceWaterLayout, type CreekPath } from '../waterLayout';
-import { attachGlbAsset, bumpGlbAttachVersion, getCachedSockets } from './glbLoader';
+import { attachGlbAsset, getCachedSockets } from './glbLoader';
 import {
   addInkOutline,
   createFlatInkEdges,
@@ -1052,111 +1053,6 @@ function buildPebble(
 // Grounded Storytelling Sketch Vignettes
 // ---------------------------------------------------------------------------
 
-/** Crooked split-rail wooden fence run flanking meandering path exits. */
-function buildCrookedFenceRun(
-  shared: PainterlyUniforms,
-  rng: () => number,
-  posts = 4
-): THREE.Group {
-  const g = new THREE.Group();
-  const woodMat = getSharedTileMat(shared, {
-    color: '#B09472',
-    map: getWoodTexture(),
-    uvScale: [1.5, 1],
-    unlitTint: '#D2C2AA',
-    inkBias: 0.08,
-    normalScale: 0.2,
-    roughness: 0.94,
-  });
-
-  const spacing = 0.46;
-  const startX = -((posts - 1) * spacing) * 0.5;
-  const postXs: number[] = [];
-  const postZs: number[] = [];
-  for (let i = 0; i < posts; i++) {
-    const px = startX + i * spacing + (rng() - 0.5) * 0.05;
-    const pz = (rng() - 0.5) * 0.09;
-    const ph = 0.34 + rng() * 0.09;
-    postXs.push(px);
-    postZs.push(pz);
-    const post = setMatColorMesh(
-      wobbleGeo(makeRoundedSlab(0.062, ph, 0.062, 0.016), 0.006, 13, i * 2 + rng() * 4),
-      woodMat,
-      0.007
-    );
-    post.position.set(px, ph * 0.46, pz);
-    post.rotation.set((rng() - 0.5) * 0.14, (rng() - 0.5) * 0.22, (rng() - 0.5) * 0.2);
-    g.add(post);
-  }
-
-  for (let i = 0; i < posts - 1; i++) {
-    for (const ry of [0.13, 0.25]) {
-      const rCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(postXs[i], ry + (rng() - 0.5) * 0.03, postZs[i]),
-        new THREE.Vector3(
-          (postXs[i] + postXs[i + 1]) * 0.5,
-          ry - 0.018 + (rng() - 0.5) * 0.025,
-          (postZs[i] + postZs[i + 1]) * 0.5 + (rng() - 0.5) * 0.04
-        ),
-        new THREE.Vector3(postXs[i + 1], ry + (rng() - 0.5) * 0.03, postZs[i + 1]),
-      ]);
-      const rail = setMatColorMesh(new THREE.TubeGeometry(rCurve, 6, 0.018, 5, false), woodMat, 0.0055);
-      g.add(rail);
-    }
-  }
-
-  const endFern = buildSprigTuft(shared, '#D8E2BF', 0.34, rng, false, 2, 'fern', 0.88);
-  endFern.position.set(postXs[0] + 0.08, -0.02, postZs[0] + 0.1);
-  g.add(endFern);
-
-  g.traverse((o) => {
-    o.raycast = () => {};
-  });
-  return g;
-}
-
-/** Low fern & berry-bramble glade clump grounding tree roots and ridge lines. */
-function buildFernBrambleClump(
-  shared: PainterlyUniforms,
-  rng: () => number,
-  scale = 1.0
-): THREE.Group {
-  const g = new THREE.Group();
-  const stemMat = getSharedTileMat(shared, { color: '#786352', unlitTint: '#9C8B7E', inkBias: 0.1, roughness: 0.95 });
-  const berryMat = getSharedTileMat(shared, { color: '#A85F68', unlitTint: '#A59396', inkBias: 0.08, roughness: 0.9 });
-
-  const mainFern = buildSprigTuft(shared, '#DCE5C2', 0.58 + rng() * 0.18, rng, false, 3, 'fern', 0.92);
-  mainFern.position.set(0, -0.02, 0);
-  g.add(mainFern);
-
-  const sideLeaf = buildSprigTuft(shared, '#E8F0D2', 0.44 + rng() * 0.12, rng, true, 2, 'oak', 0.95);
-  sideLeaf.position.set((rng() - 0.5) * 0.28, -0.01, (rng() - 0.5) * 0.24);
-  g.add(sideLeaf);
-
-  // Arching ink bramble canes dotted with tiny dark berries
-  for (let c = 0; c < 2; c++) {
-    const a = c * Math.PI + rng() * 0.8;
-    const bc = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(Math.cos(a) * -0.18, 0.0, Math.sin(a) * -0.18),
-      new THREE.Vector3(Math.cos(a) * 0.04, 0.22 + rng() * 0.06, Math.sin(a) * 0.04),
-      new THREE.Vector3(Math.cos(a) * 0.26, 0.06, Math.sin(a) * 0.26),
-    ]);
-    g.add(new THREE.Mesh(new THREE.TubeGeometry(bc, 6, 0.011, 4, false), stemMat));
-    for (const bt of [0.42, 0.66]) {
-      const bp = bc.getPoint(bt);
-      const b = new THREE.Mesh(new THREE.SphereGeometry(0.022, 5, 4), berryMat);
-      b.position.copy(bp).add(new THREE.Vector3(0, 0.015, 0));
-      g.add(b);
-    }
-  }
-
-  g.scale.setScalar(scale);
-  g.traverse((o) => {
-    o.raycast = () => {};
-  });
-  return g;
-}
-
 // ---------------------------------------------------------------------------
 // Continuous Painted Paper Canvas Terrain (1024x1024 Illustrated Field Folio Map)
 // ---------------------------------------------------------------------------
@@ -1545,7 +1441,6 @@ const CLEARING_HALF = (58 / 84) * 11;
 function paintWorldSplatTexture(
   grid: TileNode[][],
   worldSize: number,
-  treeSpots: Array<[number, number, number]>,
   exits: { creeks: ExitRay[]; paths: ExitRay[] },
   creekSamples: CreekSplineSample[],
   clearing = false
@@ -1671,19 +1566,6 @@ function paintWorldSplatTexture(
     }
     ctx.restore();
   };
-
-  // 1d. Soft misty sage glade washes under outer tree clusters + grounded hatched shadows
-  for (const [tx, tz, sc] of treeSpots) {
-    paintBloom(
-      tx,
-      tz,
-      2.3 + sc * 0.9,
-      'rgba(210, 214, 198, 0.34)',
-      'rgba(210, 214, 198, 0.14)',
-      'rgba(210, 214, 198, 0)'
-    );
-    drawHatchedShadow(tx + 0.24, tz + 0.22, 0.62 + sc * 0.36, 0.42 + sc * 0.24, 1.0);
-  }
 
   // Grounded hatched shadows beneath unlit rock ledges (cliffs) & outer storytelling props
   for (let gy = 0; gy < GRID_SIZE; gy++) {
@@ -2079,107 +1961,6 @@ function paintWorldSplatTexture(
   return tex;
 }
 
-/**
- * Batch duplicate static meshes sharing the same (geometry, material) inside a container
- * into THREE.InstancedMesh objects so dozens of GLB trees/boulders render in a single draw call.
- * Preserves local-space coordinates so vertex-shader wind sway stays exact.
- */
-function batchStaticMeshesToInstanced(root: THREE.Group, holders: THREE.Group[]): void {
-  if (holders.length === 0) return;
-  root.updateMatrixWorld(true);
-  const invRoot = new THREE.Matrix4().copy(root.matrixWorld).invert();
-  const buckets = new Map<
-    string,
-    {
-      geo: THREE.BufferGeometry;
-      mat: THREE.Material;
-      name: string;
-      castShadow: boolean;
-      receiveShadow: boolean;
-      noShadowCaster: boolean;
-      renderOrder: number;
-      matrices: THREE.Matrix4[];
-      meshes: THREE.Mesh[];
-    }
-  >();
-
-  for (let h = 0; h < holders.length; h++) {
-    const holder = holders[h];
-    if (!holder.parent) continue;
-    holder.traverse((obj) => {
-      if (!(obj as THREE.Mesh).isMesh || (obj as THREE.InstancedMesh).isInstancedMesh) return;
-      const mesh = obj as THREE.Mesh;
-      if (Array.isArray(mesh.material)) return;
-      if (!mesh.geometry || !mesh.material) return;
-      const noShadow = Boolean(mesh.userData?.noShadowCaster);
-      const key = `${mesh.geometry.uuid}|${mesh.material.uuid}|${mesh.name === 'ink_outline' ? 'o' : 'm'}|${mesh.castShadow ? 1 : 0}|${mesh.receiveShadow ? 1 : 0}|${noShadow ? 1 : 0}|${mesh.renderOrder}`;
-      let bucket = buckets.get(key);
-      if (!bucket) {
-        bucket = {
-          geo: mesh.geometry,
-          mat: mesh.material,
-          name: mesh.name,
-          castShadow: mesh.castShadow,
-          receiveShadow: mesh.receiveShadow,
-          noShadowCaster: noShadow,
-          renderOrder: mesh.renderOrder,
-          matrices: [],
-          meshes: [],
-        };
-        buckets.set(key, bucket);
-      }
-      const m = new THREE.Matrix4().multiplyMatrices(invRoot, mesh.matrixWorld);
-      bucket.matrices.push(m);
-      bucket.meshes.push(mesh);
-    });
-  }
-
-  let batchedAny = false;
-  const batchGroup = new THREE.Group();
-  batchGroup.name = 'instanced_foliage';
-
-  for (const b of buckets.values()) {
-    if (b.matrices.length < 2) continue;
-    const inst = new THREE.InstancedMesh(b.geo, b.mat, b.matrices.length);
-    for (let i = 0; i < b.matrices.length; i++) {
-      inst.setMatrixAt(i, b.matrices[i]);
-    }
-    inst.instanceMatrix.needsUpdate = true;
-    inst.name = b.name;
-    inst.castShadow = b.castShadow;
-    inst.receiveShadow = b.receiveShadow;
-    inst.renderOrder = b.renderOrder;
-    inst.raycast = () => {};
-    inst.userData.sharedGeometry = true;
-    inst.userData.sharedMaterial = true;
-    if (b.noShadowCaster) inst.userData.noShadowCaster = true;
-    inst.computeBoundingSphere();
-    batchGroup.add(inst);
-
-    for (const m of b.meshes) {
-      m.parent?.remove(m);
-    }
-    batchedAny = true;
-  }
-
-  if (batchedAny) {
-    // Prune now-empty foliage holder groups so shadow/scene traversal stays tiny
-    for (const holder of holders) {
-      let hasRenderable = false;
-      holder.traverse((o) => {
-        if ((o as THREE.Mesh).isMesh || (o as THREE.LineSegments).isLineSegments || (o as THREE.Sprite).isSprite) {
-          hasRenderable = true;
-        }
-      });
-      if (!hasRenderable && holder.parent) {
-        holder.parent.remove(holder);
-      }
-    }
-    root.add(batchGroup);
-    bumpGlbAttachVersion();
-  }
-}
-
 /** Build the seamless painted paper canvas terrain and richly illustrated unlit sketch woodland. */
 export function buildDioramaBase(shared: PainterlyUniforms, grid: TileNode[][]): THREE.Group {
   lastBuildGrid = grid;
@@ -2262,50 +2043,6 @@ export function buildDioramaBase(shared: PainterlyUniforms, grid: TileNode[][]):
     return y;
   };
 
-  // Rich natural layered forest stands: 34 trees across 3 distinct storybook archetypes!
-  // Includes a few gentle low framing pines peeking in far bottom corners without blocking dock/sightlines.
-  type TreeSpec = [number, number, number, 'oak' | 'pine' | 'birch'];
-  const forestSpecs: TreeSpec[] = [
-    // Northern Pine Ridge & Elder Oak Backdrop
-    [-6.6, -6.4, 1.18, 'oak'],
-    [-5.0, -7.8, 1.48, 'pine'],
-    [-3.1, -6.9, 0.88, 'birch'],
-    [-1.4, -7.9, 1.24, 'oak'],
-    [0.6, -8.8, 1.62, 'pine'],
-    [2.6, -7.6, 1.12, 'birch'],
-    [4.6, -8.2, 1.42, 'pine'],
-    [6.3, -6.7, 1.26, 'oak'],
-    [-8.4, -8.6, 1.54, 'pine'],
-    [-5.8, -10.1, 1.38, 'oak'],
-    [-2.4, -10.6, 1.68, 'pine'],
-    [1.8, -10.8, 1.32, 'oak'],
-    [5.6, -10.0, 1.58, 'pine'],
-    [8.8, -8.2, 1.46, 'pine'],
-    // Western Birch Glade & Mixed Woods
-    [-7.1, -4.4, 1.04, 'birch'],
-    [-8.6, -5.6, 1.36, 'oak'],
-    [-7.8, -2.0, 1.18, 'birch'],
-    [-9.5, -2.8, 1.52, 'pine'],
-    [-7.2, 1.2, 0.96, 'oak'],
-    [-9.1, 0.6, 1.28, 'birch'],
-    [-10.8, -0.8, 1.44, 'pine'],
-    [-8.0, 3.6, 0.92, 'birch'],
-    // Eastern Oak Hollow & Pine Slope
-    [7.4, -4.4, 1.16, 'oak'],
-    [9.2, -5.8, 1.48, 'pine'],
-    [7.9, -1.2, 1.08, 'oak'],
-    [9.6, -1.9, 1.32, 'birch'],
-    [7.3, 1.8, 0.94, 'oak'],
-    [9.2, 1.4, 1.38, 'pine'],
-    [10.8, 0.2, 1.24, 'oak'],
-    [8.4, 3.8, 0.86, 'oak'],
-    // Soft low framing corners (kept well outside central sightlines & mobile card dock)
-    [-8.6, 5.8, 0.84, 'pine'],
-    [-10.2, 4.6, 1.02, 'pine'],
-    [8.8, 5.9, 0.82, 'pine'],
-    [10.4, 4.4, 0.98, 'oak'],
-  ];
-
   // Keep trees gently nudged away from meandering creek exits so rivers flow cleanly
   const isNearCreekExit = (x: number, z: number): boolean => {
     for (const cr of exits.creeks) {
@@ -2320,11 +2057,6 @@ export function buildDioramaBase(shared: PainterlyUniforms, grid: TileNode[][]):
     return false;
   };
   const boardPad = (GRID_SIZE - 10) * 0.5;
-  const pushOut = (v: number) => (Math.abs(v) > 2.5 ? v + Math.sign(v) * boardPad : v);
-  const activeTrees = forestSpecs
-    .map(([tx, tz, sc, kind]): TreeSpec => [pushOut(tx), pushOut(tz), sc, kind])
-    .filter(([tx, tz]) => !isNearCreekExit(tx, tz));
-  const treeSpots: Array<[number, number, number]> = activeTrees.map(([x, z, sc]) => [x, z, sc]);
 
   // 1. One continuous painted ground plane
   const worldSize = 58;
@@ -2358,7 +2090,7 @@ export function buildDioramaBase(shared: PainterlyUniforms, grid: TileNode[][]):
   for (const [geo, clearing] of [[terrainGeo, false], [clearingGeo, true]] as const) {
     const terrainMat = createPainterlyMaterial(shared, {
       color: '#FFFFFF',
-      map: paintWorldSplatTexture(grid, worldSize, treeSpots, exits, creekSamples, clearing),
+      map: paintWorldSplatTexture(grid, worldSize, exits, creekSamples, clearing),
       isTerrain: true,
       unlitTint: PALETTE.parchment,
       inkBias: 0.08,
@@ -2528,8 +2260,7 @@ export function buildDioramaBase(shared: PainterlyUniforms, grid: TileNode[][]):
     for (const [cx, cz] of roseCandidates) {
       const closestCreek = queryClosestCreekSample(creekSamples, cx, cz);
       const creekClear = !closestCreek || closestCreek.dist > 1.85;
-      const treeClear = activeTrees.every(([tx, tz]) => Math.hypot(cx - tx, cz - tz) > 1.55);
-      if (creekClear && treeClear) {
+      if (creekClear) {
         rx = cx;
         rz = cz;
         break;
@@ -2578,141 +2309,10 @@ export function buildDioramaBase(shared: PainterlyUniforms, grid: TileNode[][]):
   // 2. Outer rolling hills come directly from sampleTerrainHeight() so the creek bed carves cleanly
   // through them without separate low-poly dome meshes clipping trees or water.
 
-  // 3. Trees across the glades
-  const foliageHolders: THREE.Group[] = [];
-  const foliagePromises: Promise<unknown>[] = [];
-  activeTrees.forEach(([tx, tz, sc, kind], idx) => {
-    const holder = new THREE.Group();
-    holder.position.set(tx, sampleTerrainHeight(tx, tz) - 0.06, tz);
-    // An oak shows its hollow to the player; the others stand as they like
-    holder.rotation.y = kind === 'oak' ? Math.PI / 4 + (rng() - 0.5) * 0.9 : rng() * Math.PI * 2;
-    root.add(holder);
-    holder.add(createTree(shared, kind, idx + Math.floor(rng() * TREE_VARIANTS), sc));
-    foliageHolders.push(holder);
-  });
+  // 3. The wood around the clearing
+  root.add(buildMistyWoods(shared, GRID_SIZE * TILE_SIZE * 0.5, sampleTerrainHeight, isNearCreekExit));
 
-  // 4. Grounded Storytelling Vignettes: mossy boulders, hollow logs + toadstools, crooked fences
-  const boulderSpots: Array<[number, number, number]> = [
-    [-6.2, -4.8, 1.12],
-    [6.6, -5.2, 1.05],
-    [-6.9, 2.6, 0.92],
-    [6.9, 2.9, 0.88],
-    [0.9, -6.5, 1.15],
-    [-4.1, -8.8, 1.24],
-    [7.4, -7.8, 1.18],
-  ];
-  const settle = (kind: 'boulder' | 'log', x0: number, z0: number, scale: number, turn: number, idx: number) => {
-    const x = pushOut(x0);
-    const z = pushOut(z0);
-    if (isNearCreekExit(x, z)) return;
-    const holder = new THREE.Group();
-    holder.position.set(x, sampleTerrainHeight(x, z) - 0.03, z);
-    holder.rotation.y = turn;
-    holder.add(createTree(shared, kind, idx + Math.floor(rng() * TREE_VARIANTS), scale));
-    root.add(holder);
-    foliageHolders.push(holder);
-  };
-  boulderSpots.forEach(([x, z, scale], idx) => settle('boulder', x, z, scale, rng() * Math.PI * 2, idx));
-
-  const logSpots: Array<[number, number, number, number]> = [
-    [-5.8, -1.8, 1.05, 0.48],
-    [6.2, -0.6, 0.98, -0.62],
-    [-2.2, -6.1, 1.08, 0.16],
-    [4.4, -6.2, 0.96, -0.35],
-    [7.6, 4.6, 0.86, 0.72],
-  ];
-  logSpots.forEach(([x, z, scale, turn], idx) => settle('log', x, z, scale, turn, idx));
-
-  // Crooked split-rail wooden fences flanking two meandering path exits
-  const fenceVariants = ['crooked_fence', 'crooked_fence_v1'];
-  for (let i = 0; i < Math.min(2, exits.paths.length); i++) {
-    const ex = exits.paths[i];
-    const dLen = Math.hypot(ex.dx, ex.dz) || 1;
-    const ux = ex.dx / dLen;
-    const uz = ex.dz / dLen;
-    const px = -uz;
-    const pz = ux;
-    const fx = ex.x + ux * 1.45 + px * 0.92;
-    const fz = ex.z + uz * 1.45 + pz * 0.92;
-    if (isNearCreekExit(fx, fz)) continue;
-    const holder = new THREE.Group();
-    holder.position.set(fx, sampleTerrainHeight(fx, fz) - 0.02, fz);
-    holder.rotation.y = Math.atan2(-uz, ux) + (rng() - 0.5) * 0.25;
-    root.add(holder);
-
-    const fallback = buildCrookedFenceRun(shared, rng, 4);
-    holder.add(fallback);
-
-    foliageHolders.push(holder);
-    const variantId = fenceVariants[i % fenceVariants.length];
-    foliagePromises.push(
-      attachGlbAsset(variantId, holder, shared, {
-        fallbackGroup: fallback,
-        scale: 1.0,
-        shareMaterials: true,
-        castShadow: false,
-        onAttached: ({ root: glbRoot }) => {
-          glbRoot.traverse((o) => {
-            o.raycast = () => {};
-          });
-        },
-      })
-    );
-  }
-
-  // 5. Low fern & berry-bramble glade clumps grounding tree bases, clearings & hill ridges
-  const brambleCoords: Array<[number, number, number]> = [
-    [6.1, -5.8, 0.92],
-    [6.7, -2.6, 0.86],
-    [6.6, 0.7, 0.8],
-    [-6.4, -5.3, 0.92],
-    [-6.7, -0.4, 0.84],
-    [-2.8, -6.6, 0.96],
-    [1.3, -6.9, 0.9],
-    [4.1, -6.6, 0.94],
-    [-7.8, 4.9, 0.78],
-    [7.9, 5.1, 0.76],
-    [-5.4, 5.7, 0.72],
-    [5.6, 5.8, 0.72],
-  ];
-  const fernVariants = ['fern_bramble', 'fern_bramble_v1'];
-  brambleCoords.forEach(([bx0, bz0, s], idx) => {
-    const bx = pushOut(bx0);
-    const bz = pushOut(bz0);
-    if (isNearCreekExit(bx, bz)) return;
-    const holder = new THREE.Group();
-    holder.position.set(bx, sampleTerrainHeight(bx, bz) - 0.02, bz);
-    holder.rotation.y = rng() * Math.PI * 2;
-    root.add(holder);
-
-    const fallback = buildFernBrambleClump(shared, rng, s);
-    holder.add(fallback);
-
-    foliageHolders.push(holder);
-    const variantId = fernVariants[(idx + Math.floor(rng() * fernVariants.length)) % fernVariants.length];
-    foliagePromises.push(
-      attachGlbAsset(variantId, holder, shared, {
-        fallbackGroup: fallback,
-        scale: s,
-        shareMaterials: true,
-        castShadow: false,
-        onAttached: ({ root: glbRoot }) => {
-          glbRoot.traverse((o) => {
-            o.raycast = () => {};
-          });
-        },
-      })
-    );
-  });
-
-  if (foliagePromises.length > 0) {
-    Promise.allSettled(foliagePromises).then(() => {
-      if (!root.parent) return;
-      batchStaticMeshesToInstanced(root, foliageHolders);
-    });
-  }
-
-  // 6. Delicate foreground meadow tufts, ferns, twigs & mossy pebbles softly resting in south grass
+  // 4. Delicate foreground meadow tufts, ferns, twigs & mossy pebbles softly resting in south grass
   const foregroundGroup = new THREE.Group();
   foregroundGroup.name = 'foreground_scatter';
   const twigMat = getSharedTileMat(shared, { color: '#7D664D', unlitTint: '#C4B094', inkBias: 0.08 });
@@ -3728,7 +3328,7 @@ export function updateTileVisualState(
   }
 }
 
-export type ProceduralTreeKind = 'oak' | 'pine' | 'birch' | 'fern_bramble';
+export type ProceduralTreeKind = 'pine';
 
 /** Build an isolated preview copy of the current procedural foliage builders for the Asset Studio. */
 export function createProceduralTreePreview(
@@ -3737,12 +3337,6 @@ export function createProceduralTreePreview(
   seed = 1337,
   scale = 1.0
 ): THREE.Group {
-  let state = seed >>> 0;
-  const rng = () => {
-    state = (state * 1664525 + 1013904223) >>> 0;
-    return state / 4294967296;
-  };
-  if (kind === 'fern_bramble') return buildFernBrambleClump(shared, rng, scale);
   const g = new THREE.Group();
   g.add(createTree(shared, kind, seed % TREE_VARIANTS, scale));
   return g;

@@ -42,10 +42,7 @@ const PROC_TREES: Array<{
   label: string;
   note: string;
 }> = [
-  { id: 'proc:oak', kind: 'oak', label: 'Oak Tree', note: 'Procedural Lathe + Tube + Sprig cards' },
   { id: 'proc:pine', kind: 'pine', label: 'Pine Tree', note: 'Procedural Cone + Tiered bough cards' },
-  { id: 'proc:birch', kind: 'birch', label: 'Birch Clump', note: 'Procedural 2-3 stems + lenticels + cards' },
-  { id: 'proc:fern_bramble', kind: 'fern_bramble', label: 'Fern & Bramble', note: 'Procedural undergrowth clump' },
 ];
 
 const CATEGORY_LABELS: Record<CategoryKey, string> = {
@@ -130,7 +127,7 @@ function isCategoryKey(v: string | null | undefined): v is CategoryKey {
 export function AssetStudio({ initialAsset = null, initialLineup = null }: StudioProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const [manifest, setManifest] = useState<Record<string, ModelManifestEntry> | null>(null);
-  const [selectedId, setSelectedId] = useState<string>(initialAsset || 'proc:oak');
+  const [selectedId, setSelectedId] = useState<string>(initialAsset || 'proc:pine');
   const [lineupCategory, setLineupCategory] = useState<CategoryKey | null>(
     isCategoryKey(initialLineup) ? initialLineup : null
   );
@@ -186,7 +183,7 @@ export function AssetStudio({ initialAsset = null, initialLineup = null }: Studi
       setManifest(m);
       // If an initial URL asset isn't found in manifest or proc trees, fall back cleanly
       if (initialAsset && !initialAsset.startsWith('proc:') && !m[initialAsset]) {
-        setSelectedId('cottage' in m ? 'cottage' : 'proc:oak');
+        setSelectedId('cottage' in m ? 'cottage' : 'proc:pine');
       }
     });
     return () => {

@@ -81,70 +81,14 @@
 .hud-danger { color: var(--berry-red); }
 .hud-heal, .target-note { color: var(--leaf); font-weight: 700; }
 
-/* Print the corners independently so the live map stays open on tall pages. */
+/* Bare paper behind the title. The live map shows everywhere else. */
 .cover-margin {
-  --print: min(66vw, 118vh);
   position: absolute;
   inset: 0;
   pointer-events: none;
-}
-.cover-margin::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 6;
   background:
-    radial-gradient(ellipse 53% 33% at 50% 0%, #fff6df 29%, #fbf1dbf5 62%, transparent),
-    linear-gradient(90deg, #f9edd5 4%, #fbf1dbeb 13%, transparent 32% 68%, #fbf1dbeb 87%, #f9edd5 96%),
-    linear-gradient(transparent 66%, #f1dfbd 98%);
-}
-.cover-margin > div::before, .cover-margin > div::after {
-  content: '';
-  position: absolute;
-  z-index: 7;
-  top: 0;
-  left: 0;
-  /* Each window is cut in the empty paper between the four drawings */
-  width: calc(var(--print) * .46);
-  height: calc(var(--print) * .36);
-  background: url(/art/storybook/woodland.jpg) left top / var(--print) auto no-repeat;
-  mix-blend-mode: multiply;
-}
-.cover-margin > div::after {
-  left: auto;
-  right: 0;
-  width: calc(var(--print) * .41);
-  height: calc(var(--print) * .36);
-  background-position-x: right;
-}
-.cover-margin > div + div::before, .cover-margin > div + div::after {
-  top: auto;
-  bottom: 0;
-  width: calc(var(--print) * .41);
-  height: calc(var(--print) * .29);
-  background-position-y: bottom;
-}
-/* The lantern flame sits at (165, 368) in the 1536px-wide cover painting. */
-@media (prefers-reduced-motion: no-preference) {
-  .cover-margin::after {
-    content: '';
-    position: absolute;
-    z-index: 8;
-    width: calc(var(--print) * .16);
-    aspect-ratio: 1;
-    left: calc(var(--print) * .028);
-    top: calc(var(--print) * .16);
-    background: radial-gradient(#fff9ac 2%, #ffd86580 18%, #ffd05225 45%, transparent 70%);
-    mix-blend-mode: screen;
-    animation: cover-flame 4.5s ease-in-out infinite;
-  }
-  @keyframes cover-flame {
-    0%, 100% { opacity: .28; }
-    27%, 68% { opacity: .78; }
-    45% { opacity: .52; }
-    80% { opacity: .4; }
-    87% { opacity: .58; }
-  }
+    radial-gradient(ellipse 60% 34% at 50% 0%, #fff6df 20%, #fbf1dbd9 60%, transparent),
+    linear-gradient(transparent 70%, #f1dfbd 100%);
 }
 .hud-title-overlay {
   position: absolute;
@@ -623,7 +567,6 @@ button.paper-tab:hover, .paper-tab button:hover { color: #9c491b; box-shadow: va
   .forecast-details { top: calc(var(--top) + 48px); }
   .hud-title-overlay { padding-bottom: calc(var(--bottom) + 48px); }
   .title-tools { bottom: var(--bottom); background: #fbf0d8e8; border-radius: var(--radius-slip); }
-  .cover-margin { --print: min(88vw, 110vh); }
   .hud-title-crest { margin-top: max(50px, 8vh); }
   .hud-title-bar { width: min(100%,460px); grid-template-columns: 1.15fr 1fr; padding: 14px 8px; }
   .title-maps .section-label { display: none; }

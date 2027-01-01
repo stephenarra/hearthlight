@@ -12,7 +12,7 @@ export function addBrambles(group: THREE.Group, shared: PainterlyUniforms, tile:
   const y = Math.max(0.08, tile.elevation || 0.12) - 0.01;
   spots.forEach(([x, z], i) => {
     const luck = (tile.variant * 97 + i * 0.37) % 1;
-    const clump = createTree(shared, 'bramble', Math.floor(luck * TREE_VARIANTS), (crossed ? 0.46 : 0.78) + luck * 0.14);
+    const clump = createTree(shared, 'bramble', Math.floor(luck * TREE_VARIANTS), (crossed ? 0.38 : 0.60) + luck * 0.10);
     clump.position.set(x, y, z);
     clump.rotation.y = luck * Math.PI * 2;
     group.add(clump);

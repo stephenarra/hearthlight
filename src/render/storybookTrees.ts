@@ -7,20 +7,15 @@ import { toSrgbColor } from './shaders/painterlyShader';
  * hundreds of overlapping leaf dabs, each one a small curved shape in space.
  * In the dark every dab is a pen scallop on paper. When light arrives, pigment climbs from the roots.
  */
-export type TreeKind = 'oak' | 'pine' | 'birch';
-export type WoodlandKind = TreeKind | 'boulder' | 'log' | 'tuft' | 'bramble' | 'acorn_tower' | 'beehive' | 'campfire' | 'ember_heart' | 'glowroot';
+export type WoodlandKind = 'pine' | 'tuft' | 'bramble' | 'acorn_tower' | 'beehive' | 'campfire' | 'ember_heart' | 'glowroot';
 export const TREE_VARIANTS = 3;
 
 const BARK = 0;
 const LEAF = 1;
 const CORE = 2;
-const LOOSE = 3;
 const HOLLOW = 4;
-const EYE = 5;
 const NEEDLE = 6;
-const BIRCH_BARK = 7;
 const STONE = 8;
-const RINGS = 9;
 const PLAIN = 10;
 const SKEP = 11;
 const WINDOW = 12;
@@ -235,30 +230,6 @@ class Model {
     }
   }
 
-  toadstool(root: V3, h: number, r: number, rng: () => number): void {
-    const cream = toSrgbColor('#EFE3C8');
-    this.limb([root, root.clone().add(v3(r * 0.2, h * 0.5, 0)), root.clone().add(v3(r * 0.1, h, 0))], [r * 0.34, r * 0.26, r * 0.24], cream, rng(), PLAIN, 1, 0, 7);
-    const cap = root.clone().add(v3(r * 0.1, h * 0.92, 0));
-    const red = toSrgbColor('#B5633F');
-    const dome = new THREE.SphereGeometry(1, 12, 6, 0, Math.PI * 2, 0, Math.PI * 0.55).toNonIndexed();
-    const p = dome.attributes.position;
-    for (let i = 0; i < p.count; i++) {
-      const n = v3(p.getX(i), p.getY(i), p.getZ(i));
-      this.index.push(this.vertex(cap.clone().add(v3(n.x * r, n.y * r * 0.72, n.z * r)), n, red, n.x, n.z, 1, PLAIN, cap, 0.5));
-    }
-    dome.dispose();
-  }
-
-  /** Leaves that let go now and then. The shader carries them down. */
-  looseLeaves(count: number, radius: number, height: number, g: Greens, rng: () => number, size: number): void {
-    for (let i = 0; i < count; i++) {
-      const a = rng() * Math.PI * 2;
-      const r = radius * (0.5 + rng() * 0.6);
-      const at = v3(Math.cos(a) * r, height * (0.55 + rng() * 0.3), Math.sin(a) * r);
-      this.dab(at, v3(1, 0, 0), UP, UP, size * 0.7, size, g[rng() < 0.5 ? 3 : 2], rng(), LOOSE);
-    }
-  }
-
   geometry(): THREE.BufferGeometry {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
@@ -270,70 +241,6 @@ class Model {
     geo.userData.shared = true;
     return geo;
   }
-}
-
-/** Broad, bent and very old, with roots like knuckles and a hollow someone lives in. */
-function oak(variant: number): THREE.BufferGeometry {
-  const rng = mulberry(7101 + variant * 977);
-  const m = new Model();
-  const bark = toSrgbColor(['#8A6A4C', '#7B5D48', '#8F7052'][variant]);
-  const g = [
-    greens('#47633A', '#7C9647', '#B9BF60', '#CF8B3A'),
-    greens('#3F5F45', '#69894F', '#A3B466', '#C9A048'),
-    greens('#8A4526', '#C1732F', '#E3AC52', '#9AA04A'),
-  ][variant];
-  const lean = [0.10, 0.42, -0.24][variant];
-  const h = [1.35, 1.20, 1.55][variant];
-  const trunk = m.limb(
-    [v3(0, -0.12, 0), v3(-lean * 0.25, h * 0.30, 0.05), v3(lean * 0.35, h * 0.66, -0.04), v3(lean, h, 0)],
-    [0.30, 0.185, 0.15, 0.165, 0.13], bark, rng(), BARK, 5, 2.6, 12);
-  for (let r = 0; r < 6; r++) {
-    const a = (r / 6) * Math.PI * 2 + rng() * 0.6;
-    const reach = 0.42 + rng() * 0.26;
-    const turn = a + (rng() - 0.5) * 1.1;
-    m.limb([v3(Math.cos(a) * 0.12, 0.30, Math.sin(a) * 0.12), v3(Math.cos(a) * 0.26, 0.09, Math.sin(a) * 0.26),
-      v3(Math.cos(turn) * reach, -0.01, Math.sin(turn) * reach), v3(Math.cos(turn) * reach * 1.25, -0.10, Math.sin(turn) * reach * 1.25)],
-    [0.10, 0.075, 0.045, 0.015], bark, rng(), BARK, 3, 1, 7);
-  }
-
-  const crown = [
-    [[-0.78, 0.20, 0.16, 0.52], [0.74, 0.26, -0.10, 0.54], [-0.24, 0.62, -0.38, 0.56], [0.26, 0.50, 0.50, 0.50], [0.10, 0.98, 0.02, 0.50], [-0.52, 0.12, 0.66, 0.36]],
-    [[0.62, 0.22, 0.10, 0.58], [1.10, 0.02, -0.22, 0.42], [0.12, 0.60, -0.26, 0.54], [0.56, 0.72, 0.28, 0.46], [-0.50, 0.30, 0.22, 0.42]],
-    [[-0.62, 0.06, 0.12, 0.48], [0.58, 0.18, 0.18, 0.50], [-0.10, 0.60, -0.30, 0.54], [0.12, 1.06, 0.06, 0.44], [0.10, 0.42, 0.52, 0.44], [-0.42, 0.78, 0.22, 0.38]],
-  ][variant];
-  const fork = trunk.getPoint(0.88);
-  for (const [x, y, z, r] of crown) {
-    const end = v3(lean * 0.6 + x, h + y, z);
-    const mid = fork.clone().lerp(end, 0.5).add(v3((rng() - 0.5) * 0.2, -0.10, (rng() - 0.5) * 0.2));
-    m.limb([fork.clone().add(v3(0, -0.06, 0)), mid, end], [0.095, 0.062, 0.03], bark, rng(), BARK, 3, 2, 7);
-    m.clump(end, r * 1.10, r * 0.80, r * 1.05, g, rng, 0.21);
-  }
-  // Bare twigs reaching out of the leaves
-  for (let i = 0; i < 4; i++) {
-    const a = rng() * Math.PI * 2;
-    const from = fork.clone().add(v3(Math.cos(a) * 0.35, 0.12, Math.sin(a) * 0.35));
-    m.limb([fork, from, from.clone().add(v3(Math.cos(a + 0.5) * 0.62, 0.02 + rng() * 0.3, Math.sin(a + 0.5) * 0.62))], [0.05, 0.03, 0.008], bark, rng(), BARK, 2, 1, 5);
-  }
-  // The hollow faces +z, and whoever is home looks out of it
-  const y = h * 0.40;
-  const front = trunk.getPoint(0.42).add(v3(0, 0, 0.175));
-  front.y = y;
-  const disc = (at: V3, rx: number, ry: number, kind: number, luck: number) => {
-    const out = v3(0, 0.05, 1).normalize();
-    const mid = m.vertex(at, out, bark, 0, 0, 0, kind, at, luck);
-    for (let i = 0; i <= 12; i++) {
-      const a = (i / 12) * Math.PI * 2;
-      const w = kind === HOLLOW ? 1 + 0.10 * Math.sin(a * 3 + 1) : 1;
-      m.vertex(at.clone().add(v3(Math.cos(a) * rx * w, Math.sin(a) * ry * w, 0)), out, bark, Math.cos(a), Math.sin(a), 1, kind, at, luck);
-      if (i) m.index.push(mid, mid + i, mid + i + 1);
-    }
-  };
-  const luck = rng();
-  disc(front, 0.092, 0.135, HOLLOW, luck);
-  disc(front.clone().add(v3(-0.034, 0.012, 0.012)), 0.025, 0.029, EYE, luck);
-  disc(front.clone().add(v3(0.034, 0.012, 0.012)), 0.025, 0.029, EYE, luck);
-  m.looseLeaves(5, 1.0, h + 0.4, g, rng, 0.13);
-  return m.geometry();
 }
 
 /** A crooked wizard's hat of drooping boughs. */
@@ -395,113 +302,8 @@ function pine(variant: number): THREE.BufferGeometry {
   return m.geometry();
 }
 
-/** Slim pale stems, with leaves hung on strings. */
-function birch(variant: number): THREE.BufferGeometry {
-  const rng = mulberry(5519 + variant * 313);
-  const m = new Model();
-  const bark = toSrgbColor('#EFE6D4');
-  const twig = toSrgbColor('#7A6050');
-  const g = [
-    greens('#6F8B45', '#A9B653', '#DCCB69', '#DE9A3C'),
-    greens('#8A8A3A', '#CDAE48', '#EDD07A', '#D77F36'),
-    greens('#5F8455', '#93AF66', '#CFD085', '#E0B04E'),
-  ][variant];
-  const stems = [3, 2, 3][variant];
-  for (let s = 0; s < stems; s++) {
-    const a = (s / stems) * Math.PI * 2 + variant + rng() * 0.4;
-    const side = v3(Math.cos(a), 0, Math.sin(a));
-    const h = 2.35 - s * 0.32 + rng() * 0.2;
-    const bow = 0.16 + rng() * 0.12;
-    const stem = m.limb(
-      [side.clone().multiplyScalar(0.07).setY(-0.08), side.clone().multiplyScalar(0.10 + bow * 0.9).setY(h * 0.36), side.clone().multiplyScalar(0.08 + bow * 1.3).setY(h * 0.70), side.clone().multiplyScalar(0.12 + bow * 2.6).setY(h)],
-      [0.085, 0.060, 0.048, 0.016], bark, rng(), BIRCH_BARK, 2, 1, 9);
-    for (let b = 0; b < 6; b++) {
-      const t = 0.50 + b * 0.095;
-      const from = stem.getPoint(t);
-      const ba = a + b * 2.4 + rng() * 0.6;
-      const reach = (0.62 - b * 0.055) * (0.85 + rng() * 0.3);
-      const out = v3(Math.cos(ba), 0, Math.sin(ba));
-      const tip = from.clone().addScaledVector(out, reach).add(v3(0, 0.05, 0));
-      const arch = m.limb([from, from.clone().addScaledVector(out, reach * 0.5).add(v3(0, 0.24, 0)), tip], [0.022, 0.014, 0.006], twig, rng(), BARK, 2, 1, 5);
-      for (let k = 0; k < 4; k++) {
-        const top = arch.getPoint(0.34 + k * 0.22);
-        const leaves = 4 + Math.floor(rng() * 4);
-        for (let l = 0; l < leaves; l++) {
-          const la = rng() * Math.PI * 2;
-          const dir = v3(Math.cos(la), 0, Math.sin(la));
-          const p = top.clone().add(v3(dir.x * 0.07, -l * 0.085 + 0.05, dir.z * 0.07));
-          const light = THREE.MathUtils.clamp(0.85 - l * 0.13 + (rng() - 0.5) * 0.4, 0, 1);
-          const color = rng() < 0.10 ? g[3].clone() : light < 0.5 ? g[0].clone().lerp(g[1], light * 2) : g[1].clone().lerp(g[2], light * 2 - 1);
-          const size = 0.135 * (0.8 + rng() * 0.5);
-          m.dab(p, dir.clone().multiplyScalar(0.42).add(v3(0, -1, 0)).normalize(), dir.clone().add(v3(0, 0.42, 0)).normalize(), dir.clone().multiplyScalar(0.6).add(v3(0, 0.6, 0)).normalize(), size, size * 1.35, color, rng());
-        }
-      }
-    }
-    m.clump(stem.getPoint(0.97), 0.30, 0.26, 0.30, g, rng, 0.15, false);
-  }
-  m.looseLeaves(6, 0.7, 2.0, g, rng, 0.10);
-  return m.geometry();
-}
-
 const MOSS = greens('#55683A', '#83944F', '#B7BC72', '#C9A048');
 const REEDS = greens('#8A9A5C', '#A9B46F', '#CDCC92', '#C9A048');
-
-/** Old split stones, sunk in the turf, with moss on the crown and grass at the foot. */
-function boulder(variant: number): THREE.BufferGeometry {
-  const rng = mulberry(9203 + variant * 419);
-  const m = new Model();
-  const greys = ['#A79C8A', '#958B7C', '#B4A893'].map(toSrgbColor);
-  const stones = [
-    [[0, 0.16, 0, 0.36, 0.30, 0.30], [0.38, 0.07, 0.14, 0.20, 0.16, 0.18], [-0.32, 0.05, 0.20, 0.15, 0.12, 0.14]],
-    [[-0.08, 0.12, 0, 0.42, 0.21, 0.30], [0.16, 0.32, -0.04, 0.26, 0.15, 0.22], [0.40, 0.05, 0.18, 0.16, 0.12, 0.15]],
-    [[0, 0.24, 0, 0.25, 0.42, 0.22], [0.27, 0.10, 0.10, 0.22, 0.20, 0.20], [-0.26, 0.06, 0.12, 0.17, 0.13, 0.17]],
-  ][variant];
-  stones.forEach(([x, y, z, rx, ry, rz], i) => m.stone(v3(x, y, z), rx, ry, rz, greys[(i + variant) % 3], rng));
-  const [x, y, z, rx, ry, rz] = stones[variant === 1 ? 1 : 0];
-  m.moss(v3(x - rx * 0.15, y + ry * 0.46, z - rz * 0.1), rx * 0.66, ry * 0.42, rz * 0.66, MOSS, rng, 0.085);
-  for (let i = 0; i < 5; i++) {
-    const a = rng() * Math.PI * 2;
-    m.blades(v3(Math.cos(a) * 0.44, -0.02, Math.sin(a) * 0.36), 0.16 + rng() * 0.10, 6, REEDS, rng);
-  }
-  return m.geometry();
-}
-
-/** A fallen trunk: rough bark, a cut end with its rings, a coat of moss and three toadstools. */
-function log(variant: number): THREE.BufferGeometry {
-  const rng = mulberry(6121 + variant * 733);
-  const m = new Model();
-  const bark = toSrgbColor(['#8A6A4C', '#7B6250', '#93765A'][variant]);
-  const half = [0.66, 0.54, 0.74][variant];
-  const r = [0.165, 0.19, 0.145][variant];
-  const trunk = m.limb([v3(-half, r * 0.8, -0.05), v3(-half * 0.3, r * 0.92, 0.05), v3(half * 0.4, r * 0.86, 0.02), v3(half, r * 0.95, -0.04)],
-    [r * 0.82, r * 0.98, r, r * 1.08], bark, rng(), BARK, 5, 1.2, 14);
-  for (const end of [0, 1]) {
-    const at = trunk.getPoint(end);
-    const out = trunk.getTangent(end).multiplyScalar(end ? 1 : -1);
-    const right = UP.clone().cross(out).normalize();
-    const luck = rng();
-    const mid = m.vertex(at, out, bark, 0, 0, 0, RINGS, at, luck);
-    for (let i = 0; i <= 16; i++) {
-      const a = (i / 16) * Math.PI * 2;
-      const q = r * (end ? 1.08 : 0.82) * (1 + 0.10 * Math.cos(a * 5));
-      m.vertex(at.clone().addScaledVector(right, Math.cos(a) * q).add(v3(0, Math.sin(a) * q, 0)).addScaledVector(out, 0.004), out, bark, Math.cos(a), Math.sin(a), 1, RINGS, at, luck);
-      if (i) m.index.push(mid, mid + i, mid + i + 1);
-    }
-  }
-  // The stub of a branch
-  const stub = trunk.getPoint(0.68);
-  m.limb([stub, stub.clone().add(v3(0.06, r * 1.2, 0.05)), stub.clone().add(v3(0.16, r * 1.9, 0.08))], [r * 0.40, r * 0.30, r * 0.22], bark, rng(), BARK, 3, 1, 7);
-  for (const t of [0.22, 0.44]) {
-    const at = trunk.getPoint(t);
-    m.moss(at.clone().add(v3(0, r * 0.62, -0.01)), 0.19, r * 0.46, r * 0.86, MOSS, rng, 0.08);
-  }
-  const foot = half * [-0.1, 0.2, -0.4][variant];
-  m.toadstool(v3(foot, -0.01, r + 0.09), 0.13, 0.075, rng);
-  m.toadstool(v3(foot + 0.13, -0.01, r + 0.06), 0.09, 0.055, rng);
-  m.toadstool(v3(foot - 0.10, -0.01, r + 0.05), 0.07, 0.042, rng);
-  for (let i = 0; i < 5; i++) m.blades(v3((rng() * 2 - 1) * half, -0.02, (rng() < 0.5 ? -1 : 1) * (r + 0.03)), 0.15 + rng() * 0.10, 6, REEDS, rng);
-  return m.geometry();
-}
 
 function tuft(variant: number): THREE.BufferGeometry {
   const rng = mulberry(2027 + variant * 89);
@@ -708,7 +510,7 @@ function glowroot(): THREE.BufferGeometry {
   return m.geometry();
 }
 
-const MODELS = { oak, pine, birch, boulder, log, tuft, bramble, acorn_tower: acornTower, beehive, campfire, ember_heart: emberHeart, glowroot };
+const MODELS = { pine, tuft, bramble, acorn_tower: acornTower, beehive, campfire, ember_heart: emberHeart, glowroot };
 const modelCache = new Map<string, THREE.BufferGeometry>();
 
 const VERTEX = /* glsl */ `
@@ -757,20 +559,6 @@ void main() {
     p.y = axis.y + (p.y - axis.y) * (0.90 + 0.16 * sin(beat) + 0.06 * sin(beat * 2.3));
     p.x += (sin(beat * 0.7) * 0.040 + sin(uTime * 1.3) * 0.030) * rise * rise;
     p.z += cos(beat * 0.6) * 0.035 * rise * rise;
-  } else if (kind == ${LOOSE}.0) {
-    // Only lit trees shed: the leaf shrinks to nothing in the dark
-    float t = fract(uTime * (0.045 + luck * 0.03) + luck * 7.0 + home.x * 0.37 + home.z * 0.23);
-    float fall = smoothstep(0.30, 0.94, t);
-    float turn = uTime * (1.4 + luck) + luck * 30.0;
-    vec3 o = (p - aPivot.xyz) * smoothstep(0.02, 0.10, t) * (1.0 - smoothstep(0.96, 1.0, t)) * step(0.25, lit);
-    float air = 1.0 - smoothstep(0.88, 0.95, t);
-    float c = cos(turn * air), s = sin(turn * air);
-    o = vec3(o.x * c - o.z * s, o.y, o.x * s + o.z * c);
-    o.y += o.x * sin(turn * 1.7) * 0.9 * air;
-    p = aPivot.xyz + o;
-    p.y = mix(aPivot.y, 0.05, fall);
-    p.x += (sin(fall * 9.0 + luck * 20.0) * 0.22 + fall * 0.5) * step(0.30, t);
-    p.z += cos(fall * 7.0 + luck * 11.0) * 0.18 * step(0.30, t);
   } else {
     // In the dark a tree is a drawing and hardly stirs. Light lets the wind in:
     // the crown leans with it and every leaf answers late
@@ -850,7 +638,7 @@ void main() {
   float climb = (1.0 - lm.r) * clamp(vHeight * 0.30, 0.0, 0.7);
   float paint = smoothstep(0.06, 0.56, lm.r - climb + (paper.a - 0.5) * 0.30 * step(0.02, lm.r));
 
-  bool leafy = kind == ${LEAF}.0 || kind == ${NEEDLE}.0 || kind == ${LOOSE}.0;
+  bool leafy = kind == ${LEAF}.0 || kind == ${NEEDLE}.0;
   vec3 pigment = vPigment;
   float line = 0.0;    // pen
   float tuck = 1.0;    // shade where one dab slips under the next
@@ -877,12 +665,6 @@ void main() {
     // Moss climbs the damp side
     float moss = smoothstep(0.42, 0.62, noise(vWorldPos.xz * 6.0 + vHeight * 4.0) + (0.32 - vHeight) * 0.55 - N.x * 0.16);
     pigment = mix(pigment, vec3(0.45, 0.53, 0.25), moss * 0.72);
-  } else if (kind == ${BIRCH_BARK}.0) {
-    float row = at.y * 11.0;
-    float on = step(0.52, hash(vec2(floor(row), vLuck * 90.0)));
-    float span = smoothstep(0.42, 0.30, abs(fract(at.x * 2.0 + hash(vec2(floor(row), 3.0))) - 0.5));
-    line = on * span * smoothstep(0.30, 0.18, abs(fract(row) - 0.5));
-    pigment *= 0.94 + 0.10 * noise(at * vec2(8.0, 3.0));
   } else if (kind == ${STONE}.0) {
     // A crack or two, and lichen where the light sits
     float wander = noise(vWorldPos.xz * 5.0 + vWorldPos.y * 7.0 + vLuck * 30.0);
@@ -890,12 +672,6 @@ void main() {
     pigment *= 0.86 + 0.30 * wander;
     pigment = mix(pigment, vec3(0.56, 0.58, 0.36), smoothstep(0.56, 0.72, noise(vWorldPos.xz * 9.0 + 3.0)) * smoothstep(0.1, 0.8, N.y) * 0.45);
     pigment *= mix(0.74, 1.0, smoothstep(-0.02, 0.16, vHeight));
-  } else if (kind == ${RINGS}.0) {
-    float q = length(at) * vMark.z + length(at) * (1.0 - vMark.z);
-    float ripple = (noise(at * 2.6 + vLuck * 9.0) - 0.5) * 0.9;
-    line = pen(q * 4.6 + ripple, 0.09) * smoothstep(0.12, 0.2, q);
-    pigment = mix(vec3(0.90, 0.78, 0.58), vec3(0.74, 0.58, 0.40), smoothstep(0.55, 0.95, q));
-    line = max(line, smoothstep(0.90, 0.97, q));
   } else if (kind == ${PLAIN}.0 && vMark.z > 0.5) {
     float spot = smoothstep(0.17, 0.13, min(min(length(at - vec2(0.30, 0.34)), length(at - vec2(-0.42, 0.22))), min(length(at - vec2(0.04, -0.36)), length(at - vec2(-0.08, 0.72)))));
     pigment = mix(pigment, vec3(0.96, 0.91, 0.80), spot);
@@ -975,14 +751,6 @@ void main() {
     float up = clamp(at.y, 0.0, 1.0);
     vec3 hot = mix(vec3(1.0, 0.84, 0.36), pigment, smoothstep(0.05, 0.50, up));
     col = mix(hot, vec3(0.80, 0.22, 0.08), smoothstep(0.70, 0.98, vMark.z) * smoothstep(0.15, 0.5, up) * 0.6);
-  } else if (kind == ${EYE}.0) {
-    // Home at night only, and shy of the light. Blinks now and then, and is sometimes out.
-    float clock = uTime * 0.23 + vLuck * 9.0 + vWorldPos.x * 0.7 + vWorldPos.z * 0.4;
-    float lid = 1.0 - smoothstep(0.0, 0.012, 0.02 - abs(fract(clock) - 0.5));
-    float home = smoothstep(-0.25, 0.05, sin(clock * 0.61)) * uNightFactor * (1.0 - paint);
-    if (home < 0.05 || abs(at.y) > lid * home) discard;
-    float pupil = smoothstep(0.42, 0.30, length(at * vec2(1.25, 0.9)));
-    col = mix(vec3(1.0, 0.80, 0.34), vec3(0.10, 0.07, 0.10), pupil);
   }
   gl_FragColor = vec4(pow(max(col, vec3(0.0)), vec3(2.2)), 1.0);
 }
@@ -1030,7 +798,7 @@ export function createTree(shared: PainterlyUniforms, kind: WoodlandKind, varian
   const key = kind + v;
   let geo = modelCache.get(key);
   if (!geo) modelCache.set(key, geo = MODELS[kind](v));
-  const mesh = new THREE.Mesh(geo, treeMaterial(shared, kind === 'oak' || kind === 'pine' || kind === 'birch' || kind === 'tuft'));
+  const mesh = new THREE.Mesh(geo, treeMaterial(shared, kind === 'pine' || kind === 'tuft'));
   mesh.name = 'tree_' + kind;
   mesh.scale.setScalar(scale);
   mesh.castShadow = true;
