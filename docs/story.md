@@ -6,7 +6,7 @@
 
 Once, a great tree gave the valley its warmth and color. Then it fell, and a cold, colorless hush swept in through the trees. Everything outside firelight drained back to black-and-white ink.
 
-The **last Fire** burns in its hollow stump, in the middle of your clearing. Wherever its light reaches, green grass, blue creeks, and color come back. Hold the Fire for nine nights until morning breaks and the color stays for good.
+The **last Fire** burns with its last logs, in the middle of your clearing. Wherever its light reaches, green grass, blue creeks, and color come back. Hold the Fire for nine nights until morning breaks and the color stays for good.
 
 ## The Neighbors
 

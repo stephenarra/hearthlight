@@ -400,10 +400,10 @@ img.ui-watercolor-art[src*='acorn_tower'] {
 }
 
 /* A run ends with the painting it made */
-.run-painting { min-height: 0; aspect-ratio: 1.4; max-height: 34vh; margin-inline: auto; display: grid; place-items: center; }
+.run-painting { height: min(34vh, 80vw); margin-inline: auto; display: grid; place-items: center; }
 .run-painting img {
   max-width: 100%;
-  max-height: 34vh;
+  max-height: min(34vh, 80vw);
   rotate: -1.2deg;
   background: #f7edda;
   box-shadow: 0 1px 2px #4a362855, 0 8px 20px #4a362840;

@@ -56,7 +56,8 @@ Colour belongs to the light. Lit things can be rich; the unlit wood stays almost
 
 ## Keep it calm
 - Leave most of the page as bare paper.
-- One warm place to look: the Fire, burning in the great tree's stump.
+- One warm place to look: the Fire, a log campfire in a ring of stones.
+- By day the woods and unlit ground are faint pencil, always quieter than the coloured ground. Blur the picture: the colour should be the first thing you see.
 - Strings of lights hang between Lanterns only, never from the Fire.
 - Only lit things move, and slowly.
 - Marks on the map look like something from the wood (footprints, blots), not interface.

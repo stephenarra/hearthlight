@@ -171,7 +171,7 @@
     const look = ({ t, p, pt }) => {
       const k = key(p);
       let s = {
-        fire: 'campfire burning in a big hollow tree stump',
+        fire: 'campfire of logs in a ring of stones',
         path: 'stretch of dirt path',
         bridge: 'wooden bridge over water',
         lantern: 'glowing lamp on a post',

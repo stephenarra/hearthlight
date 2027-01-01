@@ -41,6 +41,8 @@ float viewZ(vec2 uv) {
   return (2.0 * uNear * uFar) / (uFar + uNear - z * (uFar - uNear));
 }
 
+#define HUSH 0.40   // how far unlit ground fades toward paper by day
+#define WOODS 0.27  // how much of the woods' night wash is left by day
 // Bousseau pigment density: above 1 deepens a wash, below 1 thins it toward bare paper.
 vec3 pigment(vec3 c, float density) {
   return clamp(c - (c - c * c) * (density - 1.0), 0.0, 1.0);
@@ -166,6 +168,10 @@ void main() {
   }
   col = mix(col, mix(vec3(0.97, 0.94, 0.84), vec3(0.96, 0.86, 0.62), uNightFactor), gap * (1.0 - fine0) * painted * mix(0.50, 0.30, uNightFactor));
 
+  // By day the undrawn ground is quiet pencil, so the eye goes to the colour. At night the dark does this by itself.
+  float away = (1.0 - smoothstep(0.06, 0.45, lm.r)) * (1.0 - uNightFactor);
+  col = mix(col, vec3(0.965, 0.942, 0.890), away * HUSH * (1.0 - 0.5 * painted));
+
   // The board is the painting. Its wash stops at an uneven dried edge; past that only faint pencil on bare paper.
   vec4 at = uViewToWorld * vec4(uv * 2.0 - 1.0, texture2D(uDepth, uv).r * 2.0 - 1.0, 1.0);
   vec2 ground = at.xz / at.w;
@@ -183,7 +189,7 @@ void main() {
   float bareLower = smoothstep(0.0, 0.09, max(lower, upper - 0.05));
   vec3 sheetCol = mix(vec3(0.962, 0.938, 0.888), vec3(0.330, 0.310, 0.400), uNightFactor);
   sheetCol *= 1.0 - grit * 0.10;
-  float pencil = clamp((lum(sheetCol) - lum(col)) * mix(0.62, 0.30, uNightFactor), 0.0, 0.30) * (1.0 - 0.6 * smoothstep(1.0, 7.0, upper));
+  float pencil = clamp((lum(sheetCol) - lum(col)) * 0.30, 0.0, mix(0.11, 0.30, uNightFactor)) * (1.0 - 0.6 * smoothstep(1.0, 7.0, upper));
   vec3 beyond = sheetCol * (1.0 - pencil);
   float broken = 0.25 + 0.75 * smoothstep(0.38, 0.60, fine.b * 0.5 + rough.a * 0.5);
   // The unlit woods: layered ink washes that darken away from the clearing and frame it
@@ -194,11 +200,12 @@ void main() {
   // Each layer dries with a dark lip, then thins toward its middle
   float lips = exp(-pow((woods - 0.86) / 0.07, 2.0)) * broken * 0.16 + exp(-pow((woods + (rough.a - 0.5) * 1.4 - 2.92) / 0.09, 2.0)) * 0.13;
   float layers = wetA * (0.24 + 0.16 * wash.b) + wetB * (0.20 + 0.14 * bloom.a) + wetC * 0.24 + lips;
-  float settle = clamp(layers + wetA * (grit * 0.34 + backrun * 0.07), 0.0, 1.0);
+  // By day a pale wash is enough to say where the clearing ends
+  float settle = clamp(layers + wetA * (grit * 0.34 + backrun * 0.07), 0.0, 1.0) * mix(WOODS, 1.0, uNightFactor);
   vec3 dayInk = mix(vec3(0.40, 0.50, 0.49), vec3(0.47, 0.44, 0.50), smoothstep(0.35, 0.65, coast.b));
   beyond *= mix(vec3(1.0), mix(dayInk, vec3(0.42, 0.42, 0.56), uNightFactor), settle);
   // Whatever watches from the hollows is the only colour out there at night
-  beyond = mix(beyond, col, smoothstep(0.22, 0.42, raw.r - raw.b) * uNightFactor);
+  beyond = mix(beyond, col, smoothstep(0.58, 0.66, raw.r - raw.b) * uNightFactor);
   // Pigment dries darkest in a thin broken line at the edge of each wash
   float tideUpper = exp(-pow((upper + 0.015) / 0.024, 2.0)) * broken;
   float tideLower = exp(-pow((lower + 0.015) / 0.022, 2.0)) * (1.2 - broken) * bareUpper;

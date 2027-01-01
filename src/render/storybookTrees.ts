@@ -8,7 +8,7 @@ import { toSrgbColor } from './shaders/painterlyShader';
  * In the dark every dab is a pen scallop on paper. When light arrives, pigment climbs from the roots.
  */
 export type TreeKind = 'oak' | 'pine' | 'birch';
-export type WoodlandKind = TreeKind | 'boulder' | 'log' | 'tuft' | 'bramble' | 'acorn_tower' | 'beehive' | 'stump' | 'ember_heart' | 'glowroot';
+export type WoodlandKind = TreeKind | 'boulder' | 'log' | 'tuft' | 'bramble' | 'acorn_tower' | 'beehive' | 'campfire' | 'ember_heart' | 'glowroot';
 export const TREE_VARIANTS = 3;
 
 const BARK = 0;
@@ -616,73 +616,47 @@ function beehive(): THREE.BufferGeometry {
   return m.geometry();
 }
 
-/** What is left of the great tree: broad, low and hollow, with the Fire in its heart. */
-function stump(): THREE.BufferGeometry {
+/** The Fire: split logs leaning together in a ring of stones, with a tall flame. */
+function campfire(): THREE.BufferGeometry {
   const rng = mulberry(7741);
   const m = new Model();
-  const bark = toSrgbColor('#7E5A40');
-  const top = 0.235;
-  // Broad folds of bark, never quite round
-  const fold = (a: number) => 1 + 0.045 * Math.cos(a * 5 + 1.4) + 0.030 * Math.cos(a * 9 + 0.3) + 0.018 * Math.cos(a * 17);
-  const sides = 48;
-  const wall = [[-0.08, 0.50], [0.02, 0.445], [0.10, 0.405], [0.18, 0.390], [top, 0.400]];
-  const base = m.pos.length / 3;
-  wall.forEach(([y, r]) => {
-    for (let i = 0; i <= sides; i++) {
-      const a = (i / sides) * Math.PI * 2;
-      const n = v3(Math.cos(a), 0.12, Math.sin(a)).normalize();
-      m.vertex(v3(Math.cos(a) * r * fold(a), y, Math.sin(a) * r * fold(a)), n, bark, (i / sides) * 3, y + 0.1, 0, BARK, v3(0, y, 0), 0.31);
-    }
-  });
-  for (let j = 0; j < wall.length - 1; j++) for (let i = 0; i < sides; i++) {
-    const a = base + j * (sides + 1) + i, b = a + sides + 1;
-    m.index.push(a, b, a + 1, a + 1, b, b + 1);
+  const bark = toSrgbColor('#8A5F40');
+  // Ash, scuffed a little past the stones
+  const mid = m.vertex(v3(0, 0.022, 0), UP, bark, 0, 0, 0, HOLLOW, v3(0, 0.022, 0), 0.37);
+  for (let i = 0; i <= 32; i++) {
+    const a = (i / 32) * Math.PI * 2;
+    const q = 0.33 * (1 + 0.05 * Math.cos(a * 3 + 0.8) + 0.035 * Math.cos(a * 7));
+    m.vertex(v3(Math.cos(a) * q, 0.022, Math.sin(a) * q), UP, bark, Math.cos(a), Math.sin(a), 1, HOLLOW, v3(0, 0.022, 0), 0.37);
+    if (i) m.index.push(mid, mid + i + 1, mid + i);
   }
-  // Roots like knuckles, reaching into the ground on every side
-  for (let i = 0; i < 8; i++) {
-    const a = i * 0.785 + 0.2 + rng() * 0.25;
-    const bend = a + (rng() - 0.5) * 0.7;
-    const reach = 0.56 + rng() * 0.10;
-    m.limb([v3(Math.cos(a) * 0.34, 0.14, Math.sin(a) * 0.34), v3(Math.cos(a) * 0.47, 0.045, Math.sin(a) * 0.47), v3(Math.cos(bend) * reach, -0.05, Math.sin(bend) * reach)], [0.085, 0.060, 0.018], bark, rng(), BARK, 3, 1, 8);
+  const stones = ['#B9AE9B', '#A79C8A', '#C6BBA6'].map(toSrgbColor);
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2 + (rng() - 0.5) * 0.12;
+    const r = 0.085 + rng() * 0.022;
+    m.stone(v3(Math.cos(a) * 0.38, 0.035, Math.sin(a) * 0.38), r * 1.12, r * 0.85, r, stones[i % 3], rng);
   }
-  // Its rings, and the hollow where the Fire sits
-  const disc = (y: number, r: number, kind: number, rough: number) => {
-    const mid = m.vertex(v3(0, y, 0), UP, bark, 0, 0, 0, kind, v3(0, y, 0), 0.37);
-    for (let i = 0; i <= sides; i++) {
-      const a = (i / sides) * Math.PI * 2;
-      const q = r * (kind === RINGS ? fold(a) : 1 + rough * Math.cos(a * 3 + 0.8) + rough * 0.7 * Math.cos(a * 7));
-      m.vertex(v3(Math.cos(a) * q, y, Math.sin(a) * q), UP, bark, Math.cos(a), Math.sin(a), 1, kind, v3(0, y, 0), 0.37);
-      if (i) m.index.push(mid, mid + i + 1, mid + i);
-    }
-  };
-  disc(top + 0.003, 0.40, RINGS, 0);
-  disc(top + 0.010, 0.270, HOLLOW, 0.05);
-  // Coals banked round the flame
-  for (let i = 0; i < 9; i++) {
-    const a = i * 0.698 + rng() * 0.4;
-    const q = 0.13 + rng() * 0.07;
-    const r = 0.026 + rng() * 0.020;
-    m.core(v3(Math.cos(a) * q, top + 0.012, Math.sin(a) * q), r * 1.4, r * 0.8, r, toSrgbColor(i % 3 ? '#B8401F' : '#E8752E'), rng(), EMBER);
+  for (let i = 0; i < 10; i++) {
+    const a = i * 0.628 + rng() * 0.4;
+    const q = 0.15 + rng() * 0.09;
+    const r = 0.030 + rng() * 0.020;
+    m.core(v3(Math.cos(a) * q, 0.040, Math.sin(a) * q), r * 1.4, r * 0.8, r, toSrgbColor(i % 3 ? '#B8401F' : '#E8752E'), rng(), EMBER);
   }
-  // The Fire itself: tongues of paint, tall in the middle
-  for (let i = 0; i < 13; i++) {
+  for (let i = 0; i < 6; i++) {
+    const a = i * 1.047 + 0.35 + rng() * 0.2;
+    const x = Math.cos(a), z = Math.sin(a);
+    const h = 0.15 + rng() * 0.05;
+    m.limb([v3(x * 0.30, 0.03, z * 0.30), v3(x * 0.17, h * 0.6, z * 0.17), v3(x * 0.03, h, z * 0.03)], [0.050, 0.048, 0.040], bark, rng(), BARK, 3, 0.4, 8);
+  }
+  // Tongues of paint, tall in the middle
+  for (let i = 0; i < 15; i++) {
     const a = i * 2.39996;
-    const q = i < 3 ? 0.012 : i < 7 ? 0.055 : 0.105;
-    const h = i < 3 ? 0.60 : i < 7 ? 0.42 : 0.26;
+    const q = i < 4 ? 0.040 : i < 9 ? 0.110 : 0.165;
+    const h = i < 4 ? 0.80 : i < 9 ? 0.60 : 0.40;
     const out = v3(Math.cos(a), 0, Math.sin(a));
     const lean = UP.clone().addScaledVector(out, -0.10).normalize();
-    m.dab(out.clone().multiplyScalar(q).setY(top + 0.005), lean, out, out, h * 0.46, h * (0.85 + rng() * 0.3), toSrgbColor(i < 3 ? '#F4A23A' : '#E8662A'), rng(), FLAME, 0.05);
+    m.dab(out.clone().multiplyScalar(q).setY(0.09), lean, out, out, h * 0.52, h * (0.85 + rng() * 0.3), toSrgbColor(i < 4 ? '#F88A22' : '#E04E1C'), rng(), FLAME, 0.05);
   }
-  // One side of the trunk tore as the tree came down
-  for (const [a, h, w] of [[3.75, 0.25, 0.075], [4.10, 0.36, 0.085], [4.45, 0.21, 0.070], [3.42, 0.13, 0.055]]) {
-    const at = v3(Math.cos(a) * 0.345, 0, Math.sin(a) * 0.345);
-    m.limb([at.clone().setY(top - 0.05), at.clone().multiplyScalar(1.05).setY(top + h * 0.5), at.clone().multiplyScalar(1.12).setY(top + h)], [w, w * 0.72, 0.008], bark, rng(), BARK, 3, 0.4, 8);
-  }
-  m.moss(v3(0.30, top - 0.05, 0.16), 0.13, 0.07, 0.12, MOSS, rng, 0.065);
-  m.moss(v3(-0.36, 0.09, 0.14), 0.12, 0.07, 0.12, MOSS, rng, 0.065);
-  m.toadstool(v3(0.40, 0.02, 0.25), 0.12, 0.065, rng);
-  m.toadstool(v3(0.47, 0.00, 0.17), 0.08, 0.045, rng);
-  for (let i = 0; i < 6; i++) m.blades(v3(Math.cos(i * 1.05 + 0.5) * 0.50, -0.02, Math.sin(i * 1.05 + 0.5) * 0.50), 0.13, 6, REEDS, rng);
+  for (let i = 0; i < 5; i++) m.blades(v3(Math.cos(i * 1.26 + 0.5) * 0.49, -0.02, Math.sin(i * 1.26 + 0.5) * 0.49), 0.12, 6, REEDS, rng);
   return m.geometry();
 }
 
@@ -734,7 +708,7 @@ function glowroot(): THREE.BufferGeometry {
   return m.geometry();
 }
 
-const MODELS = { oak, pine, birch, boulder, log, tuft, bramble, acorn_tower: acornTower, beehive, stump, ember_heart: emberHeart, glowroot };
+const MODELS = { oak, pine, birch, boulder, log, tuft, bramble, acorn_tower: acornTower, beehive, campfire, ember_heart: emberHeart, glowroot };
 const modelCache = new Map<string, THREE.BufferGeometry>();
 
 const VERTEX = /* glsl */ `
@@ -779,7 +753,7 @@ void main() {
     float rise = clamp(aMark.y, 0.0, 1.1);
     vec3 axis = aPivot.xyz;
     float beat = uTime * (5.2 + luck * 2.4) + luck * 30.0;
-    p.xz = mix(p.xz, axis.xz * 0.6, clamp(rise * 0.92, 0.0, 0.94));
+    p.xz = mix(p.xz, axis.xz * 0.6, clamp(pow(rise, 1.9) * 0.95, 0.0, 0.95));
     p.y = axis.y + (p.y - axis.y) * (0.90 + 0.16 * sin(beat) + 0.06 * sin(beat * 2.3));
     p.x += (sin(beat * 0.7) * 0.040 + sin(uTime * 1.3) * 0.030) * rise * rise;
     p.z += cos(beat * 0.6) * 0.035 * rise * rise;
@@ -999,8 +973,8 @@ void main() {
   } else if (kind == ${FLAME}.0) {
     // Yellow at the root, orange above, with a red rim where the paint pooled
     float up = clamp(at.y, 0.0, 1.0);
-    vec3 hot = mix(vec3(1.0, 0.86, 0.42), pigment, smoothstep(0.02, 0.50, up));
-    col = mix(hot, vec3(0.78, 0.24, 0.10), smoothstep(0.60, 0.98, vMark.z) * smoothstep(0.15, 0.5, up) * 0.75);
+    vec3 hot = mix(vec3(1.0, 0.84, 0.36), pigment, smoothstep(0.05, 0.50, up));
+    col = mix(hot, vec3(0.80, 0.22, 0.08), smoothstep(0.70, 0.98, vMark.z) * smoothstep(0.15, 0.5, up) * 0.6);
   } else if (kind == ${EYE}.0) {
     // Home at night only, and shy of the light. Blinks now and then, and is sometimes out.
     float clock = uTime * 0.23 + vLuck * 9.0 + vWorldPos.x * 0.7 + vWorldPos.z * 0.4;

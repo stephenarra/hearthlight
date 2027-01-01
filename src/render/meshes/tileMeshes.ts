@@ -3547,8 +3547,7 @@ export function buildTileMesh(
     case 'fire': {
       const fire = new THREE.Group();
       const flame = attachHeroGlb('fire', new THREE.Group(), shared, animRefs);
-      flame.position.y = STUMP_FLAME_Y;
-      fire.add(createTree(shared, 'stump', 0, 1), flame);
+      fire.add(createTree(shared, 'campfire', 0, 1), flame);
       fire.position.set(FIRE_PROP_OFFSET.x, 0, FIRE_PROP_OFFSET.z);
       hitGroup.add(fire);
       break;
@@ -3596,9 +3595,6 @@ export function buildTileMesh(
   return { group, animRefs };
 }
 
-/** How far the flame model is raised to sit in the hollow of the stump. */
-const STUMP_FLAME_Y = 0.0;
-
 function attachHeroGlb(
   assetId: 'fire' | 'lantern',
   fallback: THREE.Group,
@@ -3625,7 +3621,7 @@ function attachHeroGlb(
         else animRefs.smokeAnchor = sockets.smoke.clone();
       }
       if (assetId === 'fire') {
-        // The stump draws its own flame. This model only says where glow and smoke go
+        // The campfire draws its own flame. This model only says where glow and smoke go
         root.visible = false;
         const rimColors = { LanternGlow: '#F0762A', WindowGlow: '#FFC24D' } as const;
         for (const mat of materials) {
