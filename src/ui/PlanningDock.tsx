@@ -1,5 +1,6 @@
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
+  fireLoss,
   getCardCategoryMeta,
   getCardFamily,
   getCardShortDesc,
@@ -7,16 +8,17 @@ import {
 } from '../game/rules';
 import type { Card, Snapshot } from '../game/runTypes';
 import type { GameHudProps } from './GameHud';
-import { getTip } from './tips';
-import { WEAVE_MIN_PATH } from '../game/weave';
-import { MoonIcon, TileCardArt } from './icons';
+import { getTip, guideStep } from './tips';
+import { MoonIcon, Portrait, ResetCameraIcon, TileCardArt } from './icons';
+import { RELICS } from '../game/rules';
+import { boardUi } from '../render/boardView';
 
 export { getCardFamily, type CardFamily };
 
 
 
 export function CardCostPill({ left }: { left: number }) {
-  return <span className="hud-cost-pill is-path" title="Free, doesn’t use a play">{left ? `${left} left` : 'Free'}</span>;
+  return <span className="hud-cost-pill is-path" title="Free">{left ? `${left} left` : 'Free'}</span>;
 }
 
 export function CardMetaBadges({ family, placement }: { family: CardFamily; placement: string }) {
@@ -39,17 +41,25 @@ function CardPicture({ card, size }: { card: Card; size: number }) {
 
 function instruction(s: Snapshot, card: Card) {
   if (card.kind !== 'path' && !s.playsLeft) {
-    if (s.pathCard) return 'You still have path tiles to lay.';
-    return 'Out of plays. Unused cards go back to your deck.';
+    if (s.pathCard) return 'Lay your path tiles.';
+    return 'Out of plays. Start the night.';
   }
   if (s.activeCardUnplaceable) {
-    if (card.kind === 'path') return 'The path is boxed in. Pick up its end to go another way.';
-    return 'No valid spots.';
+    if (card.kind === 'path') return 'Path is stuck. Tap the ring at its end.';
+    return 'No spots left.';
   }
-  if (card.kind === 'path') return 'Pick a marked spot at the end of the path.';
-  if (card.kind === 'lantern') return 'Place near the Fire or another Lantern.';
-  if (s.flip === 'bees' && card.kind === 'hive') return 'Place on colored ground, near dark path.';
-  return 'Place on colored ground.';
+  if (card.kind === 'path') return 'Pick a green spot.';
+  if (card.kind === 'lantern') return 'Place near the Fire or a Lantern.';
+  if (s.modifier === 'bees' && card.kind === 'hive') return 'Place in the light, near dark path.';
+  return 'Place in the light.';
+}
+
+/** On phones, the way back to the whole map. Only there once the player has moved it. */
+export function ResetView({ onResetCamera }: Pick<GameHudProps, 'onResetCamera'>) {
+  const moved = useSyncExternalStore(boardUi.subscribe, boardUi.getMoved, boardUi.getMoved);
+  return moved && <button className="reset-view paper" aria-label="Reset view" title="Reset view" onClick={onResetCamera}>
+    <ResetCameraIcon size={21} />
+  </button>;
 }
 
 function Hand({ snap: s, onSelectCard }: GameHudProps) {
@@ -73,7 +83,7 @@ function Hand({ snap: s, onSelectCard }: GameHudProps) {
         <React.Fragment key={c.uid}>
           <button
             className={`ui-tile-card hud-hand-card is-${family}${unavailable ? ' is-unavailable' : ''}`}
-            aria-pressed={selected} onClick={() => onSelectCard(c.uid)} title={getCardShortDesc(c, s.flip, s.relicAwake)}>
+            aria-pressed={selected} onClick={() => onSelectCard(c.uid)} title={getCardShortDesc(c, s.modifier, s.relicAwake)}>
             {family === 'path' && <CardCostPill left={s.pathLeft} />}
             <CardPicture card={c} size={88} />
             <span className="hud-hand-name">{c.name}</span>
@@ -82,28 +92,80 @@ function Hand({ snap: s, onSelectCard }: GameHudProps) {
         </React.Fragment>
       );
     })}
-    {!cards.length && <span className="empty-hand">No cards left today</span>}
+    {!cards.length && <span className="empty-hand">No cards left</span>}
   </div>;
 }
 
-export function PlanningDock(props: GameHudProps) {
-  const { snap: s, onRingBell, onUndo } = props;
+function UndoButton({ onUndo, canUndo }: GameHudProps) {
+  return <button onClick={onUndo} disabled={!canUndo} title="Undo (Z)" aria-label="Undo">
+    <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M7 3 2 8l5 5M3 8h9a5 5 0 0 1 0 10H9"/>
+    </svg>
+    <span>Undo</span>
+  </button>;
+}
+
+/** Nothing useful is left to do today, so the night is the next step. */
+function readyForNight(s: Snapshot) {
+  const pathDone = !s.pathLeft || (s.activeCard?.kind === 'path' && s.activeCardUnplaceable);
+  return !fireLoss(s.placedHits.falls) || (pathDone && (!s.playsLeft || !s.handCards.length));
+}
+
+/** Upright phones leave the card's words out of the tray. Tapping a card shows them for a while, or until it is played. */
+const CARD_WORDS_MS = 5000;
+
+export function PlanningDock(allProps: GameHudProps) {
+  const [asked, setAsked] = useState<{ uid: string; left: string } | null>(null);
+  const left = (now: Snapshot) => `${now.pathLeft}|${now.playsLeft}`;
+  useEffect(() => {
+    if (!asked) return;
+    const timer = window.setTimeout(() => setAsked(null), CARD_WORDS_MS);
+    return () => window.clearTimeout(timer);
+  }, [asked]);
+  const props = { ...allProps, onSelectCard: (uid: string) => {
+    setAsked({ uid, left: left(allProps.snap) });
+    allProps.onSelectCard(uid);
+  } };
+  const { snap: s, onRingBell } = props;
   const card = s.activeCard;
   const path = card?.kind === 'path';
   const info = s.hoverInfo;
-  const hint = props.enemyInfo || info?.hints.join(' · ') || (s.playsLeft || path ? info?.reason : '') || '';
+  const hint = props.enemyInfo || info?.hints.join(' · ') || info?.reason || '';
   const found = props.tips ? getTip(s, props.seenTips) : null;
   // The dock is made new each day, so closing today's tip doesn't bring up another
   const [todaysTip] = useState(found?.id);
   const tip = found?.id === todaysTip ? found : null;
-  const canLift = s.liftsLeft > 0 && s.pathheads[0]?.tiles.length > WEAVE_MIN_PATH;
+  const guide = guideStep(s, props.tips, props.seenTips);
+  // The moment a relic wakes, say what the player just won
+  const [asleepAtDawn] = useState(!s.relicAwake);
+  const [metRelic, setMetRelic] = useState(false);
+  const woke = asleepAtDawn && !metRelic ? s.relicAwake : null;
+  const note = hint && <div role="status" className={'map-note paper' + (hint === info?.reason ? ' hud-danger' : '')}>{hint}</div>
+    || card && asked?.uid === card.uid && asked.left === left(s) && <div role="status" className="map-note card-words paper">
+      {getCardShortDesc(card, s.modifier, s.relicAwake)} <span className="target-note">{instruction(s, card)}</span>
+    </div>;
+  // A new player's first job fills the screen on its own
+  if (guide === 1 && tip) return (
+    <div className="hud-bottom-zone is-planning">
+      <ResetView {...props} />
+      {note}
+      <div className="hud-day-dock is-guide paper">
+        <Hand {...props} snap={{ ...s, handCards: [] }} />
+        <p role="note" className="guide-text"><b className="tip-step">1 of 3</b>{tip.text}</p>
+        <div className="day-tools"><UndoButton {...props} /></div>
+      </div>
+    </div>
+  );
   return (
     <div className="hud-bottom-zone is-planning">
-      {(hint || info?.valid) && <div role="status" className={'map-note paper' + (!hint ? ' touch-only' : hint === info?.reason ? ' hud-danger' : '')}>
-        {hint}
-        {info?.valid && !props.enemyInfo && <span className="touch-confirm">Tap again to confirm</span>}
-      </div>}
-      {tip && <div role="note" className="hud-tip paper">
+      <ResetView {...props} />
+      {note}
+      {woke ? <div role="status" className="hud-tip relic-woke paper">
+        <Portrait name={woke} size={56} />
+        <span><b>{RELICS[woke].name} is awake!</b> {RELICS[woke].text} It lasts the whole game.</span>
+        <button className="hud-text" onClick={() => setMetRelic(true)}>Got it</button>
+      </div> : tip && <div role="note" className="hud-tip paper">
+        {tip.pictures && <span className="tip-pictures">{tip.pictures.map(name => <Portrait key={name} name={name} size={44} />)}</span>}
         <span>{tip.step && <b className="tip-step">{tip.step} of 3</b>}{tip.text}</span>
         {(!tip.step || tip.step === 3) && <button className="hud-text" onClick={() => props.onDismissTip?.(tip.id)}>Got it</button>}
       </div>}
@@ -117,32 +179,23 @@ export function PlanningDock(props: GameHudProps) {
                   <strong>{card.name}</strong>
                   <CardMetaBadges family={meta.family} placement={meta.placement} />
                 </div>
-                <p className="card-desc">{getCardShortDesc(card, s.flip, s.relicAwake)}</p>
+                <p className="card-desc">{getCardShortDesc(card, s.modifier, s.relicAwake)}</p>
                 <p className={s.activeCardUnplaceable && (path || s.playsLeft > 0) ? 'hud-danger' : 'target-note'}>{instruction(s, card)}</p>
               </>;
             })()}
             {!card && <strong>Ready for night</strong>}
-            <div className="card-options">
-              {canLift && <button className="storybook-btn" onClick={props.onLiftPath}
-                title={s.flip === 'thorn' ? `Turn the last tile of the path into brambles. You don’t get it back (${s.liftsLeft} left today)` : `Take back the last tile of the path (${s.liftsLeft} left today)`}>{s.flip === 'thorn' ? 'Grow brambles' : 'Pick up end'}</button>}
-            </div>
         </section>
         <section className="turn-actions" aria-label="Day controls">
           <div className="play-counter">
             <strong>{s.playsLeft} {s.playsLeft === 1 ? 'play' : 'plays'}<span> left</span></strong>
           </div>
           <div className="day-tools">
-            <button onClick={onUndo} disabled={!props.canUndo} title="Undo your last move (Z)" aria-label="Undo">
-              <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M7 3 2 8l5 5M3 8h9a5 5 0 0 1 0 10H9"/>
-              </svg>
-              <span>Undo</span>
-            </button>
+            <UndoButton {...props} />
           </div>
-          <button className="storybook-btn storybook-btn--bell hud-btn-bell"
-            onClick={onRingBell} title="Discard unplayed cards and begin the night (Space)">
+          {!guide && <button className={'storybook-btn hud-btn-bell' + (readyForNight(s) ? ' storybook-btn--bell' : '')}
+            onClick={onRingBell} title="Start the night (Space)">
             <MoonIcon size={25} />Start night
-          </button>
+          </button>}
         </section>
       </div>
     </div>

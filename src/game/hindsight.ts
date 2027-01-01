@@ -4,19 +4,19 @@ import { RUN_CARD_SPECS, RUN_LINK_RANGE, RUN_MAX_DAYS, RUN_PLAYS_PER_DAY, fireLo
 import { Sim } from './sim';
 import type { CardKind } from './runTypes';
 import type { GridPos } from './types';
-import { buildPlan, weaveReach, weaveWave, type PlacedBuilding } from './weave';
+import { buildPlan, buildingReach, getWave, litForStag, bruteWalk, type Light, type PlacedBuilding } from './rules';
 
 type Play = { kind: Exclude<CardKind, 'path'>; pos: GridPos };
 /** The night worth playing again, and why. */
 export interface Hindsight { day: number; text: string; plays: Play[] | null }
 
-interface Village { buildings: PlacedBuilding[]; lights: { pos: GridPos; r: number }[]; lanterns: GridPos[] }
+interface Village { buildings: PlacedBuilding[]; lights: Light[]; lanterns: GridPos[] }
 
 function villageOf(sim: Sim): Village {
   const tiles = sim.grid.flat();
   return {
     buildings: tiles.flatMap((t): PlacedBuilding[] => t.tileId === 'acorn_tower' ? [{ pos: t.gridPos, kind: 'acorn' }] : t.tileId === 'beehive' ? [{ pos: t.gridPos, kind: 'hive' }] : []),
-    lights: tiles.filter((t) => t.isConnectedToFire && t.baseLightRadius > 0).map((t) => ({ pos: t.gridPos, r: t.baseLightRadius })),
+    lights: tiles.filter((t) => t.isConnectedToFire && t.baseLightRadius > 0).map((t) => ({ pos: t.gridPos, r: t.baseLightRadius, lantern: t.tileId === 'lantern' })),
     lanterns: [sim.firePos, ...tiles.filter((t) => t.tileId === 'lantern').map((t) => t.gridPos)],
   };
 }
@@ -27,19 +27,19 @@ function villageOf(sim: Sim): Village {
  */
 function bestPlays(sim: Sim, morning: Village, hand: Play['kind'][], relicAtDawn: Sim['relicAwake']): { lost: number; plays: Play[] } | null {
   const path = sim.pathheads[0].tiles;
-  const wave = weaveWave(sim.day, sim.runRaider, sim.flip);
+  const wave = getWave(sim.day, sim.runRaider, sim.modifier);
   const relics = sim.grid.flat().filter((t) => t.relic);
   const taken = [...path, sim.firePos, ...morning.buildings.map((b) => b.pos), ...morning.lanterns, ...relics.map((t) => t.gridPos)];
-  const free = sim.grid.flat().filter((t) => t.terrain !== 'creek' && !t.isBramble && !(sim.flip === 'goat' && t.isCliff) &&
+  const free = sim.grid.flat().filter((t) => t.terrain !== 'creek' && !t.isBramble && !(sim.modifier === 'goat' && t.isCliff) &&
     !taken.some((p) => sameTile(p, t.gridPos))).map((t) => t.gridPos);
   const glow = { lantern: TILE_SPECS.lantern.baseLightRadius, acorn: TILE_SPECS.acorn_tower.baseLightRadius, hive: TILE_SPECS.beehive.baseLightRadius };
-  const reaches = (kind: Play['kind'], p: GridPos) => kind === 'lantern' || path.some((q) => gridDist(p, q) <= weaveReach(kind, sim.groundAt(p) === 'high') + 0.04);
+  const reaches = (kind: Play['kind'], p: GridPos) => kind === 'lantern' || path.some((q) => gridDist(p, q) <= buildingReach(kind, sim.groundAt(p) === 'high') + 0.04);
   let best: { lost: number; plays: Play[] } | null = null;
   const look = (v: Village, left: Play['kind'][], plays: Play[], max: number) => {
     const lit = new Set<number>();
     for (const p of path) if (v.lights.some((l) => gridDist(l.pos, p) <= l.r)) lit.add(p.y * GRID_SIZE + p.x);
     const relic = relicAtDawn ?? relics.find((t) => v.lights.some((l) => gridDist(l.pos, t.gridPos) <= l.r))?.relic ?? null;
-    const { falls } = buildPlan(path, v.buildings, (p) => lit.has(p.y * GRID_SIZE + p.x), wave, sim.runRaider, sim.groundAt, sim.flip, relic);
+    const { falls } = buildPlan(path, v.buildings, (p) => lit.has(p.y * GRID_SIZE + p.x), wave, sim.runRaider, sim.groundAt, sim.modifier, relic, litForStag(path, v.lights), bruteWalk(path, sim.firePos, v.lights));
     const lost = fireLoss(falls);
     if (!best || lost < best.lost) best = { lost, plays };
     if (plays.length === max) return;
@@ -50,7 +50,7 @@ function bestPlays(sim: Sim, morning: Village, hand: Play['kind'][], relicAtDawn
       const rest = [...left]; rest.splice(rest.indexOf(kind), 1);
       look({
         buildings: kind === 'lantern' ? v.buildings : [...v.buildings, { pos, kind }],
-        lights: [...v.lights, { pos, r: glow[kind] }],
+        lights: [...v.lights, { pos, r: glow[kind], lantern: kind === 'lantern' }],
         lanterns: kind === 'lantern' ? [...v.lanterns, pos] : v.lanterns,
       }, rest, [...plays, { kind, pos }], max);
     }
@@ -60,7 +60,7 @@ function bestPlays(sim: Sim, morning: Village, hand: Play['kind'][], relicAtDawn
   return best;
 }
 
-const SPOT = ['where raiders come in', 'halfway along', 'near the Fire'];
+const SPOT = ['at the start', 'in the middle', 'near the Fire'];
 /** "a Beehive halfway along and a Lantern near the Fire" */
 function describePlays(plays: Play[], path: readonly GridPos[]): string {
   const named = plays.map(({ kind, pos }) => {
@@ -77,6 +77,7 @@ function describePlays(plays: Play[], path: readonly GridPos[]): string {
  */
 export function findHindsight(checkpoint: Checkpoint): Hindsight {
   const sim = new Sim(checkpoint.seed);
+  sim.forceModifier = 'modifier' in checkpoint ? (checkpoint.modifier ?? 'none') : null;
   sim.startGame(checkpoint.seed);
   const kinds = () => sim.handCards.map((c) => c.kind as Play['kind']);
   let morning = villageOf(sim), hand = kinds(), relic = sim.relicAwake;
@@ -85,7 +86,7 @@ export function findHindsight(checkpoint: Checkpoint): Hindsight {
   for (const entry of checkpoint.entries) {
     if (entry.type === 'night') {
       const day = sim.day, before = sim.fireHp;
-      const cost = fireLoss(sim.planWeave().falls);
+      const cost = fireLoss(sim.previewHits().falls);
       const best = cost ? bestPlays(sim, morning, hand, relic) : null;
       const saved = best ? cost - best.lost : 0;
       if (cost) firstLeak ||= day;
@@ -103,12 +104,12 @@ export function findHindsight(checkpoint: Checkpoint): Hindsight {
   }
   if (!pick) {
     const day = firstLeak || checkpoint.day;
-    return { day, plays: null, text: `No other cards would have held on the path you laid. Try a different path from Night ${day}, the first that hurt the Fire.` };
+    return { day, plays: null, text: `Try a different path from Day ${day}.` };
   }
   const { day, cost, saved, plays, path, unused } = pick;
   return {
     day, plays,
-    text: `Night ${day} could have gone better${unused ? `: you had ${unused} ${unused === 1 ? 'play' : 'plays'} left` : ''}. On the same path, ${describePlays(plays, path)} would have ${saved === cost ? 'stopped every raider' : `saved ${saved} Fire health`}.`,
+    text: `Day ${day}${unused ? ` (${unused} ${unused === 1 ? 'play' : 'plays'} left)` : ''}: ${describePlays(plays, path)} would have ${saved === cost ? 'stopped everyone' : `saved ${saved} Fire health`}.`,
   };
 }
 

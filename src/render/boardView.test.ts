@@ -4,7 +4,7 @@ import { Sim } from '../game/sim';
 import type { TileNode } from '../game/types';
 import * as THREE from 'three';
 import {
-  clampCamera, fitBoard, getArrowWidth, getDefaultCamera, getDistanceForTilePixels, getEdgeArrows, getTilePixels, getWheelZoomFactor, toGroundCamera, MAX_TILE_PX, PHONE_MIN_TILE_PX, DESKTOP_MIN_TILE_PX, getBoardViewport, getPathBadgeOffset, projectPathToMapEdge, resolvePathBadgeAnchor, PATH_BADGE_LEAD_TILES,
+  clampCamera, fitBoard, getArrowWidth, getDefaultCamera, getDistanceForTilePixels, getEdgeArrows, getMinTilePixels, getTilePixels, getWheelZoomFactor, toGroundCamera, showPoints, MAX_TILE_PX, DESKTOP_MIN_TILE_PX, getBoardViewport, getPathBadgeOffset, projectPathToMapEdge, resolvePathBadgeAnchor, PATH_BADGE_LEAD_TILES,
 } from './boardView';
 
 function makeDryGrid(): TileNode[][] {
@@ -141,6 +141,23 @@ describe('board space around the HUD', () => {
 });
 
 describe('camera framing', () => {
+  it('slides a zoomed-in view only as far as the spots to press need', () => {
+    const look = new THREE.Vector3(0.34, 0.56, 0.42).normalize();
+    const viewport = { top: 120, bottom: 200, left: 8, right: 8 };
+    const view = { x: 0, z: 0, distance: 20 };
+    const show = (x: number, z: number) => showPoints(view, [new THREE.Vector3(x, 0, z)], look, 32, 320, 568, viewport);
+    expect(show(0, 0).x).toBeCloseTo(0);
+    expect(show(0, 0).z).toBeCloseTo(0);
+    const moved = show(6, 6);
+    expect(moved.distance).toBe(view.distance);
+    expect(moved.x + moved.z).toBeGreaterThan(0);
+    expect(moved.x + moved.z).toBeLessThan(12);
+    // Once in view, it stays put
+    const again = showPoints(moved, [new THREE.Vector3(6, 0, 6)], look, 32, 320, 568, viewport);
+    expect(again.x).toBeCloseTo(moved.x);
+    expect(again.z).toBeCloseTo(moved.z);
+  });
+
   const direction = new THREE.Vector3(0.34, 0.56, 0.42).normalize();
 
 
@@ -158,14 +175,19 @@ describe('camera framing', () => {
     const closest = getDistanceForTilePixels(MAX_TILE_PX, direction, 26, 800);
     expect(getTilePixels(closest, direction, 26, 800)).toBeCloseTo(MAX_TILE_PX);
     const far = { x: 2, z: 1, distance: 60 };
-    const desktop = getDefaultCamera(far, direction, 26, 1280, 800, { x: 6, y: 6 });
+    const room = { top: 100, bottom: 200, left: 9, right: 9 };
+    const desktop = getDefaultCamera(far, direction, 26, 800, getMinTilePixels(1280, 800, room, true));
     expect(getTilePixels(desktop.distance, direction, 26, 800)).toBeCloseTo(DESKTOP_MIN_TILE_PX);
     expect(desktop.x).toBe(2);
-    const phone = getDefaultCamera(far, direction, 26, 390, 844, { x: 6, y: 6 });
-    expect(getTilePixels(phone.distance, direction, 26, 844)).toBeCloseTo(PHONE_MIN_TILE_PX);
-    expect([phone.x, phone.z]).toEqual([0.5, 0.5]);
+    const phonePixels = getMinTilePixels(390, 844, room, true);
+    const phone = getDefaultCamera(far, direction, 26, 844, phonePixels);
+    expect(getTilePixels(phone.distance, direction, 26, 844)).toBeCloseTo(phonePixels);
+    // Big enough to tap by day, and a wider look at night
+    expect(phonePixels).toBeGreaterThan(44);
+    expect(getMinTilePixels(390, 844, room, false)).toBeLessThan(phonePixels);
+    expect([phone.x, phone.z]).toEqual([2, 1]);
     const near = { x: 2, z: 1, distance: 12 };
-    expect(getDefaultCamera(near, direction, 26, 1280, 800, { x: 6, y: 6 })).toBe(near);
+    expect(getDefaultCamera(near, direction, 26, 800, getMinTilePixels(1280, 800, room, true))).toBe(near);
     expect(clampCamera({ x: 40, z: -40, distance: 1 }, 10, 60)).toEqual({ x: 7.5, z: -7.5, distance: 10 });
   });
 
@@ -179,14 +201,14 @@ describe('camera framing', () => {
 
   it('points at off-screen raiders without stacking markers on each other or the buttons', () => {
     const area = { left: 10, top: 100, right: 390, bottom: 600 };
-    const figure = (kind: 'stoat' | 'weasel', x: number, y: number) => ({ kind, count: 2, x, y, worldX: 0, worldZ: 0 });
-    expect(getEdgeArrows([figure('stoat', 200, 300)], area)).toEqual([]);
-    const merged = getEdgeArrows([figure('stoat', -200, 350), figure('stoat', -210, 355), figure('weasel', -220, 360)], area, true);
+    const figure = (kind: 'raccoon' | 'weasel', x: number, y: number) => ({ kind, count: 2, x, y, worldX: 0, worldZ: 0 });
+    expect(getEdgeArrows([figure('raccoon', 200, 300)], area)).toEqual([]);
+    const merged = getEdgeArrows([figure('raccoon', -200, 350), figure('raccoon', -210, 355), figure('weasel', -220, 360)], area, true);
     expect(merged).toHaveLength(1);
-    expect(merged[0].enemies).toEqual([{ kind: 'stoat', count: 4 }, { kind: 'weasel', count: 2 }]);
+    expect(merged[0].enemies).toEqual([{ kind: 'raccoon', count: 4 }, { kind: 'weasel', count: 2 }]);
     expect(merged[0].x - getArrowWidth(2, true) / 2).toBeGreaterThanOrEqual(area.left);
     const buttons = { left: 330, top: 280, right: 380, bottom: 420 };
-    const [beside] = getEdgeArrows([figure('stoat', 900, 350)], area, true, buttons);
+    const [beside] = getEdgeArrows([figure('raccoon', 900, 350)], area, true, buttons);
     expect(beside.x + getArrowWidth(1, true) / 2).toBeLessThanOrEqual(buttons.left);
   });
 });

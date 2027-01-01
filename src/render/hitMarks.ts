@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { WeaveHit } from '../game/weave';
+import type { Hit } from '../game/rules';
 import { LABEL_LAYER } from './watercolorPass';
 
 const TAU = Math.PI * 2;
@@ -66,7 +66,7 @@ function toSprite(canvas: HTMLCanvasElement): THREE.Sprite {
 }
 
 /** The hits a raider takes on one tile, in order. Small and pale means half damage. `numbered` writes the damage beside each. */
-export function createHitPips(hits: readonly WeaveHit[], numbered = false): THREE.Sprite {
+export function createHitPips(hits: readonly Hit[], numbered = false): THREE.Sprite {
   const step = numbered ? 84 : 42;
   const canvas = document.createElement('canvas');
   canvas.width = hits.length * step + 26;

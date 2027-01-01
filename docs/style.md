@@ -36,7 +36,7 @@ The animals built their home by hand, out of what the wood gave them. If a mouse
 | Marks | Pen line, hatching, wet blots, bare paper | Soft washes, pooled edges, paper showing through |
 | Movement | Still | Sways, drifts, breathes |
 
-When a raider steps into the light the ink runs off it and an ordinary animal is left underneath.
+When a raider steps into the light its face and its cloth take color, and the ink keeps the rest. A neighbor is all color; a raider is never more than half.
 
 ## Paintbox
 `src/render/pigments.ts` mixes the whole picture from five pigments. Don't fight it with new colours.
@@ -61,7 +61,7 @@ The rules every row shares are in `src/render/shaders/paint.ts`: where light tur
 | Things standing on it: buildings, pines, brambles | A few broad brush dabs. In the light a building has a firm dark outline round the whole of it, and soft broken lines inside. Wood is darker than the ground, and shade and worn earth lie at its foot. No pale border: it makes things look cut out and stuck on. Few big leaves, not many small ones | `storybookTrees.ts` |
 | Small things: grass, flowers, bees | Loose wet dabs with no line at all in the light. In the dark, a thin pen drawing. If it only reads with an outline, leave it out | `meadowPainting.ts`, `woodlandDrawings.ts` |
 | Background: the woods round the map | One flat misty wash, no line | `mistyWoods.ts` |
-| Marks: footprints, one heap of earth where Moles come up | Small, pale, mixed from the colour underneath | `weaveMarks.ts`, `effects.ts` |
+| Marks: footprints, one heap of earth where Moles come up | Small, pale, mixed from the colour underneath | `hitMarks.ts`, `effects.ts` |
 
 - In the light the river is two clear blues with a few long pale ripples. Never white foam, never grey.
 - Outside the light the river is drawn as on an old map: a soft warm wash along each bank, broken lines that follow the shore, bare paper in the middle. Lily pads open only in the light.
@@ -74,9 +74,10 @@ The rules every row shares are in `src/render/shaders/paint.ts`: where light tur
 - By lamplight all of the land turns the same yellow-olive. A new colour that looks right by day must be checked at night.
 
 ## The ink world
-- Outside the light a raider is a black shape with ember eyes, against a little cold mist. In the light it is an ordinary animal in colour.
+- Outside the light a raider is a black shape with ember eyes, against a little cold mist. In the light its face and cloth are in colour, and its back, legs and tail stay black.
 - At night bees are not drawn as bees. They go into the hive, and come out as a dark swarm that closes round a raider. Lanterns throw embers.
 - A stopped raider melts and leaves a blot that dries away (`src/render/inkworld.ts`).
+- Only two things are heavy: a boss stopped, and the Fire hit. The fight holds still for a moment, then ink is thrown over the ground. Ordinary hits stay small and quiet. No flash, no blur.
 - Nothing out there glows except eyes.
 
 ## How animals move
@@ -84,7 +85,7 @@ The rules every row shares are in `src/render/shaders/paint.ts`: where light tur
 - Steps come from distance covered, never a clock. Feet don't slide, and a stopped animal stands still.
 - Each has its own step: the weasel bounds, the boar canters, the raccoon and mole waddle, the deer stalks, the bear rolls its shoulders, the hare and squirrel hop.
 - No two raiders step in time. They follow the road's curve and lean into it.
-- In the dark they creep, low. Stepping into the light, they shake the ink off.
+- In the dark they creep, low. Stepping into the light, they shake off what ink they can.
 - A hit is a flinch and a pale wash, never a white-out.
 
 ## Wet edges

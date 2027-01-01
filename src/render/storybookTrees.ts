@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GRID_SIZE, TILE_SIZE } from '../game/constants';
 import type { PainterlyUniforms } from './shaders/painterlyShader';
-import { LIGHT_GLSL, PAINT_GLSL, STANDS_UP, colourFrom, paintUniforms } from './shaders/paint';
+import { LIGHT_GLSL, PAINT_GLSL, STANDS_UP, colourFrom, paintUniforms, WIND_GLSL } from './shaders/paint';
 import { toSrgbColor } from './shaders/painterlyShader';
 import { BRIDGE_HALF_LENGTH, bridgeDeckHeight } from './villageLayout';
 import { HEARTH_TOP } from './villageLayout';
@@ -969,7 +969,7 @@ uniform float uCalm;
 uniform float uWhole;
 uniform float uClose;
 uniform mat4 uShadowMatrix;
-${LIGHT_GLSL}
+${LIGHT_GLSL}${WIND_GLSL}
 varying vec3 vPigment;
 varying vec4 vMark;
 varying vec3 vNormalW;
@@ -979,6 +979,7 @@ varying float vLuck;
 varying vec4 vShadowCoord;
 varying vec3 vView;
 varying vec3 vStand; // where it stands
+varying float vSize;
 varying vec2 vHome; // the light where the whole thing stands
 void main() {
   mat4 model = modelMatrix;
@@ -988,11 +989,13 @@ void main() {
   vec3 home = (model * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
   vStand = home;
   float size = length(model[0].xyz);
+  vSize = size;
   vec3 p = position;
   float kind = aMark.w;
   float luck = aPivot.w;
   vHome = lightAt(home.xz).rg;
   float lit = vHome.r;
+  float blown = 0.0;
   bool leaf = kind == ${LEAF}.0 || kind == ${NEEDLE}.0;
 
   // An unlit thicket keeps its berries hidden and its canes thin until light opens it
@@ -1023,19 +1026,17 @@ void main() {
   } else {
     // In the dark a tree is a drawing and hardly stirs. Light lets the wind in:
     // the crown leans with it and every leaf answers late
-    float alive = mix(0.05, 1.0, smoothstep(${colourFrom('wind')}, lit));
-    float phase = home.x * 0.34 + home.z * 0.27;
-    float gust = sin(uTime * 0.85 + phase) * 0.65 + sin(uTime * 1.55 + phase * 1.7) * 0.35;
-    float bend = p.y * p.y * 0.0095 * alive * uSways;
-    p.x += gust * bend;
-    p.z += cos(uTime * 0.7 + phase) * bend * 0.6;
+    float alive = stirs(lit);
+    float gust = windAt(home.xz);
+    blown = gust * p.y * p.y * 0.030 * alive * uSways;
     if (leaf) {
       float tip = clamp(aMark.y, 0.0, 1.0);
-      float flutter = sin(uTime * (1.7 + luck * 1.1) + luck * 40.0 + phase) * (0.55 + 0.45 * gust) * alive;
+      float flutter = sin(uTime * (1.7 + luck * 1.1) + luck * 40.0) * (0.40 + 0.75 * gust) * alive;
       p += normal * flutter * tip * (kind == ${NEEDLE}.0 ? 0.020 : 0.026);
     }
   }
   vec4 wp = model * vec4(p, 1.0);
+  wp.xz += WIND * blown * size;
   vPigment = aPigment;
   vMark = aMark;
   vHeight = position.y * size;
@@ -1070,6 +1071,7 @@ varying vec3 vNormalW;
 varying vec3 vWorldPos;
 varying vec2 vHome;
 varying vec3 vStand;
+varying float vSize;
 varying float vHeight;
 varying float vLuck;
 varying vec4 vShadowCoord;
@@ -1142,8 +1144,14 @@ void main() {
   // Small on screen, a thicket or a pine is a few big washes: lit on one side, shaded on the other
   float far_ = (1.0 - uWhole) * (1.0 - uClose);
   float mound = smoothstep(-0.26, 0.26, (vWorldPos.x - vStand.x) - (vWorldPos.z - vStand.z) + (noise(vWorldPos.xz * 6.0 + vWorldPos.y * 5.0) - 0.5) * 0.22);
+  if (uCalm > 0.5) {
+    // A thicket is shaded as the round mound it is, whichever way each leaf happens to point: sun on its top right
+    vec3 from = (vWorldPos - vStand) / vSize;
+    float turn = (from.x - from.z) * 0.85 + (from.y - 0.20) * 0.9 + (noise(vWorldPos.xz * 15.0 + vWorldPos.y * 11.0) - 0.5) * 0.34;
+    mound = 0.50 * smoothstep(-0.30, -0.06, turn) + 0.50 * smoothstep(0.06, 0.26, turn);
+  }
   if (far_ > 0.0) {
-    vec3 green = uCalm > 0.5 ? mix(vec3(0.30, 0.40, 0.21), vec3(0.47, 0.56, 0.29), mound) : mix(vPigment, vec3(0.44, 0.58, 0.42), 0.45) * mix(0.84, 1.08, mound);
+    vec3 green = uCalm > 0.5 ? mix(vec3(0.31, 0.42, 0.23), vec3(0.56, 0.64, 0.32), mound) : mix(vPigment, vec3(0.44, 0.58, 0.42), 0.45) * mix(0.84, 1.08, mound);
     if (leafy || kind == ${CORE}.0) pigment = mix(pigment, green, far_ * (uCalm > 0.5 ? 0.88 : 0.70));
     if (uCalm > 0.5) {
       if (kind == ${PLAIN}.0) pigment = mix(pigment, green * 0.62, far_ * 0.7);
@@ -1229,7 +1237,7 @@ void main() {
   float body = smoothstep(-0.30, 0.12, ndl) * 0.55 + smoothstep(0.30, 0.62, ndl) * 0.45;
   body *= mix(0.62, 1.0, sunAt(vShadowCoord, 0.0045, 2.4));
 
-  body = mix(body, mix(0.30, 0.74, mound), far_ * (uCalm > 0.5 ? 0.85 : 0.55));
+  body = mix(body, mix(uCalm > 0.5 ? 0.38 : 0.30, 0.74, mound), far_ * (uCalm > 0.5 ? 0.85 : 0.55));
   // Light bounces back up onto a trunk from the grass
   if (kind == ${BARK}.0) body = max(body, 0.22);
 

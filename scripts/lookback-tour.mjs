@@ -23,9 +23,9 @@ export default async ({ ev, shot, click, sleep }) => {
   await ev('location.reload()'); await sleep(3000);
   const has = (t) => ev(`[...document.querySelectorAll('button')].some((b) => b.textContent.includes(${JSON.stringify(t)}))`);
   const until = async (t) => { for (let i = 0; i < 120 && !(await has(t)); i++) await sleep(400); };
-  await until('Resume'); await click('Resume'); await until('Start night'); await sleep(800);
-  await click('Start night'); await until('See last night'); await sleep(7000); await shot('dawn');
-  await click('See last night'); await sleep(1500); await shot('look');
+  await until('Continue'); await click('Continue'); await until('Start night'); await sleep(800);
+  await click('Start night'); await until('See hits'); await sleep(7000); await shot('dawn');
+  await click('See hits'); await sleep(1500); await shot('look');
   await ev(`document.querySelector('.raider-row button:last-child').click()`); await sleep(500); await shot('look2');
 
 };

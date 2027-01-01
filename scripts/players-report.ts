@@ -1,10 +1,10 @@
 // Turns runs and visits from real players into the report printed by `npm run players`.
 // Each section answers one question from docs/metrics.md. Percentages always come with their counts.
 import type { DayFacts, RunInfo } from '../src/game/dayFacts';
-import { isRunRecord, type RunRecord } from '../src/game/journal';
+import { readRunRecord, type RunRecord } from '../src/game/journal';
 import { RUN_MAX_DAYS, getEnemyName } from '../src/game/rules';
 import type { EnemyKind } from '../src/game/types';
-import { WEAVE_FLIPS, WEAVE_SPECIAL_NAME, type WeaveFlip } from '../src/game/weave';
+import { MODIFIERS, SPECIAL_RAIDER_NAME, type Modifier } from '../src/game/rules';
 import type { Visit } from '../src/visit';
 
 export interface Row<T> { at: string; seen: string; who: string; data: T }
@@ -53,10 +53,11 @@ function goodFacts(f: DayFacts | null): boolean {
 
 /** Null if the record is damaged or made up: anyone can send to the public address. */
 function readRun(row: Row<RunRecord>, now: number): Run | null {
-  const r = row.data;
-  if (!isRunRecord(r)) return null;
+  const r = readRunRecord(row.data);
+  if (!r) return null;
+  row = { ...row, data: r };
   const { info, facts = [], entries } = r.checkpoint;
-  if (!info || typeof info !== 'object' || typeof info.id !== 'string' || !count(info.n) || !(info.raider in WEAVE_SPECIAL_NAME) || !(info.flip === null || info.flip in WEAVE_FLIPS)) return null;
+  if (!info || typeof info !== 'object' || typeof info.id !== 'string' || !count(info.n) || !(info.raider in SPECIAL_RAIDER_NAME) || !(info.modifier === null || info.modifier in MODIFIERS)) return null;
   if (!Array.isArray(facts) || facts.length > RUN_MAX_DAYS || !facts.every(goodFacts)) return null;
   const from = info.fromDay ?? 1;
   const days = facts.flatMap((f, i) => {
@@ -74,7 +75,7 @@ function readRun(row: Row<RunRecord>, now: number): Run | null {
   return { id: info.id, row, info, end, day: r.result?.day ?? r.checkpoint.day, days, placed: entries.some((e) => e.type === 'tile') || days.some((d) => d.facts.undos > 0), nights: facts.filter((f) => f?.night?.result).length };
 }
 
-const rule = (flip: string | null) => flip ? WEAVE_FLIPS[flip as WeaveFlip]?.name ?? flip : 'No rule';
+const rule = (modifier: string | null) => modifier ? MODIFIERS[modifier as Modifier]?.name ?? modifier : 'No rule';
 const table = (rows: string[][]) => {
   const widths = rows[0].map((_, i) => Math.max(...rows.map((r) => r[i].length)));
   return rows.map((r) => '  ' + r.map((c, i) => i ? c.padStart(widths[i]) : c.padEnd(widths[i])).join('   ').trimEnd());
@@ -167,21 +168,21 @@ export function report(data: PlayerData, bots: BotRun[], { who = 'player', since
   const rules = [...runs].sort((a, b) => b.row.at.localeCompare(a.row.at))[0]?.row.data.rules;
   const current = fresh.filter((r) => r.row.data.rules === rules);
   const sameBots = bots.filter((b) => b.rules === rules);
-  const flips = [...new Set([...current.map((r) => r.info.flip ?? 'none')])].sort((a, b) => a === 'none' ? -1 : b === 'none' ? 1 : a.localeCompare(b));
+  const modifiers = [...new Set([...current.map((r) => r.info.modifier ?? 'none')])].sort((a, b) => a === 'none' ? -1 : b === 'none' ? 1 : a.localeCompare(b));
   const ended = (r: Run) => r.end === 'won' || r.end === 'lost';
   const chance = (r: Run) => r.info.source === 'random' || r.info.source === 'new';
   const line = (name: string, wins: string, mix: string[], lifts: number, nightCount: number, acorns: number, hives: number) =>
     [name, wins, ...MIXES.map((m) => percent(mix.filter((x) => x === m).length, mix.length)), nightCount ? (lifts / nightCount).toFixed(1) : '–', percent(hives, acorns + hives)];
-  const BOT: Record<string, string> = { free: 'bot, planning', blindflip: 'bot, ignores the rule', alt: 'bot, fixed routine', habit: 'bot, same every day' };
-  const play = flips.flatMap((flip) => {
-    const mineHere = current.filter((r) => (r.info.flip ?? 'none') === flip);
+  const BOT: Record<string, string> = { free: 'bot, planning', blindModifier: 'bot, ignores the modifier', alt: 'bot, fixed routine', habit: 'bot, same every day' };
+  const play = modifiers.flatMap((modifier) => {
+    const mineHere = current.filter((r) => (r.info.modifier ?? 'none') === modifier);
     // Days played in a retry are real choices too. Its village isn't all its own, so it stays out of the rest.
-    const d = runs.filter((r) => r.row.data.rules === rules && (r.info.flip ?? 'none') === flip).flatMap((r) => r.days).filter((x) => x.facts.night);
+    const d = runs.filter((r) => r.row.data.rules === rules && (r.info.modifier ?? 'none') === modifier).flatMap((r) => r.days).filter((x) => x.facts.night);
     const done = mineHere.filter((r) => chance(r) && ended(r));
     const last = mineHere.flatMap((r) => r.days.at(-1)?.facts.night ?? []);
-    const policies = Object.entries(Object.groupBy(sameBots.filter((b) => b.label === flip && !(flip === 'none' && b.policy === 'blindflip')), (b) => b.policy));
+    const policies = Object.entries(Object.groupBy(sameBots.filter((b) => b.label === modifier && !(modifier === 'none' && b.policy === 'blindModifier')), (b) => b.policy));
     return [
-      line(`${rule(flip === 'none' ? null : flip)}: players`, done.length ? of(done.filter((r) => r.end === 'won').length, done.length) : '–', d.flatMap((x) => x.cards ?? []), sum(d.map((x) => x.facts.night!.pickedUp)), d.length, sum(last.map((n) => n.acorns)), sum(last.map((n) => n.hives))),
+      line(`${rule(modifier === 'none' ? null : modifier)}: players`, done.length ? of(done.filter((r) => r.end === 'won').length, done.length) : '–', d.flatMap((x) => x.cards ?? []), sum(d.map((x) => x.facts.night!.pickedUp)), d.length, sum(last.map((n) => n.acorns)), sum(last.map((n) => n.hives))),
       ...policies.map(([p, b]) => line(`  ${BOT[p] ?? 'bot, ' + p}`, of(b!.filter((x) => x.won).length, b!.length), b!.flatMap((x) => Object.entries(x.mix).flatMap(([m, n]) => Array<string>(n).fill(m))), sum(b!.map((x) => x.lifts)), sum(b!.map((x) => x.day)), sum(b!.map((x) => x.a)), sum(b!.map((x) => x.h)))),
     ];
   });
@@ -197,7 +198,7 @@ export function report(data: PlayerData, bots: BotRun[], { who = 'player', since
   ]);
 
   const onChance = current.filter((r) => chance(r) && ended(r));
-  const groups = Object.entries(Object.groupBy(onChance, (r) => `${rule(r.info.flip)}, ${WEAVE_SPECIAL_NAME[r.info.raider]}s`)).sort();
+  const groups = Object.entries(Object.groupBy(onChance, (r) => `${rule(r.info.modifier)}, ${SPECIAL_RAIDER_NAME[r.info.raider]}s`)).sort();
   section('Are maps equally hard? (random maps, newest rules)', onChance.length ? [
     ...table([['', 'wins'], ...groups.map(([name, r]) => [name, won(r!.filter((x) => x.end === 'won').length, r!.length)])]),
     '  If the ranges overlap, it is too early to say the maps differ.',
@@ -218,7 +219,7 @@ export function report(data: PlayerData, bots: BotRun[], { who = 'player', since
   const read = [...fresh].filter((r) => r.end === 'left' || (r.end === 'lost' && r.info.n <= 2)).sort((a, b) => b.row.seen.localeCompare(a.row.seen)).slice(0, 8);
   section('Runs worth reading: left unfinished, or lost by a new player', read.length ? [
     ...table([['run', 'when', 'on device', 'map', 'ended', 'refused', 'undos'],
-      ...read.map((r) => [r.id, r.row.seen.slice(0, 10), `#${r.info.n}`, `${rule(r.info.flip)}, ${WEAVE_SPECIAL_NAME[r.info.raider]}`, `${r.end === 'left' ? 'left' : 'lost'} Day ${r.day}`,
+      ...read.map((r) => [r.id, r.row.seen.slice(0, 10), `#${r.info.n}`, `${rule(r.info.modifier)}, ${SPECIAL_RAIDER_NAME[r.info.raider]}`, `${r.end === 'left' ? 'left' : 'lost'} Day ${r.day}`,
         String(sum(r.days.flatMap((d) => Object.values(d.facts.refused)))), String(sum(r.days.map((d) => d.facts.undos)))])]),
     '  Watch one night by night: npm run players -- --run <run>',
   ] : ['  None.']);

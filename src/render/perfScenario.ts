@@ -45,7 +45,7 @@ function playCard(sim: Sim, card: Card): boolean {
       // Keep winding near the Fire, without walking into a dead end.
       score = 10 * Math.min(ROOM, openFrom(sim, p)) - gridDist(p, sim.firePos);
     } else {
-      const plan = sim.planWeave(p, card);
+      const plan = sim.previewHits(p, card);
       score = plan.damage + plan.special.damage + path.filter(t => gridDist(p, t) <= 2.5).length;
     }
     if (score > bestScore) {

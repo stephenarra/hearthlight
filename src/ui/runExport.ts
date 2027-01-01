@@ -18,10 +18,10 @@ export const RunReportContext = createContext<{
 /** `before` is the furthest night reached on this map in earlier runs, 0 if none. */
 export function describeMapBest(day: number, before: number, wonBefore: boolean): string | null {
   if (day > RUN_MAX_DAYS) return null;
-  if (wonBefore) return `You have won on this map before.`;
+  if (wonBefore) return 'You’ve won this map.';
   if (!before) return null;
-  if (day > before) return `Your furthest on this map. Before this: Night ${before}.`;
-  return day === before ? 'As far as your best on this map.' : `Your best on this map: Night ${before}.`;
+  if (day > before) return `New best! (Was Night ${before}.)`;
+  return day === before ? `Tied your best: Night ${before}.` : `Best on this map: Night ${before}.`;
 }
 
 export function runExportFile(runs: RunRecord[]) {

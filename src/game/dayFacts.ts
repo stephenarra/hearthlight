@@ -1,8 +1,8 @@
 import type { Checkpoint } from './journal';
-import { fireLoss, flipFor } from './rules';
+import { fireLoss } from './rules';
 import type { Sim } from './sim';
 import type { EnemyKind } from './types';
-import { WEAVE_LIFTS_PER_DAY, weaveMap, type WeaveFlip, type WeaveMap, type WeaveRelic } from './weave';
+import { LIFTS_PER_DAY, terrainMix, type Modifier, type TerrainMix, type Relic } from './rules';
 import type { RunRaiderKind } from './types';
 
 // What the list of moves can't say: moves taken back, clicks the game refused, and how each
@@ -24,9 +24,9 @@ export interface RunInfo {
   rules: string;
   /** Every build this run was played on. More than one if it was resumed after an update. */
   builds: string[];
-  flip: WeaveFlip | null;
+  modifier: Modifier | null;
   raider: RunRaiderKind;
-  ground: WeaveMap;
+  ground: TerrainMix;
 }
 
 export interface NightFacts {
@@ -39,7 +39,7 @@ export interface NightFacts {
   hives: number;
   onHighGround: number;
   path: number;
-  relic: WeaveRelic | null;
+  relic: Relic | null;
   pickedUp: number;
   pathLeft: number;
   playsLeft: number;
@@ -76,14 +76,14 @@ export function nightFacts(sim: Sim): NightFacts {
   const count = (id: string) => tiles.filter((t) => t.tileId === id).length;
   return {
     fireHp: sim.fireHp,
-    forecast: fireLoss(sim.planWeave().falls),
+    forecast: fireLoss(sim.previewHits().falls),
     lanterns: count('lantern'),
     acorns: count('acorn_tower'),
     hives: count('beehive'),
     onHighGround: tiles.filter((t) => (t.tileId === 'acorn_tower' || t.tileId === 'beehive') && sim.groundAt(t.gridPos) === 'high').length,
     path: sim.pathheads[0].tiles.length,
     relic: sim.relicAwake,
-    pickedUp: WEAVE_LIFTS_PER_DAY - sim.liftsLeft,
+    pickedUp: LIFTS_PER_DAY - sim.liftsLeft,
     pathLeft: sim.pathLeft,
     playsLeft: sim.playsLeft,
   };
@@ -96,6 +96,6 @@ export function addNightResult(night: NightFacts, sim: Sim): void {
   night.result = { lost: night.fireHp - sim.fireHp, through };
 }
 
-export function mapInfo(sim: Sim): Pick<RunInfo, 'flip' | 'raider' | 'ground'> {
-  return { flip: flipFor(sim.seed), raider: sim.runRaider, ground: weaveMap(sim.seed) };
+export function mapInfo(sim: Sim): Pick<RunInfo, 'modifier' | 'raider' | 'ground'> {
+  return { modifier: sim.modifier, raider: sim.runRaider, ground: terrainMix(sim.seed) };
 }

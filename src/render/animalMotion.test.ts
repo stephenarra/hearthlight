@@ -32,7 +32,7 @@ describe('steps', () => {
   });
   it('only steps while the animal is covering ground', () => {
     const leg = new THREE.Object3D();
-    const motion = new AnimalMotion('stoat', { ANIM_leg_L: leg }, 0.1);
+    const motion = new AnimalMotion('raccoon', { ANIM_leg_L: leg }, 0.1);
     let x = 0;
     const run = (speed: number, frames: number) => {
       const seen: number[] = [];

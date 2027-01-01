@@ -9,6 +9,10 @@
   <a href="https://unfaded-wood.arraworld.workers.dev/"><strong>Play Unfaded Wood</strong></a>
 </p>
 
+<p align="center">
+  <img src="docs/screenshots/night.jpg" width="960" alt="Night 6: black ink raiders follow the path toward a small village. Where the firelight reaches, the map is in colour and the first raiders are being hit." />
+</p>
+
 ---
 
 The wood is a black-and-white pen drawing. Where firelight reaches, it turns to living watercolour. Raiders walk your path toward the Fire. Keep it lit for **9 nights**.
@@ -17,7 +21,7 @@ The wood is a black-and-white pen drawing. Where firelight reaches, it turns to 
 
 Each day:
 
-1. **Lay path.** Add a few tiles to the end of the path. You can also pick up the end and lay it somewhere better.
+1. **Lay path.** Add a few tiles to the end of the path. You can also tap the ring at its end to take a tile back and lay it somewhere better.
 2. **Play cards.** A **Lantern** lights more ground. An **Acorn Tower** reaches far. A **Beehive** reaches less far but hits harder.
 3. **Check the forecast, then start the night.** At the top you can see who will be stopped and who needs more damage.
 
@@ -30,7 +34,7 @@ The rules that matter:
 - Brambles hurt raiders that walk through them, even in the dark.
 - Two relics lie in the dark. The first one your light reaches wakes up and changes a rule for the rest of the run. The other stays asleep.
 - Each run has one special raider, known from Day 1. A **Mole** cannot be hit until it comes up near the Fire. Each building can only hit a **Boar** once.
-- Bosses arrive mid-run and on the last night.
+- The **Pale Stag** comes alone at the end of Night 5. Lanterns next to the path go out when it comes, so light the path from two tiles away. The **Root Brute** comes alone at the end of the last night. It walks straight from the path’s end to the Fire, flattening what’s in the way, so choose where your path ends.
 
 ### Map Rules
 
@@ -46,7 +50,7 @@ Some maps change one rule:
 
 ### Maps
 
-Pick one of the menu maps, or play a **Random**, **Daily** or **Seed** map. Wins on the menu maps are kept in the **Stamp Book**, on your device.
+**Play** starts the map shown under it. Finish a game to choose between four maps, reach Night 5 for **modifiers** and the **Daily**, and win for **random maps** and **seeds**. Wins on the menu maps are kept in the **Stamp Book**, on your device.
 
 Hare wanders the lit ground, and Squirrel joins once you place an Acorn Tower. They are scenery.
 

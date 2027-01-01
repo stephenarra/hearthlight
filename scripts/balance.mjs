@@ -1,10 +1,10 @@
-// Bots play whole runs under each map rule, and this prints how often each way of playing wins.
-//   npm run balance                  every rule in play, plus none (about a minute)
+// Bots play whole runs under each modifier, and this prints how often each way of playing wins.
+//   npm run balance                  every modifier in play, plus none (about a minute)
 //   npm run balance -- --quick       fewer maps, for a fast look
-//   npm run balance -- <out.json> <maps> <offset> "none|free,alt,third" "bees|free,blindflip" ...
-// Each map is played once with Moles and once with Boars. "menu" as the offset plays the menu maps as they are.
-// Policies: free (plans with all it knows), blindflip (ignores the map rule), alt and habit (fixed card recipes),
-// and the others listed in weave-bot.ts.
+//   npm run balance -- <out.json> <maps> <offset> "none|free,alt,third" "bees|free,blindModifier" ...
+// Each map is played once with Moles and once with Boars. "menu" as the offset plays the menu maps with their own raiders.
+// Policies: free (plans with all it knows), blindModifier (ignores the modifier), alt and habit (fixed card recipes),
+// and the others listed in bot.ts.
 // Results go to balance-reports/, or to <out.json> when given. Env: W = search width (6), JOBS = bots at once (6).
 //   JOURNAL=<day> npm run balance -- <seed> [policy]   prints a run's checkpoint at that day, for replay
 import { spawn, spawnSync } from 'node:child_process';
@@ -15,7 +15,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { rolldown } from 'rolldown';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'weave-bots-'));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'balance-bots-'));
 process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }));
 async function bundle(input, name) {
   const file = path.join(tmp, name);
@@ -24,7 +24,7 @@ async function bundle(input, name) {
   await b.close();
   return file;
 }
-const file = await bundle('scripts/weave-bot.ts', 'bot.mjs');
+const file = await bundle('scripts/bot.ts', 'bot.mjs');
 
 let args = process.argv.slice(2);
 if (process.env.JOURNAL) {
@@ -32,10 +32,10 @@ if (process.env.JOURNAL) {
   process.exit(spawnSync(process.execPath, [file, policy, process.env.W ?? '6', seed], { stdio: 'inherit' }).status ?? 1);
 }
 if (!args.length || (args.length === 1 && args[0] === '--quick')) {
-  const { WEAVE_FLIPS_IN_PLAY } = await import(pathToFileURL(await bundle('src/game/weave.ts', 'weave.mjs')).href);
+  const { MODIFIERS_IN_PLAY } = await import(pathToFileURL(await bundle('src/game/rules.ts', 'rules.mjs')).href);
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-  args = [path.join(root, 'balance-reports', `weave-${stamp}.json`), args.length ? '16' : '64', '101',
-    ...['none', ...WEAVE_FLIPS_IN_PLAY].map((flip) => `${flip}|free,blindflip,alt,habit`)];
+  args = [path.join(root, 'balance-reports', `balance-${stamp}.json`), args.length ? '16' : '64', '101',
+    ...['none', ...MODIFIERS_IN_PLAY].map((modifier) => `${modifier}|free,blindModifier,alt,habit`)];
 }
 const [out, n, off, ...cfgs] = args;
 const menu = off === 'menu';
@@ -57,7 +57,7 @@ const tasks = cfgs.flatMap((c) => {
   }));
 });
 const one = (t) => new Promise((ok) => {
-  const c = spawn(process.execPath, [file, t.p, process.env.W ?? '6', t.s.join()], { env: { ...process.env, FLIP: menu ? '' : t.label, RAIDER: t.raider } });
+  const c = spawn(process.execPath, [file, t.p, process.env.W ?? '6', t.s.join()], { env: { ...process.env, MODIFIER: t.label, RAIDER: t.raider } });
   let o = '', e = '';
   c.stdout.on('data', (x) => o += x);
   c.stderr.on('data', (x) => e += x);

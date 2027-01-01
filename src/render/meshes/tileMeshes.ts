@@ -1,6 +1,6 @@
 import { LAND_GLSL, landUniforms } from '../groundWash';
 import { createGroundMaterial } from '../shaders/groundShader';
-import { LIGHT_GLSL, PAINT_GLSL, colourFrom, paintUniforms } from '../shaders/paint';
+import { LIGHT_GLSL, PAINT_GLSL, WIND_GLSL, colourFrom, paintUniforms } from '../shaders/paint';
 import { LAMP_HOOK, TREE_VARIANTS, buildingVariant, createBees, createTree } from '../storybookTrees';
 import { cliffHeightAt, cliffVersion } from '../painterlyCliffs';
 import * as THREE from 'three';
@@ -288,21 +288,17 @@ function getFernClusterTexture(): THREE.CanvasTexture {
 // Light-reactive alpha-cutout shader for foliage sprigs (matches the wet-edge folio look)
 const SPRIG_VERTEX_SHADER = /* glsl */ `
 uniform float uTime;
-
+${LIGHT_GLSL}${WIND_GLSL}
 varying vec2 vUv;
 varying vec3 vWorldPos;
 
 void main() {
-  vec3 pos = position;
-  vec4 originWorld = modelMatrix * vec4(0.0, 0.0, 0.0, 1.0);
-
-  // Gentle storybook flutter pinned softly at base of sprig
-  float tipMask = clamp(uv.y, 0.0, 1.0);
-  float phase = originWorld.x * 2.1 + originWorld.z * 1.7;
-  pos.x += sin(uTime * 1.9 + phase) * 0.03 * tipMask * tipMask;
-  pos.z += cos(uTime * 1.5 + phase * 1.3) * 0.02 * tipMask * tipMask;
-
-  vec4 wp = modelMatrix * vec4(pos, 1.0);
+  vec4 wp = modelMatrix * vec4(position, 1.0);
+  // Its foot holds still and its tip leans furthest, dipping a little as it goes
+  vec2 foot = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz;
+  float lean = windAt(foot) * stirs(lightAt(foot).r) * uv.y * uv.y;
+  wp.xz += WIND * lean * 0.055;
+  wp.y -= lean * 0.010;
   vWorldPos = wp.xyz;
   vUv = uv;
   gl_Position = projectionMatrix * viewMatrix * wp;
@@ -1629,7 +1625,7 @@ attribute vec3 aCell;   // xy = place in the tile, z = 1 for something lying on 
 attribute vec4 aLinks;  // +x, -x, +z, -z neighbours the track runs on to
 uniform mat4 uShadowMatrix;
 uniform float uTime;
-${LIGHT_GLSL}
+${LIGHT_GLSL}${WIND_GLSL}
 varying vec2 vUv;
 varying vec3 vCell;
 varying vec4 vLinks;
@@ -1638,9 +1634,7 @@ varying vec4 vShadowCoord;
 void main() {
   vec4 wp = modelMatrix * vec4(position, 1.0);
   float sway = max(aCell.z - 1.0, 0.0);
-  if (sway > 0.0) sway *= smoothstep(${colourFrom('wind')}, lightAt(wp.xz).r);
-  float phase = wp.x * 1.9 + wp.z * 1.3;
-  wp.xz += vec2(1.0, -1.0) * sway * (sin(uTime * 1.3 + phase) * 0.020 + sin(uTime * 2.3 + phase * 1.7) * 0.009);
+  if (sway > 0.0) wp.xz += WIND * sway * windAt(wp.xz) * stirs(lightAt(wp.xz).r) * 0.045;
   vUv = uv;
   vCell = aCell;
   vLinks = aLinks;
@@ -2042,19 +2036,22 @@ export function buildTileMesh(
   return { group, animRefs };
 }
 
-const footMats = new WeakMap<PainterlyUniforms, THREE.ShaderMaterial>();
+const footMats = new WeakMap<PainterlyUniforms, Map<number, THREE.ShaderMaterial>>();
 let footSheet: THREE.PlaneGeometry | undefined;
-/** Worn earth and a pool of shade under a building, so it stands on the ground instead of floating over it. Only paint: it comes with the light. */
-function buildFootShade(shared: PainterlyUniforms, reach: number): THREE.Mesh {
-  let mat = footMats.get(shared);
+/** A pool of shade under whatever stands here, so it doesn't float, and worn earth if animals use it. Only paint: it comes with the light. */
+export function buildFootShade(shared: PainterlyUniforms, reach: number, trodden = 1): THREE.Mesh {
+  let mats = footMats.get(shared);
+  if (!mats) footMats.set(shared, mats = new Map());
+  let mat = mats.get(trodden);
   if (!mat) {
     mat = new THREE.ShaderMaterial({
-      uniforms: landUniforms(shared),
+      uniforms: { ...landUniforms(shared), uTrodden: { value: trodden } },
       vertexShader: /* glsl */ `
 varying vec2 vAt; varying vec3 vWorldPos;
 void main() { vAt = uv * 2.0 - 1.0; vec4 wp = modelMatrix * vec4(position, 1.0); vWorldPos = wp.xyz; gl_Position = projectionMatrix * viewMatrix * wp; }`,
       fragmentShader: /* glsl */ `
 ${LAND_GLSL}
+uniform float uTrodden;
 varying vec2 vAt; varying vec3 vWorldPos;
 void main() {
   Light l = landLight(vWorldPos);
@@ -2062,15 +2059,15 @@ void main() {
   float wander = (noise(w * 3.1) - 0.5) * 0.42 + (noise(w * 8.0 + 9.0) - 0.5) * 0.16;
   float worn = smoothstep(0.96, 0.62, length(vAt) + wander);
   float shade = smoothstep(0.80, 0.28, length(vAt - vec2(-0.05, -0.02)) + wander * 0.8);
-  vec3 col = mix(vec3(0.60, 0.56, 0.34), vec3(0.22, 0.25, 0.14), shade);
-  float alpha = max(worn * 0.42, shade * 0.80) * smoothstep(0.15, 0.7, l.paint);
+  vec3 col = mix(vec3(0.60, 0.56, 0.34), mix(vec3(0.17, 0.27, 0.21), vec3(0.22, 0.25, 0.14), uTrodden), max(shade, 1.0 - uTrodden));
+  float alpha = max(worn * 0.42 * uTrodden, shade * 0.80) * smoothstep(0.15, 0.7, l.paint);
   if (alpha < 0.01) discard;
   gl_FragColor = vec4(landColour(uParchment, col, l, 1.0), alpha);
 }`,
       transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
     });
     mat.userData.sharedMaterial = mat.userData.sharedTexture = true;
-    footMats.set(shared, mat);
+    mats.set(trodden, mat);
   }
   footSheet ??= new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2) as THREE.PlaneGeometry;
   const mesh = new THREE.Mesh(footSheet, mat);
@@ -2166,7 +2163,7 @@ export function updateTileVisualState(
   if (animRefs.lanternGlowMat) {
     const flicker = 0.94 + Math.sin(time * 6.8 + tile.gridPos.x * 2.1 + tile.gridPos.y * 1.7) * 0.06;
     if (tile.tileId === 'lantern') {
-      animRefs.lanternGlowMat.uniforms.uEmissiveStrength.value = (0.95 + nightFactor * 0.42) * flicker;
+      animRefs.lanternGlowMat.uniforms.uEmissiveStrength.value = tile.baseLightRadius ? (0.95 + nightFactor * 0.42) * flicker : 0;
     } else if (tile.tileId === 'fire') {
       animRefs.lanternGlowMat.uniforms.uEmissiveStrength.value = (0.92 + nightFactor * 0.4) * flicker;
     }

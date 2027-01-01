@@ -34,14 +34,14 @@ Two pieces of the great tree still lie in the dark. Light wakes one of them, and
 Raiders are creatures of ink in the dark. In the light they are ordinary woodland animals. See [style.md](style.md).
 
 - **Weasel Runner**: Quick and weak.
-- **Raccoon Raider**: Takes more hits. (Internal ID `stoat`.)
+- **Raccoon Raider**: Takes more hits.
 - **Boar** and **Mole**: Each run has one of the two.
-- **The Pale Stag**: Boss on the middle night.
-- **Rootbound Brute**: Boss on the last night.
+- **The Pale Stag**: Boss on the middle night. It waits for the others to go first, and the lights nearest the path go out before it.
+- **Rootbound Brute**: Boss on the last night. It is too old to follow paths, so it walks straight to the Fire, over anything in its way.
 
-What each one does in play is written in [`src/game/weave.ts`](../src/game/weave.ts).
+What each one does in play is written in [`src/game/rules.ts`](../src/game/rules.ts).
 
 ## Copy Guidelines
 
 - Keep lines **plain English, short, and concrete**: one sentence per beat.
-- Never hardcode balance numbers in story copy; rules and numbers stay in `src/game/weave.ts`.
+- Never hardcode balance numbers in story copy; rules and numbers stay in `src/game/rules.ts`.

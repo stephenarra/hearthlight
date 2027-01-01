@@ -57,6 +57,27 @@ float noise(vec2 p) {
 }
 `;
 
+/** Which way it blows, along x and z: left to right on screen, and a little away from the player. */
+export const WIND = [0.857, -0.515] as const;
+
+/**
+ * One wind for the whole picture. Broad gusts cross the map from left to right, and everything that bends asks
+ * here how far, so a gust runs over the meadow, through the grass and into the pines. For a vertex shader with
+ * uTime. Whoever uses it multiplies by the light: nothing in the dark moves.
+ */
+export const WIND_GLSL = /* glsl */ `
+${NOISE_GLSL}
+const vec2 WIND = vec2(${WIND.join(', ')});
+/** How far things lean downwind here: about 0.1 in a lull, 1 as a gust passes. */
+float windAt(vec2 ground) {
+  vec2 p = ground * 0.24 - WIND * uTime * 0.27;
+  float gust = smoothstep(0.34, 0.76, noise(p) * 0.75 + noise(p * 2.1 + 5.0) * 0.25);
+  return mix(0.16, 0.84, gust) * (1.0 + 0.20 * sin(uTime * 2.3 - dot(ground, WIND) * 1.6));
+}
+/** The light that lets the wind in, 0 to 1. */
+float stirs(float light) { return smoothstep(${colourFrom('wind')}, light); }
+`;
+
 export const PAINT_GLSL = /* glsl */ `
 uniform sampler2D uParchmentGrain;
 uniform sampler2D uShadowMap;

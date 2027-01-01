@@ -103,8 +103,8 @@ const BASE_GLYPHS: Record<EnemyKind, EnemyGlyphSpec> = {
     ],
   },
 
-  // Broad round-eared stoat brute bust + chunky spiked club.
-  stoat: {
+  // Broad round-eared raccoon brute bust + chunky spiked club.
+  raccoon: {
     viewBox: '0 0 64 64',
     layers: [
       // Heavy spiked wooden club angled on the right
@@ -171,7 +171,7 @@ const BASE_GLYPHS: Record<EnemyKind, EnemyGlyphSpec> = {
   },
 
   // The Pale Stag (boss): pale bone skull with wide sweeping branched antlers.
-  briarback_boss: {
+  pale_stag: {
     viewBox: '0 0 64 64',
     layers: [
       // Dark shaggy neck & briar-spined shoulders
@@ -216,7 +216,7 @@ const BASE_GLYPHS: Record<EnemyKind, EnemyGlyphSpec> = {
   },
 
   // Rootbound Brute (boss): hulking moss-and-bark giant with massive upward shoulder roots.
-  brute_boss: {
+  root_brute: {
     viewBox: '0 0 64 64',
     layers: [
       // Massive asymmetric sweeping shoulder roots / antlers

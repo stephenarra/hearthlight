@@ -1,6 +1,6 @@
 # Balance metrics
 
-`npm run balance` runs the bots in [`scripts/weave-bots.mjs`](../scripts/weave-bots.mjs). Each run is played by [`scripts/weave-bot.ts`](../scripts/weave-bot.ts) through the same simulation as the game. How to use the results: [review-method.md](review-method.md).
+`npm run balance` runs the bots in [`scripts/balance.mjs`](../scripts/balance.mjs). Each run is played by [`scripts/bot.ts`](../scripts/bot.ts) through the same simulation as the game. How to use the results: [review-method.md](review-method.md).
 
 ## The question
 
@@ -9,7 +9,9 @@ Does a run reward looking at the board, or does a habit do just as well? The bot
 | Plan | Bot name | What it does |
 | --- | --- | --- |
 | Planning | `free` | Each day, tries picking up and laying path and placing cards, and keeps the best for tonight and tomorrow |
-| Ignoring the map's rule | `blindflip` | Plans as if the map changed no rule |
+| Ignoring the modifier | `blindModifier` | Plans as if the run used standard rules |
+| Ignoring the Pale Stag's rule | `blindstag` | Plans as if the Pale Stag were only tough |
+| Ignoring the Root Brute's rule | `blindbrute` | Plans as if the Root Brute kept to the path |
 | Ignoring the relic | `blindrelic` | Wakes a relic, but plans as if it did nothing |
 | Fixed routines | `habit`, `alt`, `third` | Play Lanterns and buildings in a set daily pattern. `habit` also never picks up the path |
 
@@ -19,7 +21,7 @@ The planning bots play each map three times, making for no relic, Ember Heart or
 
 ## Reading a report
 
-Each line is one map rule and one plan:
+Each line is one modifier and one plan:
 
 - **Win rate**, overall and for Mole and Boar runs.
 - **n**: the number of runs.
@@ -29,8 +31,8 @@ Each line is one map rule and one plan:
 The useful numbers are differences between lines on the same maps:
 
 - **Planning minus the best fixed routine** shows whether planning matters.
-- **Planning minus ignoring the rule** shows whether a map rule asks for a different plan.
-- **Planning, rule against rule** shows whether maps are about as hard as each other. `WEAVE_FLIP_HEALTH` in [`src/game/weave.ts`](../src/game/weave.ts) sets raider health for each rule.
+- **Planning minus ignoring the modifier** shows whether a modifier asks for a different plan.
+- **Planning, modifier against modifier** shows whether modifiers are about as hard as each other. `MODIFIER_HEALTH` in [`src/game/rules.ts`](../src/game/rules.ts) sets raider health for each modifier.
 
 Errors are listed at the end of the report. A run that failed is left out of the win rates, so don't trust a report with errors.
 
@@ -53,14 +55,14 @@ Every day, the bot's own plan must equal the game's forecast. After the night, t
 
 Each run holds the moves that were kept, plus notes that still make sense when the rules have changed ([`src/game/dayFacts.ts`](../src/game/dayFacts.ts)):
 
-- **The run** (`info`): which run this is on the device, how the map was picked, its rule, raider and ground, and the build.
+- **The run** (`info`): which run this is on the device, how the map was picked, its modifier, raider and ground, and the build.
 - **Each day** (`facts`): undos, refused clicks by reason, how often the player checked the forecast or a raider's hits, and the village at nightfall.
 - **Each night** (`facts[].night`): what the forecast said the Fire would lose, what it lost, and who got through. A forecast above the real loss on the last night is normal: the run stops when the Fire goes out.
 - **Runs left unfinished** are kept too, marked `left`, when the player starts another run. A run that was only opened, with no moves, is not kept.
 
 The file also holds one **visit**: load time, picture quality, lost graphics and errors on that device, for the visit when the file was saved.
 
-Only `random` and `new` runs are on maps the player didn't choose. Use those to compare map rules.
+Only `random` and `new` runs are on maps the player didn't choose. Use those to compare modifiers.
 
 **Replaying old runs.** Opening or building the game keeps a copy of the rules in `balance-reports/rules-copies` on that computer, named after the build. Replay uses the copy a run was played on. If there is none, it makes one from the build's git commit. A build name ending in `+` had uncommitted changes, so that isn't possible; replay then uses today's rules and says so.
 
@@ -90,7 +92,7 @@ After adding a file to `migrations/`, run `npx wrangler d1 migrations apply unfa
 | Do they use the forecast? | Make the forecast clearer |
 | Where do runs end? | Losing is fine. Many leaving on one day points to boredom or confusion |
 | Do players change plans? | Turn the common habit into a bot plan |
-| Are maps equally hard? | Adjust `WEAVE_FLIP_HEALTH`, once the ranges stop overlapping |
+| Are maps equally hard? | Adjust `MODIFIER_HEALTH`, once the ranges stop overlapping |
 | Do they want another go? | Work on the end screen and on variety |
 
 How to read it:

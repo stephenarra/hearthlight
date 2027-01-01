@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { RUN_DEFAULT_SEEDS, getEnemyName } from './rules';
+import { MAPS, getEnemyName } from './rules';
 import { Sim } from './sim';
 import type { GridPos } from './types';
 
@@ -10,7 +10,7 @@ function spawn(sim: Sim, kind: string, pos: GridPos, pathheadIndex = 0) {
 
 describe('run pacing', () => {
   it('always deals an Acorn Tower on Day 1', () => {
-    for (const { seed } of RUN_DEFAULT_SEEDS) {
+    for (const { seed } of MAPS) {
       expect(new Sim(seed).handCards.some(c => c.kind === 'acorn')).toBe(true);
     }
   });
@@ -27,18 +27,18 @@ describe('run pacing', () => {
     }
     const tower = sim.handCards.find(c => c.kind === 'acorn')!;
     sim.selectCard(tower.uid);
-    const before = sim.planWeave().damage;
+    const before = sim.previewHits().damage;
     const spot = sim.grid.flat().map(t => t.gridPos)
       .find(p => sim.canPlaceCard(p, tower).valid && sim.getTowerWaveForecast('acorn_tower', p).routes.length > 0)!;
     sim.setHoveredTile(spot);
     expect(sim.hoverInfo?.valid).toBe(true);
-    expect(sim.weavePlan.damage).toBeGreaterThan(before);
-    expect(sim.weavePlan.hits.length).toBeGreaterThan(0);
+    expect(sim.hitPlan.damage).toBeGreaterThan(before);
+    expect(sim.hitPlan.hits.length).toBeGreaterThan(0);
     expect(sim.hoverInfo?.hints.length).toBeGreaterThan(0);
     expect(sim.getTowerWaveForecast('acorn_tower', spot).routes).toHaveLength(1);
     // Looking is not building.
     sim.setHoveredTile(null);
-    expect(sim.weavePlan.damage).toBe(before);
+    expect(sim.hitPlan.damage).toBe(before);
   });
 
   it('sends no raiders while the dark is still coming in', () => {
@@ -59,14 +59,14 @@ describe('run pacing', () => {
       expect(sim.ringBell()).toBe(true);
       (sim as any).pendingSpawns = [];
       sim.fireHp = 1;
-      const boss = spawn(sim, 'briarback_boss', sim.firePos);
+      const boss = spawn(sim, 'pale_stag', sim.firePos);
       boss.hp = boss.maxHp * share;
       boss.pathIndex = boss.path.length;
       while (sim.phase === 'NIGHT_PHASE') sim.step(0.05);
       expect(sim.phase).toBe('GAME_OVER');
       return sim.bossHealthLeft;
     };
-    expect(lose(0.114)).toBe(`${getEnemyName('briarback_boss')} had 12% health left.`);
+    expect(lose(0.114)).toBe(`${getEnemyName('pale_stag')}: 12% health left.`);
     expect(new Sim(1).bossHealthLeft).toBe('');
   });
 });

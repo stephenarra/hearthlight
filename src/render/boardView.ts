@@ -163,11 +163,12 @@ export function resolvePathBadgeAnchor(
 
 export function getBoardViewport(width: number, height: number, root?: ParentNode) {
   const tray = root?.querySelector('.hud-day-dock')?.getBoundingClientRect();
-  const night = root?.querySelector('.hud-night-bar')?.getBoundingClientRect();
+  const tip = root?.querySelector('.hud-tip')?.getBoundingClientRect();
+  const night = (root?.querySelector('.hud-night-bar') ?? root?.querySelector('.hud-inspect-bar'))?.getBoundingClientRect();
   const header = root?.querySelector('.hud-top-bar')?.getBoundingClientRect();
   const landscape = width > height && height <= 520 && !night;
   const side = Math.min(22, width * 0.025);
-  const bottom = night ? height - night.top + 8 : tray ? height - tray.top + 18 : 167;
+  const bottom = night ? height - night.top + 8 : tray ? height - Math.min(tray.top, landscape ? Infinity : tip?.top ?? Infinity) + 18 : 167;
   return {
     top: Math.min(height * 0.32, (header?.bottom || (landscape ? 50 : 78)) + 6),
     bottom: landscape ? 12 : Math.min(height * 0.56, bottom),
@@ -191,22 +192,26 @@ export function getBoardBounds(
   grid: TileNode[][],
   canBuild: (pos: GridPos) => boolean,
   pathheads: readonly { tiles: GridPos[] }[] = [],
+  /** Trim the border and leave out ground nothing stands on yet. */
+  close = false,
 ) {
+  const edge = TILE_SIZE * (close ? 0.4 : 0.92);
   const points: THREE.Vector3[] = [];
   for (const row of grid) for (const tile of row) {
     if (tile.isConnectedToFire || tile.placed) {
-      addFootprint(points, tile.gridPos, TILE_SIZE * 0.92, 1.55);
+      addFootprint(points, tile.gridPos, edge, 1.55);
     } else if (!tile.isCliff && canBuild(tile.gridPos)) {
       addFootprint(points, tile.gridPos, TILE_SIZE * 0.76, 0.55);
     }
   }
   // Ground worth steering for, as far as the path could go in the next few days.
   const fire = grid.flat().find((t) => t.tileId === 'fire')?.gridPos;
-  if (fire) for (const { isCliff, isBramble, gridPos: p } of grid.flat()) {
+  if (fire && !close) for (const { isCliff, isBramble, gridPos: p } of grid.flat()) {
     if ((isCliff || isBramble) && Math.hypot(p.x - fire.x, p.y - fire.y) <= 5) addFootprint(points, p, TILE_SIZE * 0.76, 0.55);
   }
   for (const head of pathheads) {
-    if (head.tiles[0]) addFootprint(points, head.tiles[0], TILE_SIZE * 0.92, 1.55);
+    // Wide enough for the words that hang over the entrance
+    if (head.tiles[0]) addFootprint(points, head.tiles[0], close ? TILE_SIZE * 1.5 : edge, 1.55);
   }
 
   return points;
@@ -259,7 +264,6 @@ export const GROUND_Y = 0.12;
 export const MAX_TILE_PX = 120;
 /** Default framing never shows tiles smaller than this. */
 export const DESKTOP_MIN_TILE_PX = 52;
-export const PHONE_MIN_TILE_PX = 38;
 
 export interface BoardCamera { x: number; z: number; distance: number }
 
@@ -283,21 +287,52 @@ export function toGroundCamera(fit: { target: THREE.Vector3; distance: number },
   };
 }
 
-/** The opening view: everything that matters, but never too small to play.
- * Phones that have to crop centre on the Fire. */
+/** How small a tile may get before the view moves in and lets the edges go. Phones show about
+ * 8 tiles across the free room: big enough to tap, and the path's next spots still fit. Nights
+ * show a little more, so raiders are seen coming. */
+export function getMinTilePixels(width: number, height: number, viewport: ReturnType<typeof getBoardViewport>, planning: boolean) {
+  if (Math.min(width, height) > 520) return DESKTOP_MIN_TILE_PX;
+  return Math.min(width - viewport.left - viewport.right, height) / (planning ? 8 : 9);
+}
+
+/** The opening view: everything that matters, but never too small to play. */
 export function getDefaultCamera(
   fit: BoardCamera,
   direction: THREE.Vector3,
   fov: number,
+  height: number,
+  minTilePixels: number,
+): BoardCamera {
+  const closest = getDistanceForTilePixels(minTilePixels, direction, fov, height);
+  if (fit.distance <= closest) return fit;
+  return { x: fit.x, z: fit.z, distance: closest };
+}
+
+/** Slide the view just far enough to show `points`, without zooming. For small
+ * screens, where the whole village does not fit but the spots to press must. */
+export function showPoints(
+  view: BoardCamera,
+  points: THREE.Vector3[],
+  direction: THREE.Vector3,
+  fov: number,
   width: number,
   height: number,
-  fire: GridPos,
+  viewport: ReturnType<typeof getBoardViewport>,
 ): BoardCamera {
-  const phone = Math.min(width, height) <= 520;
-  const closest = getDistanceForTilePixels(phone ? PHONE_MIN_TILE_PX : DESKTOP_MIN_TILE_PX, direction, fov, height);
-  if (fit.distance <= closest) return fit;
-  if (!phone) return { x: fit.x, z: fit.z, distance: closest };
-  return { ...gridToWorld(fire.x, fire.y), distance: closest };
+  if (!points.length) return view;
+  const right = new THREE.Vector3().crossVectors(THREE.Object3D.DEFAULT_UP, direction).normalize();
+  const up = new THREE.Vector3().crossVectors(direction, right).normalize();
+  const target = new THREE.Vector3(view.x, GROUND_Y, view.z);
+  const unitsPerPixel = 2 * view.distance * Math.tan(THREE.MathUtils.degToRad(fov * 0.5)) / height;
+  const slide = (axis: THREE.Vector3, free: number) => {
+    const along = points.map(p => p.dot(axis) - target.dot(axis));
+    const low = Math.min(...along), high = Math.max(...along), half = Math.max(1, free) * unitsPerPixel * 0.5;
+    if (high - low > 2 * half) return (low + high) / 2;
+    return high > half ? high - half : low < -half ? low + half : 0;
+  };
+  target.addScaledVector(right, slide(right, width - viewport.left - viewport.right))
+    .addScaledVector(up, slide(up, height - viewport.top - viewport.bottom));
+  return { ...toGroundCamera({ target, distance: view.distance }, direction), distance: view.distance };
 }
 
 /** Keep the zoom in range and the target on the map, so every edge is reachable. */
@@ -419,6 +454,7 @@ export interface BoardControls {
 /** Link between the 3D board and the map buttons drawn by the HUD. */
 let arrows: EdgeArrow[] = [];
 let arrowKey = '[]';
+let moved = false;
 const listeners = new Set<() => void>();
 export const boardUi = {
   controls: null as BoardControls | null,
@@ -427,6 +463,13 @@ export const boardUi = {
     return () => { listeners.delete(listener); };
   },
   getArrows: () => arrows,
+  /** The player has moved or zoomed the map away from the automatic framing. */
+  getMoved: () => moved,
+  setMoved(next: boolean) {
+    if (next === moved) return;
+    moved = next;
+    listeners.forEach(listener => listener());
+  },
   setArrows(next: EdgeArrow[]) {
     const key = JSON.stringify(next);
     if (key === arrowKey) return;

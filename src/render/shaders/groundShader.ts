@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { PAINT_GLSL, colourFrom, paintUniforms } from './paint';
+import { PAINT_GLSL, WIND, WIND_GLSL, colourFrom, paintUniforms } from './paint';
 import type { PainterlyUniforms } from './painterlyShader';
 
 /**
@@ -7,8 +7,8 @@ import type { PainterlyUniforms } from './painterlyShader';
  * flat ground needs. Dark ground is never given its colours and lit ground is never hatched.
  */
 
-/** About a sixtieth of a tile on the finely painted board, in texture space. */
-const SWAY = 0.0011;
+/** How far a full gust bows painted grass, in texture space: about a fortieth of a tile on the finely painted board. */
+const SWAY = 0.0017;
 
 const VERTEX = /* glsl */ `
 uniform mat4 uShadowMatrix;
@@ -16,6 +16,9 @@ uniform sampler2D uEnvMapDay;
 uniform sampler2D uEnvMapNight;
 uniform float uHasEnvMap;
 uniform float uNightFactor;
+uniform float uTime;
+${WIND_GLSL}
+varying float vWind;
 varying vec3 vWorldPos;
 varying vec3 vNormalW;
 varying vec3 vSky; // the tint of open sky over this spot
@@ -32,6 +35,7 @@ void main() {
   vNormalW = normalize(mat3(modelMatrix) * normal);
   vSky = mix(vec3(1.0), 0.80 + 0.62 * mix(skyIn(uEnvMapDay, vNormalW), skyIn(uEnvMapNight, vNormalW), uNightFactor), uHasEnvMap);
   vSheen = pow(max(1.0 - clamp(dot(vNormalW, normalize(cameraPosition - wp.xyz)), 0.0, 1.0), 0.0), 2.75);
+  vWind = windAt(wp.xz);
   vUv = uv;
   vShadowCoord = uShadowMatrix * wp;
   gl_Position = projectionMatrix * viewMatrix * wp;
@@ -42,6 +46,7 @@ const FRAGMENT = /* glsl */ `
 ${PAINT_GLSL}
 uniform sampler2D uMap;
 uniform vec3 uSeasonGrass;
+varying float vWind;
 varying vec3 vWorldPos;
 varying vec3 vNormalW;
 varying vec3 vSky;
@@ -77,8 +82,8 @@ void main() {
   float amber = amberOf(light);
 
   // Grass and flowers painted on lit ground bow as the wind passes; in the dark the drawing is still
-  float gust = sin(uTime * 1.2 + at.x * 2.9 + at.y * 2.1) * 0.6 + sin(uTime * 2.1 + at.x * 5.3 - at.y * 3.7) * 0.4;
-  vec2 uv = vUv + gust * smoothstep(0.15, 0.70, light.r) * ${SWAY.toFixed(5)};
+  float bow = vWind * smoothstep(0.15, 0.70, light.r);
+  vec2 uv = vUv + vec2(${-WIND[0]}, ${WIND[1]}) * bow * ${SWAY.toFixed(5)};
   vec3 drawing = texture2D(uMap, uv).rgb;
   vec3 wet = texture2D(uMap, uv, 3.2).rgb;
   float value = lum(drawing);
@@ -147,6 +152,8 @@ void main() {
     float sunny = dot(normalize(vNormalW), normalize(uLightDir));
     lit = mix(lit * vec3(0.548, 0.598, 0.699), lit * 1.02, smoothstep(-0.10, 0.22, sunny));
     lit = mix(lit, mix(lit * 1.12, CREAM, 0.08), smoothstep(0.50, 0.78, sunny));
+    // A gust shows as a slightly paler sweep over the grass, too faint to be taken for light
+    lit *= 1.0 + 0.045 * grassy * smoothstep(0.35, 0.95, bow);
     if (night > 0.0) {
       float flame = flameOf(amber);
       float soft = smoothstep(-0.24, 0.16, sunny) * 0.55 + smoothstep(0.28, 0.72, sunny) * 0.45;

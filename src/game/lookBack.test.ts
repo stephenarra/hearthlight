@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { GRID_SIZE } from './constants';
-import { RUN_DEFAULT_SEEDS } from './rules';
+import { MAPS } from './rules';
 import { Sim } from './sim';
 
 const tiles = Array.from({ length: GRID_SIZE ** 2 }, (_, i) => ({ x: i % GRID_SIZE, y: Math.floor(i / GRID_SIZE) }));
 let idle = 0;
 
 describe('looking back at a night', () => {
-  it.each(RUN_DEFAULT_SEEDS.map((m) => [m.label, m.seed] as const))('%s: agrees with what happened', (_, seed) => {
+  it.each(MAPS.map((m) => [m.label, m.seed] as const))('%s: agrees with what happened', (_, seed) => {
     const sim = new Sim(seed); sim.startGame(seed);
     const stopped = new Set<boolean>();
     while (sim.phase === 'DAY_PHASE') {
@@ -24,7 +24,7 @@ describe('looking back at a night', () => {
         sim.step(0.05);
         for (const e of sim.enemies) took.set(e.kind, Math.max(took.get(e.kind) ?? 0, e.maxHp - e.hp));
       }
-      for (const fall of sim.weavePlan.falls) {
+      for (const fall of sim.hitPlan.falls) {
         const back = sim.lookBack(fall.kind)!;
         const through = sim.breaches.filter((b) => b.kind === fall.kind);
         if (back.stopped) expect(through).toEqual([]);
@@ -38,7 +38,7 @@ describe('looking back at a night', () => {
         stopped.add(!!back.stopped); idle += back.idle.length;
         for (const { pos } of back.idle) expect(back.hits.some((h) => h.hits.some((x) => x.from.x === pos.x && x.from.y === pos.y))).toBe(false);
       }
-      expect(sim.getRunSnapshot().hitNobody).toBe(sim.lookBack(sim.weavePlan.falls[0].kind)!.idle.length);
+      expect(sim.getRunSnapshot().hitNobody).toBe(sim.lookBack(sim.hitPlan.falls[0].kind)!.idle.length);
       if ((sim.phase as string) === 'DAWN_PHASE') sim.continueFromDawn();
     }
     expect(stopped.has(false)).toBe(true);

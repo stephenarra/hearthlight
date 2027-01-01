@@ -23,10 +23,10 @@ let id = 0;
 function run(facts: DayFacts[], result: 'won' | 'lost' | 'left' | null, info: Partial<RunInfo> = {}, more = {}): Row<RunRecord> {
   const day = facts.length;
   return row({
-    rules: 'now', seed: 1, rule: null, finishedAt: null, ...(result === 'left' ? { left: true as const } : {}),
+    rules: 'now', seed: 1, modifier: null, finishedAt: null, ...(result === 'left' ? { left: true as const } : {}),
     result: result === 'won' || result === 'lost' ? { won: result === 'won', day, fireHp: 0 } : null,
     checkpoint: { version: 5, seed: 1, day, entries: [{ type: 'night' }], facts,
-      info: { id: `run${id++}`, visit: 'v1', n: 1, source: 'random', fromDay: 1, startedAt: at, rules: 'now', builds: [], flip: null, raider: 'boar', ground: 'cliff', ...info } },
+      info: { id: `run${id++}`, visit: 'v1', n: 1, source: 'random', fromDay: 1, startedAt: at, rules: 'now', builds: [], modifier: null, raider: 'boar', ground: 'cliff', ...info } },
   }, more);
 }
 const bots: BotRun[] = [{ rules: 'now', label: 'none', policy: 'free', raider: 'boar', won: true, day: 9, lifts: 18, a: 3, h: 9, mix: { BL: 3, BB: 6 } }, { rules: 'old', label: 'none', policy: 'free', raider: 'boar', won: false, day: 9, lifts: 0, a: 1, h: 1, mix: {} }];

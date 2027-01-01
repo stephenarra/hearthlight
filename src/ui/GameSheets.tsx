@@ -1,11 +1,11 @@
 import './runReport.css';
 import React, { useContext, useId, useLayoutEffect, useRef, useState } from 'react';
 import { RunReportContext } from './runExport';
-import { RUN_DEFAULT_SEEDS, RUN_MAX_DAYS, RUN_PLAYS_PER_DAY, getEnemyName } from '../game/rules';
-import { WEAVE_RELICS, WEAVE_RELIC_KINDS, WEAVE_RELIC_TEXT, WEAVE_FLIPS, WEAVE_FLIPS_IN_PLAY, WEAVE_LIFTS_PER_DAY, WEAVE_PATH_PER_DAY, WEAVE_GROUND_TEXT, WEAVE_SPECIAL_ADVICE } from '../game/weave';
+import { MAPS, RUN_MAX_DAYS, RUN_PLAYS_PER_DAY, getEnemyName, getUnlocks } from '../game/rules';
+import { meetBoss, RELICS, RELIC_KINDS, RELIC_TEXT, MODIFIERS, MODIFIERS_IN_PLAY, LIFTS_PER_DAY, PATH_PER_DAY, GROUND_TEXT, SPECIAL_RAIDER_ADVICE, STAG_NIGHT, STAG_TEXT, BRUTE_TEXT, damageShort } from '../game/rules';
 import type { Snapshot } from '../game/runTypes';
-import { EnemyGlyph, ResetCameraIcon } from './icons';
-import type { GameHudProps } from './GameHud';
+import { EnemyGlyph } from './icons';
+import { BossNote, type GameHudProps } from './GameHud';
 
 interface SheetProps {
   title: string;
@@ -21,16 +21,9 @@ interface SheetProps {
 const SUNRISE_MS = 2000;
 const FIRE_OUT_MS = 3300;
 
-export function Sheet({ title, subtitle, className = '', close, advance, wait = 0, children }: SheetProps) {
+/** True for this many milliseconds, or until any key or press. */
+function useWait(wait: number) {
   const [waiting, setWaiting] = useState(() => wait > 0 && !window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-  const dialog = useRef<HTMLDialogElement>(null);
-  const id = useId();
-  useLayoutEffect(() => {
-    const el = dialog.current!;
-    el.showModal();
-    el.querySelector('h2')?.focus();
-    return () => el.close();
-  }, []);
   useLayoutEffect(() => {
     if (!waiting) return;
     const show = (e?: Event) => {
@@ -47,6 +40,19 @@ export function Sheet({ title, subtitle, className = '', close, advance, wait = 
       window.removeEventListener('pointerdown', show, true);
     };
   }, [waiting]);
+  return waiting;
+}
+
+export function Sheet({ title, subtitle, className = '', close, advance, wait = 0, children }: SheetProps) {
+  const waiting = useWait(wait);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const id = useId();
+  useLayoutEffect(() => {
+    const el = dialog.current!;
+    el.showModal();
+    el.querySelector('h2')?.focus();
+    return () => el.close();
+  }, []);
   return (
     <dialog className={'hud-sheet ' + className + (waiting ? ' is-waiting' : '')} ref={dialog} aria-labelledby={id}
       onCancel={event => { event.preventDefault(); close(); }}
@@ -67,30 +73,36 @@ export function Sheet({ title, subtitle, className = '', close, advance, wait = 
 }
 
 function mapLabel(s: Snapshot) {
-  return (RUN_DEFAULT_SEEDS.find(map => map.seed === s.seed)?.label ?? 'Woodland') + ' · Seed ' + s.seed;
+  return [
+    MAPS.find(map => map.seed === s.seed)?.label ?? 'Woodland',
+    s.modifier ? MODIFIERS[s.modifier].name : null,
+    `Seed ${s.seed}`,
+  ].filter(Boolean).join(' · ');
 }
 
-export function Guide() {
+export function Guide({ modifiers }: { modifiers: boolean }) {
   return <div className="guide">
     <p>Keep the Fire lit for {RUN_MAX_DAYS} nights. Raiders walk your path to reach it.</p>
     <ol>
-      <li><strong>Lay {WEAVE_PATH_PER_DAY} path tiles a day.</strong> You can pick up the end of the path and move it, up to {WEAVE_LIFTS_PER_DAY} tiles a day.</li>
-      <li><strong>Play {RUN_PLAYS_PER_DAY} cards.</strong> Lanterns light more ground. Buildings go on colored ground and only hit raiders in the light.</li>
-      <li><strong>Weave the path in and out.</strong> A building hits each raider once when it walks into reach. To hit again, the path must leave and come back.</li>
-      <li><strong>Mix your buildings.</strong> The same kind twice in a row does half damage.</li>
-      <li><strong>Use the ground.</strong> {WEAVE_GROUND_TEXT.bramble} {WEAVE_GROUND_TEXT.high}</li>
-      <li><strong>Wake a relic.</strong> {WEAVE_RELIC_TEXT} {WEAVE_RELIC_KINDS.map(r => `${WEAVE_RELICS[r].name}: ${WEAVE_RELICS[r].text}`).join(' ')}</li>
-      <li><strong>Plan for this run’s raider.</strong> Every run has Moles or Boars. {WEAVE_SPECIAL_ADVICE.mole} {WEAVE_SPECIAL_ADVICE.boar}</li>
-      <li><strong>Check the map’s special rule.</strong> Some maps change one rule. {WEAVE_FLIPS_IN_PLAY.map(f => `${WEAVE_FLIPS[f].name}: ${WEAVE_FLIPS[f].text}`).join(' ')}</li>
+      <li><strong>Add path.</strong> Lay {PATH_PER_DAY} tiles a day. To move it, tap the ring at its end to take a tile back, up to {LIFTS_PER_DAY} times a day.</li>
+      <li><strong>Play {RUN_PLAYS_PER_DAY} cards.</strong> Lanterns light the dark. Towers only go in the light.</li>
+      <li><strong>Loop the path.</strong> A tower hits each time a raider walks into reach. Leave and come back to hit again.</li>
+      <li><strong>Mix towers.</strong> Two of the same kind in a row do half damage.</li>
+      <li><strong>Use the ground.</strong> {GROUND_TEXT.bramble} {GROUND_TEXT.high}</li>
+      <li><strong>Relics.</strong> {RELIC_TEXT} {RELIC_KINDS.map(r => `${RELICS[r].name}: ${RELICS[r].text}`).join(' ')}</li>
+      <li><strong>Special raiders.</strong> Each game has Moles or Boars. {SPECIAL_RAIDER_ADVICE.boar} {SPECIAL_RAIDER_ADVICE.mole}</li>
+      <li><strong>Bosses.</strong> The Pale Stag comes on Night {STAG_NIGHT}. {STAG_TEXT} The Root Brute comes on Night {RUN_MAX_DAYS}. {BRUTE_TEXT}</li>
+      {modifiers && <li><strong>Modifiers.</strong> {MODIFIERS_IN_PLAY.map(f => `${MODIFIERS[f].name}: ${MODIFIERS[f].text}`).join(' ')}</li>}
     </ol>
     <details className="hud-details">
-      <summary>Map controls and shortcuts</summary>
-      <p>Drag to pan with a mouse. Scroll or pinch to zoom. Use arrow keys to move on the map and Enter to place.</p>
-      <dl className="shortcuts">
+      <summary>Controls</summary>
+      <p className="touch-only">Drag to move the map. Pinch to zoom. Tap to place. Undo takes it back.</p>
+      <p className="mouse-only">Drag to move. Scroll or pinch to zoom. Arrow keys move, Enter places.</p>
+      <dl className="shortcuts mouse-only">
         <dt>Z</dt><dd>Undo</dd>
         <dt>Esc</dt><dd>Cancel</dd>
-        <dt>Space</dt><dd>Start night or pause</dd>
-        <dt>1 / 2</dt><dd>Choose night speed</dd>
+        <dt>Space</dt><dd>Start night / pause</dd>
+        <dt>1 / 2</dt><dd>Speed</dd>
       </dl>
     </details>
   </div>;
@@ -103,25 +115,25 @@ export function Menu(props: GameHudProps & { close: () => void }) {
   if (confirm) {
     const restart = confirm === 'restart';
     return (
-      <Sheet key={confirm} title={restart ? 'Restart this map?' : 'Return to title?'} close={() => setConfirm(null)}>
-        <p>{restart ? 'Your current run will be erased and start over at Day 1.' : 'Choose Resume to return to your saved run. If you leave during a night, you’ll resume just before it started.'}</p>
+      <Sheet key={confirm} title={restart ? 'Restart this map?' : 'Go to title?'} close={() => setConfirm(null)}>
+        <p>{restart ? 'You’ll start over at Day 1.' : 'Your game is saved. You can come back anytime.'}</p>
         <div className="hud-sheet-actions">
           <button className="storybook-btn" onClick={() => setConfirm(null)}>Cancel</button>
           <button className={`storybook-btn hud-btn-play ${restart ? '' : 'storybook-btn--bell'}`} onClick={() => {
             close();
             if (restart) props.onRestart();
             else props.onBackToTitle();
-          }}>{restart ? 'Restart map' : 'Return to title'}</button>
+          }}>{restart ? 'Restart' : 'Title'}</button>
         </div>
       </Sheet>
     );
   }
 
   return (
-    <Sheet title="Game menu" subtitle={mapLabel(s)} close={close}>
+    <Sheet title="Menu" subtitle={mapLabel(s)} close={close}>
       <details className="hud-details">
         <summary>How to play</summary>
-        <Guide />
+        <Guide modifiers={getUnlocks(props.bestRuns).modifiers} />
       </details>
       <section className="hud-audio" aria-label="Volume">
         {([['Music', 'music'], ['Effects', 'effects'], ['Ambience', 'ambience']] as const).map(([label, key]) =>
@@ -131,43 +143,37 @@ export function Menu(props: GameHudProps & { close: () => void }) {
       </section>
       {props.onShare && <label className="hud-share">
         <input type="checkbox" checked={!!props.sharing} onChange={e => props.onShare?.(e.target.checked)} />
-        <span>Share anonymous play data to help improve the game
-          <small>Your moves, your results, and how well the game runs on this device. No name or account.</small></span>
+        <span>Share anonymous play data
+          <small>Moves, results, and speed only. No name or account.</small></span>
       </label>}
       {exportRun && <div className="hud-sheet-actions">
-        <button className="hud-text hud-export" onClick={() => exportRun('all')} title="Saves a file of your runs on this device">Export run</button>
+        <button className="hud-text hud-export" onClick={() => exportRun('all')} title="Save your runs to a file">Export run</button>
       </div>}
       <div className="hud-sheet-actions">
         <button className="storybook-btn storybook-btn--bell hud-btn-play" onClick={close}>Continue</button>
         <button className="storybook-btn" onClick={() => setConfirm('restart')}>Restart</button>
-        <button className="storybook-btn" onClick={() => setConfirm('title')}>Title screen</button>
+        <button className="storybook-btn" onClick={() => setConfirm('title')}>Title</button>
       </div>
     </Sheet>
   );
 }
 
+/** The next boss, on the mornings it is introduced. */
+function MeetBoss({ done }: { done: number }) {
+  const next = meetBoss(done);
+  return next && <BossNote kind={next.kind} night={next.night} today={next.night === done + 1} />;
+}
+
 function Dawn({ snap: s, onContinueDawn, view, afterSunrise }: GameHudProps & { view: () => void; afterSunrise: boolean }) {
   const r = s.dawnReport!;
   return (
-    <Sheet title={r.fireDamage ? 'Lost ' + r.fireDamage + ' Fire health' : 'Fire safe'}
-      subtitle={'Dawn after Night ' + r.dayCompleted} close={view} advance={onContinueDawn}
+    <Sheet title="Fire safe"
+      subtitle={'Night ' + r.dayCompleted + ' done'} close={view} advance={onContinueDawn}
       wait={afterSunrise ? SUNRISE_MS : 0}>
-      {r.fireDamage > 0 && <div className="hud-hits">
-        {r.damageByEnemyAndPath.map(b => {
-          const fall = s.weavePlan.falls.find(f => f.kind === b.kind);
-          return <p key={b.kind}>
-            <strong>{b.count > 1 && b.count + ' × '}{getEnemyName(b.kind)} reached the Fire</strong>
-            {fall && <small>{b.count > 1 ? 'Each took' : 'It took'} {fall.damage} damage. Stopping {b.count > 1 ? 'one' : 'it'} takes {fall.hp}.</small>}
-          </p>;
-        })}
-        {s.hitNobody > 0 && <p>{s.hitNobody === 1 ? '1 building' : `${s.hitNobody} buildings`} hit nobody.</p>}
-      </div>}
       {s.bossOutcome && <p>{s.bossOutcome}</p>}
-      <div className="hud-dawn-forecast">
-        {s.day + 1 === 5 || s.day + 1 === s.maxDays ? <strong className="hud-danger">Next night · Boss</strong> : null}
-      </div>
+      <MeetBoss done={s.day} />
       <div className="hud-sheet-actions">
-        <button className="storybook-btn" onClick={view}>See last night</button>
+        <button className="storybook-btn" onClick={view}>See hits</button>
         <button className="storybook-btn storybook-btn--bell hud-btn-play" onClick={onContinueDawn}>Next day</button>
       </div>
     </Sheet>
@@ -179,8 +185,11 @@ export function AfterNight(props: GameHudProps) {
   const victory = s.phase === 'VICTORY';
   const dawn = s.phase === 'DAWN_PHASE';
   const [viewing, setViewing] = useState(false);
+  // After a night that hurt the Fire, the map itself shows why once the sun is up
+  const hurt = dawn ? s.dawnReport?.fireDamage ?? 0 : 0;
+  const sunrise = useWait(hurt ? SUNRISE_MS : 0);
   // Opens on a raider that got through, if one did
-  const { falls } = s.weavePlan;
+  const { falls } = s.hitPlan;
   const [raider, setRaider] = useState(() => (falls.find(f => !f.at) ?? falls[0])?.kind ?? null);
   const idle = s.hitNobody;
   const lookAt = (kind: typeof raider) => { setRaider(kind); onViewBoard(true, kind); };
@@ -190,32 +199,36 @@ export function AfterNight(props: GameHudProps) {
   const seenDay = useRef<number | null>(null);
   const afterSunrise = seenDay.current !== s.day;
   const setView = (view: boolean) => { seenDay.current = s.day; setViewing(view); onViewBoard(view, victory ? null : raider); };
+  useLayoutEffect(() => { if (hurt && !sunrise) setView(true); }, [hurt, sunrise]);
   useLayoutEffect(() => {
     if (!viewing) return;
     returnButton.current?.focus();
-    const back = (e: KeyboardEvent) => { if (e.key === 'Escape') setView(false); };
+    const back = (e: KeyboardEvent) => { if (e.key === 'Escape' && !hurt) setView(false); };
     window.addEventListener('keydown', back);
     return () => window.removeEventListener('keydown', back);
   }, [viewing, onViewBoard]);
 
   if (viewing) {
     return <div className="hud-inspect-bar paper">
-      {!victory && <p>Damage each raider took{idle ? `. ${idle === 1 ? '1 building' : `${idle} buildings`} hit nobody` : ''}.</p>}
+      {hurt > 0 && <h2>Night {s.day}: −{hurt} Fire</h2>}
+      {hurt > 0 && s.bossOutcome && <p>{s.bossOutcome}</p>}
+      {!victory && <p>{idle ? `${idle === 1 ? '1 building' : `${idle} buildings`} hit nobody.` : 'Tap a raider to see its hits.'}</p>}
       <div className="inspect-row">
         {!victory && <div className="raider-row" role="group" aria-label="Raiders last night">{falls.map(f =>
-          <button key={f.kind} aria-pressed={raider === f.kind} onClick={() => lookAt(f.kind)} title={`${getEnemyName(f.kind)}: show every hit it took`}>
+          <button key={f.kind} aria-pressed={raider === f.kind} onClick={() => lookAt(f.kind)} title={`${getEnemyName(f.kind)}: show hits`}>
             <span><EnemyGlyph kind={f.kind} size={30} label={getEnemyName(f.kind)} />×{f.count}</span>
-            <small className={f.at ? 'hud-heal' : 'hud-danger'}>{f.at ? 'Stopped' : `Took ${f.damage} of ${f.hp}`}</small>
+            <small className={f.at ? 'hud-heal' : 'hud-danger'}>{f.at ? 'Stopped' : `Needed ${damageShort(f)} more`}</small>
           </button>)}
         </div>}
-        <button className="ui-stationery-icon-btn" onClick={props.onResetCamera} aria-label="Reset camera" title="Reset camera"><ResetCameraIcon /></button>
-        {!dawn && <button className="hud-text" onClick={props.onPostcard}>Save painting</button>}
-        <button ref={returnButton} className="storybook-btn" onClick={() => setView(false)}>
-          {dawn ? 'Back to dawn' : 'Back to results'}
-        </button>
+        {!dawn && <button className="hud-text" onClick={props.onPostcard}>Save picture</button>}
+        {hurt
+          ? <button ref={returnButton} className="storybook-btn storybook-btn--bell hud-btn-play" onClick={props.onContinueDawn}>Next day</button>
+          : <button ref={returnButton} className="storybook-btn" onClick={() => setView(false)}>Back</button>}
       </div>
+      {hurt > 0 && <MeetBoss done={s.day} />}
     </div>;
   }
+  if (hurt) return null;
   if (dawn && s.dawnReport) return <Dawn {...props} view={() => setView(true)} afterSunrise={afterSunrise} />;
 
   return (
@@ -234,27 +247,29 @@ export function AfterNight(props: GameHudProps) {
           {!victory && hindsight && <p className="hud-hindsight">{hindsight.text}</p>}
         </div>
       </div>
+      {props.unlockedNow && <p className="unlock-news">{props.unlockedNow}</p>}
       <figure className="run-painting">
         {props.postcardImage && <img src={props.postcardImage} alt="Your painting: the wood as you left it" />}
       </figure>
       <div className="hud-stats-grid">
         <span><strong>{s.stats.bestPathLength}</strong>Longest path</span>
-        <span><strong>{s.stats.raidersStopped}</strong>Raiders stopped</span>
+        <span><strong>{s.stats.raidersStopped}</strong>Stopped</span>
       </div>
       <div className="hud-sheet-actions">
-        <button className="storybook-btn" onClick={() => setView(true)}>{victory ? 'View village' : 'See last night'}</button>
-        <button className="storybook-btn" onClick={props.onPostcard}>Save painting</button>
-        {exportRun && <button className="storybook-btn" onClick={() => exportRun('finished')}>Export run</button>}
+        <button className="storybook-btn" onClick={() => setView(true)}>{victory ? 'See village' : 'See hits'}</button>
+        <button className="storybook-btn" onClick={props.onPostcard}>Save picture</button>
+        {exportRun && <button className="hud-text" onClick={() => exportRun('finished')}>Export run</button>}
       </div>
       <div className="hud-sheet-actions">
+        {victory && <button className="storybook-btn storybook-btn--bell hud-btn-play" onClick={props.onNextMap}>{props.nextMapLabel}</button>}
         {!victory && retryDay && <button className="storybook-btn storybook-btn--bell hud-btn-play" onClick={() => retryDay(hindsight?.day ?? s.day)}>
           Retry Day {hindsight?.day ?? s.day}
         </button>}
-        <button className="storybook-btn" onClick={props.onReplayMap}>
+        <button className={'storybook-btn' + (victory || retryDay ? '' : ' storybook-btn--bell hud-btn-play')} onClick={props.onReplayMap}>
           Replay map
         </button>
-        <button className="storybook-btn" onClick={props.onNewRun}>New run</button>
-        <button className="storybook-btn" onClick={props.onBackToTitle}>Title screen</button>
+        {!victory && <button className="storybook-btn" onClick={props.onNextMap}>{props.nextMapLabel}</button>}
+        <button className="storybook-btn" onClick={props.onBackToTitle}>Title</button>
         {props.onExit && <button className="storybook-btn" onClick={props.onExit}>Main menu</button>}
       </div>
     </Sheet>

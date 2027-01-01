@@ -9,25 +9,34 @@
     <title>Unfaded Wood</title>
     <meta
       name="description"
-      content="Shape the paths. Keep the light."
+      content="Keep the Fire lit for 9 nights. Build the path, add light, and stop the raiders."
     />
     <meta id="theme-color-meta" name="theme-color" content="#F5EBD6" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <!-- Added to a home screen, the game opens with no browser bars. Icons come from assets/app-icon.svg -->
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="./icon-180.png" />
+    <meta name="apple-mobile-web-app-title" content="Unfaded Wood" />
     <meta property="og:type" content="website" />
     <meta property="og:title" content="Unfaded Wood" />
     <meta
       property="og:description"
-      content="Shape the paths. Keep the light."
+      content="Keep the Fire lit for 9 nights. Build the path, add light, and stop the raiders."
     />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Unfaded Wood" />
     <meta
       name="twitter:description"
-      content="Shape the paths. Keep the light."
+      content="Keep the Fire lit for 9 nights. Build the path, add light, and stop the raiders."
     />
 
-    <meta property="og:image" content="./cover.jpg" />
-    <meta name="twitter:image" content="./cover.jpg" />
+    <!-- Link previews need the full address. The picture comes from scripts/cover-tour.mjs -->
+    <meta property="og:url" content="https://unfaded-wood.arraworld.workers.dev/" />
+    <meta property="og:image" content="https://unfaded-wood.arraworld.workers.dev/cover.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Ink-black raiders file along a path at night. In the firelight of a small village the first one turns into an orange weasel." />
+    <meta name="twitter:image" content="https://unfaded-wood.arraworld.workers.dev/cover.jpg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -36,7 +45,14 @@
     />
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- Shown while the code downloads. The same as the loading screen in src/GameMode.tsx, which takes over -->
+      <div role="status" class="hud-loading">
+        <img src="./cover.jpg" alt="" width="1200" height="630" />
+        <h1>Unfaded Wood</h1>
+        <p>Loading…</p>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -43,6 +43,19 @@ def step(lo: float, hi: float, v: float) -> float:
     return t * t * (3 - 2 * t)
 
 
+def soaked(c: Color, ink: Color, depth: float, p: Vector, wobble: float = 0.035) -> Color:
+    """Wet ink over fur. Depth is how far inside the ink a point is, in metres; the edge of it is ragged."""
+    rag = math.sin(p.x * 31 + p.z * 23 + 1.1) * math.sin(p.y * 27 + 0.6) + 0.5 * math.sin(p.z * 61 + p.y * 43 + p.x * 17)
+    return mix(c, ink, step(-0.014, 0.014, depth + wobble * rag))
+
+
+def hollow(p: Vector, x: float, z: float, wide: float = 0.05, tall: float = 0.03, slant: float = 0.45) -> float:
+    """The black hollow round each ember eye, slanting down to the nose. 1 inside it."""
+    dx, dz = abs(p.x) - x, p.z - z
+    u, v = dx * math.cos(slant) + dz * math.sin(slant), dz * math.cos(slant) - dx * math.sin(slant)
+    return step(1.25, 0.8, math.hypot(u / wide, v / tall))
+
+
 def node(name: str, loc: Sequence[float], parent: bpy.types.Object | None = None) -> bpy.types.Object:
     """A joint, placed in model space."""
     obj = bpy.data.objects.new(name, None)
@@ -172,6 +185,7 @@ def sheet(
     tatter: float = 0.03,
     thickness: float = 0.016,
     surface: str = "garment",
+    ink: Color | None = None,
 ) -> bpy.types.Object:
     """Hanging cloth around the back. Rows are (z, radius_x, radius_y); arc is degrees, 90 = straight back."""
     bm = bmesh.new()
@@ -201,7 +215,8 @@ def sheet(
     def paint(p: Vector, _n: Vector) -> Color:
         t = (top - p.z) / max(0.001, top - bottom)
         crease = 0.5 + 0.5 * math.sin((math.atan2(p.y - center[1], p.x - center[0]) - math.radians(arc[0])) / math.radians(arc[1] - arc[0]) * cols * 1.9)
-        return mix(mix(color, (1.0, 0.95, 0.84), 0.10 * (1 - t)), (0.24, 0.17, 0.2), 0.16 * t + 0.14 * crease * t)
+        c = mix(mix(color, (1.0, 0.95, 0.84), 0.10 * (1 - t)), (0.24, 0.17, 0.2), 0.16 * t + 0.14 * crease * t)
+        return soaked(c, ink, (t - 0.72) * (top - bottom), p, 0.03) if ink else c
 
     return _finish(obj, parent, paint, mat, surface)
 

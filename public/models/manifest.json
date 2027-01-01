@@ -26,12 +26,12 @@
     "sizeKb": 119.6,
     "sockets": {
       "bell_pivot": [
-        0.0,
+        0,
         0.84,
-        -0.0
+        0
       ],
       "halo_bell": [
-        0.0,
+        0,
         0.376,
         0.2454
       ]
@@ -105,7 +105,7 @@
     "sizeKb": 52.4,
     "sockets": {
       "hive_top": [
-        0.0,
+        0,
         0.597,
         -0.02
       ]
@@ -132,7 +132,7 @@
     "bounds": {
       "max": [
         0.2042,
-        0.6297,
+        0.6917,
         0.4858
       ],
       "min": [
@@ -142,103 +142,16 @@
       ],
       "size": [
         0.4194,
-        0.6333,
+        0.6953,
         0.9238
       ]
     },
     "class": "unit",
     "drawCalls": 9,
     "file": "boar.glb",
-    "sizeKb": 120.5,
+    "sizeKb": 125.7,
     "sockets": {},
-    "tris": 4456,
-    "variant": 0
-  },
-  "briarback_boss": {
-    "animNodes": [
-      "ANIM_body",
-      "ANIM_briarback_boss_root",
-      "ANIM_head",
-      "ANIM_leg_BL",
-      "ANIM_leg_BR",
-      "ANIM_leg_FL",
-      "ANIM_leg_FR",
-      "ANIM_neck",
-      "ANIM_shin_BL",
-      "ANIM_shin_BR",
-      "ANIM_shin_FL",
-      "ANIM_shin_FR",
-      "ANIM_tail"
-    ],
-    "animations": [
-      "attack",
-      "idle",
-      "walk"
-    ],
-    "bounds": {
-      "max": [
-        0.7758,
-        1.7438,
-        0.8018
-      ],
-      "min": [
-        -0.7756,
-        0.0015,
-        -0.6212
-      ],
-      "size": [
-        1.5514,
-        1.7423,
-        1.423
-      ]
-    },
-    "class": "boss",
-    "drawCalls": 14,
-    "file": "briarback_boss.glb",
-    "sizeKb": 229.8,
-    "sockets": {},
-    "tris": 8700,
-    "variant": 0
-  },
-  "brute_boss": {
-    "animNodes": [
-      "ANIM_arm_L",
-      "ANIM_arm_R",
-      "ANIM_body",
-      "ANIM_brute_boss_root",
-      "ANIM_head",
-      "ANIM_leg_L",
-      "ANIM_leg_R",
-      "ANIM_sapling"
-    ],
-    "animations": [
-      "attack",
-      "idle",
-      "walk"
-    ],
-    "bounds": {
-      "max": [
-        0.6795,
-        1.6034,
-        0.781
-      ],
-      "min": [
-        -0.6777,
-        -0.0032,
-        -0.5133
-      ],
-      "size": [
-        1.3571,
-        1.6065,
-        1.2943
-      ]
-    },
-    "class": "boss",
-    "drawCalls": 9,
-    "file": "brute_boss.glb",
-    "sizeKb": 225.7,
-    "sockets": {},
-    "tris": 8934,
+    "tris": 4724,
     "variant": 0
   },
   "cottage": {
@@ -400,14 +313,14 @@
     "sizeKb": 131.8,
     "sockets": {
       "halo_fire": [
-        0.0,
+        0,
         0.325,
-        -0.0
+        0
       ],
       "smoke": [
-        0.0,
+        0,
         0.585,
-        -0.0
+        0
       ]
     },
     "tris": 6112,
@@ -482,7 +395,7 @@
       ],
       "min": [
         -0.2376,
-        -0.0,
+        0,
         -0.1638
       ],
       "size": [
@@ -564,25 +477,25 @@
     ],
     "bounds": {
       "max": [
-        0.3276,
-        0.5123,
-        0.2998
+        0.3335,
+        0.5292,
+        0.3039
       ],
       "min": [
-        -0.3276,
+        -0.3335,
         -0.0392,
         -0.2782
       ],
       "size": [
-        0.6552,
-        0.5515,
-        0.578
+        0.667,
+        0.5684,
+        0.5821
       ]
     },
     "class": "unit",
-    "drawCalls": 10,
+    "drawCalls": 9,
     "file": "mole.glb",
-    "sizeKb": 137.4,
+    "sizeKb": 138.1,
     "sockets": {},
     "tris": 4984,
     "variant": 0
@@ -628,6 +541,134 @@
     "tris": 4920,
     "variant": 0
   },
+  "pale_stag": {
+    "animNodes": [
+      "ANIM_body",
+      "ANIM_briarback_boss_root",
+      "ANIM_head",
+      "ANIM_leg_BL",
+      "ANIM_leg_BR",
+      "ANIM_leg_FL",
+      "ANIM_leg_FR",
+      "ANIM_neck",
+      "ANIM_shin_BL",
+      "ANIM_shin_BR",
+      "ANIM_shin_FL",
+      "ANIM_shin_FR",
+      "ANIM_tail"
+    ],
+    "animations": [
+      "attack",
+      "idle",
+      "walk"
+    ],
+    "bounds": {
+      "max": [
+        0.7758,
+        1.7438,
+        0.8018
+      ],
+      "min": [
+        -0.7756,
+        0.0015,
+        -0.6212
+      ],
+      "size": [
+        1.5514,
+        1.7423,
+        1.423
+      ]
+    },
+    "class": "boss",
+    "drawCalls": 14,
+    "file": "pale_stag.glb",
+    "sizeKb": 219.0,
+    "sockets": {},
+    "tris": 8192,
+    "variant": 0
+  },
+  "raccoon": {
+    "animNodes": [
+      "ANIM_arm_L",
+      "ANIM_arm_R",
+      "ANIM_body",
+      "ANIM_head",
+      "ANIM_leg_L",
+      "ANIM_leg_R",
+      "ANIM_stoat_root",
+      "ANIM_tail"
+    ],
+    "animations": [
+      "attack",
+      "idle",
+      "walk"
+    ],
+    "bounds": {
+      "max": [
+        0.2017,
+        0.781,
+        0.305
+      ],
+      "min": [
+        -0.266,
+        0.0022,
+        -0.3654
+      ],
+      "size": [
+        0.4677,
+        0.7788,
+        0.6704
+      ]
+    },
+    "class": "unit",
+    "drawCalls": 9,
+    "file": "raccoon.glb",
+    "sizeKb": 128.3,
+    "sockets": {},
+    "tris": 4564,
+    "variant": 0
+  },
+  "root_brute": {
+    "animNodes": [
+      "ANIM_arm_L",
+      "ANIM_arm_R",
+      "ANIM_body",
+      "ANIM_brute_boss_root",
+      "ANIM_head",
+      "ANIM_leg_L",
+      "ANIM_leg_R",
+      "ANIM_sapling"
+    ],
+    "animations": [
+      "attack",
+      "idle",
+      "walk"
+    ],
+    "bounds": {
+      "max": [
+        0.6795,
+        1.6034,
+        0.811
+      ],
+      "min": [
+        -0.6777,
+        -0.0032,
+        -0.5133
+      ],
+      "size": [
+        1.3571,
+        1.6065,
+        1.3243
+      ]
+    },
+    "class": "boss",
+    "drawCalls": 9,
+    "file": "root_brute.glb",
+    "sizeKb": 224.3,
+    "sockets": {},
+    "tris": 8832,
+    "variant": 0
+  },
   "squirrel": {
     "animNodes": [
       "ANIM_arm_L",
@@ -668,47 +709,6 @@
     "sizeKb": 132.6,
     "sockets": {},
     "tris": 4890,
-    "variant": 0
-  },
-  "stoat": {
-    "animNodes": [
-      "ANIM_arm_L",
-      "ANIM_arm_R",
-      "ANIM_body",
-      "ANIM_head",
-      "ANIM_leg_L",
-      "ANIM_leg_R",
-      "ANIM_stoat_root",
-      "ANIM_tail"
-    ],
-    "animations": [
-      "attack",
-      "idle",
-      "walk"
-    ],
-    "bounds": {
-      "max": [
-        0.2017,
-        0.781,
-        0.305
-      ],
-      "min": [
-        -0.266,
-        0.0022,
-        -0.3654
-      ],
-      "size": [
-        0.4677,
-        0.7788,
-        0.6704
-      ]
-    },
-    "class": "unit",
-    "drawCalls": 9,
-    "file": "stoat.glb",
-    "sizeKb": 125.1,
-    "sockets": {},
-    "tris": 4444,
     "variant": 0
   },
   "stoat_boss": {
@@ -780,8 +780,8 @@
     "bounds": {
       "max": [
         0.1652,
-        0.548,
-        0.3762
+        0.465,
+        0.4212
       ],
       "min": [
         -0.17,
@@ -790,16 +790,16 @@
       ],
       "size": [
         0.3352,
-        0.544,
-        0.847
+        0.4611,
+        0.892
       ]
     },
     "class": "unit",
     "drawCalls": 10,
     "file": "weasel.glb",
-    "sizeKb": 101.6,
+    "sizeKb": 105.9,
     "sockets": {},
-    "tris": 3616,
+    "tris": 3796,
     "variant": 0
   }
 }

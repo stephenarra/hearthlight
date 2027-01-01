@@ -1294,21 +1294,21 @@ type ModelSource = Omit<EnemyState, 'kind'> & { kind: ModelKind; slowTimer?: num
 
 const ENEMY_SIZE: Record<ModelKind, { bar: number; radius: number; height: number }> = {
   weasel: { bar: 0.74, radius: 0.34, height: 0.65 },
-  stoat: { bar: 0.92, radius: 0.42, height: 0.8 },
+  raccoon: { bar: 0.92, radius: 0.42, height: 0.8 },
   boar: { bar: 0.82, radius: 0.44, height: 0.75 },
   mole: { bar: 0.7, radius: 0.34, height: 0.6 },
   crow: { bar: 1.4, radius: 0.42, height: 1.4 },
   stoat_boss: { bar: 1.45, radius: 0.58, height: 1.35 },
-  briarback_boss: { bar: 2.0, radius: 0.72, height: 1.9 },
+  pale_stag: { bar: 2.0, radius: 0.72, height: 1.9 },
   crow_boss: { bar: 2.05, radius: 0.7, height: 1.85 },
   gale_boss: { bar: 1.8, radius: 0.7, height: 1.8 },
-  brute_boss: { bar: 1.8, radius: 0.72, height: 1.85 },
+  root_brute: { bar: 1.8, radius: 0.72, height: 1.85 },
 };
 
 export function buildEnemyVisual(shared: PainterlyUniforms, source: ModelSource): CritterVisual {
   // Stand-in shapes while a model loads: Boar borrows the Raccoon, Mole borrows the Weasel.
   const enemy: ModelSource =
-    source.kind === 'boar' ? { ...source, kind: 'stoat' }
+    source.kind === 'boar' ? { ...source, kind: 'raccoon' }
       : source.kind === 'mole' ? { ...source, kind: 'weasel' }
         : source;
   const group = new THREE.Group();
@@ -1342,11 +1342,11 @@ export function buildEnemyVisual(shared: PainterlyUniforms, source: ModelSource)
         ? '#FFE285'
         : enemy.kind === 'gale_boss'
           ? '#9FF2F2'
-          : enemy.kind === 'brute_boss'
+          : enemy.kind === 'root_brute'
             ? '#FFB454'
             : enemy.kind === 'stoat_boss'
               ? '#FF7E3D'
-              : enemy.kind === 'briarback_boss'
+              : enemy.kind === 'pale_stag'
                 ? '#FFA94D'
                 : PALETTE.enemyEye;
   const eyeMat = createPainterlyMaterial(shared, {
@@ -1408,7 +1408,7 @@ export function buildEnemyVisual(shared: PainterlyUniforms, source: ModelSource)
     group.add(unit);
     critterNodes.push(unit);
     group.add(buildGroundShadowDisc(0.25, 0.3));
-  } else if (enemy.kind === 'stoat') {
+  } else if (enemy.kind === 'raccoon') {
     const unit = new THREE.Group();
     const torso = makeMesh(wobbleGeo(new THREE.SphereGeometry(0.195, 11, 9), 0.01, 11, 1.8), bodyMat, 0.021, enemyInk);
     torso.scale.set(1.12, 1.18, 0.96);
@@ -1550,7 +1550,7 @@ export function buildEnemyVisual(shared: PainterlyUniforms, source: ModelSource)
     group.add(unit);
     critterNodes.push(unit);
     group.add(buildGroundShadowDisc(0.58, 0.34));
-  } else if (enemy.kind === 'briarback_boss') {
+  } else if (enemy.kind === 'pale_stag') {
     const unit = new THREE.Group();
     const boneMat = createPainterlyMaterial(shared, { color: '#DCD4C2', inkBias: 0.08 });
     const briarMat = createPainterlyMaterial(shared, { color: '#2F2138', isEnemy: true, inkBias: 0.10 });
@@ -1854,7 +1854,7 @@ export function buildEnemyVisual(shared: PainterlyUniforms, source: ModelSource)
     group.userData.tailGroup = tailGroup;
     critterNodes.push(leftWing, rightWing);
     group.add(buildGroundShadowDisc(0.42, 0.26));
-  } else if (enemy.kind === 'brute_boss') {
+  } else if (enemy.kind === 'root_brute') {
     // Rootbound Brute: hulking moss-and-bark giant with massive upward shoulder roots/antlers.
     const barkMat = createPainterlyMaterial(shared, {
       color: '#392920',
@@ -2027,7 +2027,7 @@ export function buildEnemyVisual(shared: PainterlyUniforms, source: ModelSource)
   group.userData.glbHolder = glbHolder;
 
   // Draw it smaller, but keep the tap target the size it was, and the health bar nearly so
-  const drawn = source.isBoss || source.kind.endsWith('_boss') ? BOSS_SCALE : ANIMAL_SCALE;
+  const drawn = source.isBoss || source.kind === 'pale_stag' || source.kind === 'root_brute' || source.kind.endsWith('_boss') ? BOSS_SCALE : ANIMAL_SCALE;
   group.scale.setScalar(drawn);
   hpBar.sprite.scale.multiplyScalar(0.86 / drawn);
   hitBox.scale.setScalar(1 / drawn);
@@ -2447,7 +2447,7 @@ export function updateEnemyVisual(
       critterNodes[0].rotation.z = flap;
       critterNodes[1].rotation.z = -flap;
     }
-  } else if (enemy.kind === 'brute_boss') {
+  } else if (enemy.kind === 'root_brute') {
     const unit = critterNodes[0];
     if (unit) {
       const rate = isStunned ? 0 : isSlowed ? 1.8 : 2.6;
@@ -2456,7 +2456,7 @@ export function updateEnemyVisual(
       unit.position.set(0, stomp, atk * 0.24);
       unit.rotation.set(atk * 0.22 + dizzyX * 0.5, 0, sway + dizzyZ * 0.5);
     }
-  } else if (enemy.kind === 'stoat' || enemy.kind === 'stoat_boss') {
+  } else if (enemy.kind === 'raccoon' || enemy.kind === 'stoat_boss') {
     const unit = critterNodes[0];
     if (unit) {
       const rate = isStunned ? 0 : isSlowed ? 3.5 : enemy.kind === 'stoat_boss' ? 4.6 : 5.5;
@@ -2465,7 +2465,7 @@ export function updateEnemyVisual(
       unit.position.set(0, stomp, atk * 0.18);
       unit.rotation.set(atk * 0.25 + dizzyX, 0, lumber + dizzyZ);
     }
-  } else if (enemy.kind === 'briarback_boss') {
+  } else if (enemy.kind === 'pale_stag') {
     const unit = critterNodes[0];
     if (unit) {
       const rate = isStunned ? 0 : isSlowed ? 2.4 : 3.4;

@@ -1,4 +1,3 @@
-import { ENEMY_GLYPHS } from '../render/enemyGlyphs';
 import React from 'react';
 import type { CardTileKind, EnemyKind } from '../game/types';
 
@@ -7,66 +6,20 @@ export interface EnemyGlyphProps extends SmallIconProps {
   label?: string;
 }
 
-interface AtlasCell {
-  src: string;
-  atlasW: number;
-  atlasH: number;
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
+export type PortraitName = 'pale_stag' | 'root_brute' | 'ember' | 'root';
+/** A boss or relic in a round frame. Painted on cream paper, so it works by day and night. */
+export const Portrait: React.FC<{ name: PortraitName; size: number; label?: string; className?: string }> = ({ name, size, label = '', className = '' }) =>
+  <img className={`hud-portrait ${className}`} src={`/art/portraits/${name}.jpg`} width={size} height={size} alt={label} draggable={false} />;
 
-function AtlasCellArt({
-  cell,
-  size,
-  className,
-  style,
-  label,
-}: {
-  cell: AtlasCell;
-  size: number;
-  className?: string;
-  style?: React.CSSProperties;
-  label?: string;
-}) {
-  return (
-    <svg
-      className={className}
-      width={size}
-      height={size}
-      viewBox={`0 0 ${cell.w} ${cell.h}`}
-      role={label ? 'img' : undefined}
-      aria-label={label}
-      aria-hidden={label ? undefined : true}
-      style={{ display: 'block', transform: 'none', ...style }}
-    >
-      <svg width={cell.w} height={cell.h} overflow="hidden">
-        <image href={cell.src} x={-cell.x} y={-cell.y} width={cell.atlasW} height={cell.atlasH} />
-      </svg>
-    </svg>
-  );
-}
+/** Who or what it is, in a picture and a sentence or two. */
+export const PortraitNote: React.FC<{ name: PortraitName; title: string; children: React.ReactNode; className?: string }> = ({ name, title, children, className = '' }) =>
+  <div className={`portrait-note ${className}`}><Portrait name={name} size={76} /><div><h3>{title}</h3>{children}</div></div>;
 
-const ENEMY_ART_CELLS: Partial<Record<EnemyKind, AtlasCell>> = {
-  weasel: { src: '/art/enemies/enemies.jpg', atlasW: 1344, atlasH: 756, x: 31, y: 54, w: 286, h: 307 },
-  stoat: { src: '/art/enemies/enemies.jpg', atlasW: 1344, atlasH: 756, x: 341, y: 66, w: 327, h: 292 },
-  briarback_boss: { src: '/art/enemies/enemies.jpg', atlasW: 1344, atlasH: 756, x: 36, y: 387, w: 275, h: 351 },
-  brute_boss: { src: '/art/enemies/enemies.jpg', atlasW: 1344, atlasH: 756, x: 1012, y: 394, w: 321, h: 339 },
-};
-
-export const EnemyGlyph: React.FC<EnemyGlyphProps> = ({ kind, size = 28, className, style, label }) => {
-  const cell = ENEMY_ART_CELLS[kind];
-  const cls = className ? `hud-enemy-glyph ${className}` : 'hud-enemy-glyph';
-  const box = { display: 'inline-block', verticalAlign: 'middle', ...style };
-  if (cell) return <AtlasCellArt cell={cell} size={size} label={label} className={cls} style={box} />;
-  const { viewBox, layers } = ENEMY_GLYPHS[kind];
-  return (
-    <svg className={cls} width={size} height={size} viewBox={viewBox} style={box}
-      role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true}>
-      {layers.map((l, i) => <path key={i} d={l.d} fill={l.fill} stroke={l.stroke} strokeWidth={l.strokeWidth} strokeLinejoin="round" />)}
-    </svg>
-  );
+export const EnemyGlyph: React.FC<EnemyGlyphProps> = ({ kind, size = 28, className = '', style, label = '' }) => {
+  const cls = `hud-enemy-glyph ${className}`;
+  if (kind === 'pale_stag' || kind === 'root_brute') return <Portrait name={kind} size={size} label={label} className={cls} />;
+  return <img className={cls} src={`/art/enemies/${kind}.jpg`} width={size} height={size} alt={label} draggable={false}
+    style={{ display: 'inline-block', verticalAlign: 'middle', ...style }} />;
 };
 
 export interface TileCardArtProps {
@@ -75,34 +28,9 @@ export interface TileCardArtProps {
   className?: string;
 }
 
-const TILE_ART_CELLS: Partial<Record<CardTileKind, AtlasCell>> = {
-  path: { src: '/art/tiles/tiles_and_relics.jpg', atlasW: 1248, atlasH: 832, x: 38, y: 56, w: 338, h: 332 },
-  lantern: { src: '/art/tiles/tiles_and_relics.jpg', atlasW: 1248, atlasH: 832, x: 473, y: 31, w: 289, h: 367 },
-  beehive: { src: '/art/tiles/tiles_and_relics.jpg', atlasW: 1248, atlasH: 832, x: 876, y: 43, w: 324, h: 345 },
-};
-
-const TILE_WATERCOLOR_ART: Partial<Record<CardTileKind, string>> = {
-  acorn_tower: '/art/tiles/acorn_tower.jpg',
-};
-
-export const TileCardArt: React.FC<TileCardArtProps> = ({ tileId, size = 54, className }) => {
-  const artUrl = TILE_WATERCOLOR_ART[tileId];
-  const tileCell = TILE_ART_CELLS[tileId];
-  const cls = className ? `ui-watercolor-art ${className}` : 'ui-watercolor-art';
-  if (tileCell) return <AtlasCellArt cell={tileCell} size={size} className={cls} />;
-  return (
-    <img
-      src={artUrl}
-      style={tileId === 'acorn_tower' ? { objectFit: 'contain', transform: 'none' } : undefined}
-      alt=""
-      width={size}
-      height={size}
-      aria-hidden="true"
-      draggable={false}
-      className={cls}
-    />
-  );
-};
+/** Each picture is a square on white paper, made from its definition in docs/models.md. */
+export const TileCardArt: React.FC<TileCardArtProps> = ({ tileId, size = 54, className = '' }) =>
+  <img className={`ui-watercolor-art ${className}`} src={`/art/tiles/${tileId}.jpg`} width={size} height={size} alt="" aria-hidden="true" draggable={false} />;
 
 interface SmallIconProps {
   size?: number;
@@ -152,14 +80,9 @@ export const JournalIcon: React.FC<SmallIconProps> = ({ size = 18, className, st
 
 export const ResetCameraIcon: React.FC<SmallIconProps> = ({ size = 18, className, style }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} style={style} aria-hidden="true">
-    <path
-      d="M4.8 12 A7.2 7.2 0 1 1 7.2 17.4"
-      stroke="#34241B"
-      strokeWidth="2"
-      strokeLinecap="round"
-    />
-    <path d="M4.2 7.4 L4.8 12.2 L9.4 10.6" stroke="#34241B" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-    <circle cx="12" cy="12" r="2.2" fill="#E39D3E" stroke="#34241B" strokeWidth="1.3" />
+    {/* The corners of the whole map round the Fire. Not a turning arrow: that is Undo */}
+    <path d="M4 9 V4.2 H9 M15 4.2 H20 V9 M20 15 V19.8 H15 M9 19.8 H4 V15" stroke="#34241B" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    <circle cx="12" cy="12" r="2.6" fill="#E39D3E" stroke="#34241B" strokeWidth="1.3" />
   </svg>
 );
 
@@ -187,14 +110,5 @@ export const CompassDotsIcon: React.FC<SmallIconProps> = ({ size = 18, className
   </svg>
 );
 
-// The atlas is painted on white paper. Clip the square inside the outer SVG
-// so a wide card window can never reveal a neighboring illustration.
-// The Fire is cell 15 of the 4×4 atlas.
-export const FireIcon: React.FC<SmallIconProps> = ({ size = 20, className = '', style }) => (
-  <svg width={size} height={size} viewBox="0 0 1 1" aria-hidden="true"
-    className={`painted-spot ${className}`} style={style}>
-    <svg width="1" height="1" overflow="hidden">
-      <image href="/art/storybook/spots.jpg" width="4" height="4" x={-3} y={-3} />
-    </svg>
-  </svg>
-);
+export const FireIcon: React.FC<SmallIconProps> = ({ size = 20, className = '', style }) =>
+  <img className={`painted-spot ${className}`} src="/art/tiles/fire.jpg" width={size} height={size} style={style} alt="" aria-hidden="true" draggable={false} />;

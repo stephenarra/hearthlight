@@ -15,11 +15,11 @@
   ];
   const ANIMALS = {
     weasel: 'small brown animal',
-    stoat: 'grey masked animal',
+    raccoon: 'grey masked animal',
     boar: 'wild pig',
     mole: 'mole',
-    briarback_boss: 'large pale deer',
-    brute_boss: 'large hulking creature',
+    pale_stag: 'large pale deer',
+    root_brute: 'large hulking creature',
   };
 
   const visible = (el) => {
@@ -33,13 +33,13 @@
   // The forecast lists its animal pictures in the same order as the forecast itself.
   function enemyKind(glyph) {
     const scope = glyph.closest('.raider-row, #tonight');
-    return scope ? engine().sim.weavePlan.falls[[...scope.querySelectorAll('.hud-enemy-glyph')].indexOf(glyph)]?.kind : undefined;
+    return scope ? engine().sim.hitPlan.falls[[...scope.querySelectorAll('.hud-enemy-glyph')].indexOf(glyph)]?.kind : undefined;
   }
 
   function iconText(el) {
     if (el.matches('.hud-enemy-glyph')) return `(picture of a ${ANIMALS[enemyKind(el)] ?? 'creature'})`;
     if (el.matches('.ui-card-art-window')) return '(picture)';
-    if (el.parentElement?.title?.startsWith('Fire health') && el.tagName.toLowerCase() === 'svg') return '(flame icon)';
+    if (el.matches('.painted-spot')) return '(flame icon)';
     if (el.tagName.toLowerCase() === 'svg') {
       const d = el.querySelector('path')?.getAttribute('d') ?? '';
       const hit = ICONS.find(([p]) => d.startsWith(p));
@@ -204,10 +204,17 @@
     ];
     // Signs drawn on the map itself.
     const relics = sim.grid.flat().filter((t) => t.relic);
-    if (!sim.relicAwake) for (const t of relics) lines.push(`An old piece of tree stands in the sketched part, with a sign "${t.relic === 'ember' ? 'Ember Heart' : 'Glowroot'}".`);
+    if (!sim.relicAwake) for (const t of relics) lines.push(`An old piece of tree stands in the sketched part, with a sign "${t.relic === 'ember' ? 'Ember Heart: Lit path burns raiders' : 'Glowroot: Short path hits harder'}".`);
     else lines.push('One old piece of tree is in color and glowing.');
     if (sim.day === 1) lines.push('A sign at the far end of the path says "Raiders come in here".');
     else if (sim.wavePlan.bossKind) lines.push('A sign at the far end of the path says "Boss comes in here".');
+    const goOut = sim.getSnuffedLanterns();
+    if (goOut.length) lines.push(`${goOut.length} of the lamp posts ${goOut.length === 1 ? 'has a red sign' : 'have red signs'} saying "${sim.day === 5 ? 'Goes out tonight' : 'Goes out Night 5'}".`);
+    const brute = sim.getBruteOutlook();
+    if (brute) {
+      lines.push(`Big dark red footprints run in a straight line from the end of the path to the campfire, with a red sign: "${brute.text}".`);
+      if (brute.flat.length) lines.push(`Red signs saying "Flattened" on ${brute.flat.length} of the things standing on that line.`);
+    }
     if (sim.getMoleSurfaceTiles().length) lines.push('Small mounds of dirt sit along part of the path, and a sign there says "Moles come up here".');
     if ((sim.hitView ?? 'none') !== 'none') lines.push('Small ink marks now sit along the path, showing where raiders get hit. Some are smaller and paler.');
     if (marked.size) lines.push(`Green marks appear on ${marked.size} spot${marked.size === 1 ? '' : 's'} on the ground.`);
@@ -215,7 +222,7 @@
     for (const i of chosen) {
       const id = targets.length + 1;
       const label = look(i);
-      targets.push({ id, kind: 'tile', label, x: i.pt.x, y: i.pt.y, title: '', marked: isMarked(i) });
+      targets.push({ id, kind: 'tile', label, p: i.p, x: i.pt.x, y: i.pt.y, title: '', marked: isMarked(i) });
       lines.push(`[${id}] ${label}`);
     }
     return lines;
@@ -233,9 +240,9 @@
       const along = h.step / len;
       lines.push(`- a small ${h.half ? 'pale ' : ''}${look[h.kind]} with the number ${h.damage}, on the path ${along < 0.34 ? 'near where raiders come in' : along < 0.67 ? 'about halfway' : 'close to the campfire'}`);
     }
-    lines.push(back.stopped ? '- a paper tag on the path: "Stopped here"' : `- a red tag at the campfire: "${back.short} damage short"`);
+    lines.push(back.stopped ? '- a paper tag on the path: "Stopped here"' : `- a red tag at the campfire: "${document.querySelector('.inspect-row [aria-pressed=true]')?.title.split(':')[0]}: needed ${back.short} more"`);
     const name = { acorn_tower: 'wooden lookout tower', beehive: 'straw beehive' };
-    for (const { pos, why } of back.idle) lines.push(`- a tag on a ${name[e.sim.grid[pos.y][pos.x].tileId]}: "Path too ${why}"`);
+    for (const { pos, why } of back.idle) lines.push(`- a tag on a ${name[e.sim.grid[pos.y][pos.x].tileId]}: "${{ far: 'Too far', dark: 'Needs light', light: 'Needs dark' }[why]}"`);
     return lines;
   }
 
@@ -260,6 +267,8 @@
     },
     locate(id) {
       const t = targets.find((t) => t.id === id);
+      // The map may have glided since the player looked; people aim at where a spot is now
+      if (t?.p) return { ...t, ...tilePoint(t.p.x, t.p.y) };
       if (!t?.el) return t ?? null;
       t.el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       const r = t.el.getBoundingClientRect();
@@ -277,10 +286,10 @@
         phase: s.phase, day: s.day, hp: s.fireHp, maxHp: s.fireMaxHp,
         plays: s.playsLeft, hand: s.handCards.map((c) => c.name),
         pathLeft: s.pathLeft, liftsLeft: s.liftsLeft, pathLen: sim.pathheads[0]?.tiles.length ?? 0,
-        active: s.activeCard?.name ?? null, flip: s.flip, litPath: (sim.pathheads[0]?.tiles ?? []).filter((p) => sim.isLitForPlanning(p)).length, relicAwake: s.relicAwake, raider: s.runRaider, seed: s.seed, hitView: s.hitView,
-        falls: s.weavePlan.falls,
+        active: s.activeCard?.name ?? null, modifier: s.modifier, litPath: (sim.pathheads[0]?.tiles ?? []).filter((p) => sim.isLitForPlanning(p)).length, relicAwake: s.relicAwake, raider: s.runRaider, seed: s.seed, hitView: s.hitView,
+        falls: s.hitPlan.falls,
         // What is set to hurt them tonight, for the player watching the night.
-        hurts: [...new Set([...s.weavePlan.hits, ...s.weavePlan.special.hits].flatMap((h) => h.hits.map((x) => x.kind)))],
+        hurts: [...new Set([...s.hitPlan.hits, ...s.hitPlan.special.hits].flatMap((h) => h.hits.map((x) => x.kind)))],
         buildings: sim.grid.flat().filter((t) => ['lantern', 'acorn_tower', 'beehive'].includes(t.tileId)).length,
         result: s.resultSummary, defense: s.defenseSummary,
       };

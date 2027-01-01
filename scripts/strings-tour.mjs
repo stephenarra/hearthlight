@@ -4,9 +4,9 @@ export default async ({ ev, shot, click, sleep, send }) => {
   const d = process.env.SEED ?? '14';
   const until = async (x) => { for (let i = 0; i < 100 && !(await ev(x)); i++) await sleep(250); };
   const has = (t) => `[...document.querySelectorAll('button')].some(b=>b.textContent.includes('${t}'))`;
-  await until(has('Start run')); await sleep(1500); await shot('title');
+  await until(has('Play')); await sleep(1500); await shot('title');
   if (process.env.PART === 'aim') {
-  await click('Start run'); await sleep(2500); await click('Got it');
+  await click('Play'); await sleep(2500); await click('Got it');
   const lantern = `[...document.querySelectorAll('.hud-hand-card')].find(b=>b.textContent.includes('Lantern'))`;
   for (let i = 0; i < 20 && !(await ev(`${lantern}?.getAttribute('aria-pressed') === 'true'`)); i++) { await ev(`${lantern}?.click()`); await sleep(250); }
   const seen = {};
@@ -20,6 +20,6 @@ export default async ({ ev, shot, click, sleep, send }) => {
   return;
   }
   await ev(`(()=>{localStorage.clear();localStorage.setItem('game.run', ${JSON.stringify(readFileSync(new URL(`../balance-reports/shots/run-g${d}.json`, import.meta.url), 'utf8').trim())}); window.addEventListener('pagehide', e=>e.stopImmediatePropagation(), true); location.reload()})()`);
-  await sleep(500); await until(has('Resume')); await sleep(1500); await click('Resume'); await sleep(3000); await click('Got it'); await sleep(400); await shot('day6'); await ev(`document.querySelector('[aria-label*="oom in"]')?.click()`); await ev(`document.querySelector('[aria-label*="oom in"]')?.click()`); await sleep(900); await shot('day6-near');
+  await sleep(500); await until(has('Continue')); await sleep(1500); await click('Continue'); await sleep(3000); await click('Got it'); await sleep(400); await shot('day6'); await ev(`document.querySelector('[aria-label*="oom in"]')?.click()`); await ev(`document.querySelector('[aria-label*="oom in"]')?.click()`); await sleep(900); await shot('day6-near');
   await click('Start night'); await sleep(5000); await shot('night');
 };

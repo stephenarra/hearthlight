@@ -84,11 +84,11 @@ if (options.run) {
   if (found.length !== 1) fail(found.length ? 'More than one run starts like that. Give more of the id.' : 'No run with that id.');
   const file = path.join(folder, `${found[0].data.checkpoint.info.id}.json`);
   fs.writeFileSync(file, JSON.stringify({ runs: [found[0].data] }));
-  process.exit(spawnSync(process.execPath, [path.join(root, 'scripts/replay-weave.mjs'), file], { cwd: root, stdio: 'inherit' }).status ?? 1);
+  process.exit(spawnSync(process.execPath, [path.join(root, 'scripts/replay.mjs'), file], { cwd: root, stdio: 'inherit' }).status ?? 1);
 }
 
 // Every bot result kept from `npm run balance`. The report picks those on the players' rules.
-const newest = fs.readdirSync(reports).filter((f) => /^weave-\d{4}-.*\.json$/.test(f)).sort().reverse();
+const newest = fs.readdirSync(reports).filter((f) => /^balance-\d{4}-.*\.json$/.test(f)).sort().reverse();
 const byRules = new Map();
 for (const f of newest) {
   const rows = JSON.parse(fs.readFileSync(path.join(reports, f), 'utf8'));

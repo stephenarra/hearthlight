@@ -69,7 +69,7 @@ The last fire, in an old village hearth. It is the warmest thing on the map, and
 - **Picture:** the whole hearth, with the iron frame and a few stacked logs beside it.
 - **Never:** a campfire on bare ground, many small cobbles, brick, a metal brazier, or an iron bar in front of the flame.
 - **3D:** `hearth` in `src/render/storybookTrees.ts`
-- **2D:** the Fire spot in `public/art/storybook/spots.jpg`
+- **2D:** `public/art/tiles/fire.jpg`
 
 ## Acorn Tower
 The squirrels' lookout, in what is left of a great old tree. They live inside and throw acorns from the top.
@@ -93,7 +93,7 @@ A straw hive. Its bees sting raiders.
 - **Picture:** the plain hive on its stool, with three small loose bees.
 - **Never:** a white box hive, a honey pot, a smiling bee, dotted flight lines, or a tree stump for a stool. Only the Acorn Tower is a tree.
 - **3D:** `beehive` and `bees` in `src/render/storybookTrees.ts`
-- **2D:** the Beehive cell in `public/art/tiles/tiles_and_relics.jpg`
+- **2D:** `public/art/tiles/beehive.jpg`
 
 ## Lantern
 A candle in a wooden box, hung on a pole. It carries the Fire's light further.
@@ -106,7 +106,7 @@ A candle in a wooden box, hung on a pole. It carries the Fire's light further.
 - **Picture:** the plain Lantern, candle lit, with a short end of the rope and two acorn-cup candles.
 - **Never:** brass, glass bulbs, an oil lamp, a curly iron bracket, or two flames.
 - **3D:** `lanternPost` and `lanternLamp` in `src/render/storybookTrees.ts`, strings in `src/render/stringLights.ts`
-- **2D:** the Lantern cell in `public/art/tiles/tiles_and_relics.jpg`
+- **2D:** `public/art/tiles/lantern.jpg`
 
 ## Bridge
 A plank footbridge. Raiders and neighbors both walk on it.
@@ -128,7 +128,7 @@ The road raiders walk. The player lays it.
 - **Picture:** a short bend of pale earth track between grassy edges, with a few paw prints.
 - **Never:** cobbles, paving, loose stones, an outline, or cool grey. It must not look like the river.
 - **3D:** `buildPathGeometry` in `src/render/meshes/tileMeshes.ts`
-- **2D:** the Path cell in `public/art/tiles/tiles_and_relics.jpg`
+- **2D:** `public/art/tiles/path.jpg`
 
 ---
 
@@ -139,10 +139,21 @@ A thorny thicket that hurts raiders.
 - **Shape:** a low rounded mound, and three of them to a tile.
 - **Parts:** a few big soft leaves. Three thin thorny canes looping out. Berries in threes.
 - **Colors:** leaves `#34492F` `#4C6638` `#6C8344`, canes `#54473A`, berries `#4A3C4A`.
+- **In the light:** a round mound in two soft washes, sunny at the top right and shaded at the lower left, with a pool of cool shade under it. It must never look like a mossy rock.
 - **Dark and night:** one flat pale wash with a ruffled outline. Leaves and berries open in the light.
 - **Picture:** none needed. It has no card.
 - **Never:** a hedge, many small leaves, roses, or bright red berries.
 - **3D:** `bramble` in `src/render/storybookTrees.ts`
+
+## The boss in the woods
+The night before a boss comes, it walks past once behind the trees.
+- **Shape:** the boss itself, as tall as the trees it passes, side-on and a little turned towards us. Slow.
+- **Parts:** the same as the boss. Mist hides its legs and trees cross in front, so it is never seen whole.
+- **Colors:** one dark ink wash like the night trees, with pale mist round it and only its eyes lit. They are mixed in the shader.
+- **Where:** outside the board only, on the side of the map where the path starts.
+- **Never:** over the board, by day, on the night the boss attacks, with its name or a health bar, or crisp and solid enough to be taken for a raider.
+- **Picture:** none needed. It has no card.
+- **3D:** `src/render/bossInWoods.ts`, from the boss's own model
 
 ## Pine
 A crooked old pine. It only decorates high ground.
@@ -164,11 +175,17 @@ Where raiders come out of the wood.
 - **Never:** built, sawn, symmetrical, or leafy.
 - **3D:** `buildPathheadArch` in `src/render/pathheadArch.ts`
 
+## Green path marks
+- **Is:** the spots where the next path tile can go.
+- **Look:** a tile washed in strong green with a white plus and inked corners. Bolder than the marks for buildings, since unlit ground is pale and this is the first thing a new player has to find.
+- **Drawn by:** `createPlacementMarkTexture` in `src/render/effects.ts`
+
 ## Last night's marks
 - **Is:** ink notes on the board, drawn when the player looks back at a night.
-- **Shows, for one raider:** each hit on the tile where it landed, with its damage beside it. A parchment tag says "Stopped here", or a red one at the Fire says how much damage was missing. A tag at the foot of any building that hit nobody says the path was too far, too dark or too light.
+- **Shows, for one raider:** each hit on the tile where it landed, with its damage beside it. A parchment tag says "Stopped here", or a red one at the Fire says how much more damage that raider needed. A tag at the foot of any building that hit nobody says why: the path is out of reach, the path there is dark, or bees need a dark path.
+- **After a night that hurt the Fire:** they appear by themselves once the sun is up.
 - **Night and saved paintings:** never drawn on either.
-- **Drawn by:** `createHitPips` in `src/render/weaveMarks.ts` and `createPathLabel` in `src/render/boardMarks.ts`
+- **Drawn by:** `createHitPips` in `src/render/hitMarks.ts` and `createPathLabel` in `src/render/boardMarks.ts`
 
 ---
 
@@ -181,9 +198,10 @@ A stump with a coal in it that never went out. Once it wakes, light burns raider
 - **Parts:** one wall of ridged bark, five thick roots, and a heap of six coals.
 - **Colors:** bark `#744C38`, charred inside `#6E3B26`, coals from `#B8381A` to `#EE8426`.
 - **Dark and night:** cold and grey until lit, then it glows slowly, like breathing.
-- **Picture:** none yet.
+- **Picture:** the whole stump, awake, with the coals showing over the low front edge.
 - **Never:** a heart shape, a crystal, runes, or a campfire.
 - **3D:** `emberHeart` in `src/render/storybookTrees.ts`
+- **2D:** `public/art/portraits/ember.jpg`
 
 ## Glowroot
 A root of the great tree that still flowers. Once it wakes, it lends its strength to the village while the path is short.
@@ -191,76 +209,82 @@ A root of the great tree that still flowers. Once it wakes, it lends its strengt
 - **Parts:** thick twisting roots, with round glowing buds along them, each held in three small leaves.
 - **Colors:** root `#6F6048`, buds `#F2C14E`, moss `#55683A` `#83944F` `#B7BC72`.
 - **Dark and night:** bare and grey until lit, then the buds glow.
-- **Picture:** none yet.
+- **Picture:** all three arches, awake, with the buds glowing.
 - **Never:** mushrooms, blue or purple light, or a doorway.
 - **3D:** `glowroot` in `src/render/storybookTrees.ts`
+- **2D:** `public/art/portraits/root.jpg`
 
 ---
 
 # Raiders
-Ordinary woodland animals that have faded to ink. In the dark each is a black shape with ember eyes. In the light the ink runs off, and the animal underneath is tired or hungry, not evil. Each has one piece of colored cloth or one thing it carries, so it can be told apart.
+Ordinary woodland animals that have faded to ink. In the dark each is a black shape with ember eyes. In the light only the face and the cloth get their color back. The ink keeps the back, legs and tail, `#2B2A31`, with a ragged edge where it meets the fur. The animal underneath is tired or hungry, not evil. Each has one piece of colored cloth or one thing it carries, so it can be told apart. Fur is greyer than a neighbor's, since lamplight turns brown to orange. Eyes are small slanted embers with no pupils, each in a black hollow.
 
-Portraits show head and shoulders, in full color, turned a little to one side. The bottom edge fades into loose brush strokes.
+Portraits show head and shoulders, turned a little to one side, and must look like a threat at a glance. The face is in muted color. The bottom edge fades into loose brush strokes.
+- **Raiders:** the ink still has hold of them. Wet black ink soaks up from the chest and over the back and far ear, and runs off in drips. They are lean and ragged, with the head low and small, narrowed amber eyes.
+- **Bosses:** the raiders' masters, far older and larger. Each is one big shape that reads at 30 pixels. Solid black ink is their body, never a cloud or backdrop behind them. Only the face comes out of it, pale and starved or scarred, staring straight at us with two ember eyes deep in black hollows. Almost no color.
+- **Never:** big shiny eyes, a smile, clean fluffy fur, neat cloth, or a snarl.
 
 ## Weasel Runner
 Quick and weak.
-- **Shape:** one long low tube on four short legs, with its neck up and a thin tail. It bounds.
-- **Parts:** small round ears, a cream throat, and a smoky smudge through the eyes. A torn cape with a rolled collar. Dark paws and tail tip.
-- **Colors:** fur `#B58560`, dark `#6B5046`, cream `#F2E4C8`, dusty plum cape `#94759A`.
+- **Shape:** one long low tube on four short legs, with its head low and pushed forward, and a thin tail. It bounds.
+- **Parts:** small flat ears, a cream throat, and a smoky smudge through the eyes. A torn cape with a rolled collar, its hem soaked in ink. Black back, paws and tail.
+- **Colors:** fur `#8A7E76`, dark `#4E4040`, cream `#D8CBB4`, plum cape `#8A4C7E`, ink `#2B2A31`.
 - **Picture:** portrait with the torn plum cape.
 - **Never:** a weapon, a human pose, or a snarl.
 - **3D:** `assets/blender/units/weasel.py`
-- **2D:** the `weasel` cell in `public/art/enemies/enemies.jpg`
+- **2D:** `public/art/enemies/weasel.jpg`
 
 ## Raccoon Raider
-Takes more hits. It comes to put out lanterns. Its name in the code is `stoat`.
-- **Shape:** round hips and a big banded tail, walking upright. It waddles.
-- **Parts:** a dark mask, a pale muzzle, and dark ears with pale rims. A faded red scarf. A long candle snuffer: a wooden pole with a tin cone and a brass rim.
-- **Colors:** fur `#AE9B88`, dark `#6F5B51`, pale `#EFE1C8`, scarf `#BC6450`, pole `#A98260`, tin `#A39C92`, brass `#D7A654`.
+Takes more hits. It comes to put out lanterns. Its name in the code is `raccoon`.
+- **Shape:** heavy and hunched, with round hips and a big banded tail, walking upright. The head hangs forward. It waddles.
+- **Parts:** a black mask that runs down the cheeks, a pale muzzle, and dark ears with pale rims. Black legs, belly and back. A faded red scarf. A long candle snuffer: a wooden pole with a tin cone and a brass rim.
+- **Colors:** fur `#7C7A7C`, dark `#4A4344`, pale `#DFD5C3`, scarf `#A8483C`, pole `#7D6650`, tin `#A39C92`, brass `#D7A654`, ink `#2B2A31`.
 - **Picture:** portrait with the scarf, and the snuffer over one shoulder.
 - **Never:** a stoat or weasel face, a club, spikes, or armor.
-- **3D:** `assets/blender/units/stoat.py`
-- **2D:** the `stoat` cell in `public/art/enemies/enemies.jpg`
+- **3D:** `assets/blender/units/raccoon.py`
+- **2D:** `public/art/enemies/raccoon.jpg`
 
 ## Boar
 Charges past, so each building can only hit it once.
 - **Shape:** a wedge. All the weight is in the shoulders, on small hooves. It canters.
-- **Parts:** a stiff mane, short tusks, and a pink-brown snout. A worn blanket across its back, with one darker stripe near each hem.
-- **Colors:** fur `#A98A72`, dark `#6B5349`, pale `#D9C3A4`, snout `#C9998A`, tusks `#F3E8D0`, mustard blanket `#C3A266`.
+- **Parts:** a tall stiff black mane, short tusks, and a dull pink snout. Black back and legs. A worn blanket across its back, with one darker stripe near each hem and ink climbing from below.
+- **Colors:** fur `#786E68`, dark `#4D4241`, pale `#B7A48C`, snout `#9C7470`, tusks `#F3E8D0`, mustard blanket `#A38446`, ink `#2B2A31`.
 - **Picture:** portrait with the mane up and the edge of the blanket showing.
 - **Never:** a farm pig, a saddle, or huge tusks.
 - **3D:** `assets/blender/units/boar.py`
-- **2D:** drawn in `src/render/enemyGlyphs.ts`
+- **2D:** `public/art/enemies/boar.jpg`
 
 ## Mole
 Digs under the path and comes up near the Fire.
 - **Shape:** a velvet pebble with no neck and wide hands. Underground it is only a moving heap of earth.
-- **Parts:** a pink star-shaped nose, tiny eyes, and broad pink hands with four thick claws. An acorn-cap hat pushed back. A green neckerchief.
-- **Colors:** fur `#9A8C8E`, dark `#75676B`, pale `#D3C4B8`, hands `#E3AFA0`, star `#CC8A82`, neckerchief `#8FA276`, hat `#B08B64`, earth `#A98567`.
+- **Parts:** a pink star-shaped nose, tiny ember eyes, and broad pink hands with four long claws reaching forward. An acorn-cap hat pulled down over its brow. A green neckerchief with an inky hem. Black body and feet.
+- **Colors:** fur `#7C7378`, dark `#554D54`, pale `#A89C98`, hands `#A07F80`, star `#A8606A`, claws `#C9BDA6`, neckerchief `#7B8E62`, hat `#8E7150`, earth `#6B564A`, ink `#2B2A31`.
 - **Picture:** portrait rising out of a small heap of earth, with both hands showing.
 - **Never:** glasses, a mining helmet, or a shovel.
 - **3D:** `assets/blender/units/mole.py`
-- **2D:** drawn in `src/render/enemyGlyphs.ts`
+- **2D:** `public/art/enemies/mole.jpg`
 
 ## The Pale Stag
-Boss of the middle night. A very old stag, faded almost to bare paper.
+Boss of the middle night. A very old stag. His face and crown have faded almost to bare paper, and the rest of him is ink.
 - **Shape:** tall, gaunt and slow, with wide antlers. It stalks.
-- **Parts:** ribs showing, faint dapples on the haunch, and a long pale mane in separate locks, streaked with rose-grey. Pale all over: only the hooves, antlers and shadows are dark. Hollow shadows round the eyes. Hawthorn winds through both antlers and hangs between them, with a few pink blossoms and red hips.
-- **Colors:** bone `#EFE3CE`, fawn `#BDA183`, rose-grey `#8F7874`, hooves `#6E5D57`, antlers `#A58A6C`, briar `#7F6259`, hips `#B4483F`, blossom `#EBB9B4`.
-- **Picture:** portrait with both antlers complete inside the square.
+- **Parts:** a body of black ink with the ribs just showing through, and thin pale shins. A long starved face, bone-white, with black hollows round the eyes. A pale mane in separate locks, streaked with ink. Antlers bone at the root and black at the tips. Dark hawthorn winds through both antlers and hangs between them, with a few red hips and one pink blossom.
+- **Colors:** bone `#EFE3CE`, fawn `#BDA183`, rose-grey `#8F7874`, hooves `#6E5D57`, antlers `#8F8272`, briar `#4B3F3E`, hips `#B4483F`, blossom `#EBB9B4`, ink `#2B2A31`.
+- **Picture:** a dead winter forest with a face under it. Huge bare antlers, black at the tips, fill the top two thirds and fit whole inside a circle. Black briar winds through them with a few red hips and one pale blossom. Below, a gaunt bone-white face and pale locks over a black ink chest.
+- **When it comes:** Lanterns next to the path go out at once with a splash of ink, and the village shrinks to the light that is left. On the two mornings before, the board shows that light for a moment.
 - **Never:** a skull for a face, painted symbols, or glowing antlers. He is alive.
-- **3D:** `assets/blender/units/briarback_boss.py`
-- **2D:** the `briarback_boss` cell in `public/art/enemies/enemies.jpg`
+- **3D:** `assets/blender/units/pale_stag.py`
+- **2D:** `public/art/portraits/pale_stag.jpg`
 
 ## Rootbound Brute
 Boss of the last night. A very old bear the wood has started to keep.
-- **Shape:** a great hunched hill of a back, sloping to small hips. It walks on its fists.
-- **Parts:** a grey muzzle and heavy drooping eyelids. Forearms and shoulders covered in a few rough plates of old bark, each a different size, cracked and edged with moss, and held on by roots. Moss and shelf fungus on its back, and one small sapling with a few leaves.
-- **Colors:** fur `#A08069`, dark `#6E574B`, grey `#DCCFB8`, bark `#7D6854`, its cracks `#43352C` and broken ends `#C2A57F`, root `#8D6E58`, moss `#A0A56C`, leaves `#BDC57E`, fungus `#C98A5E`.
-- **Picture:** portrait with the bear's face clear, bark on the shoulders, and the sapling behind.
+- **Shape:** a great hunched black hill of a back, sloping to small hips, with the head hung low in front. It walks on its fists.
+- **Parts:** a broad scarred face, grey as old bone, with ember eyes in black hollows. The rest is black ink. Forearms and shoulders covered in a few rough plates of dark old bark, each a different size, cracked and edged with dull moss. Pale dead roots grip the arms and back. A little shelf fungus, and one small sapling with a few leaves.
+- **Colors:** dirty cheeks `#857A70`, dark `#4C4443`, face `#D9D0BF`, bark `#514842`, its cracks `#2F2A2B` and broken ends `#8F7F6C`, root `#A3937F`, moss `#7E8656`, leaves `#BDC57E`, fungus `#8E6248`, ink `#2B2A31`.
+- **Picture:** a black hill that has just opened its eyes. The hunched back is one mass of ink rising above the head, with roots, broken bark and one small green sapling on its ridge. Low in front, only a scarred grey muzzle and two embers show.
+- **When it comes:** it leaves the path and walks straight to the Fire. What it steps on goes flat with a splash of ink, and stands again afterwards. From Day 6 its way is marked on the map with big wine-red footprints, three rooty toes each, edged in cream.
 - **Never:** bark in even stripes (it looks like a circus tent), a tree-man, a beard, antlers of wood, muscles, or glowing cracks.
-- **3D:** `assets/blender/units/brute_boss.py`
-- **2D:** the `brute_boss` cell in `public/art/enemies/enemies.jpg`
+- **3D:** `assets/blender/units/root_brute.py`
+- **2D:** `public/art/portraits/root_brute.jpg`
 
 ---
 
@@ -294,14 +318,6 @@ Fix these from the definitions above, then delete the line.
 
 | Thing | What is wrong |
 |---|---|
-| Path picture | Shows a cobbled path. The road is bare earth |
-| Lantern picture | Shows a brass oil lamp on a curly iron bracket |
-| Acorn Tower picture | Shows a house on legs with a bell, a stovepipe and a two-sided roof, not a tree stump |
-| Beehive picture | Shows dotted flight lines and a sawn stool |
-| Fire picture | Shows a campfire on bare ground |
-| Weasel picture | The cape is tan, not plum |
-| Raccoon picture | Shows a stoat with a spiked club |
-| Pale Stag picture | Shows a skull with a painted symbol |
-| Brute picture | Shows a tree-man with a beard, not a bear |
-| Boar and Mole pictures | Simple drawings, not watercolor like the others. The Mole has no hat |
+| Acorn Tower picture | The roof has more than four sides and is wider than the trunk |
+| Fire picture | The ring has more than nine stones |
 | Lantern carried by the Hare | An iron lamp, not a wooden box like the village's |

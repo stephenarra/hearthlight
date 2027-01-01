@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GRID_SIZE } from './constants';
-import { isCheckpoint, isRunRecord, newCheckpoint, playAction, replayCheckpoint, undoIndex } from './journal';
+import { isCheckpoint, isRunRecord, readRunRecord, newCheckpoint, playAction, replayCheckpoint, undoIndex } from './journal';
 import { Sim } from './sim';
 import type { GridPos } from './types';
 
@@ -65,6 +65,22 @@ describe('journal & regression checks', () => {
   });
 
 
+  it('reads runs saved before modifiers and raiders were renamed', () => {
+    const night = { result: { lost: 6, through: { stoat: 1, briarback_boss: 1, brute_boss: 1, mole: 2 } } };
+    const old = {
+      rules: 'r3-old', seed: 1, rule: null, result: null, finishedAt: null,
+      checkpoint: { version: 5, seed: 1, day: 5, entries: [{ type: 'night' }], info: { id: 'a', flip: 'thorn' }, facts: [null, { night }] },
+    };
+    const before = JSON.stringify(old);
+    const run = readRunRecord(old)!;
+    expect(run.modifier).toBeNull();
+    expect(run.checkpoint.info!.modifier).toBe('thorn');
+    expect(run.checkpoint.facts![1]!.night!.result!.through).toEqual({ raccoon: 1, pale_stag: 1, root_brute: 1, mole: 2 });
+    expect(JSON.stringify(old)).toBe(before);
+    expect(readRunRecord(run)).toEqual(run);
+    for (const bad of [null, 'x', {}, { ...old, seed: 2 }]) expect(readRunRecord(bad)).toBeNull();
+  });
+
   it('turns down saves from older versions and removed moves without crashing', () => {
     const fresh = newCheckpoint(new Sim(1));
     // An old save still loads as a record, but no longer replays. Those named an animal.
@@ -72,7 +88,7 @@ describe('journal & regression checks', () => {
       const old = { ...fresh, version, keeper: 'hare' };
       expect(isCheckpoint(old)).toBe(true);
       expect(replayCheckpoint(new Sim(1), old)).toBe(false);
-      expect(isRunRecord({ rules: 'r2-old', checkpoint: old, result: null, seed: 1, keeper: 'hare', rule: 'crossfire', finishedAt: null })).toBe(true);
+      expect(isRunRecord({ rules: 'r2-old', checkpoint: old, result: null, seed: 1, keeper: 'hare', modifier: 'crossfire', finishedAt: null })).toBe(true);
     }
 
     const removed = [

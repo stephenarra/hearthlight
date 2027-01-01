@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { GRID_SIZE } from './constants';
 import { findHindsight, rewindTo } from './hindsight';
 import { newCheckpoint, nightEntry, playAction, replayCheckpoint, type Checkpoint } from './journal';
-import { RUN_DEFAULT_SEEDS, getEnemyFireDamage } from './rules';
+import { MAPS, getEnemyFireDamage } from './rules';
 import { Sim } from './sim';
-import type { WeavePlan } from './weave';
+import type { HitPlan } from './rules';
 
-const leak = (plan: WeavePlan) => plan.falls.reduce((n, f) => n + (f.at ? 0 : f.count * getEnemyFireDamage(f.kind)), 0);
+const leak = (plan: HitPlan) => plan.falls.reduce((n, f) => n + (f.at ? 0 : f.count * getEnemyFireDamage(f.kind)), 0);
 
 /** A careless player: every card goes on the first tile that takes it. */
 function carelessRun(seed: number): { sim: Sim; lost: Checkpoint } {
@@ -27,7 +27,7 @@ function carelessRun(seed: number): { sim: Sim; lost: Checkpoint } {
 }
 
 describe('looking back on a lost run', () => {
-  it.each(RUN_DEFAULT_SEEDS.map((m) => [m.label, m.seed] as const))('%s: names plays the real game agrees with', (_, seed) => {
+  it.each(MAPS.map((m) => [m.label, m.seed] as const))('%s: names plays the real game agrees with', (_, seed) => {
     const { sim: end, lost } = carelessRun(seed);
     expect(end.phase).toBe('GAME_OVER');
     const { day, plays } = findHindsight(lost);
@@ -49,9 +49,9 @@ describe('looking back on a lost run', () => {
       sim.selectCard(sim.handCards.find((c) => c.kind === kind)!.uid);
       expect(sim.handleTileLeftClick(pos), `${kind} at ${pos.x},${pos.y}`).toBe(true);
     }
-    expect(leak(sim.planWeave())).toBeLessThan(leak(real.planWeave()));
+    expect(leak(sim.previewHits())).toBeLessThan(leak(real.previewHits()));
     // A retry must be worth taking: the Fire lives through that night.
-    expect(leak(sim.planWeave())).toBeLessThan(sim.fireHp);
+    expect(leak(sim.previewHits())).toBeLessThan(sim.fireHp);
   });
 
   it('only sends the player back to a morning with a night they can live through', () => {
@@ -67,7 +67,7 @@ describe('looking back on a lost run', () => {
         playAction(sim, entry);
       }
       for (const { kind, pos } of plays) { sim.selectCard(sim.handCards.find((c) => c.kind === kind)!.uid); sim.handleTileLeftClick(pos); }
-      expect(leak(sim.planWeave()), `seed ${seed}: ${text}`).toBeLessThan(sim.fireHp);
+      expect(leak(sim.previewHits()), `seed ${seed}: ${text}`).toBeLessThan(sim.fireHp);
     }
   });
 });

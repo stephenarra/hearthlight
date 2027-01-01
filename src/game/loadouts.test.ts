@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CARDINAL_DIRS, RUN_MOLE_SURFACE_TILES, isInBounds } from './constants';
-import { WEAVE_DECK, WEAVE_PATH_PER_DAY, WEAVE_SPECIAL_FROM } from './weave';
-import { RUN_DEFAULT_SEEDS, RUN_MAX_DAYS, rollRunRaider } from './rules';
+import { STARTER_DECK, PATH_PER_DAY, SPECIAL_RAIDER_FROM } from './rules';
+import { MAPS, RUN_MAX_DAYS, rollRunRaider } from './rules';
 import { Sim } from './sim';
 import type { Card, RunRaiderKind } from './runTypes';
 import type { EnemyKind, EnemyState, GridPos } from './types';
@@ -57,9 +57,9 @@ function makeCreek(sim: Sim, pathIndex: number, shape: 'straight' | 'bend'): Gri
 
 describe('starting deck', () => {
   it('gives every run the same plain cards', () => {
-    for (const { seed } of RUN_DEFAULT_SEEDS) {
+    for (const { seed } of MAPS) {
       const ids = deckCards(new Sim(seed)).map((c) => c.kind).sort();
-      expect(ids).toEqual([...WEAVE_DECK].sort());
+      expect(ids).toEqual([...STARTER_DECK].sort());
     }
   });
 
@@ -75,7 +75,7 @@ describe('starting deck', () => {
   });
 
   it('deals a damaging card that can cover a path on Day 1 for every default map', () => {
-    for (const { seed } of RUN_DEFAULT_SEEDS) {
+    for (const { seed } of MAPS) {
       const sim = new Sim(seed);
       const damaging = sim.handCards.filter((c) => c.kind === 'acorn' || c.kind === 'hive');
       const covers = damaging.some((card) => sim.grid.flat().some((t) =>
@@ -91,7 +91,7 @@ describe('bridges', () => {
   it('refuses creek bends', () => {
     const sim = new Sim(9003);
     const bend = makeCreek(sim, 0, 'bend');
-    expect(sim.canPlaceCard(bend, plain(sim))).toMatchObject({ valid: false, reason: 'Bridges only fit across a straight creek' });
+    expect(sim.canPlaceCard(bend, plain(sim))).toMatchObject({ valid: false, reason: 'Bridge needs a straight creek' });
   });
 
   it('uses up one of the day’s path tiles, with no bonus step', () => {
@@ -101,7 +101,7 @@ describe('bridges', () => {
     sim.selectCard(card.uid);
     expect(sim.placeActiveCardAt(creek)).toBe(true);
     expect(sim.grid[creek.y][creek.x].tileId).toBe('bridge');
-    expect(sim.pathLeft).toBe(WEAVE_PATH_PER_DAY - 1);
+    expect(sim.pathLeft).toBe(PATH_PER_DAY - 1);
   });
 });
 
@@ -110,10 +110,10 @@ describe('run raiders', () => {
     for (const raider of ['boar', 'mole'] as const) {
       const sim = new Sim(seedFor(raider));
       const comp = (day: number) => (sim as any).getWaveComposition(day);
-      expect(comp(WEAVE_SPECIAL_FROM - 1).raiders).toBe(0);
-      expect(comp(WEAVE_SPECIAL_FROM).raiders).toBe(1);
-      for (let day = WEAVE_SPECIAL_FROM + 1; day <= RUN_MAX_DAYS; day++) expect(comp(day).raiders).toBeGreaterThan(0);
-      (sim as any).beginDay(WEAVE_SPECIAL_FROM);
+      expect(comp(SPECIAL_RAIDER_FROM - 1).raiders).toBe(0);
+      expect(comp(SPECIAL_RAIDER_FROM).raiders).toBe(1);
+      for (let day = SPECIAL_RAIDER_FROM + 1; day <= RUN_MAX_DAYS; day++) expect(comp(day).raiders).toBeGreaterThan(0);
+      (sim as any).beginDay(SPECIAL_RAIDER_FROM);
       const counts = sim.wavePlan.groups.reduce((n, g) => n + (g.enemyCounts[raider] ?? 0), 0);
       expect(counts).toBe(1);
       expect(sim.wavePlan.groups.some((g) => g.previewPaths[raider]?.length)).toBe(true);
@@ -129,7 +129,7 @@ describe('run raiders', () => {
     sim.pathheads[0].tiles = tiles;
     for (const p of [{ x: 0, y: 2 }, { x: fire.x + 2, y: 2 }]) { clearTile(sim, p); sim.grid[p.y][p.x].tileId = 'acorn_tower'; }
     (sim as any).isLitForPlanning = () => true;
-    (sim as any).beginDay(WEAVE_SPECIAL_FROM);
+    (sim as any).beginDay(SPECIAL_RAIDER_FROM);
     expect(sim.ringBell()).toBe(true);
 
     let underground = 0;

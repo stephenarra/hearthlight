@@ -7,9 +7,9 @@ export default async ({ ev, sleep, click }) => {
   mkdirSync(OUT, { recursive: true });
   const until = async (x) => { for (let i = 0; i < 150 && !(await ev(x)); i++) await sleep(200); if (!(await ev(x))) throw new Error('never saw ' + x); };
   const has = (t) => `[...document.querySelectorAll('button')].some(b=>b.textContent.includes('${t}'))`;
-  await until(has('Start run'));
+  await until(has('Play'));
   await ev(`(()=>{localStorage.clear();localStorage.setItem('game.run', ${JSON.stringify(save)}); window.addEventListener('pagehide', e=>e.stopImmediatePropagation(), true); location.reload()})()`);
-  await sleep(600); await until(has('Resume')); await sleep(1500); await click('Resume'); await sleep(2500); await click('Got it'); await sleep(2500);
+  await sleep(600); await until(has('Continue')); await sleep(1500); await click('Continue'); await sleep(2500); await click('Got it'); await sleep(2500);
   // From here the clock and the dice are ours, and nothing that wanders is shown
   await ev(`(()=>{const e=__engine; window.requestAnimationFrame=()=>0; cancelAnimationFrame(e.rafId);
     let s=1; Math.random=()=>{s=(s*16807)%2147483647; return s/2147483647};

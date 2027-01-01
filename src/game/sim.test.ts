@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { GRID_SIZE } from './constants';
-import { RUN_DEFAULT_SEEDS, RUN_HAND_SIZE, RUN_MAX_DAYS, RUN_PLAYS_PER_DAY, RUN_STARTING_FIRE_HP } from './rules';
+import { MAPS, RUN_HAND_SIZE, RUN_MAX_DAYS, RUN_PLAYS_PER_DAY, RUN_STARTING_FIRE_HP } from './rules';
 import { Sim } from './sim';
 import type { GridPos } from './types';
 import type { Card } from './runTypes';
-import { WEAVE_MIN_PATH, WEAVE_PATH_PER_DAY } from './weave';
+import { MIN_PATH, PATH_PER_DAY } from './rules';
 
 function runNightToEnd(sim: Sim, maxSteps = 2000): void {
   let steps = 0;
@@ -40,7 +40,7 @@ describe('Sim rules & initialization', () => {
 
     expect(a.pathheads).toHaveLength(1);
     const [th] = a.pathheads;
-    expect(th.tiles.length).toBeGreaterThanOrEqual(WEAVE_MIN_PATH);
+    expect(th.tiles.length).toBeGreaterThanOrEqual(MIN_PATH);
     expect(th.tiles.length).toBeLessThanOrEqual(4);
     const last = th.tiles[th.tiles.length - 1];
     expect(Math.abs(last.x - a.firePos.x) + Math.abs(last.y - a.firePos.y)).toBe(1);
@@ -54,7 +54,7 @@ describe('Sim rules & initialization', () => {
 
 
   it('starts every menu map cleanly', () => {
-    for (const { seed } of RUN_DEFAULT_SEEDS) {
+    for (const { seed } of MAPS) {
       const sim = new Sim(seed);
       expect(sim.pathheads).toHaveLength(1);
       expect(sim.handCards).toHaveLength(RUN_HAND_SIZE);
@@ -75,20 +75,20 @@ describe('Sim rules & initialization', () => {
     const lanternCard = { uid: 't_lantern', kind: 'lantern' as const, name: 'Lantern', shortDesc: '', tileId: 'lantern' as const };
 
     expect(sim.canPlaceCard(unlit, acornCard).valid).toBe(false);
-    expect(sim.canPlaceCard(unlit, acornCard).reason).toBe('Too dark. Build on colored ground');
+    expect(sim.canPlaceCard(unlit, acornCard).reason).toBe('Too dark. Place in the light');
     expect(sim.canPlaceCard(lit, acornCard).valid).toBe(true);
 
     // Far corner is outside link range
     const farTile = { x: 0, y: 0 };
     expect(sim.canPlaceCard(farTile, lanternCard).valid).toBe(false);
-    expect(sim.canPlaceCard(farTile, lanternCard).reason).toBe('Place closer to the Fire or another Lantern');
+    expect(sim.canPlaceCard(farTile, lanternCard).reason).toBe('Too far from Fire or a Lantern');
   });
 
 
   it('gives free Path tiles plus a 4-card hand with 2 plays', () => {
     const sim = new Sim(1);
     expect(sim.pathCard?.kind).toBe('path');
-    expect(sim.pathLeft).toBe(WEAVE_PATH_PER_DAY);
+    expect(sim.pathLeft).toBe(PATH_PER_DAY);
     expect(sim.handCards).toHaveLength(RUN_HAND_SIZE);
     expect(sim.playsLeft).toBe(RUN_PLAYS_PER_DAY);
   });
@@ -113,7 +113,7 @@ describe('Sim rules & initialization', () => {
     expect(sim.canPlaceCard({ x: hp.x + 2, y: hp.y }, card)).toEqual({
       valid: false,
       code: 'bridge_shape',
-      reason: 'Bridges only fit across a straight creek',
+      reason: 'Bridge needs a straight creek',
     });
   });
 
@@ -128,7 +128,7 @@ describe('Sim rules & initialization', () => {
     expect(sim.canPlaceCard({ x: hp.x, y: hp.y + 2 }, sim.pathCard!)).toEqual({
       valid: false,
       code: 'bridge_beside',
-      reason: 'Can’t build next to another Bridge',
+      reason: 'No bridges side by side',
     });
   });
 

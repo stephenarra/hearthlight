@@ -1,4 +1,4 @@
-import type { WeaveFlip, WeaveHit, WeaveRelic } from './weave';
+import type { Modifier, Hit, Relic } from './rules';
 import type { EnemyKind, GamePhase, GridPos, MapArchetype, RunRaiderKind, TileKind, WavePlan } from './types';
 
 export type { RunRaiderKind };
@@ -35,7 +35,7 @@ export type IdleReason = 'far' | 'dark' | 'light';
 
 /** What one raider went through last night, for the board at dawn or after a loss. */
 export interface LookBack {
-  hits: { pos: GridPos; hits: WeaveHit[] }[];
+  hits: { pos: GridPos; hits: Hit[] }[];
   /** Where it was stopped, or null if nothing stopped it. */
   stopped: GridPos | null;
   /** Damage still missing when it got past everything. */
@@ -65,16 +65,18 @@ export interface HoverInfo {
   hints: string[];
 }
 
-export type HitChoice = 'none' | 'others' | 'special';
+export type HitChoice = 'none' | 'others' | 'special' | 'boss';
 
 export interface Snapshot {
   /** The base rule this run changes. */
-  flip: WeaveFlip | null;
-  relicAwake: WeaveRelic | null;
-  relics: { kind: WeaveRelic; pos: GridPos }[];
+  modifier: Modifier | null;
+  relicAwake: Relic | null;
+  relics: { kind: Relic; pos: GridPos }[];
   pathLeft: number;
   liftsLeft: number;
-  weavePlan: import('./weave').WeavePlan;
+  hitPlan: import('./rules').HitPlan;
+  /** Tonight from what has been placed, without the card being pointed with. */
+  placedHits: import('./rules').HitPlan;
   /** Whose hits are marked along the path. Nobody's until the player asks. */
   hitView: HitChoice;
   phase: GamePhase;

@@ -60,7 +60,7 @@ function rebuild(commit, file) {
 
 /** The replay script and the rules as they are now, in one file. */
 export async function bundleRules() {
-  const bundle = await rolldown({ cwd: root, input: join(root, 'scripts/replay-weave.ts'), platform: 'node' });
+  const bundle = await rolldown({ cwd: root, input: join(root, 'scripts/replay.ts'), platform: 'node' });
   const { output } = await bundle.generate({ format: 'esm', minify: true });
   await bundle.close();
   return output[0].code;

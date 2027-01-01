@@ -96,6 +96,7 @@ body,
   user-select: none;
   -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
 }
 
 button {
@@ -196,14 +197,8 @@ button {
 .hud-hud-layer .hud-hand-card:active { transform: translateY(1px) scale(0.98); transition-duration: 0.04s; }
 
 /* Icons drawn in walnut ink turn to moonlit ink after dark */
-.is-night :is(.hud-menu-btn, .hud-zoom) svg [stroke='#34241B'] { stroke: var(--night-ink); }
+.is-night :is(.hud-menu-btn, .hud-zoom, .reset-view) svg [stroke='#34241B'] { stroke: var(--night-ink); }
 .is-night .hud-menu-btn svg [fill='#34241B'] { fill: var(--night-ink); }
-
-/* The tower was painted on tan paper; lift that paper out and feather the sheet's edge */
-img.ui-watercolor-art[src*='acorn_tower'] {
-  filter: brightness(1.17) contrast(1.12);
-  mask-image: radial-gradient(closest-side, #000 78%, transparent);
-}
 
 .storybook-btn:disabled {
   opacity: 0.48;
@@ -368,7 +363,6 @@ img.ui-watercolor-art[src*='acorn_tower'] {
   height: 100%;
   object-fit: cover;
   mix-blend-mode: multiply;
-  transform: scale(1.1);
 }
 
 
@@ -381,22 +375,22 @@ img.ui-watercolor-art[src*='acorn_tower'] {
 .hud-hud-layer > * { transition: opacity 0.25s ease; }
 .hud-hud-layer[data-looking] > * { opacity: 0.12; }
 .hud-day-dock .card-heading .hud-meta-badges { display: none; }
-/* The card's one extra action sits on its title line instead of adding a row */
-.hud-day-dock .card-detail:has(.card-options:not(:empty)) { display: grid; grid-template-columns: 1fr auto; align-content: center; align-items: center; column-gap: 8px; }
-.hud-day-dock .card-detail > * { grid-column: 1 / -1; }
-.hud-day-dock .card-detail:has(.card-options:not(:empty)) > .card-heading { grid-column: 1; grid-row: 1; }
-.hud-day-dock .card-detail > .card-options { grid-column: 2; grid-row: 1; margin: 0; }
+.reset-view { display: none; }
 @media (min-width: 946px) {
   .hud-hud-layer .hud-bottom-zone.is-planning { width: min(100%, 1040px); }
   .hud-hud-layer .hud-day-dock .hud-hand-card { height: 102px; }
   .hud-hud-layer .hud-day-dock .hud-hand-list { padding-block: 9px 6px; }
 }
+@media (max-width: 640px) and (orientation: portrait), (max-height: 520px) and (orientation: landscape) {
+  /* Pinch zooms; only the way back to the whole map needs a button. On the left, away from Undo */
+  .hud-hud-layer .hud-zoom { display: none; }
+  .hud-hud-layer .reset-view { display: grid; place-items: center; position: absolute; left: 0; bottom: calc(100% + 8px); width: 44px; height: 44px; }
+}
 @media (max-width: 640px) and (orientation: portrait) {
-  /* Pinch zooms; only the way back to the whole map needs a button */
-  .hud-hud-layer .hud-zoom button:not(:last-child) { display: none; }
   .hud-hud-layer .hud-day-dock .hud-hand-card { height: 80px; }
-  /* A tip already says what to do, so the card's own words wait their turn */
-  .is-planning:has(.hud-tip) .card-desc, .is-planning:has(.hud-tip) .target-note { display: none; }
+  /* The map gets the room: tapping a card shows its words over it. Only a problem stays in the tray */
+  .is-planning .card-detail:not(:has(.hud-danger)), .is-planning .card-desc { display: none; }
+  .hud-hud-layer .card-words { display: block; }
 }
 
 /* A run ends with the painting it made */

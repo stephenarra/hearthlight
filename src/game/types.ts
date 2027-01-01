@@ -1,4 +1,4 @@
-import type { WeaveRelic } from './weave';
+import type { Relic } from './rules';
 
 export type GamePhase =
   | 'TITLE'
@@ -26,12 +26,12 @@ export type CardTileKind =
   | 'beehive';
 
 export type SquadSpecies = 'badger' | 'hare' | 'otter' | 'squirrel';
-export type BossEnemyKind = 'briarback_boss' | 'brute_boss';
+export type BossEnemyKind = 'pale_stag' | 'root_brute';
 
 /** One of these is rolled per run and replaces part of the Weasels from day 3. */
 export type RunRaiderKind = 'boar' | 'mole';
 
-export type EnemyKind = 'weasel' | 'stoat' | RunRaiderKind | BossEnemyKind;
+export type EnemyKind = 'weasel' | 'raccoon' | RunRaiderKind | BossEnemyKind;
 
 export type SeasonTheme = 'autumn' | 'frost' | 'spring';
 
@@ -71,7 +71,7 @@ export interface TileNode {
   /** High ground: the path goes around it, buildings can stand on it. */
   isCliff?: boolean;
   /** A piece of the great tree. Nothing can be built here. */
-  relic?: WeaveRelic;
+  relic?: Relic;
   /** Thorns. Only the path can cross them. */
   isBramble?: boolean;
   variant: number; // deterministic 0..1 visual seed
@@ -167,13 +167,15 @@ export type SimEvent =
   | { type: 'NIGHTFALL' }
   | { type: 'DAWN_CHIME'; day: number }
   | { type: 'PROJECTILE_FIRED'; kind: 'acorn'; from: GridPos; to: GridPos }
-  | { type: 'ENEMY_HIT'; pos: { x: number; y: number }; damage: number; killed: boolean }
+  | { type: 'ENEMY_HIT'; pos: { x: number; y: number }; damage: number; killed: boolean; boss?: boolean }
   | { type: 'FIRE_DAMAGED'; hp: number; maxHp: number; pos: { x: number; y: number }; breach?: NightBreach }
   | { type: 'CARD_REROLL' }
-  | { type: 'RELIC_WOKE'; pos: GridPos; relic: WeaveRelic }
+  | { type: 'LANTERN_OUT'; pos: GridPos }
+  | { type: 'FLATTENED'; pos: GridPos }
+  | { type: 'RELIC_WOKE'; pos: GridPos; relic: Relic }
   | { type: 'FLOATING_TEXT'; pos: { x: number; y: number }; text: string; color: string }
   | { type: 'CAMERA_SHAKE'; intensity: number; duration: number }
-  | { type: 'BOSS_SPAWNED'; kind: 'briarback_boss'; pos: GridPos }
+  | { type: 'BOSS_SPAWNED'; kind: 'pale_stag'; pos: GridPos }
   | { type: 'ENEMY_REVEALED'; kind: EnemyKind; pos: GridPos }
   | { type: 'APIARY_STING'; from: GridPos; to: { x: number; y: number }; kind: 'bee' | 'ember' }
   | { type: 'GAME_VICTORY' }

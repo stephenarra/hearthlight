@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { fireLoss, getEnemyFireDamage, getEnemyName, isFireLow } from '../game/rules';
-import { WEAVE_FLIPS, WEAVE_RELICS, WEAVE_RELIC_TEXT, WEAVE_RAIDER_TEXT, WEAVE_SPECIAL_ADVICE, WEAVE_SPECIAL_FROM, WEAVE_SPECIAL_NAME, weaveShort } from '../game/weave';
+import { BOSS_TEXT, nextBoss, isBossKind, MODIFIERS, RELICS, RELIC_TEXT, RAIDER_TEXT, GLOWROOT, SPECIAL_RAIDER_ADVICE, SPECIAL_RAIDER_FROM, SPECIAL_RAIDER_NAME, damageShort, type Modifier, type RunChoice } from '../game/rules';
 import type { HitChoice, Snapshot } from '../game/runTypes';
-import type { EnemyKind } from '../game/types';
+import type { BossEnemyKind, EnemyKind } from '../game/types';
 import type { BestRuns, SoundSettings } from '../storage';
-import { EnemyGlyph, FireIcon, PauseIcon, PlayIcon, ResetCameraIcon, CompassDotsIcon } from './icons';
-import { PlanningDock } from './PlanningDock';
+import { EnemyGlyph, Portrait, PortraitNote, FireIcon, PauseIcon, PlayIcon, ResetCameraIcon, CompassDotsIcon } from './icons';
+import { PlanningDock, ResetView } from './PlanningDock';
+import { guideStep } from './tips';
 import { AfterNight, Menu } from './GameSheets';
 import { Title, SoundButton } from './Title';
 import { boardUi } from '../render/boardView';
@@ -13,12 +14,14 @@ import './GameHud.css';
 
 export interface GameHudProps {
   snap: Snapshot;
-  selectedSeed: number | null;
-  onSelectSeed: (seed: number | null) => void;
+  /** What Play starts. */
+  choice: RunChoice;
+  onChoose: (choice: RunChoice) => void;
   onPlay: () => void;
+  onDaily: () => void;
+  dailyModifier: Modifier | null;
   onExit?: () => void;
   onSelectCard: (uid: string) => void;
-  onLiftPath: () => void;
   onHitView: (view: HitChoice) => void;
   onForecastOpen?: () => void;
   onRingBell: () => void;
@@ -29,14 +32,16 @@ export interface GameHudProps {
   onResetCamera: () => void;
   onRestart: () => void;
   onReplayMap: () => void;
-  onNewRun: () => void;
+  onNextMap: () => void;
+  nextMapLabel: string;
+  /** What the game that just ended unlocked. */
+  unlockedNow: string | null;
   onBackToTitle: () => void;
   canResume: boolean;
   resumeLabel: string;
   onResume: () => void;
   canUndo: boolean;
   onUndo: () => void;
-  dailySeed: number;
   dailyLabel: string;
   bestRuns: BestRuns;
   wins: Record<string, number>;
@@ -58,13 +63,23 @@ export interface GameHudProps {
 }
 
 
+/** A boss, its one rule, and what to do about it. */
+export function BossNote({ kind, night, today }: { kind: BossEnemyKind; night: number; today?: boolean }) {
+  return <PortraitNote name={kind} title={getEnemyName(kind)}>
+    <p><b className="hud-danger">Boss {today ? 'tonight' : `on Night ${night}`}.</b> {BOSS_TEXT[kind].rule}</p>
+    <p><b>To stop it:</b> {BOSS_TEXT[kind].plan}</p>
+  </PortraitNote>;
+}
+
 function Forecast({ snap: s, onHitView, onForecastOpen }: GameHudProps) {
-  const { falls, special } = s.weavePlan;
+  const { falls, special } = s.hitPlan;
   const [asked, setAsked] = useState<EnemyKind | null>(null);
-  const name = WEAVE_SPECIAL_NAME[special.kind];
-  const coming = s.day < WEAVE_SPECIAL_FROM;
+  const name = SPECIAL_RAIDER_NAME[special.kind];
+  const coming = s.day < SPECIAL_RAIDER_FROM;
   const through = falls.filter(f => !f.at);
   const loss = fireLoss(through);
+  const next = nextBoss(s.day);
+  const later = next && next.night > s.day ? next : null;
   return (
     <div className="hud-forecast paper">
       <button className="forecast-toggle" popoverTarget="tonight">
@@ -73,26 +88,36 @@ function Forecast({ snap: s, onHitView, onForecastOpen }: GameHudProps) {
           <path d="m2 2 5 5 5-5" stroke="currentColor" fill="none" strokeWidth="2" strokeLinecap="round" />
         </svg>
       </button>
-      <span className={'forecast-outcome' + (loss ? ' hud-danger' : ' hud-heal')}>{loss ? `Fire will lose ${loss} health` : 'All raiders stopped'}</span>
+      <span className={'forecast-outcome' + (loss ? ' hud-danger' : ' hud-heal')}>{loss
+        ? <><span className="roomy-only">Fire loses {loss} health</span><span className="phone-only">Fire −{loss}</span></>
+        : <><span className="roomy-only">Fire is safe</span><span className="phone-only">Fire safe</span></>}</span>
       <div className="raider-row">{falls.map(f => {
-        const view = f.kind === special.kind ? 'special' : 'others';
-        const short = weaveShort(f);
+        const view = f.kind === special.kind ? 'special' : isBossKind(f.kind) ? 'boss' : 'others';
+        const short = damageShort(f);
         return <button key={f.kind} aria-pressed={s.hitView === view && asked === f.kind}
           onClick={() => { if (s.hitView !== view || asked === f.kind) onHitView(view); setAsked(f.kind); }}
-          title={`${getEnemyName(f.kind)}: show every hit on the map`}>
+          title={`${getEnemyName(f.kind)}: show hits on map`}>
           <span><EnemyGlyph kind={f.kind} size={30} label={getEnemyName(f.kind)} />×{f.count}</span>
-          <small className={short ? 'hud-danger' : 'hud-heal'}>{short ? `Needs ${short} damage` : 'Stopped'}</small>
+          <small className={short ? 'hud-danger' : 'hud-heal'}>{short ? <>Needs {short}<span className="roomy-only"> more</span></> : 'Stopped'}</small>
         </button>;
-      })}</div>
+      })}
+        {later && <button className="next-boss" popoverTarget="next-boss" title={`${getEnemyName(later.kind)} comes Night ${later.night}`}>
+          <span><Portrait name={later.kind} size={30} label={getEnemyName(later.kind)} /></span>
+          <small>Night {later.night}</small>
+        </button>}
+      </div>
+      {later && <section id="next-boss" popover="auto" onToggle={e => { if (e.newState === 'open') onForecastOpen?.(); }} className="forecast-details paper" aria-label="Next boss">
+        <button className="close-note" aria-label="Close boss" popoverTarget="next-boss" popoverTargetAction="hide">×</button>
+        <BossNote kind={later.kind} night={later.night} />
+      </section>}
       <section id="tonight" popover="auto" onToggle={e => { if (e.newState === 'open') onForecastOpen?.(); }} className="forecast-details paper" aria-label="Tonight’s forecast">
         <button className="close-note" aria-label="Close forecast" popoverTarget="tonight" popoverTargetAction="hide">×</button>
-        <h3>{name}s {coming ? `come from Night ${WEAVE_SPECIAL_FROM}` : 'raid this run'}</h3>
-        <p>{WEAVE_SPECIAL_ADVICE[special.kind]}</p>
+        <h3>{name}s {coming ? `start Night ${SPECIAL_RAIDER_FROM}` : 'are in this game'}</h3>
+        <p>{SPECIAL_RAIDER_ADVICE[special.kind]}</p>
         {falls.map(f => <div key={f.kind}>
           <EnemyGlyph kind={f.kind} size={38} /><strong>×{f.count}</strong>
-          <p><b>{f.hp} health, takes {f.damage}.</b> {WEAVE_RAIDER_TEXT[f.kind]} {f.at ? 'Stopped tonight.' : <span className="hud-danger">Reaches the Fire: −{getEnemyFireDamage(f.kind)} each.</span>}</p>
+          <p><b>{f.hp} health · takes {f.damage}.</b> {RAIDER_TEXT[f.kind]} {f.at ? 'Stopped.' : <span className="hud-danger">−{getEnemyFireDamage(f.kind)} Fire each.</span>}</p>
         </div>)}
-        <footer><span>Bosses on Nights 5 and 9</span></footer>
       </section>
     </div>
   );
@@ -120,16 +145,17 @@ function MapControls({ onFit }: { onFit: () => void }) {
       <div className="hud-zoom paper" role="group" aria-label="Map view">
         <button aria-label="Zoom in" title="Zoom in (+)" onClick={() => boardUi.controls?.zoomIn()}>+</button>
         <button aria-label="Zoom out" title="Zoom out (-)" onClick={() => boardUi.controls?.zoomOut()}>−</button>
-        <button aria-label="Fit map" title="Fit map (0)" onClick={onFit}><ResetCameraIcon size={21} /></button>
+        <button aria-label="Reset view" title="Reset view (0)" onClick={onFit}><ResetCameraIcon size={21} /></button>
       </div>
     </>
   );
 }
 
-function NightStrip({ snap, onTogglePause, onToggleSpeed }: GameHudProps) {
+function NightStrip({ snap, onTogglePause, onToggleSpeed, onResetCamera }: GameHudProps) {
   const label = snap.isPaused ? 'Resume' : 'Pause';
   return (
     <div className="hud-bottom-zone">
+      <ResetView onResetCamera={onResetCamera} />
       <div className="hud-night-bar paper">
         <div className="night-progress">
           <strong>{snap.wavePlan.nightTitle}</strong>
@@ -154,6 +180,10 @@ export function GameHud(props: GameHudProps) {
   const { snap: s } = props;
   const night = s.phase === 'NIGHT_PHASE';
   const day = s.phase === 'DAY_PHASE';
+  const pathLen = s.pathheads[0]?.tiles.length ?? 0;
+  const rootOff = s.relicAwake === 'root' && pathLen > GLOWROOT.path;
+  // On the first day the forecast, modifier and relics wait until there is something to read in them
+  const guided = day && !!guideStep(s, props.tips, props.seenTips);
   const openMenu = (open: boolean) => {
     setMenu(open);
     props.onMenuChange(open);
@@ -179,33 +209,34 @@ export function GameHud(props: GameHudProps) {
           <header className="hud-top-bar">
             <div className="hud-stats-strip paper ui-tnum">
               <strong>{day ? 'Day' : 'Night'} {s.day}<small>{' / ' + s.maxDays}</small></strong>
-              <span title="Fire health. Raiders that reach the Fire take some away." className={isFireLow(s.fireHp, s.fireMaxHp) ? 'hud-danger' : ''}>
+              <span title="Lose all Fire health and you lose." className={isFireLow(s.fireHp, s.fireMaxHp) ? 'hud-danger' : ''}>
                 <FireIcon size={26} />
-                <span className="stat"><span className="stat-label">Fire health</span><span>{s.fireHp}<small>/{s.fireMaxHp}</small></span></span>
+                <span className="stat"><span className="stat-label">Fire</span><span>{s.fireHp}<small>/{s.fireMaxHp}</small></span></span>
               </span>
-              {s.flip && <button className="rule-name" popoverTarget="map-rule" title={WEAVE_FLIPS[s.flip].text}>
-                  <span className="stat"><span className="stat-label">Map rule</span><span>{WEAVE_FLIPS[s.flip].name}</span></span>
+              {!guided && s.modifier && <button className="rule-name" popoverTarget="modifier" title={MODIFIERS[s.modifier].text}>
+                  <span className="stat"><span className="stat-label">Modifier</span><span>{MODIFIERS[s.modifier].name}</span></span>
               </button>}
-              {s.relics.length > 0 && <button className="rule-name" popoverTarget="relics" title={s.relicAwake ? WEAVE_RELICS[s.relicAwake].text : WEAVE_RELIC_TEXT}>
-                  <span className="stat"><span className="stat-label">Relic</span><span>{s.relicAwake ? WEAVE_RELICS[s.relicAwake].name : <><span className="wide-only">Asleep</span><span className="narrow-only">Relics</span></>}</span></span>
+              {!guided && s.relics.length > 0 && <button className={'rule-name' + (rootOff ? ' hud-danger' : '')} popoverTarget="relics" title={s.relicAwake ? (rootOff ? `Off: path is ${pathLen} tiles. ${RELICS.root.text}` : RELICS[s.relicAwake].text) : RELIC_TEXT}>
+                  <span className="stat"><span className="stat-label">Relic</span><span>{s.relicAwake ? `${RELICS[s.relicAwake].name}${s.relicAwake === 'root' ? ` ${pathLen}/${GLOWROOT.path}` : ''}` : <><span className="wide-only">Asleep</span><span className="narrow-only">Relics</span></>}</span></span>
               </button>}
             </div>
             {s.relics.length > 0 && <section id="relics" popover="auto" className="forecast-details paper" aria-label="Relics">
               <button className="close-note" aria-label="Close relics" popoverTarget="relics" popoverTargetAction="hide">×</button>
               {s.relicAwake
-                ? <><h3>{WEAVE_RELICS[s.relicAwake].name}</h3><p>{WEAVE_RELICS[s.relicAwake].text}</p></>
-                : <><h3>Wake one relic</h3><p>{WEAVE_RELIC_TEXT}</p>
-                  {s.relics.map(r => <p key={r.kind}><b>{WEAVE_RELICS[r.kind].name}.</b> {WEAVE_RELICS[r.kind].text}</p>)}</>}
+                ? <PortraitNote name={s.relicAwake} title={RELICS[s.relicAwake].name}><p>{RELICS[s.relicAwake].text}</p>
+                  {s.relicAwake === 'root' && <p className={rootOff ? 'hud-danger' : 'target-note'}>{rootOff ? `Off: path is ${pathLen} tiles (max ${GLOWROOT.path}).` : `On: path is ${pathLen}/${GLOWROOT.path} tiles.`}</p>}</PortraitNote>
+                : <><h3>Relics</h3><p>{RELIC_TEXT}</p>
+                  {s.relics.map(r => <PortraitNote key={r.kind} name={r.kind} title={RELICS[r.kind].name}><p>{RELICS[r.kind].text}</p></PortraitNote>)}</>}
             </section>}
-            {s.flip && <section id="map-rule" popover="auto" className="forecast-details paper" aria-label="Map rule">
-              <button className="close-note" aria-label="Close map rule" popoverTarget="map-rule" popoverTargetAction="hide">×</button>
-              <h3>{WEAVE_FLIPS[s.flip].name}</h3>
-              <p>{WEAVE_FLIPS[s.flip].text}</p>
+            {s.modifier && <section id="modifier" popover="auto" className="forecast-details paper" aria-label="Modifier">
+              <button className="close-note" aria-label="Close modifier" popoverTarget="modifier" popoverTargetAction="hide">×</button>
+              <h3>{MODIFIERS[s.modifier].name}</h3>
+              <p>{MODIFIERS[s.modifier].text}</p>
             </section>}
-            {day && <Forecast {...props} />}
+            {day && !guided && <Forecast {...props} />}
             <div className="hud-tools paper">
               <SoundButton {...props} />
-              <button className="hud-menu-btn" onClick={() => openMenu(true)} aria-haspopup="dialog" aria-label="Game menu" title="Game menu">
+              <button className="hud-menu-btn" onClick={() => openMenu(true)} aria-haspopup="dialog" aria-label="Menu" title="Menu">
                 <CompassDotsIcon size={26} /> <span>Menu</span>
               </button>
             </div>

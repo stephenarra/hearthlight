@@ -1,8 +1,9 @@
-import { GAME_TITLE, RUN_DEFAULT_SEEDS } from '../game/rules';
+import { GAME_TITLE, MAPS } from '../game/rules';
+import { MODIFIERS } from '../game/rules';
 import type { Snapshot } from '../game/runTypes';
 
 export function mapName(seed: number): string {
-  return RUN_DEFAULT_SEEDS.find(map => map.seed === seed)?.label ?? 'Custom map';
+  return MAPS.find(map => map.seed === seed)?.label ?? 'Custom map';
 }
 
 /** A keepsake of the actual board, without menu or combat overlays. */
@@ -34,14 +35,15 @@ export async function makePostcard(image: string, snap: Snapshot): Promise<strin
   ctx.font = '700 52px Fraunces, Georgia, serif';
   ctx.fillText(mapName(snap.seed), 62, height + 100);
   ctx.font = '600 36px "Crimson Pro", Georgia, serif';
-  const memory = (snap.phase !== 'VICTORY' && (snap.bossOutcome || snap.defenseSummary)) || `Stayed lit for ${snap.day} ${snap.day === 1 ? 'night' : 'nights'}`;
+  const memory = (snap.phase !== 'VICTORY' && (snap.bossOutcome || snap.defenseSummary)) || `Stayed lit ${snap.day} ${snap.day === 1 ? 'night' : 'nights'}`;
   ctx.fillText(memory, 62, height + 153, 1080);
   ctx.fillStyle = '#81452b';
   ctx.textAlign = 'right';
   ctx.font = '700 46px Caveat, Georgia, serif';
   ctx.fillText(GAME_TITLE, width - 62, height + 100);
   ctx.font = '600 30px "Crimson Pro", Georgia, serif';
-  ctx.fillText(`Seed ${snap.seed} · Night ${snap.day}`, width - 62, height + 153);
+  const footerMeta = [snap.modifier ? MODIFIERS[snap.modifier].name : null, `Seed ${snap.seed}`, `Night ${snap.day}`].filter(Boolean).join(' · ');
+  ctx.fillText(footerMeta, width - 62, height + 153);
   return canvas.toDataURL();
 }
 

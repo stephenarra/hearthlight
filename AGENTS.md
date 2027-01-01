@@ -22,7 +22,7 @@ Follow [`docs/review-method.md`](docs/review-method.md) for any change to rules,
 - **One sentence per rule.** Every base rule fits in one sentence, and a map rule changes exactly one of them.
 - **Minimal UI, plain English.** Skip redundant math/preview clutter (players can subtract) and avoid poetic or abstract jargon.
 - **Define it, then make it.** [`docs/models.md`](docs/models.md) says what each thing looks like. To change a look, change its definition first, then make the 3D model and the 2D picture match.
-- **Single source of truth.** Rules and their numbers live in `src/game/weave.ts`, and the map list in `src/game/rules.ts`. Game, HUD, and bots read them from there. Avoid hardcoding numbers in docs or duplicate logic.
+- **Single source of truth.** Rules, numbers, and the map list live in `src/game/rules.ts`. Game, HUD, and bots read them from there. Avoid hardcoding numbers in docs or duplicate logic.
 
 ## Archive
 - The game before path weaving is preserved in git tag `archive/before-path-weaving`. Its berries, relic drafts, Crows, Berry Patches, Landmarks and Light Loops are gone from the code; get them from the tag. Today's relics are two places on the map.

@@ -1,7 +1,6 @@
 import * as constants from './constants';
 import { COMBAT_STEP_SECONDS, isInBounds } from './constants';
 import * as rules from './rules';
-import * as weave from './weave';
 import type { DayFacts, RunInfo } from './dayFacts';
 import type { Sim } from './sim';
 import type { GridPos } from './types';
@@ -27,6 +26,8 @@ export interface Checkpoint {
   version: 1 | 2 | 3 | 4 | 5;
   seed: number;
   day: number;
+  /** Chosen modifier for this run (null = standard rules). Absent on older saves, which roll from the seed. */
+  modifier?: rules.Modifier | null;
   /** Old runs could go on past Night 9. They stay as records and no longer replay. */
   endless?: boolean;
   entries: JournalEntry[];
@@ -46,8 +47,8 @@ export interface RunRecord {
   /** null if the run has no ending: still in progress, or `left`. */
   result: { won: boolean; day: number; fireHp: number } | null;
   seed: number;
-  /** Old runs chose a run rule. Nothing does now, so new records say null. */
-  rule: string | null;
+  /** Chosen modifier for this run, or null for standard rules. */
+  modifier: string | null;
   finishedAt: string | null;
   /** The player started another run instead of finishing this one. */
   left?: true;
@@ -63,7 +64,7 @@ function fingerprint(...modules: object[]): string {
   for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193);
   return 'r3-' + (hash >>> 0).toString(16).padStart(8, '0');
 }
-export const RULES_VERSION = fingerprint(rules, constants, weave);
+export const RULES_VERSION = fingerprint(rules, constants);
 
 export function nightEntry(sim: Sim): JournalEntry {
   return { type: 'night', fireHp: sim.fireHp };
@@ -89,7 +90,7 @@ export function runRecord(
     checkpoint,
     result,
     seed: checkpoint.seed,
-    rule: null,
+    modifier: checkpoint.modifier ?? null,
     finishedAt,
   };
 }
@@ -101,17 +102,37 @@ export function isRunRecord(value: unknown): value is RunRecord {
   const r = v.result;
   if (r !== null && !(r && typeof r.won === 'boolean' && Number.isInteger(r.day) && Number.isFinite(r.fireHp))) return false;
   return v.seed === v.checkpoint.seed &&
-    (v.rule === null || typeof v.rule === 'string') &&
+    (v.modifier === null || typeof v.modifier === 'string') &&
     (v.finishedAt === null || typeof v.finishedAt === 'string');
 }
 
+/** Raiders renamed on 2027-01-01. Saved runs and the play data may still use the old names. */
+const OLD_RAIDERS: Readonly<Record<string, string>> = { stoat: 'raccoon', briarback_boss: 'pale_stag', brute_boss: 'root_brute' };
+
+/** A saved run with today's names, or null if it is damaged. Before 2027-01-01 a modifier was called a `rule` or `flip`. */
+export function readRunRecord(value: unknown): RunRecord | null {
+  if (!value || typeof value !== 'object') return null;
+  const record = structuredClone(value) as Record<string, any>;
+  if (!('modifier' in record) && 'rule' in record) { record.modifier = record.rule; delete record.rule; }
+  const info = record.checkpoint?.info;
+  if (info && typeof info === 'object' && !('modifier' in info) && 'flip' in info) { info.modifier = info.flip; delete info.flip; }
+  const facts = record.checkpoint?.facts;
+  if (Array.isArray(facts)) for (const day of facts) {
+    const result = day?.night?.result;
+    if (!result?.through || typeof result.through !== 'object') continue;
+    result.through = Object.fromEntries(Object.entries(result.through).map(([kind, n]) => [Object.hasOwn(OLD_RAIDERS, kind) ? OLD_RAIDERS[kind] : kind, n]));
+  }
+  return isRunRecord(record) ? record : null;
+}
+
 export function newCheckpoint(sim: Sim): Checkpoint {
-  return { version: CHECKPOINT_VERSION, seed: sim.seed, day: sim.day, entries: [] };
+  return { version: CHECKPOINT_VERSION, seed: sim.seed, day: sim.day, modifier: sim.modifier, entries: [] };
 }
 
 export function isCheckpoint(value: unknown): value is Checkpoint {
   const v = value as Partial<Checkpoint> | null;
-  return !!v && [1, 2, 3, 4, CHECKPOINT_VERSION].includes(v.version as number) && typeof v.seed === 'number' && v.seed === (v.seed >>> 0) &&
+  const validModifier = v?.modifier === undefined || v.modifier === null || (typeof v.modifier === 'string' && v.modifier in rules.MODIFIERS);
+  return !!v && validModifier && [1, 2, 3, 4, CHECKPOINT_VERSION].includes(v.version as number) && typeof v.seed === 'number' && v.seed === (v.seed >>> 0) &&
     typeof v.day === 'number' && Number.isInteger(v.day) && v.day >= 1 && (v.endless === true || v.day <= 99) &&
     Array.isArray(v.entries);
 }
@@ -143,6 +164,7 @@ export function replayCheckpoint(
   observe?: (entry: JournalEntry, stage: 'before' | 'after') => void,
 ): boolean {
   if (!isCheckpoint(checkpoint) || checkpoint.version !== CHECKPOINT_VERSION) return false;
+  sim.forceModifier = 'modifier' in checkpoint ? (checkpoint.modifier ?? 'none') : null;
   sim.startGame(checkpoint.seed);
   for (const [index, entry] of checkpoint.entries.entries()) {
     observe?.(entry, 'before');

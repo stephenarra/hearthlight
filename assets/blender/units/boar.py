@@ -13,12 +13,13 @@ BLENDER_ROOT = Path(__file__).resolve().parents[1]
 if str(BLENDER_ROOT) not in sys.path:
     sys.path.insert(0, str(BLENDER_ROOT))
 
-from _lib.clay import _finish, ball, bead, both, build_unit, clay, limb, mix, node, rgb, step
+from _lib.clay import _finish, ball, bead, both, build_unit, clay, hollow, limb, mix, node, rgb, soaked, step
 from _lib.geometry import link_obj
 
 
-FUR, DARK, PALE = rgb("#A98A72"), rgb("#6B5349"), rgb("#D9C3A4")
-SNOUT, HORN, MUSTARD = rgb("#C9998A"), rgb("#F3E8D0"), rgb("#C3A266")
+FUR, DARK, PALE = rgb("#786E68"), rgb("#4D4241"), rgb("#B7A48C")
+SNOUT, HORN, MUSTARD = rgb("#9C7470"), rgb("#F3E8D0"), rgb("#A38446")
+INK = rgb("#2B2A31")
 M = "RaiderPainted"
 
 
@@ -53,7 +54,9 @@ def blanket(parent, rows, cols=14, thickness=0.018):
         # Faded on top, with one darker woven stripe near each hem.
         c = mix(MUSTARD, (1, 0.95, 0.82), 0.22 * step(0.36, 0.48, p.z))
         stripe = step(0.024, 0.016, min(abs(p.y - rows[1][0]), abs(p.y - rows[-2][0])))
-        return mix(c, rgb("#8E6A4C"), 0.75 * stripe)
+        c = mix(c, rgb("#8E6A4C"), 0.75 * stripe)
+        # Ink has climbed the hems.
+        return soaked(c, INK, max(0.235 - p.z, p.y - 0.25), p, 0.045)
 
     return _finish(link_obj(bpy.data.objects.new("Blanket", mesh)), parent, paint, M, "garment")
 
@@ -64,11 +67,7 @@ def bristles(name, parent, spine, tris):
     for y, z, h in spine:
         shapes.append(limb((0, y - 0.01, z, 0.036), (0, y + h * 0.3, z + h * 0.6, 0.024), (0, y + h * 0.75, z + h, 0.007)))
 
-    def paint(p, _n):
-        root = min(spine, key=lambda s: abs(s[0] + 0.02 - p.y))
-        return mix(DARK, FUR, step(0.45, 1.0, (p.z - root[1]) / root[2]))
-
-    clay(name, parent, shapes, paint, M, tris=tris, voxel=0.009, soften=5)
+    clay(name, parent, shapes, INK, M, tris=tris, voxel=0.009, soften=5)
 
 
 def walk_and_charge():
@@ -116,11 +115,11 @@ def build():
     # All weight in front, falling away to narrow hips.
     clay("Torso", body, [
         ball((0, -0.05, 0.34), (0.2, 0.19, 0.195)), ball((0, 0.12, 0.31), (0.165, 0.17, 0.155)), ball((0, 0.26, 0.29), (0.13, 0.125, 0.125)),
-    ], lambda p, _n: mix(mix(FUR, PALE, 0.45 * step(0.4, 0.3, p.z)), DARK, max(0.8 * step(0.25, 0.17, p.z), 0.55 * step(0.42, 0.5, p.z))), M, tris=560)
+    ], lambda p, _n: soaked(mix(FUR, DARK, 0.5), INK, max(p.y + 0.06, 0.29 - p.z, p.z - 0.47), p), M, tris=850)
     for key, leg in legs.items():
         x, y = leg["at"][0], leg["at"][1]
         clay("Leg", leg, [limb((x, y, 0.21, 0.07), (x, y - 0.005, 0.1, 0.044), (x, y - 0.012, 0.03, 0.042)), ball((x, y - 0.024, 0.026), (0.047, 0.056, 0.028))],
-             lambda p, _n: mix(DARK, FUR, 0.6 * step(0.12, 0.2, p.z)), M, tris=170)
+             INK, M, tris=170)
 
     def face(p, _n):
         x = abs(p.x)
@@ -128,8 +127,9 @@ def build():
         c = mix(c, DARK, 0.6 * step(0.045, 0.02, math.hypot((x - 0.085), (p.y + 0.29) * 0.8)) * step(0.3, 0.34, p.z))
         c = mix(c, SNOUT, step(-0.432, -0.446, p.y))
         if p.z > 0.47 and x > 0.07:
-            c = mix(c, DARK, step(0.54, 0.585, p.z))
-        return c
+            c = mix(c, INK, step(0.5, 0.56, p.z))
+        c = mix(c, INK, hollow(p, 0.088, 0.39, 0.05, 0.03, 0.4) * step(-0.22, -0.26, p.y))
+        return soaked(c, INK, p.y + 0.15, p, 0.02)
 
     clay("Head", head, [
         ball((0, -0.2, 0.37), (0.135, 0.13, 0.13)),
@@ -140,14 +140,16 @@ def build():
     ], face, M, tris=1350, voxel=0.0085, soften=7)
     for s in (1, -1):
         bead("Nostril", head, (s * 0.024, -0.471, 0.268), (0.011, 0.006, 0.015), "Bead")
-        bead("Eye", head, (s * 0.09, -0.302, 0.385), (0.023, 0.012, 0.016), "RaiderEye", (0.3, s * 0.4, s * 0.6))
-        bead("Pupil", head, (s * 0.09, -0.314, 0.386), (0.008, 0.006, 0.012), "Bead")
+        bead("Eye", head, (s * 0.09, -0.302, 0.385), (0.021, 0.012, 0.0095), "RaiderEye", (0.3, -s * 0.42, s * 0.6))
         clay("Tusk", head, [limb((s * 0.05, -0.385, 0.245, 0.02), (s * 0.095, -0.415, 0.255, 0.019), (s * 0.108, -0.425, 0.325, 0.006))], HORN, M, tris=110, voxel=0.007, soften=4, surface="plain")
 
-    bristles("Mane", body, [(-0.15, 0.49, 0.085), (-0.095, 0.515, 0.1), (-0.04, 0.525, 0.105), (0.015, 0.515, 0.095)], 400)
-    bristles("Forelock", head, [(-0.27, 0.45, 0.05), (-0.215, 0.475, 0.075)], 220)
+    bristles("Mane", body, [(-0.17, 0.48, 0.12), (-0.115, 0.51, 0.15), (-0.055, 0.525, 0.165), (0.005, 0.52, 0.15), (0.06, 0.5, 0.11)], 520)
+    bristles("Forelock", head, [(-0.265, 0.45, 0.055), (-0.215, 0.475, 0.1)], 240)
     blanket(body, [(0.05, 0.31, 0.205, 0.215, 104), (0.13, 0.3, 0.19, 0.19, 106), (0.21, 0.295, 0.172, 0.166, 106), (0.29, 0.285, 0.155, 0.148, 100)])
-    clay("Tail", tail, [limb((0, 0.35, 0.34, 0.018), (0.02, 0.4, 0.32, 0.013), (0.03, 0.42, 0.25, 0.013)), ball((0.03, 0.42, 0.23), (0.02, 0.02, 0.035))], DARK, M, tris=130, voxel=0.007, soften=4)
+    clay("Tail", tail, [limb((0, 0.35, 0.34, 0.018), (0.02, 0.4, 0.32, 0.013), (0.03, 0.42, 0.25, 0.013)), ball((0.03, 0.42, 0.23), (0.02, 0.02, 0.035))], INK, M, tris=130, voxel=0.007, soften=4)
+
+    # Head down, about to charge.
+    head.location.z -= 0.03
 
     return dict(root=root, body=body, head=head, tail=tail, **{f"leg_{k}": v for k, v in legs.items()}), walk_and_charge()
 

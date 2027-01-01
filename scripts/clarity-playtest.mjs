@@ -50,7 +50,7 @@ const QUIZ = [
   ['raider', 'Is there anything special about who is coming in this game?'],
   ['relics', 'What are the two old pieces of tree with signs for? Would you rather have one than the other?'],
   ['beehive', 'Where is a good place for a Beehive, and where is a bad one?'],
-  ['map_rule', 'Does this particular map work differently in any way?'],
+  ['modifier', 'Does this run have a special modifier that changes the rules?'],
 ];
 
 const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
@@ -176,18 +176,18 @@ async function answerKey(server) {
   const { createElement } = await import('react');
   const { renderToStaticMarkup } = await import('react-dom/server');
   const load = (path) => server.ssrLoadModule(`/src/${path}`);
-  const [{ Guide }, weave, rules] = [await load('ui/GameSheets.tsx'), await load('game/weave.ts'), await load('game/rules.ts')];
+  const [{ Guide }, rules] = [await load('ui/GameSheets.tsx'), await load('game/rules.ts')];
   const guide = renderToStaticMarkup(createElement(Guide)).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
-  const buildings = Object.entries(weave.WEAVE_BUILDINGS).map(([k, b]) => `${k} reaches ${b.reach} tiles and hits for ${b.damage}`).join(', ');
+  const buildings = Object.entries(rules.BUILDINGS).map(([k, b]) => `${k} reaches ${b.reach} tiles and hits for ${b.damage}`).join(', ');
   const key = `${guide} Buildings: ${buildings}. Bosses come mid-run and on the last night. ` +
-    'The top of the screen shows the day, the Fire health, which relic is awake, the map rule if the map has one, and a forecast for tonight: who is coming, ' +
+    'The top of the screen shows the day, the Fire health, which relic is awake, the modifier if the run has one, and a forecast for tonight: who is coming, ' +
     'and for each kind whether they will be stopped or how much more damage they need. Changing the path or buildings changes the forecast.';
   // What was true on the screen at the moment of a quiz.
   const truth = (s) => [
-    ...s.falls.map((f) => `${f.count} ${rules.getEnemyName(f.kind, f.count)}: ${f.at ? 'will be stopped' : `will reach the Fire, each needs ${weave.weaveShort(f)} more damage`}`),
-    `This game's special raider: ${weave.WEAVE_SPECIAL_NAME[s.raider]}. ${weave.WEAVE_SPECIAL_ADVICE[s.raider]}`,
-    s.relicAwake ? `The relic awake this run: ${weave.WEAVE_RELICS[s.relicAwake].name}. ${weave.WEAVE_RELICS[s.relicAwake].text}` : 'No relic is awake yet.',
-    s.flip ? `This map's rule: ${weave.WEAVE_FLIPS[s.flip].name}. ${weave.WEAVE_FLIPS[s.flip].text}` : 'This map changes no rule.',
+    ...s.falls.map((f) => `${f.count} ${rules.getEnemyName(f.kind, f.count)}: ${f.at ? 'will be stopped' : `will reach the Fire, each needs ${rules.damageShort(f)} more damage`}`),
+    `This game's special raider: ${rules.SPECIAL_RAIDER_NAME[s.raider]}. ${rules.SPECIAL_RAIDER_ADVICE[s.raider]}`,
+    s.relicAwake ? `The relic awake this run: ${rules.RELICS[s.relicAwake].name}. ${rules.RELICS[s.relicAwake].text}` : 'No relic is awake yet.',
+    s.modifier ? `This run's modifier: ${rules.MODIFIERS[s.modifier].name}. ${rules.MODIFIERS[s.modifier].text}` : 'This run uses standard rules.',
   ].join(' ');
   return { key, truth };
 }
@@ -242,9 +242,10 @@ async function main() {
 
   try {
     if (seed) {
-      await clickText(cdp, '.map-links button', 'Seed');
-      await waitFor(cdp, `!!document.querySelector('.hud-seed input')`);
-      await cdp.eval(`(() => { const f = document.querySelector('.hud-seed'); f.querySelector('input').value = ${JSON.stringify(seed)}; f.requestSubmit(); })()`);
+      // Random maps and seeds open after a win, and Play starts the last pick.
+      await cdp.eval(`localStorage.setItem('game.best', JSON.stringify({ bestDay: 9, bestFireHp: 5, totalWins: 1, dailyBestDay: {}, mapBestDay: {} })); localStorage.setItem('game.choice', JSON.stringify({ seed: ${Number(seed)}, modifier: null })); location.reload();`);
+      await waitFor(cdp, `[...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Play')`);
+      await clickText(cdp, 'button', 'Play');
     }
     await sleep(800);
     s = await call(cdp, 'state');
@@ -260,10 +261,12 @@ async function main() {
         await sleep(600);
         console.log(`CLICK ${t.label} => ${diff(s, s = await call(cdp, 'state')) || 'no change'}`);
       };
-      await dump('title');
-      await press((t) => t.label.includes('Start run'));
+      if (s.phase === 'TITLE') {
+        await dump('title');
+        await press((t) => t.label.trim() === 'Play');
+      }
       await dump('day');
-      await press((t) => t.marked);
+      while (/"?1 of 3/.test((await call(cdp, 'observe', 1)).lines.join(' '))) await press((t) => t.marked);
       await press((t) => /^\(picture\) (?!Path)/.test(t.label)); // any card but the path
       await press((t) => t.marked);
       await press((t) => /×\d/.test(t.label));
@@ -429,7 +432,7 @@ async function main() {
     const avg = stats.confidence.length ? (stats.confidence.reduce((a, b) => a + b, 0) / stats.confidence.length).toFixed(1) : '–';
     const list = (a) => (Array.isArray(a) && a.length ? a.map((x) => `- ${x}`).join('\n') : '- none');
     const report = [
-      `# Clarity playtest: ${style} · seed ${s.seed} · ${s.raider} · ${s.flip ?? 'no map rule'}`, '',
+      `# Clarity playtest: ${style} · seed ${s.seed} · ${s.raider} · ${s.modifier ?? 'no modifier'}`, '',
       `- **Model:** \`${model}\``,
       `- **Outcome:** ${outcome}`,
       `- **Actions:** ${stats.clicks} clicks, ${stats.hovers} hovers, ${stats.failedMapClicks} rejected map clicks, ${stats.deadClicks} clicks with no effect, ${stats.surprises} surprises`,

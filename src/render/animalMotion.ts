@@ -24,11 +24,11 @@ interface Gait {
 const GAITS: Record<string, Gait> = {
   // Raiders
   weasel: { step: 'bound', base: 0.34, perSpeed: 0.24, reach: 0.85, rise: 0.11, sway: 0 },
-  stoat: { step: 'trudge', base: 0.26, perSpeed: 0.22, reach: 0.72, rise: 0.045, sway: 0.11 },
+  raccoon: { step: 'trudge', base: 0.26, perSpeed: 0.22, reach: 0.72, rise: 0.045, sway: 0.11 },
   boar: { step: 'canter', base: 0.36, perSpeed: 0.26, reach: 0.68, rise: 0.06, sway: 0.03 },
   mole: { step: 'trudge', base: 0.2, perSpeed: 0.17, reach: 0.7, rise: 0.025, sway: 0.15 },
-  briarback_boss: { step: 'stalk', base: 0.5, perSpeed: 0.34, reach: 0.42, rise: 0.03, sway: 0.03 },
-  brute_boss: { step: 'knuckle', base: 0.45, perSpeed: 0.34, reach: 0.5, rise: 0.05, sway: 0.08 },
+  pale_stag: { step: 'stalk', base: 0.5, perSpeed: 0.34, reach: 0.42, rise: 0.03, sway: 0.03 },
+  root_brute: { step: 'knuckle', base: 0.45, perSpeed: 0.34, reach: 0.5, rise: 0.05, sway: 0.08 },
   // Neighbours
   badger: { step: 'trudge', base: 0.2, perSpeed: 0.22, reach: 0.5, rise: 0.025, sway: 0.1 },
   otter: { step: 'trudge', base: 0.18, perSpeed: 0.24, reach: 0.58, rise: 0.025, sway: 0.12 },

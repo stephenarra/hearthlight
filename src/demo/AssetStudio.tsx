@@ -30,10 +30,10 @@ interface StudioProps {
   initialLineup?: string | null;
 }
 
-const ENEMY_IDS = new Set(['weasel', 'stoat', 'crow', 'stoat_boss', 'briarback_boss']);
+const ENEMY_IDS = new Set(['weasel', 'raccoon', 'crow', 'stoat_boss', 'pale_stag']);
 const ENEMY_SCALES: Record<string, number> = {
   stoat_boss: 1.32,
-  briarback_boss: 1.22,
+  pale_stag: 1.22,
   crow: 1.22,
 };
 

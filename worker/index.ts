@@ -1,7 +1,7 @@
 // Receives play data from the live game and stores it. Everything else is served as static files.
 // Cloudflare won't start it if this file exports anything but the handlers and types.
 // Never store or log the sender's IP address. It is only used to limit how often one address can send.
-import { isRunRecord } from '../src/game/journal';
+import { readRunRecord } from '../src/game/journal';
 import { KEEP_DAYS, PLAY_DATA_MAX_BYTES, PLAY_DATA_PATH, type PlayData } from '../src/playDataFormat';
 
 interface Statement { bind(...values: unknown[]): Statement }
@@ -17,7 +17,12 @@ function parse(text: string): PlayData | null {
   try { body = JSON.parse(text); } catch { return null; }
   if (!body || typeof body !== 'object' || !Number.isSafeInteger(body.sent) || (body.who !== 'player' && body.who !== 'owner')) return null;
   if (!isId(body.visit?.id)) return null;
-  if (body.run !== null && !(isRunRecord(body.run) && isId(body.run.checkpoint.info?.id))) return null;
+  if (body.run !== null) {
+    // A page left open during an update still sends the old names.
+    const run = readRunRecord(body.run);
+    if (!run || !isId(run.checkpoint.info?.id)) return null;
+    body.run = run;
+  }
   return body as PlayData;
 }
 

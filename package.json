@@ -10,9 +10,9 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "balance": "node scripts/weave-bots.mjs",
+    "balance": "node scripts/balance.mjs",
     "players": "node scripts/players.mjs",
-    "replay": "node scripts/replay-weave.mjs",
+    "replay": "node scripts/replay.mjs",
     "playtest:clarity": "node scripts/clarity-playtest.mjs",
     "look": "node scripts/look.mjs",
     "perf:browser": "node scripts/perf-browser.mjs"

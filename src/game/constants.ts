@@ -145,42 +145,42 @@ export const RUN_MOLE_SURFACE_TILES = 10;
 export const ENEMY_SPECS: Record<EnemyKind, EnemySpec> = {
   weasel: {
     kind: 'weasel',
-    name: 'Weasel Runner',
+    name: 'Weasel',
     hp: 46,
     moveSpeed: 1.12,
     fireDamage: 1,
   },
-  stoat: {
-    kind: 'stoat',
-    name: 'Raccoon Raider',
+  raccoon: {
+    kind: 'raccoon',
+    name: 'Raccoon',
     hp: 135,
     moveSpeed: 0.68,
     fireDamage: 2,
   },
   boar: {
     kind: 'boar',
-    name: 'Bristle Boar',
+    name: 'Boar',
     hp: 110,
     moveSpeed: 0.8,
     fireDamage: 2,
   },
   mole: {
     kind: 'mole',
-    name: 'Tunnel Mole',
+    name: 'Mole',
     hp: 80,
     moveSpeed: 0.8,
     fireDamage: 2,
   },
-  briarback_boss: {
-    kind: 'briarback_boss',
-    name: 'The Pale Stag',
+  pale_stag: {
+    kind: 'pale_stag',
+    name: 'Pale Stag',
     hp: 820,
     moveSpeed: 0.42,
     fireDamage: 4,
   },
-  brute_boss: {
-    kind: 'brute_boss',
-    name: 'Rootbound Brute',
+  root_brute: {
+    kind: 'root_brute',
+    name: 'Root Brute',
     hp: 1080,
     moveSpeed: 0.34,
     fireDamage: 5,
@@ -238,3 +238,6 @@ export const NEIGHBOR_8_DIRS: GridPos[] = [
 
 /** How long nightfall takes, in seconds. Raiders wait for it, and the sound and music land on its end. */
 export const DUSK_SECONDS = 1.6;
+
+/** How long the night lasts after a boss is stopped, so its fall is seen before sunrise. */
+export const BOSS_FALL_SECONDS = 1.5;

@@ -95,6 +95,8 @@ export class StringLights {
   private beadGeo = candleCup();
   private ropeMat = this.paint('#5A4230');
   private beadMat = this.paint('#FFFFFF', true);
+  /** Candles on a string to a Lantern the Pale Stag put out. */
+  private outMat = this.paint('#3A3842', true);
   private aimMat = this.paint('#527D43');
   private stopMat = this.paint('#B4472F');
   private haloMat = new THREE.SpriteMaterial({ map: getGlowHaloTexture(), color: '#FFB85C', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
@@ -157,6 +159,9 @@ export class StringLights {
     for (const { from, to, id } of wanted) {
       let s = this.strung.get(id);
       if (!s) this.strung.set(id, s = this.hang(stringLine(grid, from, to), this.ropeMat, this.beadMat, true, 0.011, grid[to.y][to.x].placedAtTime));
+      const lit = grid[to.y][to.x].baseLightRadius > 0;
+      for (const b of s.beads) b.material = lit ? this.beadMat : this.outMat;
+      for (const h of s.halos) h.visible = lit;
       this.draw(s, (time - s.at) / DRAW_SECONDS, holding ? 1.25 : 1.05, time);
     }
   }
@@ -181,6 +186,6 @@ export class StringLights {
     for (const s of this.strung.values()) this.remove(s);
     if (this.aimed) this.remove(this.aimed);
     this.beadGeo.dispose();
-    for (const m of [this.ropeMat, this.beadMat, this.aimMat, this.stopMat, this.haloMat]) m.dispose();
+    for (const m of [this.ropeMat, this.beadMat, this.outMat, this.aimMat, this.stopMat, this.haloMat]) m.dispose();
   }
 }

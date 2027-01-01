@@ -3,13 +3,15 @@ import * as THREE from 'three';
 import {
   FIRE_POS, LANTERN_LIGHT_RADIUS, PALETTE, LINK_RANGE, TILE_SIZE, gridToWorld, isInBounds, worldToGrid,
 } from '../game/constants';
-import { getTowerRange } from '../game/rules';
+import { getTowerRange, isBossKind } from '../game/rules';
 import { previewPlacementLinks } from '../game/network';
 import { resolvePathBadgeAnchor } from './boardView';
 import { StringLights } from './stringLights';
 import type {
   CardTileKind, GridPos, EnemyKind, LightSource, Projectile, LightLink, TileNode, WavePlan,
 } from '../game/types';
+import { LIGHT_GLSL, WIND_GLSL } from './shaders/paint';
+import type { PainterlyUniforms } from './shaders/painterlyShader';
 import { disposeObject3D, getBridgeRotationY, landHeightAt } from './meshes/tileMeshes';
 import { getGlowHaloTexture } from './textures';
 import { structureClearance } from './villageLayout';
@@ -73,13 +75,28 @@ interface EmberItem {
   phase: number;
 }
 
-interface PollenMote {
-  baseX: number;
-  baseY: number;
-  baseZ: number;
-  phase: number;
-  speed: number;
-  driftR: number;
+/** Seeds and dust riding the same wind as the grass. They show only over lit ground, and hold still with reduced motion. */
+function createPollenMaterial(shared: PainterlyUniforms): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: { uTime: shared.uTime, uLightMap: shared.uLightMap, uColor: { value: new THREE.Color('#FFF5D6') }, uOpacity: { value: 0 } },
+    vertexShader: /* glsl */ `
+uniform float uTime;
+${LIGHT_GLSL}${WIND_GLSL}
+void main() {
+  // Each crosses the board on its own line, then starts again on the near side
+  float i = float(gl_InstanceID), luck = hash(vec2(i, 3.0)), run = 2.0 * SPAN;
+  float along = mod(luck * 97.0 + uTime * (0.34 + 0.22 * hash(vec2(i, 8.0))), run) - SPAN;
+  float across = (hash(vec2(i, 5.0)) * 2.0 - 1.0) * SPAN + 0.30 * sin(uTime * 0.43 + luck * 40.0);
+  vec2 ground = WIND * along + vec2(-WIND.y, WIND.x) * across;
+  float high = 0.45 + 0.75 * hash(vec2(i, 13.0)) + 0.16 * sin(uTime * 0.6 + luck * 60.0) + 0.14 * windAt(ground);
+  float size = (0.75 + 0.25 * sin(uTime * 0.9 + luck * 30.0)) * stirs(lightAt(ground).r);
+  gl_Position = projectionMatrix * viewMatrix * vec4(position * size + vec3(ground.x, high, ground.y), 1.0);
+}`,
+    fragmentShader: 'uniform vec3 uColor; uniform float uOpacity; void main() { gl_FragColor = vec4(uColor, uOpacity); }',
+    defines: { SPAN: '5.5' },
+    transparent: true,
+    depthWrite: false,
+  });
 }
 
 /** Half a small bird seen from above, as two flicks of a pen: body along z, wing out along x. */
@@ -127,7 +144,7 @@ const SWARM_COLORS = ['#211B28', '#211B28', '#3A2A26'].map((c) => new THREE.Colo
 const EMBER_COLORS = ['#B64D2A', '#D9622F', '#FBE7AE'].map((c) => new THREE.Color(c));
 
 const MAX_FIREFLIES = 28;
-const MAX_POLLEN = 22;
+const MAX_POLLEN = 44;
 const MAX_SMOKE = 18;
 const MAX_EMBERS = 18;
 const MAX_SPARKS = 64;
@@ -137,9 +154,11 @@ const PLACEMENT_MARKS = [
   { powered: false, useful: true },
   { powered: true, useful: true },
   { powered: false, useful: true, crossing: true },
+  { powered: false, useful: true, path: true },
 ];
+const PATH_MARK = 5;
 
-function createPlacementMarkTexture(powered: boolean, useful: boolean, crossing = false): THREE.CanvasTexture {
+function createPlacementMarkTexture(powered: boolean, useful: boolean, crossing = false, path = false): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 96;
   canvas.height = 96;
@@ -149,13 +168,19 @@ function createPlacementMarkTexture(powered: boolean, useful: boolean, crossing 
 
   const ink = (path: Path2D, highlight: string) => {
     ctx.strokeStyle = '#514437';
-    ctx.lineWidth = 7;
+    ctx.lineWidth = 9;
     ctx.stroke(path);
     ctx.strokeStyle = highlight;
-    ctx.lineWidth = 3.5;
+    ctx.lineWidth = 5;
     ctx.stroke(path);
   };
-  ink(new Path2D('M 9 26 L 9 9 L 26 9 M 70 9 L 87 9 L 87 26 M 87 70 L 87 87 L 70 87 M 26 87 L 9 87 L 9 70'), crossing ? '#8AD2F0' : '#A9DD75');
+  if (path) {
+    // The next tile of the path: a washed-in square with a plus (drawn turned, since the board is seen from a corner)
+    ctx.fillStyle = 'rgba(96, 168, 38, 0.8)';
+    ctx.fillRect(9, 9, 78, 78);
+    ink(new Path2D('M 36 36 L 60 60 M 60 36 L 36 60'), '#FFFFFF');
+  }
+  ink(new Path2D('M 9 26 L 9 9 L 26 9 M 70 9 L 87 9 L 87 26 M 87 70 L 87 87 L 70 87 M 26 87 L 9 87 L 9 70'), crossing ? '#8AD2F0' : path ? '#5FA826' : '#A9DD75');
   if (crossing) {
     ink(new Path2D('M 26 54 Q 48 24 70 54 M 30 61 H 66 M 37 43 V 61 M 59 43 V 61'), '#8AD2F0');
   } else if (powered) {
@@ -165,7 +190,7 @@ function createPlacementMarkTexture(powered: boolean, useful: boolean, crossing 
     ctx.fill(lantern);
     ink(lantern, '#FFE5A3');
   }
-  if (useful && !crossing) {
+  if (useful && !crossing && !path) {
     const x = powered ? 60 : 49;
     const k = powered ? 1.5 : 1;
     ink(new Path2D(`M ${x - 9 * k} 48 L ${x - 3 * k} ${48 + 7 * k} L ${x + 10 * k} ${48 - 8 * k}`), powered ? '#7FE04A' : '#B4ED84');
@@ -1047,7 +1072,6 @@ export class EffectsManager {
   private emberSpawnAccum = 0;
   private fireflies: FireflyItem[] = [];
   private fireflyInst!: THREE.InstancedMesh;
-  private pollenMotes: PollenMote[] = [];
   private pollenInst!: THREE.InstancedMesh;
   private readonly instMatrix = new THREE.Matrix4();
   private readonly instPos = new THREE.Vector3();
@@ -1111,12 +1135,7 @@ export class EffectsManager {
     opacity: 0.0,
     depthWrite: false,
   });
-  private pollenMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color('#FFF5D6'),
-    transparent: true,
-    opacity: 0.55,
-    depthWrite: false,
-  });
+  private pollenMat: THREE.ShaderMaterial;
   private birdMat = new THREE.MeshBasicMaterial({
     side: THREE.DoubleSide,
     color: new THREE.Color('#2B1E16'),
@@ -1128,13 +1147,13 @@ export class EffectsManager {
   // Reusable placement preview objects
   private validTilesGroup = new THREE.Group();
   private validTileGeo = new THREE.PlaneGeometry(0.88, 0.88);
-  private placementMarkMaterials = PLACEMENT_MARKS.map(({ powered, useful, crossing }) =>
+  private placementMarkMaterials = PLACEMENT_MARKS.map(({ powered, useful, crossing, path }) =>
     new THREE.MeshBasicMaterial({
-      map: createPlacementMarkTexture(powered, useful, crossing),
+      map: createPlacementMarkTexture(powered, useful, crossing, path),
       transparent: true,
       opacity: 0.92,
       depthWrite: false,
-      depthTest: true,
+      depthTest: !path, // brambles are good ground for the path, and must not hide its marks
     })
   );
   private lastValidKey = '';
@@ -1148,7 +1167,8 @@ export class EffectsManager {
   private activeEdgeBadgeAnchors: Array<{ pos: THREE.Vector3; normal: THREE.Vector3 }> = [];
   private lastBuildingHoverKey = '';
 
-  constructor() {
+  constructor(shared: PainterlyUniforms) {
+    this.pollenMat = createPollenMaterial(shared);
     this.group.name = 'effects_manager';
     this.group.add(
       this.waveLayer,
@@ -1234,35 +1254,14 @@ export class EffectsManager {
       });
     }
 
-    // Pre-allocate daytime floating pollen motes as a single InstancedMesh (1 draw call instead of MAX_POLLEN)
+    // Pre-allocate daytime floating pollen motes as a single InstancedMesh. Its shader places them
     this.pollenInst = new THREE.InstancedMesh(this.pollenGeo, this.pollenMat, MAX_POLLEN);
-    this.pollenInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.pollenInst.frustumCulled = false;
     this.pollenInst.userData.sharedGeometry = true;
     this.pollenInst.userData.sharedMaterial = true;
     this.pollenInst.userData.noShadowCaster = true;
     this.pollenInst.raycast = () => {};
     this.ambientLayer.add(this.pollenInst);
-    for (let i = 0; i < MAX_POLLEN; i++) {
-      const angle = (i / MAX_POLLEN) * Math.PI * 2 + (i % 3) * 0.41;
-      const dist = 1.0 + (i % 5) * 0.85;
-      const baseX = Math.cos(angle) * dist;
-      const baseZ = Math.sin(angle) * dist;
-      const baseY = 0.5 + (i % 4) * 0.28;
-      this.pollenMotes.push({
-        baseX,
-        baseY,
-        baseZ,
-        phase: i * 1.13,
-        speed: 0.32 + (i % 4) * 0.1,
-        driftR: 0.28 + (i % 3) * 0.18,
-      });
-      this.instPos.set(baseX, baseY, baseZ);
-      this.instScale.setScalar(1);
-      this.instMatrix.compose(this.instPos, this.instQuat, this.instScale);
-      this.pollenInst.setMatrixAt(i, this.instMatrix);
-    }
-    this.pollenInst.instanceMatrix.needsUpdate = true;
   }
 
   private getTileTopY(grid: TileNode[][], gx: number, gy: number): number {
@@ -1285,7 +1284,7 @@ export class EffectsManager {
 
   private waveRouteColor(kind: EnemyKind): string {
     // The route is a trail of ink, like the raiders who will walk it; bosses leave a wetter one
-    return kind.endsWith('_boss') ? '#2E2F3C' : '#3F3C3A';
+    return isBossKind(kind) ? '#2E2F3C' : '#3F3C3A';
   }
 
   private drawTintedBrushTexture(
@@ -1467,7 +1466,7 @@ export class EffectsManager {
             facingAngle: Math.atan2(-markerOutward.x, -markerOutward.z),
           });
           const marker = this.createWaveCountLabel(entry.kind, entry.count);
-          const labelY = entry.kind === 'briarback_boss' ? 2.40 : entry.kind === 'stoat' ? 1.42 : 1.24;
+          const labelY = entry.kind === 'pale_stag' ? 2.40 : entry.kind === 'raccoon' ? 1.42 : 1.24;
           marker.position.set(figureX, labelY, figureZ);
           this.waveLayer.add(marker);
           this.wavePreviewHitBoxes.push(marker);
@@ -1480,7 +1479,7 @@ export class EffectsManager {
           const path = grp.previewPaths[kind];
           if (!path || path.length < 2) continue;
 
-          const isBoss = kind === 'briarback_boss';
+          const isBoss = kind === 'pale_stag';
           const pts: THREE.Vector3[] = [];
           for (let idx = 0; idx < path.length; idx++) {
             const p = path[idx];
@@ -1623,7 +1622,10 @@ export class EffectsManager {
     linkTiles: GridPos[],
     grid: TileNode[][],
     _time: number,
-    visible: boolean
+    visible: boolean,
+    path = false,
+    /** Mark the useful tiles as boldly as the path's. */
+    bold = false
   ): void {
     this.validTilesGroup.visible = visible && validTiles.length > 0;
     if (!this.validTilesGroup.visible) return;
@@ -1632,7 +1634,7 @@ export class EffectsManager {
     const marks = validTiles.map(({ x, y }) => {
       const useful = usefulTiles.has(`${x},${y}`);
       const powered = grid[y][x].isConnectedToFire;
-      return { x, y, materialIndex: grid[y][x].terrain === 'creek' ? 4 : Number(powered) + 2 * Number(useful) };
+      return { x, y, materialIndex: grid[y][x].terrain === 'creek' ? 4 : path || (bold && useful) ? PATH_MARK : Number(powered) + 2 * Number(useful) };
     });
     const key = marks.map(({ x, y, materialIndex }) => `${x},${y}:${materialIndex}`).join('|');
     if (key === this.lastValidKey) return;
@@ -1967,25 +1969,8 @@ export class EffectsManager {
 
     // 2b. Daytime floating pollen motes (fade gently into Night fireflies)
     const pollenAlpha = Math.max(0, 1 - nightFactor * 2.0) * 0.56;
-    this.pollenMat.opacity = pollenAlpha;
-    const showPollen = pollenAlpha > 0.02;
-    this.pollenInst.visible = showPollen;
-    if (showPollen) {
-      for (let i = 0; i < this.pollenMotes.length; i++) {
-        const m = this.pollenMotes[i];
-        const t = time * m.speed + m.phase;
-        this.instPos.set(
-          m.baseX + Math.sin(t) * m.driftR,
-          m.baseY + Math.sin(t * 0.8 + m.phase) * 0.22,
-          m.baseZ + Math.cos(t * 0.75) * m.driftR
-        );
-        this.instScale.setScalar(0.75 + Math.sin(t * 2.4) * 0.25);
-        this.instMatrix.compose(this.instPos, this.instQuat, this.instScale);
-        this.pollenInst.setMatrixAt(i, this.instMatrix);
-      }
-      this.pollenInst.instanceMatrix.needsUpdate = true;
-    }
-
+    this.pollenMat.uniforms.uOpacity.value = pollenAlpha;
+    this.pollenInst.visible = pollenAlpha > 0.02;
 
     // 2d. Fluttering Dusk Birds scattering upward as night falls
     for (let i = this.duskBirds.length - 1; i >= 0; i--) {
@@ -2383,7 +2368,6 @@ export class EffectsManager {
     this.waveRibbonMeta = [];
     this.waveChevrons = [];
     this.previewPulseMats = [];
-    this.pollenMotes = [];
     this.duskBirds = [];
     this.stingFlights = [];
     this.currentGrid = null;

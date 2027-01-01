@@ -1,0 +1,17 @@
+{
+  "id": "./",
+  "name": "Unfaded Wood",
+  "short_name": "Unfaded Wood",
+  "description": "Keep the Fire lit for 9 nights. Build the path, add light, and stop the raiders.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f7edda",
+  "theme_color": "#F5EBD6",
+  "categories": ["games"],
+  "icons": [
+    { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

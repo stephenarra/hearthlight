@@ -1,5 +1,5 @@
 import { LABEL_LAYER } from './watercolorPass';
-import { paper } from './weaveMarks';
+import { paper } from './hitMarks';
 import * as THREE from 'three';
 
 const drawMark = {
@@ -55,14 +55,51 @@ export function createBoardMark(kind: BoardMark, capacity: number, depthTest = t
   return mesh;
 }
 
-/** Parchment tag naming a path above its archway. */
-export function createPathLabel(text: string, tone: 'open' | 'closed' | 'boss' | 'selected') {
+/** The Root Brute's big rooty footprints, left and right in turn, along the way it will walk. */
+export function createFootprints(points: readonly THREE.Vector3[]): THREE.InstancedMesh {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const foot = new Path2D('M 64 118 C 38 118 34 84 42 66 C 48 52 80 52 86 66 C 94 84 90 118 64 118 Z M 40 54 Q 24 40 22 18 M 64 46 V 10 M 88 54 Q 104 40 106 18');
+    ctx.lineCap = ctx.lineJoin = 'round';
+    for (const [width, color] of [[26, '#f6ead0'], [14, '#7a2c3a']] as const) {
+      ctx.lineWidth = width; ctx.strokeStyle = ctx.fillStyle = color;
+      ctx.stroke(foot);
+    }
+    ctx.fill(new Path2D('M 64 118 C 38 118 34 84 42 66 C 48 52 80 52 86 66 C 94 84 90 118 64 118 Z'));
+  }
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const at: { p: THREE.Vector3; turn: number }[] = [];
+  for (let i = 0; i < points.length - 1; i++) for (const t of i === points.length - 2 ? [0.25] : [0.25, 0.75]) {
+    const a = points[i], b = points[i + 1], dx = b.x - a.x, dz = b.z - a.z, n = Math.hypot(dx, dz) || 1, side = at.length % 2 ? 0.15 : -0.15;
+    const p = a.clone().lerp(b, t);
+    p.y = Math.max(a.y, b.y) + 0.06;
+    p.x -= (dz / n) * side; p.z += (dx / n) * side;
+    at.push({ p, turn: Math.atan2(-dx, -dz) });
+  }
+  const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.56, 0.56).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ map, transparent: true, depthTest: false, depthWrite: false, toneMapped: false }), Math.max(1, at.length));
+  const m = new THREE.Matrix4();
+  at.forEach(({ p, turn }, i) => mesh.setMatrixAt(i, m.makeRotationY(turn).setPosition(p)));
+  mesh.count = at.length;
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 35;
+  mesh.raycast = () => {};
+  return mesh;
+}
+
+/** Parchment tag naming a path above its archway, with a second, smaller line if there is more to say. */
+export function createPathLabel(text: string, tone: 'open' | 'closed' | 'boss' | 'selected', note = '') {
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d')!;
   const font = '700 46px Caveat, Georgia, serif';
   ctx.font = font;
-  const w = Math.ceil(ctx.measureText(text).width) + 56;
-  const h = 72;
+  const small = '600 38px Caveat, Georgia, serif', wide = ctx.measureText(text).width;
+  ctx.font = small;
+  const w = Math.ceil(Math.max(wide, note ? ctx.measureText(note).width : 0)) + 56;
+  const h = note ? 116 : 72;
   canvas.width = w;
   canvas.height = h;
   const [fill, ink] = {
@@ -76,12 +113,14 @@ export function createPathLabel(text: string, tone: 'open' | 'closed' | 'boss' |
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = ink;
-  ctx.fillText(text, w / 2, h / 2 + 2);
+  ctx.fillText(text, w / 2, note ? 40 : h / 2 + 2);
+  if (note) { ctx.font = small; ctx.fillText(note, w / 2, 80); }
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent: true, depthTest: false, depthWrite: false, toneMapped: false, fog: false }));
   sprite.scale.set((0.46 * w) / h, 0.46, 1);
   sprite.userData.aspect = w / h;
+  sprite.userData.tall = h / 72;
   sprite.renderOrder = 37;
   sprite.layers.set(LABEL_LAYER);
   sprite.raycast = () => {};

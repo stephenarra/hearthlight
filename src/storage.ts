@@ -1,4 +1,5 @@
-import { isCheckpoint, isRunRecord, type Checkpoint, type RunRecord } from './game/journal';
+import { MODIFIERS_IN_PLAY, type RunChoice } from './game/rules';
+import { isCheckpoint, readRunRecord, type Checkpoint, type RunRecord } from './game/journal';
 
 const prefix = 'game.';
 const legacyPrefix = 'hearthlight.trailcraft.';
@@ -24,8 +25,8 @@ function read(key: string): unknown {
 }
 
 export function writeLocal(
-  key: 'run' | 'sound' | 'wins' | 'best' | 'tips' | 'runCount' | 'share',
-  value: Checkpoint | SoundSettings | WinBook | BestRuns | string[] | number | boolean | null,
+  key: 'choice' | 'run' | 'sound' | 'wins' | 'best' | 'tips' | 'runCount' | 'share',
+  value: RunChoice | Checkpoint | SoundSettings | WinBook | BestRuns | string[] | number | boolean | null,
 ): boolean {
   try {
     if (value === null) {
@@ -45,6 +46,13 @@ export function writeLocal(
 export function readRun(): Checkpoint | null {
   const run = read('run');
   return isCheckpoint(run) ? run : null;
+}
+
+/** The map and modifier last picked. null before the first pick. */
+export function readChoice(): RunChoice | null {
+  const c = read('choice') as Partial<RunChoice> | null;
+  if (!c || !(c.seed === null || (typeof c.seed === 'number' && c.seed === c.seed >>> 0))) return null;
+  return { seed: c.seed, modifier: MODIFIERS_IN_PLAY.find(m => m === c.modifier) ?? null };
 }
 
 export function readSound(): SoundSettings {
@@ -154,7 +162,7 @@ let unsavedRuns: RunRecord[] | null = null;
 export function readRuns(): RunRecord[] {
   if (unsavedRuns) return unsavedRuns;
   const runs = read('runs');
-  return Array.isArray(runs) ? runs.filter(isRunRecord).slice(-MAX_STORED_RUNS) : [];
+  return Array.isArray(runs) ? runs.flatMap((run) => readRunRecord(run) ?? []).slice(-MAX_STORED_RUNS) : [];
 }
 
 export function saveFinishedRun(record: RunRecord): boolean {

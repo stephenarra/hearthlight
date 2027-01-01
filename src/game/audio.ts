@@ -163,7 +163,8 @@ export class AudioEngine {
   }
 
   /** Plays one of a sound's versions, never the same one twice running. */
-  private play(name: SoundName, mix: 'effects' | 'combat' | 'ambience' = 'effects'): void {
+  /** `rate` below 1 is slower and deeper. */
+  private play(name: SoundName, mix: 'effects' | 'combat' | 'ambience' = 'effects', rate = 1): void {
     if (this.muted) return;
     const ctx = this.ensureContext();
     const dest = mix === 'combat' ? this.combatDuckGain : mix === 'ambience' ? this.ambientGain : this.effectsGain;
@@ -176,7 +177,7 @@ export class AudioEngine {
     const [at, seconds] = versions[pick];
     const src = ctx.createBufferSource();
     src.buffer = this.sounds;
-    if (UNPITCHED.has(name)) src.playbackRate.value = this.jitter(0.05);
+    if (UNPITCHED.has(name)) src.playbackRate.value = rate * this.jitter(0.05);
     src.connect(dest);
     src.start(ctx.currentTime, at, seconds);
   }
@@ -399,6 +400,8 @@ export class AudioEngine {
         this.lastLinkAt = now;
         this.play('link');
         break;
+      case 'LANTERN_OUT':
+      case 'FLATTENED':
       case 'LINK_SNAPPED':
         this.duckCombat(0.35);
         this.play('snap');
@@ -429,6 +432,12 @@ export class AudioEngine {
         // A raider being stopped is always heard
         if (!event.killed && now - this.lastHitAt < 65) return;
         this.lastHitAt = now;
+        if (event.killed && event.boss) {
+          // The same thud, far heavier, with the rest of the fight hushed
+          this.duckCombat(0.9);
+          this.play('stopped', 'effects', 0.55);
+          break;
+        }
         this.play(event.killed ? 'stopped' : 'hit', 'combat');
         break;
       case 'FIRE_DAMAGED':
