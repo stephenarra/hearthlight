@@ -74,6 +74,6 @@ Everything is one of these. New art picks a row; if it fits none, leave it out.
 - One warm place to look: the Fire, a log campfire in a ring of stones.
 - The trees round the map are flat, misty washes (`src/render/mistyWoods.ts`): grey moss and plum brown by day, dark at night, never sharp and never over the board. Winning a run paints them in.
 - By day the woods and unlit ground are faint, always quieter than the coloured ground. Blur the picture: the colour should be the first thing you see.
-- Strings of lights hang between Lanterns only, never from the Fire.
+- Strings of lights hang between Lanterns only, never from the Fire. Their beads are plain amber dots with no pen line, and glow only at night.
 - Only lit things move, and slowly.
 - Marks on the map look like something from the wood (footprints, blots), not interface.

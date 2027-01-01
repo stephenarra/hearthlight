@@ -454,25 +454,41 @@ function campfire(): THREE.BufferGeometry {
   return m.geometry();
 }
 
-/** A knot of the great tree's heartwood, still warm inside. */
+/** What is left of the great tree's heart: a broken stump, with a coal in it that never went out. */
 function emberHeart(): THREE.BufferGeometry {
   const rng = mulberry(5119);
   const m = new Model();
   const bark = toSrgbColor('#744C38');
-  m.limb([v3(-0.10, -0.06, 0.02), v3(-0.06, 0.16, 0), v3(0.03, 0.38, 0), v3(0.10, 0.60, -0.02), v3(0.09, 0.74, -0.03)], [0.20, 0.255, 0.27, 0.20, 0.10], bark, rng(), BARK, 5, 1.8, 18);
-  m.limb([v3(0.07, 0.58, -0.02), v3(0.00, 0.76, 0), v3(-0.13, 0.90, 0.02)], [0.115, 0.080, 0.022], bark, rng(), BARK, 3, 1, 8);
-  m.limb([v3(0.10, 0.62, -0.02), v3(0.20, 0.78, -0.03), v3(0.21, 0.94, -0.02)], [0.095, 0.060, 0.016], bark, rng(), BARK, 3, 1, 8);
-  for (let i = 0; i < 6; i++) {
-    const a = i * 1.047 + 0.3;
-    m.limb([v3(Math.cos(a) * 0.12 - 0.08, 0.13, Math.sin(a) * 0.12), v3(Math.cos(a) * 0.26 - 0.06, 0.03, Math.sin(a) * 0.26), v3(Math.cos(a + 0.3) * 0.40, -0.05, Math.sin(a + 0.3) * 0.40)], [0.075, 0.050, 0.014], bark, rng(), BARK, 3, 1, 7);
+  const charred = toSrgbColor('#6E3B26');
+  // One wall of bark, snapped off unevenly: low in front so the coals show, high and jagged behind
+  const sides = 40;
+  const snapped = [0.30, 0.34, 0.28, 0.40, 0.52, 0.45, 0.66, 0.55, 0.74, 0.50, 0.60, 0.42, 0.37, 0.27];
+  const rows: Array<[number, number, number]> = [[0.43, -0.05, 0], [0.345, 0.07, 0], [0.305, 0.20, 0], [0.285, 0, 1], [0.285, 0, 1], [0.225, -0.03, 1], [0.20, 0.14, 0]];
+  const start = m.pos.length / 3;
+  rows.forEach(([r, y, top], j) => {
+    for (let k = 0; k <= sides; k++) {
+      const t = (k % sides) / sides;
+      const a = t * Math.PI * 2 + Math.PI / 4;
+      const f = t * snapped.length;
+      const rim = THREE.MathUtils.lerp(snapped[Math.floor(f)], snapped[(Math.floor(f) + 1) % snapped.length], f % 1);
+      const ridge = 1 + 0.07 * Math.cos(a * 5 + y * 3) * (j < 5 ? 1 : 0);
+      const n = v3(Math.cos(a), j === 3 ? 0.5 : 0.1, Math.sin(a)).multiplyScalar(j < 4 ? 1 : -1).normalize();
+      m.vertex(v3(Math.cos(a) * r * ridge, top ? rim + y : y, Math.sin(a) * r * ridge), n, j < 4 ? bark : charred, k / sides, j < 4 ? j * 0.16 : 0.5, 0, j < 4 ? BARK : CORE, v3(0, 0, 0), 0.4);
+    }
+  });
+  for (let j = 0; j < rows.length - 1; j++) for (let k = 0; k < sides; k++) {
+    const a = start + j * (sides + 1) + k, b = a + sides + 1;
+    m.index.push(a, b, a + 1, a + 1, b, b + 1);
   }
-  // Splits in the bark, with the ember behind them
-  for (let i = 0; i < 4; i++) {
-    const a = i * Math.PI / 2 + Math.PI / 4;
-    const out = v3(Math.cos(a), 0.02, Math.sin(a)).normalize();
-    m.opening(v3(0.025 + Math.cos(a) * 0.30, 0.36, Math.sin(a) * 0.30), out, 0.085, 0.165, EMBER, 0.2 + i * 0.2);
+  // A heap of coals
+  const coals: Array<[number, number, number, number, string]> = [[0, 0.30, 0, 0.13, '#EE8426'], [0.12, 0.26, 0.05, 0.095, '#CC4A20'], [-0.11, 0.28, 0.07, 0.09, '#B8381A'], [0.05, 0.28, -0.13, 0.09, '#C8441F'], [-0.10, 0.27, -0.09, 0.085, '#D85A24'], [0.05, 0.28, 0.13, 0.085, '#DE6A28']];
+  for (const [x, y, z, r, c] of coals) m.core(v3(x, y, z), r, r * 0.85, r, toSrgbColor(c), rng(), EMBER);
+  for (let i = 0; i < 5; i++) {
+    const a = i * 1.257 + 1.42;
+    const x = Math.cos(a), z = Math.sin(a);
+    m.limb([v3(x * 0.30, 0.07, z * 0.30), v3(x * 0.42, 0.0, z * 0.42), v3(x * 0.50, -0.07, z * 0.50)], [0.10, 0.07, 0.04], bark, rng(), BARK, 3, 1, 8);
   }
-  for (let i = 0; i < 4; i++) m.blades(v3(Math.cos(i * 1.7) * 0.33, -0.02, Math.sin(i * 1.7) * 0.33), 0.13, 6, REEDS, rng);
+  for (let i = 0; i < 4; i++) m.blades(v3(Math.cos(i * 1.7) * 0.44, -0.02, Math.sin(i * 1.7) * 0.44), 0.13, 6, REEDS, rng);
   return m.geometry();
 }
 
@@ -734,7 +750,7 @@ void main() {
     // Cold and dark until light arrives, then it breathes
     float breath = 0.86 + 0.14 * sin(uTime * 1.6 + vLuck * 12.0);
     float heart = 1.0 - smoothstep(0.35, 1.0, vMark.z * length(at));
-    vec3 cold = mix(vec3(0.42, 0.34, 0.29), vec3(0.13, 0.12, 0.20), uNightFactor);
+    vec3 cold = mix(sketch * 0.86, moon * 0.62, uNightFactor);
     vec3 warm = mix(vec3(0.80, 0.30, 0.12), vec3(1.0, 0.84, 0.42), heart * breath);
     if (dot(at, at) < 0.0001 && vMark.z < 0.5) warm = pigment * mix(0.72, 1.18, smoothstep(-0.2, 0.9, N.y) * breath);
     col = mix(cold, warm, paint);

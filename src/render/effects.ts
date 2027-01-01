@@ -1337,13 +1337,13 @@ export class EffectsManager {
         const glowColor = edge.isLit
           ? nightFactor > 0.3
             ? '#FFB85C'
-            : '#FFD466'
+            : '#F2AE3C'
           : '#6B5B4E';
         vis.bulbMat.color.set(glowColor);
         vis.bulbMat.opacity = edge.isLit ? (networkVisible ? 1 : 0.55 + nightFactor * 0.45) : 0.52;
 
-        const bulbScale = 1.05 * (networkVisible ? 1 : 0.55 + nightFactor * 0.35);
-        const baseHalo = edge.isLit ? (0.16 + nightFactor * 0.24) : 0;
+        const bulbScale = (1.45 - nightFactor * 0.40) * (networkVisible ? 1 : 0.55 + nightFactor * 0.35);
+        const baseHalo = edge.isLit ? nightFactor * 0.40 : 0;
         for (let i = 0; i < vis.bulbs.length; i++) {
           const bulbStart = i * 0.08;
           const bt = Math.max(0, Math.min(1, (t - bulbStart) / 0.35));
@@ -1398,6 +1398,7 @@ export class EffectsManager {
       color: new THREE.Color('#FFE39C'),
       transparent: true,
       opacity: 0.95,
+      depthWrite: false, // No pen line: round something this small it hides the colour
     });
     const bulbs: THREE.Mesh[] = [];
     const bulbHalos: THREE.Sprite[] = [];

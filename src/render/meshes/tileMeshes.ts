@@ -785,34 +785,6 @@ function getSharedSprigMat(
   return mat;
 }
 
-/** Build a crossed pair of double-sided alpha-cutout ink-and-watercolor botanical cards. */
-function buildSprigTuft(
-  shared: PainterlyUniforms,
-  tintHex: string,
-  scale: number,
-  rng: () => number,
-  isBloomCrown = false,
-  cards = 2,
-  kind: BotanicalKind = 'oak',
-  heightAspect = 1.0
-): THREE.Group {
-  const g = new THREE.Group();
-  const mat = getSharedSprigMat(shared, tintHex, isBloomCrown, kind);
-  const h = scale * heightAspect;
-  const baseGeo = new THREE.PlaneGeometry(scale, h, 1, 1);
-  baseGeo.translate(0, h * 0.44, 0);
-
-  for (let i = 0; i < cards; i++) {
-    const card = new THREE.Mesh(baseGeo, mat);
-    card.rotation.y = (i / cards) * Math.PI + rng() * 0.35;
-    card.rotation.x = (rng() - 0.5) * 0.18;
-    card.rotation.z = (rng() - 0.5) * 0.14;
-    card.raycast = () => {};
-    card.userData.sharedTexture = true;
-    g.add(card);
-  }
-  return g;
-}
 
 /** Create a warm additive radial glow halo sprite (never writes depth). */
 function makeGlowHaloSprite(scale: number, opacity: number, color = '#FFB85C'): THREE.Sprite {
@@ -897,78 +869,6 @@ export function buildReedTuft(shared: PainterlyUniforms, seed: number, x: number
   return reeds;
 }
 
-/** Merge sibling meshes sharing the same material inside a static local group. */
-function mergeGroupMeshesByMaterial(group: THREE.Group): THREE.Group {
-  group.updateMatrixWorld(true);
-  const invRoot = new THREE.Matrix4().copy(group.matrixWorld).invert();
-  const buckets = new Map<
-    string,
-    { mat: THREE.Material; geos: THREE.BufferGeometry[]; renderOrder: number; castShadow: boolean; receiveShadow: boolean; name: string }
-  >();
-  const toRemove: THREE.Mesh[] = [];
-  const tempMat = new THREE.Matrix4();
-
-  group.traverse((obj) => {
-    if (!(obj as THREE.Mesh).isMesh) return;
-    const mesh = obj as THREE.Mesh;
-    if (Array.isArray(mesh.material)) return;
-    const mat = mesh.material;
-    if (!mat || mat.transparent) return;
-    const rawGeo = mesh.geometry;
-    if (!rawGeo || !rawGeo.attributes.position) return;
-    const attrKey = Object.keys(rawGeo.attributes).sort().join(',');
-    const key = `${mat.uuid}|${attrKey}|${mesh.renderOrder}|${mesh.name === 'ink_outline' ? 'o' : 'm'}`;
-    let bucket = buckets.get(key);
-    if (!bucket) {
-      bucket = {
-        mat,
-        geos: [],
-        renderOrder: mesh.renderOrder,
-        castShadow: mesh.castShadow,
-        receiveShadow: mesh.receiveShadow,
-        name: mesh.name,
-      };
-      buckets.set(key, bucket);
-    }
-    const g = rawGeo.index ? rawGeo.toNonIndexed() : rawGeo.clone();
-    tempMat.multiplyMatrices(invRoot, mesh.matrixWorld);
-    g.applyMatrix4(tempMat);
-    bucket.geos.push(g);
-    bucket.castShadow = bucket.castShadow || mesh.castShadow;
-    bucket.receiveShadow = bucket.receiveShadow || mesh.receiveShadow;
-    toRemove.push(mesh);
-  });
-
-  if (toRemove.length <= buckets.size) {
-    for (const b of buckets.values()) {
-      for (const g of b.geos) g.dispose();
-    }
-    return group;
-  }
-
-  for (const m of toRemove) {
-    m.parent?.remove(m);
-    if (!m.userData?.sharedGeometry) {
-      m.geometry.dispose();
-    }
-  }
-
-  for (const b of buckets.values()) {
-    const merged = b.geos.length === 1 ? b.geos[0] : mergeGeometries(b.geos, false);
-    if (b.geos.length > 1) {
-      for (const g of b.geos) g.dispose();
-    }
-    if (!merged) continue;
-    const mesh = new THREE.Mesh(merged, b.mat);
-    mesh.renderOrder = b.renderOrder;
-    mesh.castShadow = b.castShadow;
-    mesh.receiveShadow = b.receiveShadow;
-    if (b.name) mesh.name = b.name;
-    mesh.raycast = () => {};
-    group.add(mesh);
-  }
-  return group;
-}
 
 function buildLilyPad(
   shared: PainterlyUniforms,
@@ -1740,7 +1640,6 @@ export function buildDioramaBase(shared: PainterlyUniforms, grid: TileNode[][]):
   lastBuildGrid = grid;
   const root = new THREE.Group();
   root.name = 'diorama_base';
-  const rng = makeRng(0.4242);
 
   const exits = creekExits(grid);
   const { paths, junctions } = traceWaterLayout(grid);
@@ -1830,7 +1729,6 @@ export function buildDioramaBase(shared: PainterlyUniforms, grid: TileNode[][]):
     }
     return false;
   };
-  const boardPad = (GRID_SIZE - 10) * 0.5;
 
   // 1. One continuous painted ground plane
   const worldSize = 58;
@@ -2076,50 +1974,6 @@ export function buildDioramaBase(shared: PainterlyUniforms, grid: TileNode[][]):
 
   // 3. The wood around the clearing
   root.add(buildMistyWoods(shared, GRID_SIZE * TILE_SIZE * 0.5, sampleTerrainHeight, isNearCreekExit));
-
-  // 4. Delicate foreground meadow tufts, ferns, twigs & mossy pebbles softly resting in south grass
-  const foregroundGroup = new THREE.Group();
-  foregroundGroup.name = 'foreground_scatter';
-  const twigMat = getSharedTileMat(shared, { color: '#7D664D', unlitTint: '#C4B094', inkBias: 0.08 });
-  const mossyRimMat = getSharedTileMat(shared, { color: '#8F9676', unlitTint: '#D2C5AC', inkBias: 0.06 });
-  for (let i = 0; i < 18; i++) {
-    const sx = -(6.2 + boardPad) + rng() * (12.4 + boardPad * 2);
-    const sz = 5.4 + boardPad + rng() * 2.3;
-    const sy = sampleTerrainHeight(sx, sz);
-    const roll = rng();
-    if (roll < 0.36) {
-      const tuft = buildGrassClump(shared, rng);
-      tuft.scale.setScalar(0.9 + rng() * 0.45);
-      tuft.position.set(sx, sy - 0.01, sz);
-      foregroundGroup.add(tuft);
-    } else if (roll < 0.62) {
-      const fern = buildSprigTuft(shared, '#DCE5C2', 0.36 + rng() * 0.14, rng, false, 2, 'fern', 0.88);
-      fern.position.set(sx, sy - 0.02, sz);
-      foregroundGroup.add(fern);
-    } else if (roll < 0.82) {
-      const twig = new THREE.Mesh(
-        wobbleGeo(new THREE.CylinderGeometry(0.011, 0.02, 0.34 + rng() * 0.22, 5), 0.01, 14, i),
-        twigMat
-      );
-      twig.rotation.z = Math.PI * 0.48;
-      twig.rotation.y = rng() * Math.PI;
-      twig.position.set(sx, sy + 0.008, sz);
-      twig.raycast = () => {};
-      foregroundGroup.add(twig);
-    } else {
-      const stone = new THREE.Mesh(
-        wobbleGeo(new THREE.IcosahedronGeometry(0.085 + rng() * 0.05, 1), 0.016, 16, i * 2),
-        mossyRimMat
-      );
-      stone.scale.set(1.32, 0.4, 0.92);
-      stone.position.set(sx, sy + 0.005, sz);
-      stone.rotation.y = rng() * Math.PI;
-      stone.raycast = () => {};
-      foregroundGroup.add(stone);
-    }
-  }
-  foregroundGroup.userData.noShadowCaster = true;
-  root.add(mergeGroupMeshesByMaterial(foregroundGroup));
 
   return root;
 }
