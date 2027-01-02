@@ -86,9 +86,9 @@ function buildDerivedPbrMaps(
     return { normal: n, roughness: r };
   }
 
-  // Downsample to max 256 for instant startup + ultra-fast mobile memory footprint
-  const w = Math.min(256, img.width || 256);
-  const h = Math.min(256, img.height || 256);
+  // Downsample to max 128 for fast startup and lower GPU memory/bandwidth
+  const w = Math.min(128, img.width || 128);
+  const h = Math.min(128, img.height || 128);
   const { canvas: srcCanvas, ctx: srcCtx } = makeCanvas(w, h);
   srcCtx.drawImage(img, 0, 0, w, h);
   const srcData = srcCtx.getImageData(0, 0, w, h).data;
@@ -318,7 +318,7 @@ function finalizeBytes(bytes: Uint8Array, size: number): THREE.DataTexture {
   tex.magFilter = THREE.LinearFilter;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.generateMipmaps = true;
-  tex.anisotropy = 4;
+  tex.anisotropy = 1;
   tex.needsUpdate = true;
   return tex;
 }
@@ -745,7 +745,7 @@ export function getBrickTexture(): THREE.Texture {
 /** Cozy weathered woodland bark with delicate walnut fissures & pale sage lichen dabs. */
 export function getBarkTexture(): THREE.Texture {
   return getOrCreate('bark', '#7B5C45', () => {
-    const size = 256;
+    const size = 128;
     const { canvas, ctx } = makeCanvas(size, size);
     const rand = mulberry32(8089);
 
@@ -756,11 +756,11 @@ export function getBarkTexture(): THREE.Texture {
       ctx,
       size,
       size,
-      50,
+      24,
       ['#694C38', '#8B6B53', '#5E4433', '#96775E'],
       rand,
-      14,
-      44,
+      8,
+      24,
       0.16,
       0.32,
       0
@@ -830,7 +830,7 @@ export function getBarkTexture(): THREE.Texture {
  */
 export function getParchmentGrainTexture(): THREE.Texture {
   return getOrCreate('parchmentGrain', '#F5EBD6', () => {
-    const size = 512;
+    const size = 256;
     const { ctx } = makeCanvas(size, size);
     const rand = mulberry32(9091);
 
@@ -944,7 +944,7 @@ export function getParchmentGrainTexture(): THREE.Texture {
  */
 export function getUnitWashTexture(): THREE.Texture {
   return getOrCreate('unitWashMap', '#FFFFFF', () => {
-    const size = 256;
+    const size = 128;
     const d = new Uint8Array(size * size * 4);
 
     const hash2 = (x: number, y: number): number => {

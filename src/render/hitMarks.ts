@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createFlatMaterial } from './shaders/basicShader';
 import type { Hit } from '../game/rules';
 import { LABEL_LAYER } from './watercolorPass';
 
@@ -154,10 +155,10 @@ function inkTexture(kind: InkMark): THREE.Texture {
   return map;
 }
 
-export function createInkMark(kind: InkMark, seed = 0): THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> {
+export function createInkMark(kind: InkMark, seed = 0): THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial> {
   const mesh = new THREE.Mesh(
     new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ map: inkTexture(kind), transparent: true, depthWrite: false, toneMapped: false, fog: false }),
+    createFlatMaterial({ map: inkTexture(kind), transparent: true, depthWrite: false }),
   );
   mesh.material.userData.sharedTexture = true;
   mesh.renderOrder = 5;

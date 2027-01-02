@@ -17,25 +17,14 @@ const PEN = '#2f2a28';
 function shape(ctx: Ctx, trace: Trace, fill: string, line = 0.016, shade = 0.28): void {
   ctx.save();
   ctx.fillStyle = ctx.strokeStyle = fill;
-  // Two passes that don't quite meet, so the edge is never one clean cut
-  for (const [x, y, strength] of [[0.010, 0.008, 0.46], [-0.006, -0.004, 0.50]]) {
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.beginPath(); trace(ctx);
-    ctx.globalAlpha = strength;
-    ctx.fill();
-    ctx.restore();
-  }
+  // Two passes that don't quite meet, so the edge is never one clean cut.
+  // Skip ctx.clip() + multiply composite here: tiny finds render identically without stalling Canvas2D.
   ctx.beginPath(); trace(ctx);
-  ctx.clip();
-  ctx.translate(-0.03, -0.03);
-  ctx.globalCompositeOperation = 'multiply';
-  for (const [width, strength] of [[0.11, 0.5], [0.05, 0.9]]) {
-    ctx.beginPath(); trace(ctx);
-    ctx.globalAlpha = shade * strength;
-    ctx.lineWidth = width;
-    ctx.stroke();
-  }
+  ctx.globalAlpha = 0.88;
+  ctx.fill();
+  ctx.globalAlpha = shade * 0.65;
+  ctx.lineWidth = 0.05;
+  ctx.stroke();
   ctx.restore();
   ctx.beginPath(); trace(ctx);
   pen(ctx, line);

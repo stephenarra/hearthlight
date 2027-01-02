@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { LINK_RANGE, gridDist, gridToWorld } from '../game/constants';
 import type { GridPos, LightLink, TileNode } from '../game/types';
+import { createFlatMaterial } from './shaders/basicShader';
 import { landHeightAt } from './meshes/tileMeshes';
 import { getGlowHaloTexture } from './textures';
 import { FIRE_PROP_OFFSET, HEARTH_TOP, LANTERN_LINK_HEIGHT } from './villageLayout';
@@ -85,7 +86,19 @@ function candleCup(): THREE.BufferGeometry {
   return geo;
 }
 
-interface Strung { group: THREE.Group; rope: THREE.Mesh; beads: THREE.Mesh[]; halos: THREE.Sprite[]; count: number; at: number }
+interface Strung {
+  group: THREE.Group;
+  rope: THREE.Mesh;
+  beads: THREE.InstancedMesh;
+  beadPos: THREE.Vector3[];
+  halos: THREE.Sprite[];
+  count: number;
+  at: number;
+}
+
+const _beadMat4 = new THREE.Matrix4();
+const _beadScale = new THREE.Vector3();
+const _beadQuat = new THREE.Quaternion();
 
 export class StringLights {
   readonly group = new THREE.Group();
@@ -101,8 +114,8 @@ export class StringLights {
   private stopMat = this.paint('#B4472F');
   private haloMat = new THREE.SpriteMaterial({ map: getGlowHaloTexture(), color: '#FFB85C', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
 
-  private paint(color: string, vertexColors = false): THREE.MeshBasicMaterial {
-    return new THREE.MeshBasicMaterial({ color, vertexColors, side: THREE.DoubleSide, transparent: true, opacity: 0.95, depthWrite: false });
+  private paint(color: string, vertexColors = false): THREE.ShaderMaterial {
+    return createFlatMaterial({ color, vertexColors, side: THREE.DoubleSide, transparent: true, opacity: 0.95, depthWrite: false });
   }
 
   private hang(line: THREE.Curve<THREE.Vector3>, rope: THREE.Material, bead: THREE.Material, glow: boolean, thick: number, at: number): Strung {
@@ -111,24 +124,31 @@ export class StringLights {
     const mesh = new THREE.Mesh(new THREE.TubeGeometry(line, 24, thick, ROPE_SIDES, false), rope);
     mesh.raycast = () => {};
     group.add(mesh);
-    const beads: THREE.Mesh[] = [], halos: THREE.Sprite[] = [];
     const n = Math.max(2, Math.round(length / 0.38));
+    const beadPos: THREE.Vector3[] = [];
+    const halos: THREE.Sprite[] = [];
+    const beads = new THREE.InstancedMesh(this.beadGeo, bead, n);
+    beads.frustumCulled = false;
+    beads.raycast = () => {};
     for (let i = 1; i <= n; i++) {
-      const b = new THREE.Mesh(this.beadGeo, bead);
-      b.position.copy(line.getPointAt(i / (n + 1))).y -= 0.050;
-      b.raycast = () => {};
-      beads.push(b);
-      group.add(b);
+      const p = line.getPointAt(i / (n + 1));
+      p.y -= 0.050;
+      beadPos.push(p);
+      _beadMat4.compose(p, _beadQuat, _beadScale.setScalar(1));
+      beads.setMatrixAt(i - 1, _beadMat4);
       if (!glow) continue;
       const halo = new THREE.Sprite(this.haloMat);
-      halo.position.copy(b.position).y -= 0.02;
+      halo.position.copy(p).y -= 0.02;
       halo.renderOrder = 14;
       halo.raycast = () => {};
       halos.push(halo);
       group.add(halo);
     }
+    beads.count = n;
+    beads.instanceMatrix.needsUpdate = true;
+    group.add(beads);
     this.group.add(group);
-    return { group, rope: mesh, beads, halos, count: mesh.geometry.index!.count, at };
+    return { group, rope: mesh, beads, beadPos, halos, count: mesh.geometry.index!.count, at };
   }
 
   /** The rope runs out from the light, and each bead pops on as it passes. */
@@ -136,23 +156,28 @@ export class StringLights {
     const eased = 1 - (1 - THREE.MathUtils.clamp(t, 0, 1)) ** 3;
     const ring = ROPE_SIDES * 6;
     s.rope.geometry.setDrawRange(0, Math.ceil((s.count * eased) / ring) * ring);
-    s.beads.forEach((b, i) => {
-      const on = THREE.MathUtils.clamp((eased - (i + 1) / (s.beads.length + 1)) * 8 + 1, 0.01, 1);
+    const n = s.beadPos.length;
+    for (let i = 0; i < n; i++) {
+      const on = THREE.MathUtils.clamp((eased - (i + 1) / (n + 1)) * 8 + 1, 0.01, 1);
       const pulse = 1 + Math.sin(time * 1.6 + i * 1.1) * 0.05;
-      b.scale.setScalar(on * size * pulse);
-      s.halos[i]?.scale.setScalar(on * 0.36 * pulse);
-    });
+      _beadMat4.compose(s.beadPos[i], _beadQuat, _beadScale.setScalar(on * size * pulse));
+      s.beads.setMatrixAt(i, _beadMat4);
+      if (s.halos[i]?.visible) s.halos[i].scale.setScalar(on * 0.36 * pulse);
+    }
+    s.beads.instanceMatrix.needsUpdate = true;
   }
 
   private remove(s: Strung): void {
     this.group.remove(s.group);
     s.rope.geometry.dispose();
+    s.beads.dispose();
   }
 
   /** `holding` is true while the player has a Lantern in hand: the strings stand out then. */
   update(links: readonly LightLink[], grid: TileNode[][], time: number, night: number, holding: boolean): void {
-    this.ropeMat.opacity = holding ? 1 : 0.92;
+    this.ropeMat.uniforms.uOpacity.value = holding ? 1 : 0.92;
     this.haloMat.opacity = night * 0.42;
+    const showHalos = night > 0.005;
     const wanted = stringsFor(links, grid);
     const ids = new Set(wanted.map((s) => s.id));
     for (const [id, s] of this.strung) if (!ids.has(id)) { this.remove(s); this.strung.delete(id); }
@@ -160,8 +185,8 @@ export class StringLights {
       let s = this.strung.get(id);
       if (!s) this.strung.set(id, s = this.hang(stringLine(grid, from, to), this.ropeMat, this.beadMat, true, 0.011, grid[to.y][to.x].placedAtTime));
       const lit = grid[to.y][to.x].baseLightRadius > 0;
-      for (const b of s.beads) b.material = lit ? this.beadMat : this.outMat;
-      for (const h of s.halos) h.visible = lit;
+      s.beads.material = lit ? this.beadMat : this.outMat;
+      for (const h of s.halos) h.visible = lit && showHalos;
       this.draw(s, (time - s.at) / DRAW_SECONDS, holding ? 1.25 : 1.05, time);
     }
   }

@@ -336,12 +336,11 @@ button {
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  border-radius: var(--radius-card);
+  border-radius: 8px 6px 9px 7px / 6px 9px 7px 8px;
   background-image: var(--paper-grain), var(--paper-wash);
   background-size: var(--paper-size), 100% 100%;
   border: 1px solid rgba(74, 54, 38, 0.3);
   box-shadow: var(--card-shadow);
-  filter: url(#ui-deckle);
   transition: box-shadow 0.16s ease, border-color 0.16s ease;
 }
 

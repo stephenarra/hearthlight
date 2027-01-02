@@ -1,5 +1,5 @@
 import type { RunRecord } from './game/journal';
-import { LIVE_HOST, PLAY_DATA_PATH, type PlayData } from './playDataFormat';
+import { LIVE_HOST, PLAY_DATA_PATH } from './playDataFormat';
 import { visit } from './visit';
 
 // Sends runs and visits from the live game to worker/index.ts. Each message holds the whole run so
@@ -24,11 +24,13 @@ export function sendPlayData(run: RunRecord | null, sharing: boolean): boolean {
     if (!sharing || location.hostname !== LIVE_HOST || navigator.webdriver) return false;
     // Runs saved before runs had an id can't be told apart.
     const known = run?.checkpoint.info ? run : null;
-    const text = JSON.stringify({ visit, run: known });
-    if (text === last) return false;
-    const data: PlayData = { sent: Date.now(), who: readOwner(location.search) ? 'owner' : 'player', visit, run: known };
-    const sent = navigator.sendBeacon(PLAY_DATA_PATH, JSON.stringify(data));
-    if (sent) last = text;
+    const body = JSON.stringify({ visit, run: known });
+    if (body === last) return false;
+    // Build final payload without re-serializing `visit` and `known` a second time.
+    const who = readOwner(location.search) ? 'owner' : 'player';
+    const payload = `{"sent":${Date.now()},"who":"${who}",${body.slice(1)}`;
+    const sent = navigator.sendBeacon(PLAY_DATA_PATH, payload);
+    if (sent) last = body;
     return sent;
   } catch { return false; }
 }

@@ -63,6 +63,45 @@ function oppositeDirScore(a: GridPos, b: GridPos, fire: GridPos): number {
   return -dot / mag; // +1 for exact opposite directions
 }
 
+export interface PlanningSnapshot {
+  day: number;
+  fireHp: number;
+  fireMaxHp: number;
+  playsLeft: number;
+  pathLeft: number;
+  liftsLeft: number;
+  selectedCardUid: string | null;
+  selectedTilePos: GridPos | null;
+  pathCard: Card | null;
+  handCards: Card[];
+  dayQueue: Card[];
+  deck: Card[];
+  discard: Card[];
+  pathheads: PathheadState[];
+  links: LightLink[];
+  wavePlan: WavePlan;
+  dawnReport: DawnReport | null;
+  breaches: Breach[];
+  defenseSummary: string;
+  bossOutcome: string;
+  bossHealthLeft: string;
+  resultSummary: string;
+  fireDamageTonight: number;
+  relicAwake: Relic | null;
+  stats: Sim['stats'];
+  rngState: number;
+  uidCounter: number;
+  simTime: number;
+  nightFactor: number;
+  hitView: HitChoice;
+  bestCoverage: { key: string; best: number };
+  tiles: Array<Pick<TileNode,
+    'tileId' | 'placed' | 'isBramble' | 'isCliff' | 'elevation' | 'relic' |
+    'baseLightRadius' | 'currentLightRadius' | 'isConnectedToFire' |
+    'linkedNeighbors' | 'hp' | 'maxHp' | 'placedAtTime'
+  >>;
+}
+
 export class Sim implements DioramaSim {
   // DioramaSim public fields
   phase: GamePhase = 'DAY_PHASE';
@@ -1426,15 +1465,160 @@ export class Sim implements DioramaSim {
     if (!isInBounds(pos.x, pos.y)) return empty;
     if (active && !this.canPlaceCard(pos, active).valid) return empty;
 
-    const grid = this.copyNetworkWithout();
-    const tile = grid[pos.y][pos.x];
-    tile.tileId = 'lantern';
-    tile.baseLightRadius = LANTERN_LIGHT_RADIUS;
-    recomputeNetwork(grid, [], this.simTime, RUN_LINK_RANGE);
+    // Fast O(lights) check — avoids cloning all 144 tiles and running a full BFS per valid tile.
+    const { neighborPositions } = previewPlacementLinks(this.grid, pos, 'lantern', RUN_LINK_RANGE);
     return {
-      relayRadius: tile.isConnectedToFire ? tile.baseLightRadius : undefined,
-      neighborPositions: tile.linkedNeighbors,
+      relayRadius: neighborPositions.length > 0 ? LANTERN_LIGHT_RADIUS : undefined,
+      neighborPositions,
     };
+  }
+
+  /** Capture lightweight in-memory state before a DAY_PHASE move so Undo avoids replaying all past nights. */
+  capturePlanningSnapshot(): PlanningSnapshot {
+    const tiles: PlanningSnapshot['tiles'] = [];
+    for (let y = 0; y < GRID_SIZE; y++) {
+      const row = this.grid[y];
+      for (let x = 0; x < GRID_SIZE; x++) {
+        const t = row[x];
+        tiles.push({
+          tileId: t.tileId,
+          placed: t.placed,
+          isBramble: t.isBramble,
+          isCliff: t.isCliff,
+          elevation: t.elevation,
+          relic: t.relic,
+          baseLightRadius: t.baseLightRadius,
+          currentLightRadius: t.currentLightRadius,
+          isConnectedToFire: t.isConnectedToFire,
+          linkedNeighbors: t.linkedNeighbors.map((p) => ({ x: p.x, y: p.y })),
+          hp: t.hp,
+          maxHp: t.maxHp,
+          placedAtTime: t.placedAtTime,
+        });
+      }
+    }
+    return {
+      day: this.day,
+      fireHp: this.fireHp,
+      fireMaxHp: this.fireMaxHp,
+      playsLeft: this.playsLeft,
+      pathLeft: this.pathLeft,
+      liftsLeft: this.liftsLeft,
+      selectedCardUid: this.selectedCardUid,
+      selectedTilePos: this.selectedTilePos ? { ...this.selectedTilePos } : null,
+      pathCard: this.pathCard ? { ...this.pathCard } : null,
+      handCards: this.handCards.map((c) => ({ ...c })),
+      dayQueue: this.dayQueue.map((c) => ({ ...c })),
+      deck: this.deck.map((c) => ({ ...c })),
+      discard: this.discard.map((c) => ({ ...c })),
+      pathheads: this.pathheads.map((th) => ({
+        ...th,
+        tiles: th.tiles.map((p) => ({ x: p.x, y: p.y })),
+      })),
+      links: this.links.map((l) => ({
+        ...l,
+        from: { x: l.from.x, y: l.from.y },
+        to: { x: l.to.x, y: l.to.y },
+      })),
+      wavePlan: {
+        ...this.wavePlan,
+        groups: this.wavePlan.groups.map((g) => ({ ...g })),
+      },
+      dawnReport: this.dawnReport ? { ...this.dawnReport } : null,
+      breaches: this.breaches.map((b) => ({ ...b })),
+      defenseSummary: this.defenseSummary,
+      bossOutcome: this.bossOutcome,
+      bossHealthLeft: this.bossHealthLeft,
+      resultSummary: this.resultSummary,
+      fireDamageTonight: this.fireDamageTonight,
+      relicAwake: this.relicAwake,
+      stats: { ...this.stats },
+      rngState: this.rng.getState(),
+      uidCounter: this.uidCounter,
+      simTime: this.simTime,
+      nightFactor: this.nightFactor,
+      hitView: this.hitView,
+      bestCoverage: { ...this.bestCoverage },
+      tiles,
+    };
+  }
+
+  /** Restore a DAY_PHASE snapshot in place (preserving grid identity and renderer caches). */
+  restorePlanningSnapshot(snap: PlanningSnapshot): void {
+    let idx = 0;
+    for (let y = 0; y < GRID_SIZE; y++) {
+      const row = this.grid[y];
+      for (let x = 0; x < GRID_SIZE; x++) {
+        const dst = row[x];
+        const src = snap.tiles[idx++];
+        dst.tileId = src.tileId;
+        dst.placed = src.placed;
+        dst.isBramble = src.isBramble;
+        dst.isCliff = src.isCliff;
+        dst.elevation = src.elevation;
+        dst.relic = src.relic;
+        dst.baseLightRadius = src.baseLightRadius;
+        dst.currentLightRadius = src.currentLightRadius;
+        dst.isConnectedToFire = src.isConnectedToFire;
+        dst.linkedNeighbors = src.linkedNeighbors.map((p) => ({ x: p.x, y: p.y }));
+        dst.hp = src.hp;
+        dst.maxHp = src.maxHp;
+        dst.placedAtTime = src.placedAtTime;
+      }
+    }
+    this.phase = 'DAY_PHASE';
+    this.day = snap.day;
+    this.fireHp = snap.fireHp;
+    this.fireMaxHp = snap.fireMaxHp;
+    this.playsLeft = snap.playsLeft;
+    this.pathLeft = snap.pathLeft;
+    this.liftsLeft = snap.liftsLeft;
+    this.selectedCardUid = snap.selectedCardUid;
+    this.selectedTilePos = snap.selectedTilePos ? { ...snap.selectedTilePos } : null;
+    this.pathCard = snap.pathCard ? { ...snap.pathCard } : null;
+    this.handCards = snap.handCards.map((c) => ({ ...c }));
+    this.dayQueue = snap.dayQueue.map((c) => ({ ...c }));
+    this.deck = snap.deck.map((c) => ({ ...c }));
+    this.discard = snap.discard.map((c) => ({ ...c }));
+    this.pathheads = snap.pathheads.map((th) => ({
+      ...th,
+      tiles: th.tiles.map((p) => ({ x: p.x, y: p.y })),
+    }));
+    this.links = snap.links.map((l) => ({
+      ...l,
+      from: { x: l.from.x, y: l.from.y },
+      to: { x: l.to.x, y: l.to.y },
+    }));
+    this.wavePlan = {
+      ...snap.wavePlan,
+      groups: snap.wavePlan.groups.map((g) => ({ ...g })),
+    };
+    this.dawnReport = snap.dawnReport ? { ...snap.dawnReport } : null;
+    this.breaches = snap.breaches.map((b) => ({ ...b }));
+    this.defenseSummary = snap.defenseSummary;
+    this.bossOutcome = snap.bossOutcome;
+    this.bossHealthLeft = snap.bossHealthLeft;
+    this.resultSummary = snap.resultSummary;
+    this.fireDamageTonight = snap.fireDamageTonight;
+    this.enemies = [];
+    this.projectiles = [];
+    this.pendingSpawns = [];
+    this.enemySteppedPaths.clear();
+    this.combatAccumulator = 0;
+    this.nightElapsed = 0;
+    this.firstEnemyShown = false;
+    this.relicAwake = snap.relicAwake;
+    this.stats = { ...snap.stats };
+    this.rng.setState(snap.rngState);
+    this.uidCounter = snap.uidCounter;
+    this.simTime = snap.simTime;
+    this.nightFactor = 0;
+    this.hitView = snap.hitView;
+    this.bestCoverage = { ...snap.bestCoverage };
+    this.hoveredTile = null;
+    this.events.length = 0;
+    this.syncHandAndSelection();
+    this.updateHoverInfo();
   }
 
   selectCard(uid: string | null): void {

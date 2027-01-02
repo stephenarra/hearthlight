@@ -5,9 +5,10 @@ import { getDailyLabel, getDailySeed } from './game/constants';
 import { addTime, leaveDawn, newCheckpoint, nightEntry, playAction, replayCheckpoint, RULES_VERSION, runRecord, undoIndex, type Checkpoint, type PlanAction, type RunRecord } from './game/journal';
 import { GAME_TITLE, MAPS, MODIFIERS, RAIDER_TEXT, getEnemyName, getUnlocks, isFireLow, modifierFor, nextMap, unlockNews, type Modifier, type RunChoice } from './game/rules';
 import { addNightResult, factsFor, mapInfo, nightFacts, refusalCode, type RunSource } from './game/dayFacts';
-import { findHindsight, rewindTo, type Hindsight } from './game/hindsight';
+import { rewindTo, type Hindsight } from './game/hindsight';
+import { disposeHindsightWorker, runHindsightAsync } from './game/hindsightRunner';
 import { litShare } from './game/network';
-import { Sim } from './game/sim';
+import { Sim, type PlanningSnapshot } from './game/sim';
 import { DioramaEngine } from './render/DioramaEngine';
 import { newId, noteError, notePerformance, visit } from './visit';
 import { sendPlayData } from './playData';
@@ -79,6 +80,10 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
   const inspecting = useRef(false);
   const activeRun = useRef(false);
   const pendingNight = useRef(false);
+  const undoStack = useRef<Array<{ index: number; snap: PlanningSnapshot }>>([]);
+  const dawnSnapshots = useRef<Map<number, PlanningSnapshot>>(new Map());
+  const mapPickerOpenRef = useRef(false);
+  const pendingTitleSeedRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (!enemyInfo && !notice) return;
@@ -183,10 +188,15 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
   const plan = useCallback((action: PlanAction) => {
     if (!activeRun.current || !journal.current || sim.phase !== 'DAY_PHASE') return false;
     const refused = action.type === 'tile' ? refusalCode(sim, action.pos) : null;
+    const entryIndex = journal.current.entries.length;
+    const preSnap = action.type === 'card' ? null : sim.capturePlanningSnapshot();
     const ok = playAction(sim, action);
     if (ok) {
       journal.current.entries.push(action);
-      save();
+      if (preSnap) {
+        undoStack.current.push({ index: entryIndex, snap: preSnap });
+        save();
+      }
       setEnemyInfo('');
       if (action.type !== 'tile') audio.playUi('select');
     } else {
@@ -236,6 +246,8 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
       visit.status = 'ready';
       visit.readyMs ??= Math.round(performance.now());
       setStatus('ready');
+      // Pre-warm AudioContext off the click stack once the title screen is ready.
+      window.setTimeout(() => { if (!cancelled && !sim.muted) audio.prewarm(); }, 250);
     };
     const fallbackTimer = window.setTimeout(markReady, 2500);
     const frame = requestAnimationFrame(() => {
@@ -251,6 +263,7 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
       cancelAnimationFrame(frame);
       engine.dispose();
       engineRef.current = null;
+      disposeHindsightWorker();
       audio.dispose();
     };
   }, [audio, sim, plan, send, sync, noteLook]);
@@ -279,12 +292,13 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
     audio.setVolumes(settings.effects, settings.ambience, settings.music);
     audio.setMuted(settings.muted);
     if (!settings.muted) audio.unlock();
-    sync();
+    setRunSnap(prev => prev.muted === settings.muted ? prev : { ...prev, muted: settings.muted });
   };
 
   const resetControls = () => {
     setEnemyInfo('');
     setAnnouncement('');
+    undoStack.current = [];
     inspecting.current = menuPaused.current = pendingNight.current = false;
     clock.current.at = null;
     engineRef.current?.setInteractionBlocked(false);
@@ -311,6 +325,9 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
     audio.playUi('click');
     sim.forceModifier = modifier ?? 'none';
     sim.startGame(seed);
+    dawnSnapshots.current.clear();
+    dawnSnapshots.current.set(sim.day, sim.capturePlanningSnapshot());
+    pendingTitleSeedRef.current = null;
     journal.current = { ...newCheckpoint(sim), info: describeRun(source) };
     activeRun.current = true;
     save();
@@ -338,8 +355,24 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
   const choose = (next: RunChoice) => {
     keepChoice(next);
     audio.playUi('select');
-    if (next.seed !== null && next.seed !== choice.seed) showBehindTitle(next.seed);
+    if (next.seed !== null && next.seed !== choice.seed) {
+      if (mapPickerOpenRef.current) {
+        // Defer full 3D diorama rebuild until the Map Picker closes so tapping maps stays instant on mobile.
+        pendingTitleSeedRef.current = next.seed;
+      } else {
+        showBehindTitle(next.seed);
+      }
+    }
   };
+
+  const handleMapPickerOpen = useCallback((open: boolean) => {
+    mapPickerOpenRef.current = open;
+    if (!open && pendingTitleSeedRef.current !== null && !activeRun.current) {
+      const nextSeed = pendingTitleSeedRef.current;
+      pendingTitleSeedRef.current = null;
+      if (nextSeed !== sim.seed) showBehindTitle(nextSeed);
+    }
+  }, [sim]);
 
   // After a random map comes another. Otherwise go round the menu maps, with the player's own modifier.
   const following: RunChoice = {
@@ -354,6 +387,7 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
     }
     activeRun.current = false;
     completedJournal.current = null;
+    dawnSnapshots.current.clear();
     resetControls();
     audio.playUi('click');
     showBehindTitle(choice.seed ?? DEFAULT_SEED);
@@ -365,6 +399,7 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
     resetControls();
     try {
       if (!replayCheckpoint(sim, saved)) throw new Error('Incompatible saved decisions');
+      dawnSnapshots.current.clear();
       activeRun.current = true;
       const info = saved.info;
       journal.current = info && info.builds.at(-1) !== visit.build
@@ -381,7 +416,19 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
     const lost = completedJournal.current;
     if (!lost) return;
     const earlier = rewindTo(lost, day);
-    if (!replayCheckpoint(sim, earlier)) { setNotice('Couldn’t go back to that day.'); return; }
+    const snap = dawnSnapshots.current.get(day);
+    if (snap) {
+      // Instant O(1) Retry Day: restore morning snapshot in place without re-simulating Nights 1..day-1.
+      sim.restorePlanningSnapshot(snap);
+      for (const k of [...dawnSnapshots.current.keys()]) if (k > day) dawnSnapshots.current.delete(k);
+    } else if (!replayCheckpoint(sim, earlier)) {
+      setNotice('Couldn’t go back to that day.');
+      return;
+    } else {
+      dawnSnapshots.current.clear();
+      dawnSnapshots.current.set(sim.day, sim.capturePlanningSnapshot());
+    }
+    undoStack.current = [];
     inspecting.current = menuPaused.current = pendingNight.current = false;
     clock.current.at = null;
     engineRef.current?.setInteractionBlocked(false);
@@ -401,10 +448,22 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
     if (index < 0) return;
     const previous = { ...log, entries: log.entries.slice(0, index) };
     const speed = sim.speedPreference;
-    if (!replayCheckpoint(sim, previous)) {
+    const stackIdx = undoStack.current.findIndex((item) => item.index === index);
+    if (stackIdx >= 0) {
+      // Instant O(1) in-memory restore: zero combat replay, zero map regeneration, preserves sim.grid identity.
+      const { snap } = undoStack.current[stackIdx];
+      undoStack.current.length = stackIdx;
+      sim.restorePlanningSnapshot(snap);
+      journal.current = previous;
+      factsFor(previous, sim.day).undos++;
+      save();
+      audio.playUi('select');
+      setAnnouncement('Undid move.');
+    } else if (!replayCheckpoint(sim, previous)) {
       replayCheckpoint(sim, log);
       setNotice('Couldn’t undo that move.');
     } else {
+      undoStack.current = [];
       journal.current = previous;
       factsFor(previous, sim.day).undos++;
       save();
@@ -428,6 +487,7 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
     if (tips && getTip(today, seenTips)?.step === 3) dismissTip('w-start');
     const night = nightFacts(sim);
     if (!sim.ringBell()) return;
+    undoStack.current = [];
     factsFor(journal.current, sim.day).night = night;
     pendingNight.current = true;
     setEnemyInfo('');
@@ -437,6 +497,8 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
 
   const dawn = () => {
     if (!journal.current || !leaveDawn(sim, null)) return;
+    undoStack.current = [];
+    dawnSnapshots.current.set(sim.day, sim.capturePlanningSnapshot());
     inspecting.current = false;
     engineRef.current?.setInspecting(false);
     journal.current.entries.push({ type: 'dawn', reward: null });
@@ -454,12 +516,16 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
     sync();
   };
 
-  const pause = useCallback(() => { sim.togglePause(); audio.playUi('click'); sync(); }, [audio, sim, sync]);
+  const pause = useCallback(() => {
+    sim.togglePause();
+    audio.playUi('click');
+    setRunSnap(prev => prev.isPaused === sim.isPaused ? prev : { ...prev, isPaused: sim.isPaused });
+  }, [audio, sim]);
   const speed = useCallback((value: 1 | 2) => {
     sim.setSpeedPreference(value);
     audio.playUi('select');
-    sync();
-  }, [sim, audio, sync]);
+    setRunSnap(prev => prev.speedPreference === sim.speedPreference ? prev : { ...prev, speedPreference: sim.speedPreference });
+  }, [audio, sim]);
 
   useEffect(() => {
     const keyDown = (event: KeyboardEvent) => {
@@ -501,13 +567,25 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
     return () => { live = false; window.clearTimeout(timer); };
   }, [finished, sim]);
 
-  // Look back over a lost run while the Fire goes out.
+  // Look back over a lost run off the main thread while the Fire goes out.
   const isLost = runSnap.phase === 'GAME_OVER';
   useEffect(() => {
     setHindsight(null);
-    if (!isLost) return;
-    const timer = window.setTimeout(() => { if (completedJournal.current) setHindsight(findHindsight(completedJournal.current)); }, 400);
-    return () => window.clearTimeout(timer);
+    if (!isLost || !completedJournal.current) return;
+    let active = true;
+    let job: ReturnType<typeof runHindsightAsync> | null = null;
+    const timer = window.setTimeout(() => {
+      if (!completedJournal.current || !active) return;
+      job = runHindsightAsync(completedJournal.current);
+      void job.promise.then(result => {
+        if (active && result) setHindsight(result);
+      });
+    }, 400);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+      job?.cancel();
+    };
   }, [isLost]);
 
   const postcard = async () => {
@@ -543,110 +621,6 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
         containerRef.current?.querySelector('canvas')?.focus({ preventScroll: true });
       }
     }}>
-      <svg
-        width="0"
-        height="0"
-        style={{ position: 'absolute', pointerEvents: 'none' }}
-        aria-hidden="true"
-        focusable="false"
-      >
-        <defs>
-          <filter id="ui-deckle" x="-3%" y="-3%" width="106%" height="106%">
-            <feTurbulence
-              type="fractalNoise"
-              baseFrequency="0.032"
-              numOctaves="3"
-              seed="17"
-              result="noise"
-            />
-            <feDisplacementMap
-              in="SourceGraphic"
-              in2="noise"
-              scale="1.85"
-              xChannelSelector="R"
-              yChannelSelector="G"
-            />
-          </filter>
-          <filter id="ui-ink-wobble" x="-4%" y="-4%" width="108%" height="108%">
-            <feTurbulence
-              type="fractalNoise"
-              baseFrequency="0.055"
-              numOctaves="2"
-              seed="9"
-              result="noise"
-            />
-            <feDisplacementMap
-              in="SourceGraphic"
-              in2="noise"
-              scale="1.15"
-              xChannelSelector="R"
-              yChannelSelector="G"
-            />
-          </filter>
-          <filter id="ui-wash-bleed" x="-35%" y="-35%" width="170%" height="170%">
-            <feTurbulence
-              type="fractalNoise"
-              baseFrequency="0.011 0.016"
-              numOctaves="4"
-              seed="14"
-              result="macroNoise"
-            />
-            <feTurbulence
-              type="fractalNoise"
-              baseFrequency="0.036"
-              numOctaves="3"
-              seed="27"
-              result="cloudNoise"
-            />
-            <feDisplacementMap
-              in="SourceGraphic"
-              in2="macroNoise"
-              scale="46"
-              xChannelSelector="R"
-              yChannelSelector="G"
-              result="warped"
-            />
-            <feDisplacementMap
-              in="warped"
-              in2="cloudNoise"
-              scale="12"
-              xChannelSelector="R"
-              yChannelSelector="G"
-              result="disp"
-            />
-            <feColorMatrix
-              in="cloudNoise"
-              type="matrix"
-              values="0 0 0 0 1
-                      0 0 0 0 1
-                      0 0 0 0 1
-                      0.95 0 0 0 0.42"
-              result="cloudMask"
-            />
-            <feComposite in="disp" in2="cloudMask" operator="in" result="cloudyWash" />
-            <feGaussianBlur in="cloudyWash" stdDeviation="4.2" result="softWash" />
-            <feGaussianBlur in="disp" stdDeviation="1.6" result="midSoft" />
-            <feMorphology in="midSoft" operator="erode" radius="4" result="inner" />
-            <feComposite in="midSoft" in2="inner" operator="out" result="edgeRing" />
-            <feComposite in="edgeRing" in2="cloudMask" operator="in" result="brokenEdge" />
-            <feColorMatrix
-              in="brokenEdge"
-              type="matrix"
-              values="0.58 0 0 0 0
-                      0 0.54 0 0 0
-                      0 0 0.46 0 0
-                      0 0 0 0.14 0"
-              result="faintRim"
-            />
-            <feGaussianBlur in="faintRim" stdDeviation="2.2" result="softRim" />
-            <feMerge>
-              <feMergeNode in="softWash" />
-              <feMergeNode in="softRim" />
-            </feMerge>
-          </filter>
-        </defs>
-      </svg>
-
       <div
         ref={containerRef}
         className="hud-canvas"
@@ -674,6 +648,7 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
         snap={runSnap}
         choice={choice}
         onChoose={choose}
+        onMapPickerOpen={handleMapPickerOpen}
         canResume={!!saved}
         resumeLabel={saved ? [saved.info?.source === 'daily' ? 'Daily' : mapName(saved.seed), saved.modifier ? MODIFIERS[saved.modifier].name : null, `Day ${saved.day}`].filter(Boolean).join(' · ') : ''}
         onResume={resume}

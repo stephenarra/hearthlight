@@ -11,6 +11,7 @@ import type {
   CardTileKind, GridPos, EnemyKind, LightSource, Projectile, LightLink, TileNode, WavePlan,
 } from '../game/types';
 import { LIGHT_GLSL, WIND_GLSL } from './shaders/paint';
+import { createFlatMaterial } from './shaders/basicShader';
 import type { PainterlyUniforms } from './shaders/painterlyShader';
 import { disposeObject3D, getBridgeRotationY, landHeightAt } from './meshes/tileMeshes';
 import { getGlowHaloTexture } from './textures';
@@ -26,8 +27,10 @@ export interface WavePreviewFigure {
 }
 
 interface BurstParticle {
-  mesh: THREE.Mesh;
+  pos: THREE.Vector3;
+  rot: THREE.Euler;
   vel: THREE.Vector3;
+  color: THREE.Color;
   age: number;
   life: number;
   gravity: number;
@@ -56,6 +59,12 @@ interface FloatingTextItem {
   age: number;
   life: number;
   velY: number;
+}
+
+interface CachedFloatingText {
+  texture: THREE.CanvasTexture;
+  w: number;
+  h: number;
 }
 
 interface FireflyItem {
@@ -138,6 +147,7 @@ const MAX_FIREFLIES = 28;
 const MAX_POLLEN = 44;
 const MAX_SMOKE = 18;
 const MAX_SPARKS = 64;
+const MAX_FLOATING_TEXT_CACHE = 128;
 const PLACEMENT_MARKS = [
   { powered: false, useful: false },
   { powered: true, useful: false },
@@ -1052,10 +1062,14 @@ export class EffectsManager {
   private ambientLayer = new THREE.Group();
 
   private particles: BurstParticle[] = [];
-  private sparkMatCache = new Map<string, THREE.MeshBasicMaterial>();
+  private sparkFreePool: BurstParticle[] = [];
+  private sparkColorCache = new Map<string, THREE.Color>();
+  private sparkInst!: THREE.InstancedMesh;
   private projectilePool: ProjectilePoolEntry[] = [];
   private rings: RingEffect[] = [];
   private floatingTexts: FloatingTextItem[] = [];
+  private floatingTextCache = new Map<string, CachedFloatingText>();
+  private evictedFloatingTextures = new Set<THREE.CanvasTexture>();
   private smokePuffs: Array<{ sprite: THREE.Sprite; age: number; life: number; driftX: number; driftZ: number }> = [];
   private smokeSpawnAccum = 0;
   private fireflies: FireflyItem[] = [];
@@ -1073,7 +1087,7 @@ export class EffectsManager {
   private wavePreviewHitBoxes: THREE.Object3D[] = [];
   private wavePreviewFigures: WavePreviewFigure[] = [];
   private wavePreviewSerial = 0;
-  private waveRibbonMats: THREE.MeshBasicMaterial[] = [];
+  private waveRibbonMats: THREE.ShaderMaterial[] = [];
   private waveRibbonMeta: Array<{ mesh: THREE.Mesh; pathT: number; isBoss: boolean }> = [];
   private waveChevrons: THREE.Mesh[] = [];
   private previewPulseMats: Array<THREE.LineBasicMaterial | THREE.MeshBasicMaterial> = [];
@@ -1106,19 +1120,19 @@ export class EffectsManager {
   private routeChevronTex = createWatercolorChevronTexture();
   private routeWashStripTex = createWatercolorWashStripTexture();
 
-  private acornBodyMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#8F5A2B') });
-  private acornCapMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#4B3019') });
-  private streakMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#2B2430'), transparent: true, opacity: 0.6, depthWrite: false });
-  private fireflyMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color('#FFD985'),
+  private acornBodyMat = createFlatMaterial({ color: '#8F5A2B' });
+  private acornCapMat = createFlatMaterial({ color: '#4B3019' });
+  private streakMat = createFlatMaterial({ color: '#2B2430', transparent: true, opacity: 0.6, depthWrite: false });
+  private fireflyMat = createFlatMaterial({
+    color: '#FFD985',
     transparent: true,
     opacity: 0.0,
     depthWrite: false,
   });
   private pollenMat: THREE.ShaderMaterial;
-  private birdMat = new THREE.MeshBasicMaterial({
+  private birdMat = createFlatMaterial({
     side: THREE.DoubleSide,
-    color: new THREE.Color('#2B1E16'),
+    color: '#2B1E16',
     transparent: true,
     opacity: 0.92,
     depthWrite: false,
@@ -1128,7 +1142,7 @@ export class EffectsManager {
   private validTilesGroup = new THREE.Group();
   private validTileGeo = new THREE.PlaneGeometry(0.88, 0.88);
   private placementMarkMaterials = PLACEMENT_MARKS.map(({ powered, useful, crossing, path }) =>
-    new THREE.MeshBasicMaterial({
+    createFlatMaterial({
       map: createPlacementMarkTexture(powered, useful, crossing, path),
       transparent: true,
       opacity: 0.92,
@@ -1177,9 +1191,9 @@ export class EffectsManager {
     this.ghostOutline.visible = false;
     this.ghostOutline.renderOrder = 14;
     this.ghostOutline.raycast = () => {};
-    const ghostFillMat = new THREE.MeshBasicMaterial({
+    const ghostFillMat = createFlatMaterial({
       map: this.placementBrushTex,
-      color: new THREE.Color('#6DA35D'),
+      color: '#6DA35D',
       transparent: true,
       opacity: 0.72,
       side: THREE.DoubleSide,
@@ -1205,7 +1219,7 @@ export class EffectsManager {
       this.buildingHoverGroup,
     );
 
-    this.speckInst = new THREE.InstancedMesh(new THREE.SphereGeometry(0.023, 5, 4), new THREE.MeshBasicMaterial(), MAX_SPECKS);
+    this.speckInst = new THREE.InstancedMesh(new THREE.SphereGeometry(0.023, 5, 4), createFlatMaterial(), MAX_SPECKS);
     this.speckInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.speckInst.setColorAt(0, SWARM_COLORS[0]); // makes the colour list before the shader is built
     this.speckInst.frustumCulled = false;
@@ -1213,6 +1227,25 @@ export class EffectsManager {
     this.speckInst.userData.noShadowCaster = true;
     this.speckInst.raycast = () => {};
     this.ambientLayer.add(this.speckInst);
+
+    // Pre-allocate burst sparks as a single InstancedMesh (1 draw call instead of MAX_SPARKS)
+    const sparkMat = createFlatMaterial({
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+    });
+    sparkMat.userData.sharedMaterial = true;
+    this.sparkInst = new THREE.InstancedMesh(this.sparkGeo, sparkMat, MAX_SPARKS);
+    this.sparkInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.sparkInst.setColorAt(0, this.getSparkColor('#FFE6A8')); // initialize instanceColor before shader compile
+    this.sparkInst.instanceColor?.setUsage(THREE.DynamicDrawUsage);
+    this.sparkInst.frustumCulled = false;
+    this.sparkInst.count = 0;
+    this.sparkInst.userData.sharedGeometry = true;
+    this.sparkInst.userData.sharedMaterial = true;
+    this.sparkInst.userData.noShadowCaster = true;
+    this.sparkInst.raycast = () => {};
+    this.particleLayer.add(this.sparkInst);
 
     // Pre-allocate fireflies as a single InstancedMesh (1 draw call instead of MAX_FIREFLIES)
     this.fireflyInst = new THREE.InstancedMesh(this.fireflyGeo, this.fireflyMat, MAX_FIREFLIES);
@@ -1554,7 +1587,7 @@ export class EffectsManager {
             const baseOpacity = isBoss ? 0.62 : 0.44;
             const opacity = baseOpacity * (0.76 + rand() * 0.24);
 
-            const fillMat = new THREE.MeshBasicMaterial({
+            const fillMat = createFlatMaterial({
               map: dashTex,
               color: litColor,
               transparent: true,
@@ -1660,10 +1693,10 @@ export class EffectsManager {
     this.ghostGroup.position.set(w.x, 0, w.z);
     this.ghostOutline.position.y = y;
     const outlineMat = this.ghostOutline.material as THREE.LineBasicMaterial;
-    const fillMat = this.ghostFill.material as THREE.MeshBasicMaterial;
+    const fillMat = this.ghostFill.material as THREE.ShaderMaterial;
     outlineMat.color.set(colorHex);
-    fillMat.color.set(colorHex);
-    fillMat.opacity = (valid ? 0.68 : 0.72) + Math.sin(time * 5.0) * 0.1;
+    fillMat.uniforms.uColor.value.set(colorHex);
+    fillMat.uniforms.uOpacity.value = (valid ? 0.68 : 0.72) + Math.sin(time * 5.0) * 0.1;
     this.placementBrushTex.rotation = Math.sin(time * 0.9) * 0.05;
 
     const lanternLinks = valid && (cardTileId === 'lantern' || (cardTileId === 'path' && previewLinks?.neighborPositions.length))
@@ -1877,7 +1910,7 @@ export class EffectsManager {
     }
 
     // 2. Drifting fireflies inside active lights at night
-    this.fireflyMat.opacity = Math.max(0, (nightFactor - 0.15) * 0.92);
+    this.fireflyMat.uniforms.uOpacity.value = Math.max(0, (nightFactor - 0.15) * 0.92);
     const showFlies = nightFactor > 0.18 && lights.length > 0;
     this.fireflyInst.visible = showFlies;
     if (showFlies) {
@@ -1968,21 +2001,32 @@ export class EffectsManager {
       if (this.speckInst.instanceColor) this.speckInst.instanceColor.needsUpdate = true;
     }
 
-    // 3. Burst particles (shared material per color — do not dispose on expiry)
+    // 3. Burst particles (single pre-allocated InstancedMesh)
+    let sparkCount = 0;
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
       p.age += realDt;
       if (p.age >= p.life) {
-        this.particleLayer.remove(p.mesh);
         this.particles.splice(i, 1);
+        this.sparkFreePool.push(p);
         continue;
       }
       const t = p.age / p.life;
       p.vel.y -= p.gravity * realDt;
-      p.mesh.position.addScaledVector(p.vel, realDt);
-      p.mesh.rotation.x += realDt * 4;
-      p.mesh.rotation.y += realDt * 5;
-      p.mesh.scale.setScalar(p.startScale + (p.endScale - p.startScale) * t);
+      p.pos.addScaledVector(p.vel, realDt);
+      p.rot.x += realDt * 4;
+      p.rot.y += realDt * 5;
+      this.instQuat.setFromEuler(p.rot);
+      this.instScale.setScalar(p.startScale + (p.endScale - p.startScale) * t);
+      this.instMatrix.compose(p.pos, this.instQuat, this.instScale);
+      this.sparkInst.setMatrixAt(sparkCount, this.instMatrix);
+      this.sparkInst.setColorAt(sparkCount, p.color);
+      sparkCount++;
+    }
+    this.sparkInst.count = sparkCount;
+    if (sparkCount > 0) {
+      this.sparkInst.instanceMatrix.needsUpdate = true;
+      if (this.sparkInst.instanceColor) this.sparkInst.instanceColor.needsUpdate = true;
     }
 
     // 4. Expanding wet-edge watercolor bloom ring effects (shared geo + texture)
@@ -1998,18 +2042,24 @@ export class EffectsManager {
       const t = r.age / r.life;
       const ease = 1 - Math.pow(1 - t, 3);
       r.mesh.scale.setScalar(r.startScale + (r.endScale - r.startScale) * ease);
-      (r.mesh.material as THREE.MeshBasicMaterial).opacity = (r.opacity ?? 0.88) * Math.pow(1 - t, 1.15);
+      (r.mesh.material as THREE.ShaderMaterial).uniforms.uOpacity.value = (r.opacity ?? 0.88) * Math.pow(1 - t, 1.15);
     }
 
-    // 5. Floating canvas-sprite text
+    // 5. Floating canvas-sprite text (cached textures; only dispose if evicted and unused)
     for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
       const ft = this.floatingTexts[i];
       ft.age += realDt;
       if (ft.age >= ft.life) {
         this.textLayer.remove(ft.sprite);
-        ft.texture.dispose();
-        (ft.sprite.material as THREE.Material).dispose();
         this.floatingTexts.splice(i, 1);
+        if (
+          this.evictedFloatingTextures.has(ft.texture)
+          && !this.floatingTexts.some((other) => other.texture === ft.texture)
+        ) {
+          this.evictedFloatingTextures.delete(ft.texture);
+          ft.texture.dispose();
+        }
+        (ft.sprite.material as THREE.Material).dispose();
         continue;
       }
       const t = ft.age / ft.life;
@@ -2024,9 +2074,9 @@ export class EffectsManager {
 
   public spawnBloomRing(gridPos: GridPos, radius: number, color = PALETTE.amberGlow): void {
     const w = gridToWorld(gridPos.x, gridPos.y);
-    const mat = new THREE.MeshBasicMaterial({
+    const mat = createFlatMaterial({
       map: this.bloomTex,
-      color: new THREE.Color(color),
+      color,
       transparent: true,
       opacity: 0.88,
       side: THREE.DoubleSide,
@@ -2123,9 +2173,9 @@ export class EffectsManager {
       const w = gridToWorld(p.x, p.y);
       const topY = this.getTileTopY(grid, p.x, p.y);
       const isEnd = i === stepCount - 1;
-      const mat = new THREE.MeshBasicMaterial({
+      const mat = createFlatMaterial({
         map: this.bloomTex,
-        color: new THREE.Color(isEnd ? '#FF6B5B' : '#D9534F'),
+        color: isEnd ? '#FF6B5B' : '#D9534F',
         transparent: true,
         opacity: isEnd ? 0.92 : 0.56,
         side: THREE.DoubleSide,
@@ -2166,19 +2216,13 @@ export class EffectsManager {
     }
   }
 
-  private getSparkMaterial(color: string): THREE.MeshBasicMaterial {
-    let mat = this.sparkMatCache.get(color);
-    if (!mat) {
-      mat = new THREE.MeshBasicMaterial({
-        color: new THREE.Color(color),
-        transparent: true,
-        opacity: 0.9,
-        depthWrite: false,
-      });
-      mat.userData.sharedMaterial = true;
-      this.sparkMatCache.set(color, mat);
+  private getSparkColor(color: string): THREE.Color {
+    let col = this.sparkColorCache.get(color);
+    if (!col) {
+      col = new THREE.Color(color);
+      this.sparkColorCache.set(color, col);
     }
-    return mat;
+    return col;
   }
 
   public spawnHitSparks(
@@ -2188,29 +2232,36 @@ export class EffectsManager {
     palette?: string[]
   ): void {
     for (let i = 0; i < count; i++) {
+      // Ring-buffer eviction of oldest spark when at MAX_SPARKS, reusing slot objects to avoid GC
+      let p: BurstParticle;
       if (this.particles.length >= MAX_SPARKS) {
-        const oldest = this.particles.shift();
-        if (oldest) this.particleLayer.remove(oldest.mesh);
+        p = this.particles.shift()!;
+      } else {
+        p = this.sparkFreePool.pop() ?? {
+          pos: new THREE.Vector3(),
+          rot: new THREE.Euler(),
+          vel: new THREE.Vector3(),
+          color: new THREE.Color(),
+          age: 0,
+          life: 0,
+          gravity: 5.5,
+          startScale: 1.0,
+          endScale: 0.15,
+        };
       }
       const pick = palette && palette.length > 0 ? palette[i % palette.length] : color;
-      const mat = this.getSparkMaterial(pick);
-      const mesh = new THREE.Mesh(this.sparkGeo, mat);
-      mesh.position.set(pos.x, pos.y, pos.z);
-      mesh.userData.sharedGeometry = true;
-      mesh.userData.sharedMaterial = true;
-      mesh.raycast = () => {};
       const angle = Math.random() * Math.PI * 2;
       const spd = 0.8 + Math.random() * 1.9;
-      this.particleLayer.add(mesh);
-      this.particles.push({
-        mesh,
-        vel: new THREE.Vector3(Math.cos(angle) * spd, 1.3 + Math.random() * 1.8, Math.sin(angle) * spd),
-        age: 0,
-        life: 0.36 + Math.random() * 0.24,
-        gravity: 5.5,
-        startScale: 1.0,
-        endScale: 0.15,
-      });
+      p.pos.set(pos.x, pos.y, pos.z);
+      p.rot.set(0, 0, 0);
+      p.vel.set(Math.cos(angle) * spd, 1.3 + Math.random() * 1.8, Math.sin(angle) * spd);
+      p.color.copy(this.getSparkColor(pick));
+      p.age = 0;
+      p.life = 0.36 + Math.random() * 0.24;
+      p.gravity = 5.5;
+      p.startScale = 1.0;
+      p.endScale = 0.15;
+      this.particles.push(p);
     }
   }
 
@@ -2228,14 +2279,15 @@ export class EffectsManager {
     renderer.autoClear = autoClear;
   }
 
-  public spawnFloatingText(pos: { x: number; y: number; z: number }, text: string, color = '#FFF1C9'): void {
-    if (/^lit[!.]?$/i.test(text.trim())) return;
+  private renderFloatingTextTexture(text: string, color: string): CachedFloatingText {
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d')!;
     const font = '600 40px "Crimson Pro", Georgia, serif';
     ctx.font = font;
-    canvas.width = Math.min(920, Math.ceil(ctx.measureText(text).width) + 52);
-    canvas.height = 80;
+    const w = Math.min(920, Math.ceil(ctx.measureText(text).width) + 52);
+    const h = 80;
+    canvas.width = w;
+    canvas.height = h;
     ctx.font = font;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -2245,29 +2297,61 @@ export class EffectsManager {
     ctx.shadowBlur = 12;
     ctx.strokeStyle = this.isNight ? 'rgba(35,36,44,.82)' : 'rgba(255,247,224,.96)';
     ctx.lineWidth = 7;
-    ctx.strokeText(text, canvas.width * 0.5, 42, canvas.width - 24);
+    ctx.strokeText(text, w * 0.5, 42, w - 24);
     ctx.shadowBlur = 0;
     ctx.fillStyle = this.isNight ? `#${new THREE.Color(color).lerp(new THREE.Color('#F2E8D2'), 0.55).getHexString()}` : '#482F22';
-    ctx.fillText(text, canvas.width * 0.5, 42, canvas.width - 24);
+    ctx.fillText(text, w * 0.5, 42, w - 24);
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.minFilter = THREE.LinearFilter;
+    texture.userData.sharedTexture = true;
+    return { texture, w, h };
+  }
+
+  private evictFloatingTextCache(): void {
+    while (this.floatingTextCache.size > MAX_FLOATING_TEXT_CACHE) {
+      const oldest = this.floatingTextCache.entries().next().value;
+      if (!oldest) break;
+      const [oldKey, oldEntry] = oldest;
+      this.floatingTextCache.delete(oldKey);
+      if (this.floatingTexts.some((ft) => ft.texture === oldEntry.texture)) {
+        this.evictedFloatingTextures.add(oldEntry.texture);
+      } else {
+        oldEntry.texture.dispose();
+      }
+    }
+  }
+
+  public spawnFloatingText(pos: { x: number; y: number; z: number }, text: string, color = '#FFF1C9'): void {
+    if (/^lit[!.]?$/i.test(text.trim())) return;
+    const key = `${this.isNight ? 1 : 0}|${color}|${text}`;
+    let cached = this.floatingTextCache.get(key);
+    if (cached) {
+      this.floatingTextCache.delete(key);
+      this.floatingTextCache.set(key, cached);
+    } else {
+      cached = this.renderFloatingTextTexture(text, color);
+      this.floatingTextCache.set(key, cached);
+      this.evictFloatingTextCache();
+    }
     const mat = new THREE.SpriteMaterial({
-      map: texture, toneMapped: false,
+      map: cached.texture, toneMapped: false,
       transparent: true,
       depthTest: false,
       depthWrite: false,
     });
+    mat.userData.sharedTexture = true;
     const sprite = new THREE.Sprite(mat);
     sprite.position.set(pos.x, pos.y, pos.z);
-    sprite.scale.set(canvas.width / 150, canvas.height / 150, 1);
+    sprite.scale.set(cached.w / 150, cached.h / 150, 1);
     sprite.renderOrder = 40;
+    sprite.userData.sharedTexture = true;
     sprite.raycast = () => {};
     this.textLayer.add(sprite);
 
     this.floatingTexts.push({
       sprite,
-      texture,
+      texture: cached.texture,
       age: 0,
       life: 1.15,
       velY: 0.85,
@@ -2296,8 +2380,17 @@ export class EffectsManager {
     this.lastPreviewKey = '';
     this.projectilePool = [];
     this.particles = [];
+    this.sparkFreePool = [];
     this.rings = [];
     this.floatingTexts = [];
+    for (const entry of this.floatingTextCache.values()) {
+      entry.texture.dispose();
+    }
+    this.floatingTextCache.clear();
+    for (const tex of this.evictedFloatingTextures) {
+      tex.dispose();
+    }
+    this.evictedFloatingTextures.clear();
     this.smokePuffs = [];
     this.fireflies = [];
     this.waveRibbonMats = [];
@@ -2308,13 +2401,12 @@ export class EffectsManager {
     this.stingFlights = [];
     this.currentGrid = null;
 
-    for (const mat of this.sparkMatCache.values()) {
-      mat.dispose();
-    }
-    this.sparkMatCache.clear();
+    this.sparkColorCache.clear();
     this.streakMat.dispose();
 
     this.sparkGeo.dispose();
+    (this.sparkInst.material as THREE.Material).dispose();
+    this.sparkInst.dispose();
     this.bloomRingGeo.dispose();
     this.fireflyGeo.dispose();
     this.pollenGeo.dispose();
@@ -2329,7 +2421,7 @@ export class EffectsManager {
     this.placementBrushTex.dispose();
     this.validTileGeo.dispose();
     for (const mat of this.placementMarkMaterials) {
-      mat.map?.dispose();
+      (mat.uniforms.uMap?.value as THREE.Texture | undefined)?.dispose();
       mat.dispose();
     }
     this.smokeDabTex.dispose();

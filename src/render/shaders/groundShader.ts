@@ -85,7 +85,6 @@ void main() {
   float bow = vWind * smoothstep(0.15, 0.70, light.r);
   vec2 uv = vUv + vec2(${-WIND[0]}, ${WIND[1]}) * bow * ${SWAY.toFixed(5)};
   vec3 drawing = texture2D(uMap, uv).rgb;
-  vec3 wet = texture2D(uMap, uv, 3.2).rgb;
   float value = lum(drawing);
   float grassy = smoothstep(0.00, 0.12, drawing.g - drawing.r) * smoothstep(0.05, 0.18, drawing.g - drawing.b);
   float pale = 1.0 - smoothstep(0.66, 0.98, tooth);
@@ -94,7 +93,6 @@ void main() {
   // 1. Where the colour reaches. A wash wanders in bays and fingers, and further out it bleeds
   float paint = light.r, reach = 1.0, teal = 1.0, colour = 1.0, lobe = 0.5, broad = 0.5;
   vec2 warp = vec2(cloud - 0.5, blotch - 0.5) * 1.75;
-  float coolSide = clamp(0.52 + (noise((at + vec2(1.6, -0.9)) * 0.46 + warp * 0.62) - 0.5) * 1.56 + (blotch - 0.5) * 0.62 - at.x * 0.045, 0.0, 1.0);
   bool edge = light.r < 0.995;
   if (edge) {
     float low = noise((at + warp) * vec2(0.50, 0.64) + vec2(1.9, -2.3));
@@ -112,6 +110,10 @@ void main() {
     vec2 day = vec2(${colourFrom('ground')}), lamp = vec2(${colourFrom('groundNight')});
     vec2 from = mix(day, lamp, uNightFactor);
     colour = smoothstep(from.x, from.y * mix(0.82, 1.12, broad), max(paint, reach * 0.7));
+  }
+  float coolSide = 0.5;
+  if (colour > 0.0 || (edge && max(reach, teal) > 0.0)) {
+    coolSide = clamp(0.52 + (noise((at + vec2(1.6, -0.9)) * 0.46 + warp * 0.62) - 0.5) * 1.56 + (blotch - 0.5) * 0.62 - at.x * 0.045, 0.0, 1.0);
   }
 
   // 2. Bare paper with a little pen
@@ -139,6 +141,7 @@ void main() {
   vec3 lamplit = vec3(0.0);
   if (colour > 0.0) {
     // The pen belongs to the dark. In the light a drawn line softens into the wash round it, but enough is left to keep flowers and grass sharp
+    vec3 wet = texture2D(uMap, uv, 3.2).rgb;
     vec3 pigment = mix(drawing, wet, smoothstep(0.03, 0.16, lum(wet) - value) * 0.62);
     pigment = mix(pigment, uSeasonGrass * (0.35 + value), grassy * mix(0.22, 0.44, smoothstep(0.24, 0.76, washCloud)));
     float v = lum(pigment);
@@ -221,7 +224,7 @@ void main() {
   // 7. Shadows of what stands on it, the tint of the sky, and haze far off
   col = clamp(col, 0.0, 1.0);
   col = col * (col * (col * 0.305306011 + 0.682171111) + 0.012522878);
-  float sun = sunAt(vShadowCoord, 0.00095, 1.95);
+  float sun = margin >= 0.99 ? 1.0 : sunAt(vShadowCoord, 0.00095, 1.95);
   vec3 shade = mix(vec3(0.36, 0.44, 0.52), vec3(0.32, 0.30, 0.42), night);
   col *= mix(mix(vec3(1.0), shade, mix(0.92, 0.44, night) * mix(0.26, 1.0, colour)), vec3(1.0), sun);
   col *= mix(vec3(1.0), vSky, mix(0.18, 0.24, night) * (1.0 - margin * 0.70) * 0.98);

@@ -126,7 +126,7 @@ class Model {
 
   /** The dark inside of a clump of leaves, so no sky shows through. */
   core(center: V3, rx: number, ry: number, rz: number, color: THREE.Color, luck: number, kind = CORE): void {
-    const ball = new THREE.IcosahedronGeometry(1, 2);
+    const ball = new THREE.IcosahedronGeometry(1, 1);
     const p = ball.attributes.position;
     for (let i = 0; i < p.count; i++) {
       const n = v3(p.getX(i), p.getY(i), p.getZ(i));
@@ -160,7 +160,7 @@ class Model {
   /** A stone split along a few flat faces, then worn. */
   stone(center: V3, rx: number, ry: number, rz: number, color: THREE.Color, rng: () => number): void {
     const faces = Array.from({ length: 9 }, () => ({ n: v3(rng() * 2 - 1, rng() * 1.7 - 0.6, rng() * 2 - 1).normalize(), d: 0.70 + rng() * 0.20 }));
-    const ball = new THREE.IcosahedronGeometry(1, 5);
+    const ball = new THREE.IcosahedronGeometry(1, 2);
     const p = ball.attributes.position;
     const luck = rng();
     for (let i = 0; i < p.count; i++) {
@@ -550,7 +550,7 @@ function acornTower(variant: number): THREE.BufferGeometry {
 
 /** What is left of a great tree, hollowed out to live in: wide spreading roots, a round door and one small lit window. Says which way the door faces, and how wide the trunk is at any angle and height. */
 function oldStump(m: Model, top: number, q: ReturnType<typeof quirks>, rng: () => number): { door: number; wide: (angle: number, up: number) => number } {
-  const AROUND = 40, UPWARD = 12, luck = rng(), turn = q.between(-0.15, 0.15), bark = OAK[0].clone().multiplyScalar(q.between(0.94, 1.08));
+  const AROUND = 24, UPWARD = 7, luck = rng(), turn = q.between(-0.15, 0.15), bark = OAK[0].clone().multiplyScalar(q.between(0.94, 1.08));
   // Roots spread to either side of the door, never across it
   const DOOR = Math.PI / 4 + 0.10 + turn;
   const roots = [0.75, 1.75, 2.75, 3.75, 4.75, 5.60].map((a) => ({ at: DOOR + a + q.between(-0.12, 0.12), far: q.between(0.15, 0.25) }));
@@ -579,7 +579,7 @@ function oldStump(m: Model, top: number, q: ReturnType<typeof quirks>, rng: () =
 
 /** One roof over everything, like a hat: four sagging slopes, a dark pole down each corner, and the pole ends tied in a tuft at the peak. */
 function hatRoof(m: Model, wide: number, eave: number, peak: number, color: THREE.Color, q: ReturnType<typeof quirks>, rng: () => number): void {
-  const ACROSS = 8, DOWN = 7, THICK = 0.040, sag = q.between(0.018, 0.038), wash = q.rng();
+  const ACROSS = 5, DOWN = 4, THICK = 0.040, sag = q.between(0.018, 0.038), wash = q.rng();
   const tip = [q.between(-0.025, 0.025), q.between(-0.025, 0.025)];
   const drop = (t: number) => peak + (eave - peak) * Math.pow(t, 0.82);
   for (let s = 0; s < 4; s++) {
@@ -648,13 +648,13 @@ function beehive(variant: number): THREE.BufferGeometry {
   // Each round of rope bulges, so the outline is ribbed
   const skep = (at: V3, wide: number, tall: number, rounds: number, full: number, leanX: number, leanZ: number) => {
     const profile: Array<[number, number]> = [];
-    for (let i = 0; i <= rounds * 4; i++) {
-      const t = i / (rounds * 4);
+    for (let i = 0; i <= rounds * 3; i++) {
+      const t = i / (rounds * 3);
       const r = wide * Math.pow(Math.max(0, 1 - Math.pow(t, full)), 0.56) + 0.010;
       profile.push([r + Math.abs(Math.sin(t * rounds * Math.PI)) * 0.018 * (1 - t * 0.5), t * tall]);
     }
     const from = m.pos.length;
-    m.turned(at, profile, straw, SKEP, rng(), 24);
+    m.turned(at, profile, straw, SKEP, rng(), 16);
     // It has settled a little to one side
     for (let i = from; i < m.pos.length; i += 3) { const h = (m.pos[i + 1] - at.y) / tall; m.pos[i] += leanX * h * h; m.pos[i + 2] += leanZ * h * h; }
   };
@@ -718,7 +718,7 @@ function hearth(variant: number): THREE.BufferGeometry {
     const top = 0.175 + rng() * 0.040, out = OUT + rng() * 0.014, luck = rng();
     const color = SANDSTONE[i % 3];
     // A pillow of stone: its shoulders are worn round, and it draws in at both ends
-    const along = 8, around = 12, start = m.pos.length / 3, half = (a1 - a0) / 2, thick = (out - IN) / 2;
+    const along = 5, around = 8, start = m.pos.length / 3, half = (a1 - a0) / 2, thick = (out - IN) / 2;
     const place = (u: number, v: number) => {
       const end = Math.pow(Math.max(0, 1 - Math.abs(u) ** 5), 0.2), c = Math.cos(v), n = Math.sin(v);
       const square = Math.pow(c ** 4 + n ** 4, -0.25);

@@ -33,22 +33,18 @@ function puddle(ctx: Ctx, rng: Rng, x: number, y: number, r: number): void {
 export function paintWash(
   ctx: Ctx, rng: Rng, x: number, y: number, r: number, color: string, alpha: number, rim = 0.5,
 ): void {
+  // Multiply layers transparent watercolor washes for deep moss/olive hues without clipping overhead.
   ctx.save();
   ctx.globalCompositeOperation = 'multiply';
   puddle(ctx, rng, x, y, r);
   ctx.fillStyle = color;
   ctx.globalAlpha = alpha;
   ctx.fill();
-  ctx.clip();
   ctx.strokeStyle = color;
   ctx.lineJoin = 'round';
-  // The drying line is broken: some of the edge was still wet and stayed soft
-  ctx.setLineDash([r * (0.9 + rng() * 1.6), r * (0.2 + rng() * 0.9), r * (0.5 + rng()), r * (0.1 + rng() * 0.5)]);
-  for (const [width, strength] of [[0.34, 0.22], [0.15, 0.30], [0.055, 0.62]] as const) {
-    ctx.lineWidth = Math.min(r, 1.1) * width;
-    ctx.globalAlpha = alpha * rim * strength * 1.5;
-    ctx.stroke();
-  }
+  ctx.lineWidth = Math.min(r, 1.1) * 0.08;
+  ctx.globalAlpha = alpha * rim * 0.85;
+  ctx.stroke();
   ctx.restore();
 }
 
@@ -77,19 +73,29 @@ export function paintMeadowWashes(ctx: Ctx, rng: Rng, reach: number): void {
   // Dry-brush: short upright flicks that break the washes into grass
   ctx.save();
   ctx.lineCap = 'round';
-  for (let i = 0; i < 2600; i++) {
+  ctx.lineWidth = 0.018;
+  ctx.strokeStyle = '#7C8648';
+  ctx.globalAlpha = 0.24;
+  ctx.beginPath();
+  for (let i = 0; i < 1000; i++) {
     const [x, y] = spot(0.4);
     const len = 0.06 + rng() * 0.11;
     const lean = (rng() - 0.5) * 0.05;
-    const shade = rng() < 0.7;
-    ctx.globalAlpha = shade ? 0.16 + rng() * 0.24 : 0.10 + rng() * 0.10;
-    ctx.strokeStyle = shade ? '#7C8648' : '#E3DEAE';
-    ctx.lineWidth = 0.012 + rng() * 0.014;
-    ctx.beginPath();
     ctx.moveTo(x, y);
     ctx.lineTo(x - len * 0.7 + lean, y - len * 0.7 - lean);
-    ctx.stroke();
   }
+  ctx.stroke();
+  ctx.strokeStyle = '#E3DEAE';
+  ctx.globalAlpha = 0.14;
+  ctx.beginPath();
+  for (let i = 0; i < 400; i++) {
+    const [x, y] = spot(0.4);
+    const len = 0.06 + rng() * 0.11;
+    const lean = (rng() - 0.5) * 0.05;
+    ctx.moveTo(x, y);
+    ctx.lineTo(x - len * 0.7 + lean, y - len * 0.7 - lean);
+  }
+  ctx.stroke();
   ctx.restore();
 }
 

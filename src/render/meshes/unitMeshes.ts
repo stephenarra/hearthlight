@@ -10,6 +10,7 @@ import {
   toSrgbColor,
   type PainterlyUniforms,
 } from '../shaders/painterlyShader';
+import { createFlatMaterial } from '../shaders/basicShader';
 import { getGlowHaloTexture, getSoftShadowTexture } from '../textures';
 import { bridgeDeckHeight } from '../villageLayout';
 import { createFootprintPaint } from '../watercolorIndicator';
@@ -217,23 +218,37 @@ function makeHitBox(radius: number, height: number, userData: Record<string, unk
   return mesh;
 }
 
+let sharedShadowDiscGeo: THREE.PlaneGeometry | null = null;
+const shadowDiscMatCache = new Map<number, THREE.ShaderMaterial>();
 /** The pool of shade an animal stands in. It must reach past the body, or the body hides it. */
 function buildGroundShadowDisc(radius: number, opacity = 0.3): THREE.Mesh {
-  const geo = new THREE.PlaneGeometry(radius * 3.5, radius * 3.5);
-  geo.rotateX(-Math.PI * 0.5);
-  const mat = new THREE.MeshBasicMaterial({
-    map: getSoftShadowTexture(),
-    color: new THREE.Color('#2B3324'),
-    transparent: true,
-    opacity: Math.min(0.85, opacity * 2.4),
-    depthWrite: false,
-    // The painted ground sits a little above a unit's feet; pull the shade out of it
-    polygonOffset: true,
-    polygonOffsetFactor: -6,
-    polygonOffsetUnits: -60,
-  });
-  mat.userData.sharedTexture = true;
-  const disc = new THREE.Mesh(geo, mat);
+  if (!sharedShadowDiscGeo) {
+    sharedShadowDiscGeo = new THREE.PlaneGeometry(1, 1);
+    sharedShadowDiscGeo.rotateX(-Math.PI * 0.5);
+  }
+  const op = Math.min(0.85, opacity * 2.4);
+  const opKey = Math.round(op * 100);
+  let mat = shadowDiscMatCache.get(opKey);
+  if (!mat) {
+    mat = createFlatMaterial({
+      map: getSoftShadowTexture(),
+      color: new THREE.Color('#2B3324'),
+      transparent: true,
+      opacity: op,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -6,
+      polygonOffsetUnits: -60,
+    });
+    mat.userData.sharedTexture = true;
+    mat.userData.sharedMaterial = true;
+    shadowDiscMatCache.set(opKey, mat);
+  }
+  const disc = new THREE.Mesh(sharedShadowDiscGeo, mat);
+  disc.scale.setScalar(radius * 3.5);
+  disc.userData.sharedGeometry = true;
+  disc.userData.sharedMaterial = true;
+  disc.userData.sharedTexture = true;
   disc.position.y = 0.035;
   disc.renderOrder = 3;
   disc.userData.sharedTexture = true;
@@ -387,6 +402,7 @@ function attachSquadUnitGlb(
   attachGlbAsset(species, node, shared, {
     fallbackGroup: fallback,
     scale,
+    skipOutline: true,
     onAttached: ({ root, animations, materials, sockets, animNodes }) => {
       // GLBs now carry exact portrait-matched palette materials from assets/palette.json
       // (CloakBlue, TunicSage, SashTeal, CloakForest) — no blanket blue override.
@@ -435,27 +451,19 @@ function attachSquadUnitGlb(
 function attachEnemyUnitGlb(
   kind: ModelKind,
   holder: THREE.Group,
-  fallbackNodes: THREE.Object3D[],
+  onFallback: () => void,
   shared: PainterlyUniforms,
   flashMats: THREE.ShaderMaterial[],
   eyeMats: THREE.ShaderMaterial[],
   phase: number
 ): void {
-  // Hide procedural enemy meshes while the GLB loads so old models never flash.
-  for (const fn of fallbackNodes) {
-    fn.visible = false;
-  }
-
+  // WATERCOLOR_FRAG already draws crisp ink silhouettes from depth, so skip 63+ duplicate outline meshes on raiders.
   attachGlbAsset(kind, holder, shared, {
+    skipOutline: true,
     onFailed: () => {
-      for (const fn of fallbackNodes) {
-        fn.visible = true;
-      }
+      onFallback();
     },
     onAttached: ({ root, animations, materials, sockets, animNodes }) => {
-      for (const fn of fallbackNodes) {
-        fn.visible = false;
-      }
       const chillTargets: THREE.ShaderMaterial[] = [];
       for (const m of materials) {
         const key = String(m.userData.paletteKey ?? '');
@@ -1318,7 +1326,22 @@ export function buildEnemyVisual(shared: PainterlyUniforms, source: ModelSource)
   const eyeMats: THREE.ShaderMaterial[] = [];
   const critterNodes: THREE.Group[] = [];
 
-  const enemyInk = '#20151C';
+  const shadowSpec: [number, number] =
+    enemy.kind === 'weasel' ? [0.25, 0.3]
+      : enemy.kind === 'raccoon' ? [0.37, 0.32]
+        : enemy.kind === 'stoat_boss' ? [0.58, 0.34]
+          : enemy.kind === 'pale_stag' ? [0.72, 0.36]
+            : enemy.kind === 'crow_boss' ? [0.46, 0.28]
+              : enemy.kind === 'gale_boss' ? [0.42, 0.26]
+                : enemy.kind === 'root_brute' ? [0.76, 0.38]
+                  : [0.26, 0.24];
+  group.add(buildGroundShadowDisc(shadowSpec[0], shadowSpec[1]));
+
+  let fallbackBuilt = false;
+  const ensureFallback = (): void => {
+    if (fallbackBuilt) return;
+    fallbackBuilt = true;
+    const enemyInk = '#20151C';
   const bodyMat = createPainterlyMaterial(shared, {
     color: PALETTE.enemyCharcoal,
     isEnemy: true,
@@ -1407,7 +1430,6 @@ export function buildEnemyVisual(shared: PainterlyUniforms, source: ModelSource)
 
     group.add(unit);
     critterNodes.push(unit);
-    group.add(buildGroundShadowDisc(0.25, 0.3));
   } else if (enemy.kind === 'raccoon') {
     const unit = new THREE.Group();
     const torso = makeMesh(wobbleGeo(new THREE.SphereGeometry(0.195, 11, 9), 0.01, 11, 1.8), bodyMat, 0.021, enemyInk);
@@ -1457,7 +1479,6 @@ export function buildEnemyVisual(shared: PainterlyUniforms, source: ModelSource)
 
     group.add(unit);
     critterNodes.push(unit);
-    group.add(buildGroundShadowDisc(0.37, 0.32));
   } else if (enemy.kind === 'stoat_boss') {
     const unit = new THREE.Group();
     const torso = makeMesh(wobbleGeo(new THREE.SphereGeometry(0.225, 12, 9), 0.012, 10, 2.1), bodyMat, 0.023, enemyInk);
@@ -1549,7 +1570,6 @@ export function buildEnemyVisual(shared: PainterlyUniforms, source: ModelSource)
     unit.scale.setScalar(1.32);
     group.add(unit);
     critterNodes.push(unit);
-    group.add(buildGroundShadowDisc(0.58, 0.34));
   } else if (enemy.kind === 'pale_stag') {
     const unit = new THREE.Group();
     const boneMat = createPainterlyMaterial(shared, { color: '#DCD4C2', inkBias: 0.08 });
@@ -1634,7 +1654,6 @@ export function buildEnemyVisual(shared: PainterlyUniforms, source: ModelSource)
     unit.scale.setScalar(1.22);
     group.add(unit);
     critterNodes.push(unit);
-    group.add(buildGroundShadowDisc(0.72, 0.36));
   } else if (enemy.kind === 'crow_boss') {
     // Crow Matriarch: enlarged regal indigo-plum raven with gilded crown plumes.
     const indigoMat = createPainterlyMaterial(shared, {
@@ -1748,7 +1767,6 @@ export function buildEnemyVisual(shared: PainterlyUniforms, source: ModelSource)
     group.add(bodyGroup);
     group.userData.crowBody = bodyGroup;
     critterNodes.push(leftWing, rightWing);
-    group.add(buildGroundShadowDisc(0.46, 0.28));
   } else if (enemy.kind === 'gale_boss') {
     // Gale Warden: sleek slate-teal sentinel with pale-cyan wingtips & swirling feather tail.
     const slateMat = createPainterlyMaterial(shared, {
@@ -1853,7 +1871,6 @@ export function buildEnemyVisual(shared: PainterlyUniforms, source: ModelSource)
     group.userData.crowBody = bodyGroup;
     group.userData.tailGroup = tailGroup;
     critterNodes.push(leftWing, rightWing);
-    group.add(buildGroundShadowDisc(0.42, 0.26));
   } else if (enemy.kind === 'root_brute') {
     // Rootbound Brute: hulking moss-and-bark giant with massive upward shoulder roots/antlers.
     const barkMat = createPainterlyMaterial(shared, {
@@ -1931,7 +1948,6 @@ export function buildEnemyVisual(shared: PainterlyUniforms, source: ModelSource)
     unit.scale.setScalar(1.24);
     group.add(unit);
     critterNodes.push(unit);
-    group.add(buildGroundShadowDisc(0.76, 0.38));
   } else {
     // 'crow' — sweeping raven with articulated left/right feathered wings
     const beakMat = createPainterlyMaterial(shared, { color: '#E2B44E', alwaysLit: true });
@@ -2003,9 +2019,8 @@ export function buildEnemyVisual(shared: PainterlyUniforms, source: ModelSource)
     group.add(bodyGroup);
     group.userData.crowBody = bodyGroup;
     critterNodes.push(leftWing, rightWing);
-
-    group.add(buildGroundShadowDisc(0.26, 0.24));
   }
+  };
 
   const size = ENEMY_SIZE[source.kind];
   const hpBar = makeHpBar(size.bar, false);
@@ -2033,11 +2048,10 @@ export function buildEnemyVisual(shared: PainterlyUniforms, source: ModelSource)
   hitBox.scale.setScalar(1 / drawn);
   hitBox.position.y /= drawn;
 
-  const flyer = group.userData.crowBody as THREE.Object3D | undefined;
   attachEnemyUnitGlb(
     source.kind,
     glbHolder,
-    flyer ? [flyer] : critterNodes,
+    ensureFallback,
     shared,
     flashMats,
     eyeMats,

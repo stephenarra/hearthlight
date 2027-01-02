@@ -294,9 +294,13 @@ varying vec2 vUv;
 varying vec3 vWorldPos;
 
 void main() {
-  vec4 wp = modelMatrix * vec4(position, 1.0);
+  mat4 worldMat = modelMatrix;
+#ifdef USE_INSTANCING
+  worldMat = modelMatrix * instanceMatrix;
+#endif
+  vec4 wp = worldMat * vec4(position, 1.0);
   // Its foot holds still and its tip leans furthest, dipping a little as it goes
-  vec2 foot = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz;
+  vec2 foot = (worldMat * vec4(0.0, 0.0, 0.0, 1.0)).xz;
   float lean = windAt(foot) * stirs(lightAt(foot).r) * uv.y * uv.y;
   wp.xz += WIND * lean * 0.055;
   wp.y -= lean * 0.010;
@@ -528,6 +532,15 @@ function setMatColorMesh(
   return m;
 }
 
+let sharedPlantCardGeo: THREE.PlaneGeometry | null = null;
+function getSharedPlantCardGeo(): THREE.PlaneGeometry {
+  if (!sharedPlantCardGeo) {
+    sharedPlantCardGeo = new THREE.PlaneGeometry(1, 1);
+    sharedPlantCardGeo.translate(0, 0.46, 0);
+  }
+  return sharedPlantCardGeo;
+}
+
 /** One upright card turned to the fixed diagonal camera and leaning back a little to meet it. */
 function buildPlantCard(
   shared: PainterlyUniforms,
@@ -536,15 +549,15 @@ function buildPlantCard(
   rng: () => number,
   tint = '#E8E8D0'
 ): THREE.Group {
-  const geo = new THREE.PlaneGeometry(size, size);
-  geo.translate(0, size * 0.46, 0);
-  const card = new THREE.Mesh(geo, getSharedSprigMat(shared, tint, kind));
+  const card = new THREE.Mesh(getSharedPlantCardGeo(), getSharedSprigMat(shared, tint, kind));
   card.renderOrder = 1;
   card.rotation.set(-0.34, Math.PI / 4 + (rng() - 0.5) * 0.3, 0, 'YXZ');
-  if (rng() > 0.5) card.scale.x = -1;
+  card.scale.set(rng() > 0.5 ? -size : size, size, 1);
   card.raycast = () => {};
+  card.userData.sharedGeometry = true;
   card.userData.sharedTexture = true;
   card.userData.noShadowCaster = true;
+  card.userData.batchKey = `sprig:${kind}:${tint}`;
   const g = new THREE.Group();
   g.add(card);
   return g;
@@ -914,7 +927,7 @@ function paintFinds(ctx: CanvasRenderingContext2D, grid: TileNode[][], creekSamp
 }
 
 /** Heights of the terrain mesh as built, so flat paintings and small plants can sit exactly on it. */
-const GROUND_CELLS = 84;
+const GROUND_CELLS = 48;
 const GROUND_STEP = 58 / GROUND_CELLS;
 const WATER_Y = 0.036;
 const groundHeights = new Float32Array((GROUND_CELLS + 1) ** 2);
@@ -950,7 +963,7 @@ function paintWorldSplatTexture(
 ): THREE.CanvasTexture {
   const S = 1024;
   const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = clearing ? 1536 : S;
+  canvas.width = canvas.height = clearing ? 1024 : 512;
   const ctx = canvas.getContext('2d')!;
   const boardEdge = GRID_SIZE * 0.5;
   if (clearing) {
@@ -958,6 +971,8 @@ function paintWorldSplatTexture(
     const corner = (0.5 - CLEARING_HALF / worldSize) * S;
     ctx.scale(zoom, zoom);
     ctx.translate(-corner, -corner);
+  } else {
+    ctx.scale(canvas.width / S, canvas.height / S);
   }
   const rng = makeRng(0.314159);
 
@@ -1352,7 +1367,7 @@ export function buildDioramaBase(shared: PainterlyUniforms, grid: TileNode[][]):
 
   // 1. One continuous painted ground plane
   const worldSize = 58;
-  const terrainGeo = new THREE.PlaneGeometry(worldSize, worldSize, 84, 84);
+  const terrainGeo = new THREE.PlaneGeometry(worldSize, worldSize, GROUND_CELLS, GROUND_CELLS);
   terrainGeo.rotateX(-Math.PI * 0.5);
   const tPos = terrainGeo.attributes.position as THREE.BufferAttribute;
   for (let i = 0; i < tPos.count; i++) {
@@ -2049,7 +2064,16 @@ export function buildFootShade(shared: PainterlyUniforms, reach: number, trodden
       uniforms: { ...landUniforms(shared), uTrodden: { value: trodden } },
       vertexShader: /* glsl */ `
 varying vec2 vAt; varying vec3 vWorldPos;
-void main() { vAt = uv * 2.0 - 1.0; vec4 wp = modelMatrix * vec4(position, 1.0); vWorldPos = wp.xyz; gl_Position = projectionMatrix * viewMatrix * wp; }`,
+void main() {
+  vAt = uv * 2.0 - 1.0;
+  mat4 worldMat = modelMatrix;
+#ifdef USE_INSTANCING
+  worldMat = modelMatrix * instanceMatrix;
+#endif
+  vec4 wp = worldMat * vec4(position, 1.0);
+  vWorldPos = wp.xyz;
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}`,
       fragmentShader: /* glsl */ `
 ${LAND_GLSL}
 uniform float uTrodden;
@@ -2078,6 +2102,7 @@ void main() {
   mesh.renderOrder = 1;
   mesh.raycast = () => {};
   mesh.userData.sharedGeometry = mesh.userData.sharedMaterial = mesh.userData.noShadowCaster = true;
+  mesh.userData.batchKey = `foot:${trodden}`;
   return mesh;
 }
 
@@ -2090,6 +2115,17 @@ function attachHeroGlb(
   const holder = new THREE.Group();
   holder.add(fallback);
   for (const halo of animRefs.glowHalos ?? []) holder.add(halo);
+
+  // The hearth draws its own procedural campfire; avoid downloading/parsing fire.glb (132KB, 6k tris)
+  // solely for its two static socket coordinates.
+  if (assetId === 'fire') {
+    animRefs.smokeAnchor = new THREE.Vector3(0, 0.585, 0);
+    const halo = animRefs.fireGlowHalo ?? makeGlowHaloSprite(1.35, 0.28, '#FFB85C');
+    halo.position.set(0, 0.325, 0);
+    animRefs.fireGlowHalo = halo;
+    holder.add(halo);
+    return holder;
+  }
 
   const cached = getCachedSockets(assetId);
   if (cached?.smoke) {

@@ -82,8 +82,12 @@ function MapPicker(props: GameHudProps & { close: () => void }) {
 }
 
 export function Title(props: GameHudProps) {
-  const { choice, dailyLabel, dailyModifier, bestRuns, canResume, wins } = props;
-  const [page, setPage] = useState<'maps' | 'guide' | 'book' | 'replace' | 'daily' | null>(null);
+  const { choice, dailyLabel, dailyModifier, bestRuns, canResume, wins, onMapPickerOpen } = props;
+  const [page, setPageState] = useState<'maps' | 'guide' | 'book' | 'replace' | 'daily' | null>(null);
+  const setPage = (next: typeof page) => {
+    if ((page === 'maps') !== (next === 'maps')) onMapPickerOpen?.(next === 'maps');
+    setPageState(next);
+  };
   const unlocks = getUnlocks(bestRuns);
   const dailyBest = bestRuns.dailyBestDay[dailyLabel] ?? 0;
   const close = () => setPage(null);

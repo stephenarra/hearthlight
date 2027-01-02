@@ -1,5 +1,6 @@
 import { LABEL_LAYER } from './watercolorPass';
 import { paper } from './hitMarks';
+import { createFlatMaterial } from './shaders/basicShader';
 import * as THREE from 'three';
 
 const drawMark = {
@@ -43,8 +44,8 @@ export function createBoardMark(kind: BoardMark, capacity: number, depthTest = t
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
   const geometry = new THREE.PlaneGeometry(1, 1);
-  const material = new THREE.MeshBasicMaterial({
-    map, transparent: true, depthTest, depthWrite: false, side: THREE.DoubleSide, toneMapped: false,
+  const material = createFlatMaterial({
+    map, transparent: true, depthTest, depthWrite: false, side: THREE.DoubleSide,
   });
   const mesh = new THREE.InstancedMesh(geometry, material, capacity);
   mesh.name = `board_mark_${kind}`;
@@ -80,7 +81,7 @@ export function createFootprints(points: readonly THREE.Vector3[]): THREE.Instan
     at.push({ p, turn: Math.atan2(-dx, -dz) });
   }
   const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.56, 0.56).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ map, transparent: true, depthTest: false, depthWrite: false, toneMapped: false }), Math.max(1, at.length));
+    createFlatMaterial({ map, transparent: true, depthTest: false, depthWrite: false }), Math.max(1, at.length));
   const m = new THREE.Matrix4();
   at.forEach(({ p, turn }, i) => mesh.setMatrixAt(i, m.makeRotationY(turn).setPosition(p)));
   mesh.count = at.length;

@@ -17,6 +17,7 @@ export interface GameHudProps {
   /** What Play starts. */
   choice: RunChoice;
   onChoose: (choice: RunChoice) => void;
+  onMapPickerOpen?: (open: boolean) => void;
   onPlay: () => void;
   onDaily: () => void;
   dailyModifier: Modifier | null;

@@ -377,7 +377,7 @@ float penStroke(float phase, float halfWidth, float liftMask) {
 
 // 5-tap rotated Poisson PCF soft directional contact shadows (44% less bandwidth; TAA smooths)
 float sampleShadowPCF(vec3 N, vec3 L) {
-  if (uHasShadowMap < 0.5) return 1.0;
+  if (uHasShadowMap < 0.5 || abs(vWorldPos.x) > 13.5 || abs(vWorldPos.z) > 13.5) return 1.0;
   vec3 sc = vShadowCoord.xyz / max(0.0001, vShadowCoord.w);
   if (sc.x < 0.01 || sc.x > 0.99 || sc.y < 0.01 || sc.y > 0.99 || sc.z < 0.0 || sc.z > 1.0) {
     return 1.0;
@@ -469,14 +469,17 @@ void main() {
 #endif
   vec3 pure = baseCol;
 
+  vec4 cachedUnitWash = vec4(0.5);
+  bool hasUnitWash = false;
+  float cachedPenFur = -1.0;
+
   if (uHasMap > 0.5) {
     baseCol = uBaseColor * texture2D(uMap, scaledUv).rgb;
   } else if (uIsUnit > 0.5 && uAlwaysLit < 0.5) {
-    // Soft translucent watercolor blotch & dry-brush breakup (no harsh stripes!)
-    vec4 uWash = sampleTriplanarWash(vLocalPos, vLocalNormal, 2.2);
-    vec4 uFine = sampleTriplanarWash(vLocalPos + vec3(0.37, 0.19, -0.23), vLocalNormal, 4.1);
-    float blotch = uWash.r;           // broad wet-on-wet pigment blotch
-    float stroke = uFine.g;           // gentle fur/feather/cloth grain
+    cachedUnitWash = sampleTriplanarWash(vLocalPos, vLocalNormal, 2.4);
+    hasUnitWash = true;
+    float blotch = cachedUnitWash.r;
+    float stroke = cachedUnitWash.g;
     float washMod = (blotch - 0.5) * 0.24 + (stroke - 0.5) * 0.14;
     baseCol = clamp(baseCol * (1.0 + washMod), 0.0, 1.0);
   } else {
@@ -503,57 +506,61 @@ void main() {
   float tealLobeField = 0.5;
 
   if (uAlwaysLit < 0.5) {
-    vec2 warpShift = vec2(backrunCloud - 0.5, blotchMask - 0.5) * 1.75;
-    float lobeLow  = noise((vWorldPos.xz + warpShift) * vec2(0.50, 0.64) + vec2(1.9, -2.3));
-    lobeBroad = noise((vWorldPos.xz - warpShift * 0.48) * vec2(0.32, 0.26) + vec2(-4.1, 2.7));
-    lobeMid  = noise((vWorldPos.xz - warpShift * 0.72) * 1.55 + vec2(-3.1, 4.2));
-    float edgeNoise = (lobeMid - 0.5) * 0.92
-                    + (blotchMask - 0.5) * 0.80
-                    + (backrunCloud - 0.5) * 0.52;
-    float puddleLobe = (lobeLow - 0.5) * 1.38 + (lobeBroad - 0.5) * 0.95 + (backrunCloud - 0.5) * 0.58;
-    float paintFadeWidth = mix(0.82, 1.12, lobeBroad);
-    tealLobeField = clamp(
-      0.52 + (noise((vWorldPos.xz + vec2(1.6, -0.9)) * 0.46 + warpShift * 0.62) - 0.5) * 1.56
-      + (blotchMask - 0.5) * 0.62 - (vWorldPos.x * 0.045),
-      0.0,
-      1.0
-    );
-
-    // 3. The light it stands in
     vec2 lmUv = lightUv(vWorldPos.xz);
     vec4 lm = lightAt(vWorldPos.xz);
     float lmPaint = lm.r;
-    // Domain-warped wet-on-wet puddle offset pushes pigment into irregular painted bays & fingers
-    float edgeWindow = smoothstep(0.0, 0.16, lmPaint) * (1.0 - smoothstep(0.76, 1.0, lmPaint));
-    float wetWarp = edgeNoise * 0.30 + puddleLobe * mix(0.42, 0.34, uNightFactor);
-    rawPaint = clamp(lmPaint + wetWarp * edgeWindow, 0.0, 1.0);
-    // Offset bleed fields independently so outer ochre wash & cool teal fringe form natural hand-poured lobes
-    vec2 ochreUv = clamp(
-      lmUv + vec2(backrunCloud - 0.5, blotchMask - 0.5) * 0.064
-           + vec2(lobeLow - 0.5, 0.5 - lobeMid) * 0.032,
-      0.0, 1.0
-    );
-    vec2 tealUv  = clamp(
-      lmUv + vec2(blotchMask - 0.5, 0.5 - backrunCloud) * 0.056
-           + vec2(0.020, -0.012),
-      0.0, 1.0
-    );
-    float ochreEdge = texture2D(uLightMap, ochreUv).r;
-    float tealEdge  = texture2D(uLightMap, tealUv).r;
-    // Keep the outer wash connected to the core even when the offset sample
-    // shifts its irregular edge away from the unshifted light pool.
-    float connectedOchre = max(lmPaint, ochreEdge);
-    ochreField = clamp(connectedOchre + (puddleLobe * 0.42 + edgeNoise * 0.24) * smoothstep(0.0, 0.14, connectedOchre), 0.0, 1.0);
-    tealField  = clamp(tealEdge  + (edgeNoise * 0.30 - puddleLobe * 0.20) * smoothstep(0.0, 0.14, tealEdge), 0.0, 1.0);
-
-    // Carry terrain pigment into the same irregular field as the outer wash.
-    // Otherwise the core reaches bare paper well before the drying edge.
-    float connectedPaint = max(rawPaint, ochreField * 0.7);
-    // A wash dries with a clear edge: colour is full a little way in, not faded across a whole tile
-    vec2 edgeDay = vec2(${colourFrom('ground')}), edgeLamp = vec2(${colourFrom('groundNight')});
-    colorFactor = smoothstep(edgeDay.x, mix(edgeDay.y, edgeLamp.y, uNightFactor) * paintFadeWidth, connectedPaint);
     amberBounce = amberOf(lm);
     wetRipple = lm.b;
+    if (lmPaint <= 0.004) {
+      rawPaint = 0.0;
+      ochreField = 0.0;
+      tealField = 0.0;
+      colorFactor = 0.0;
+    } else if (lmPaint >= 0.996) {
+      rawPaint = 1.0;
+      ochreField = 1.0;
+      tealField = 1.0;
+      colorFactor = 1.0;
+    } else {
+      vec2 warpShift = vec2(backrunCloud - 0.5, blotchMask - 0.5) * 1.75;
+      float lobeLow  = noise((vWorldPos.xz + warpShift) * vec2(0.50, 0.64) + vec2(1.9, -2.3));
+      lobeBroad = noise((vWorldPos.xz - warpShift * 0.48) * vec2(0.32, 0.26) + vec2(-4.1, 2.7));
+      lobeMid  = noise((vWorldPos.xz - warpShift * 0.72) * 1.55 + vec2(-3.1, 4.2));
+      float edgeNoise = (lobeMid - 0.5) * 0.92
+                      + (blotchMask - 0.5) * 0.80
+                      + (backrunCloud - 0.5) * 0.52;
+      float puddleLobe = (lobeLow - 0.5) * 1.38 + (lobeBroad - 0.5) * 0.95 + (backrunCloud - 0.5) * 0.58;
+      float paintFadeWidth = mix(0.82, 1.12, lobeBroad);
+      tealLobeField = clamp(
+        0.52 + (noise((vWorldPos.xz + vec2(1.6, -0.9)) * 0.46 + warpShift * 0.62) - 0.5) * 1.56
+        + (blotchMask - 0.5) * 0.62 - (vWorldPos.x * 0.045),
+        0.0,
+        1.0
+      );
+      float edgeWindow = smoothstep(0.0, 0.16, lmPaint) * (1.0 - smoothstep(0.76, 1.0, lmPaint));
+      float wetWarp = edgeNoise * 0.30 + puddleLobe * mix(0.42, 0.34, uNightFactor);
+      rawPaint = clamp(lmPaint + wetWarp * edgeWindow, 0.0, 1.0);
+      vec2 ochreUv = clamp(
+        lmUv + vec2(backrunCloud - 0.5, blotchMask - 0.5) * 0.064
+             + vec2(lobeLow - 0.5, 0.5 - lobeMid) * 0.032,
+        0.0,
+        1.0
+      );
+      vec2 tealUv  = clamp(
+        lmUv + vec2(blotchMask - 0.5, 0.5 - backrunCloud) * 0.056
+             + vec2(0.020, -0.012),
+        0.0,
+        1.0
+      );
+      float ochreEdge = texture2D(uLightMap, ochreUv).r;
+      float tealEdge  = texture2D(uLightMap, tealUv).r;
+      float connectedOchre = max(lmPaint, ochreEdge);
+      ochreField = clamp(connectedOchre + (puddleLobe * 0.42 + edgeNoise * 0.24) * smoothstep(0.0, 0.14, connectedOchre), 0.0, 1.0);
+      tealField  = clamp(tealEdge  + (edgeNoise * 0.30 - puddleLobe * 0.20) * smoothstep(0.0, 0.14, tealEdge), 0.0, 1.0);
+      float connectedPaint = max(rawPaint, ochreField * 0.7);
+      vec2 edgeDay = vec2(${colourFrom('ground')}), edgeLamp = vec2(${colourFrom('groundNight')});
+      colorFactor = smoothstep(edgeDay.x, mix(edgeDay.y, edgeLamp.y, uNightFactor) * paintFadeWidth, connectedPaint);
+    }
   }
 
   float finalAlpha = uAlpha;
@@ -773,7 +780,8 @@ void main() {
   // Painted watercolor 3D unit finish on animals and raiders: stepped 2-band gouache wash, bold
   // capillary backrun edge pooling, reserved cream-paper highlight & triplanar sepia hatching.
   if ((uIsUnit > 0.5 || uIsEnemy > 0.5) && uAlwaysLit < 0.5) {
-    vec4 uTex = sampleTriplanarWash(vLocalPos, vLocalNormal, 2.9);
+    if (!hasUnitWash) { cachedUnitWash = sampleTriplanarWash(vLocalPos, vLocalNormal, 2.4); hasUnitWash = true; }
+    vec4 uTex = cachedUnitWash;
     float uBlotch = uTex.r;
     float uBrush = uTex.g;
     float uHatch = uTex.b;
@@ -799,7 +807,8 @@ void main() {
     // Fur and shadow are drawn with the pen, over the wash
     float uShade = smoothstep(0.30, -0.22, wobbleNdotl);
     vec3 penCol = mix(inkWalnut, uDeepPigment * 0.62, 0.55);
-    float fur = penFur(vLocalPos, vLocalNormal) * furry;
+    if (cachedPenFur < 0.0) cachedPenFur = penFur(vLocalPos, vLocalNormal);
+    float fur = cachedPenFur * furry;
     litDay = mix(litDay, penCol, fur * mix(0.62, 0.80, uShade));
     litDay = mix(litDay, penCol, uHatch * uShade * 0.42);
 
@@ -844,7 +853,7 @@ void main() {
   vec3 finalColor = mix(dayColor, nightColor, localNight);
 
   // 8. Dual-tier wet-on-wet watercolor bleed & crisp capillary backrun drying rings
-  if (uAlwaysLit < 0.5) {
+  if (uAlwaysLit < 0.5 && rawPaint < 0.995 && (ochreField > 0.004 || tealField > 0.004)) {
     // Palette anchors inspired by classic hand-painted book watercolor washes:
     // cool cerulean-teal fringe bleeding alongside warm olive-ochre pools onto cream paper
     vec3 bleedOchreWash   = vec3(0.86, 0.80, 0.54); // translucent pale ochre-honey outer wash
@@ -955,14 +964,16 @@ void main() {
     // The edge of the body thins into the dark
     wetInk = mix(wetInk, vec3(0.30, 0.36, 0.47), rim * 0.16 * localNight);
     sketch = mix(sketch, wetInk, uIsEnemy);
-    vec4 penTex = sampleTriplanarWash(vLocalPos, vLocalNormal, 2.4);
+    if (!hasUnitWash) { cachedUnitWash = sampleTriplanarWash(vLocalPos, vLocalNormal, 2.4); hasUnitWash = true; }
+    vec4 penTex = cachedUnitWash;
     vec3 pen = mix(vec3(0.24, 0.18, 0.15), vec3(0.13, 0.12, 0.20), localNight);
-    float penMark = max(penFur(vLocalPos, vLocalNormal) * furry * mix(0.66, 0.38, form), penTex.b * (1.0 - form) * 0.55);
+    if (cachedPenFur < 0.0) cachedPenFur = penFur(vLocalPos, vLocalNormal);
+    float penMark = max(cachedPenFur * furry * mix(0.66, 0.38, form), penTex.b * (1.0 - form) * 0.55);
     sketch = mix(sketch, pen, penMark);
     sketch += vec3(0.50, 0.50, 0.62) * rim * localNight * mix(0.34, 0.16, uIsEnemy);
 
     // The bleed climbs the figure, with a dark tide line where the wet edge stops
-    float height = clamp(vWorldPos.y * 1.15 + (sampleTriplanarWash(vLocalPos, vLocalNormal, 1.6).r - 0.5) * 0.55, 0.0, 1.2);
+    float height = clamp(vWorldPos.y * 1.15 + (cachedUnitWash.r - 0.5) * 0.55, 0.0, 1.2);
     float soak = smoothstep(0.04, 0.62, colorFactor) * 1.5;
     float wet = smoothstep(height - 0.05, height + 0.09, soak) * smoothstep(0.0, 0.05, colorFactor);
     float tide = wet * (1.0 - smoothstep(height + 0.07, height + 0.22, soak)) * step(0.02, colorFactor) * (1.0 - smoothstep(0.90, 1.0, colorFactor));

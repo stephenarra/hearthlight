@@ -40,6 +40,43 @@ describe('journal & regression checks', () => {
     expect(restored.getRunSnapshot().handCards.length).toBe(snapAfter1.handCards.length);
   });
 
+  it('restores planning snapshots in place identically to replayCheckpoint (preserving grid identity)', () => {
+    const sim = new Sim(7);
+    const gridRef = sim.grid;
+    const cp = newCheckpoint(sim);
+    const p1 = findValidPos(sim)!;
+    expect(playAction(sim, { type: 'tile', pos: p1 })).toBe(true);
+    cp.entries.push({ type: 'tile', pos: p1 });
+
+    // Advance one night so Undo would otherwise re-simulate combat.
+    sim.ringBell();
+    while ((sim.phase as string) === 'NIGHT_PHASE') sim.step(0.05);
+    cp.entries.push({ type: 'night' });
+    if ((sim.phase as string) === 'DAWN_PHASE') {
+      sim.continueFromDawn();
+      cp.entries.push({ type: 'dawn', reward: null });
+      cp.day = sim.day;
+    }
+
+    const beforeUndo = sim.capturePlanningSnapshot();
+    const expectedSnap = sim.getRunSnapshot();
+    const p2 = findValidPos(sim)!;
+    expect(playAction(sim, { type: 'tile', pos: p2 })).toBe(true);
+    expect(sim.getRunSnapshot().pathLeft !== expectedSnap.pathLeft || sim.getRunSnapshot().playsLeft !== expectedSnap.playsLeft).toBe(true);
+
+    sim.restorePlanningSnapshot(beforeUndo);
+    expect(sim.grid).toBe(gridRef);
+    expect(sim.getRunSnapshot()).toEqual(expectedSnap);
+
+    const replayed = new Sim(7);
+    expect(replayCheckpoint(replayed, cp)).toBe(true);
+    expect(sim.pathheads).toEqual(replayed.pathheads);
+    expect(sim.links).toEqual(replayed.links);
+    expect(sim.playsLeft).toBe(replayed.playsLeft);
+    expect(sim.pathLeft).toBe(replayed.pathLeft);
+    expect(sim.liftsLeft).toBe(replayed.liftsLeft);
+  });
+
   it('gives the same run for the same seed', () => {
     const play = () => {
       const sim = new Sim(12);

@@ -182,12 +182,14 @@ export class DioramaEngine {
   private postProcess: PostProcessPipeline;
   private isCoarsePointer: boolean;
   private qualityTier: QualityTier;
-  private lowDprCap = 1.25;
+  private lowDprCap = 1.0;
   private frameEmaMs = 16.6;
   private slowFrameStreak = 0;
   private smoothFor = 0;
   private sharpenTries = 2;
-  private governorWarmup = 4.0;
+  private governorWarmup = 1.0;
+  private lastBruteKey = '';
+  private cachedBruteOutlook: ReturnType<NonNullable<DioramaSim['getBruteOutlook']>> = null;
   private shadowFrameCounter = 0;
   private motionPreference: MediaQueryList | undefined;
   private reducedMotion = false;
@@ -230,6 +232,10 @@ export class DioramaEngine {
 
   private tileCache = new Map<string, TileCacheEntry>();
   private terrainAccents = new THREE.Group();
+  private batchGroup = new THREE.Group();
+  private staticBatches = new Map<string, THREE.InstancedMesh>();
+  private staticBatchDirty = false;
+  private hadBouncingTile = false;
   private cliffLayer = new THREE.Group();
   private lastCliffLayoutKey = '';
   private pathheadArchLayer = new THREE.Group();
@@ -429,7 +435,8 @@ export class DioramaEngine {
     this.cliffLayer.name = 'painterly_cliff_layer';
     this.pathheadArchLayer.name = 'pathhead_arch_layer';
     this.previewEnemyLayer.name = 'wave_preview_enemy_layer';
-    this.scene.add(this.tileGroup, this.terrainAccents, this.cliffLayer, this.pathheadArchLayer, this.unitGroup, this.storyCritters.group, this.previewEnemyLayer, this.inkWorld.root, this.effects.group, this.bossInWoods.card);
+    this.batchGroup.name = 'static_detail_batches';
+    this.scene.add(this.tileGroup, this.terrainAccents, this.batchGroup, this.cliffLayer, this.pathheadArchLayer, this.unitGroup, this.storyCritters.group, this.previewEnemyLayer, this.inkWorld.root, this.effects.group, this.bossInWoods.card);
 
     this.rebuildWorld();
     this.updateCameraTransform(0);
@@ -757,7 +764,7 @@ export class DioramaEngine {
     this.clearBoardInput(false);
     this.setFocusedLane(null);
     this.entryStart = null;
-    this.rebuildWorld();
+    this.rebuildWorld(true);
     this.forceSnapshot();
   }
 
@@ -988,16 +995,16 @@ export class DioramaEngine {
   }
 
   private getEffectiveMaxDpr(): number {
-    if (this.qualityTier === 'low') return this.isCoarsePointer ? this.lowDprCap : 1.25;
-    if (this.qualityTier === 'balanced') return this.isCoarsePointer ? 1.75 : 1.5;
-    return 2.0;
+    if (this.qualityTier === 'low') return this.isCoarsePointer ? this.lowDprCap : 1.0;
+    if (this.qualityTier === 'balanced') return this.isCoarsePointer ? 1.25 : 1.5;
+    return this.isCoarsePointer ? 1.5 : 2.0;
   }
 
   private applyQualityTier(next: QualityTier): void {
     this.qualityTier = next;
     this.postProcess.setQuality(next);
     this.smoothFor = 0;
-    this.shadowPass.setResolution(next === 'high' ? 2048 : 1024);
+    this.shadowPass.setResolution(1024);
     this.sharedUniforms.uShadowMap.value = this.shadowPass.depthTexture;
     this.sharedUniforms.uShadowTexelSize.value.set(
       1 / this.shadowPass.resolution,
@@ -1015,7 +1022,8 @@ export class DioramaEngine {
     const clamped = Math.min(250, rawFrameMs);
     this.frameEmaMs = this.frameEmaMs * 0.85 + clamped * 0.15;
     const downgradeMs = this.isCoarsePointer ? 36 : 42;
-    const neededStreak = this.isCoarsePointer ? 36 : 45;
+    const severeMs = 80;
+    const neededStreak = this.frameEmaMs > severeMs ? 8 : this.isCoarsePointer ? 24 : 36;
     // One slow moment must not leave the picture soft for the rest of the run. Twice at most, so it never flickers
     this.smoothFor = this.frameEmaMs < 22 ? this.smoothFor + realDt : 0;
     if (!this.isCoarsePointer && this.qualityTier !== 'high' && this.sharpenTries > 0 && this.smoothFor > 6) {
@@ -1031,8 +1039,8 @@ export class DioramaEngine {
           this.applyQualityTier('balanced');
         } else if (this.qualityTier === 'balanced') {
           this.applyQualityTier('low');
-        } else if (this.isCoarsePointer && this.frameEmaMs > 60 && this.lowDprCap > 1.0) {
-          this.lowDprCap = 1.0;
+        } else if (this.isCoarsePointer && this.frameEmaMs > 60 && this.lowDprCap > 0.85) {
+          this.lowDprCap = 0.85;
           this.handleResize();
         }
       }
@@ -1055,8 +1063,9 @@ export class DioramaEngine {
     this.postProcess.setSize(drawSize.x, drawSize.y);
   }
 
-  private rebuildWorld(): void {
+  private rebuildWorld(force = false): void {
     const alreadyRendered = this.renderedGrid !== null;
+    const sameSeedBase = !force && alreadyRendered && this.dioramaBase !== null && this.lastTerrainSeed === this.sim.seed;
     this.renderedGrid = this.sim.grid;
     this.validTilesCacheKey = '';
     this.forecastKey = '';
@@ -1065,10 +1074,33 @@ export class DioramaEngine {
     this.hoverPreviewSourcePlan = null;
     this.focusedPlanSource = null;
     this.overlayWavePlan = null;
-    this.lastTerrainSeed = null;
+    this.lastBruteKey = '';
+    this.cachedBruteOutlook = null;
+    this.lastHitMarksKey = '';
+    this.lastPathLabelKey = '';
     this.firstTowerHelp = !this.sim.grid.some((row) => row.some((tile) => TILE_SPECS[tile.tileId].category === 'tower'));
     this.lastFireHp = this.sim.fireHp;
     this.shakeTimer = this.hitstopTimer = 0;
+
+    // Clear units
+    for (const vis of this.enemyVisuals.values()) {
+      this.unitGroup.remove(vis.group);
+      disposeObject3D(vis.group);
+    }
+    this.enemyVisuals.clear();
+    this.fallen.clear();
+    this.inkWorld.clear();
+    this.clearWavePreviewFigures();
+
+    if (sameSeedBase) {
+      // Same map seed as already built (e.g. clicking Play from the Title screen):
+      // diff tiles in place and skip tearing down the base, river, meadow canvas, trees, and cliffs.
+      this.updateBoardFit(Math.max(1, this.container.clientWidth), Math.max(1, this.container.clientHeight));
+      this.syncTiles(this.elapsedTime);
+      return;
+    }
+
+    this.lastTerrainSeed = null;
     if (alreadyRendered) {
       this.effects.group.remove(this.markLayer);
       this.scene.remove(this.effects.group);
@@ -1098,17 +1130,6 @@ export class DioramaEngine {
     }
     this.tileCache.clear();
 
-    // Clear units
-
-    for (const vis of this.enemyVisuals.values()) {
-      this.unitGroup.remove(vis.group);
-      disposeObject3D(vis.group);
-    }
-    this.enemyVisuals.clear();
-    this.fallen.clear();
-    this.inkWorld.clear();
-    this.clearWavePreviewFigures();
-
     this.fireSmokeAnchor = null;
 
     // Rebuild base & tiles
@@ -1137,6 +1158,7 @@ export class DioramaEngine {
     let geometryChanged = false;
     // The steps raiders walk, from the open end to the Fire
     const route = [...(this.sim.pathheads?.[0]?.tiles ?? []), this.sim.firePos ?? FIRE_POS];
+    let anyBouncing = false;
     for (let y = 0; y < GRID_SIZE; y++) {
       const row = grid[y];
       for (let x = 0; x < GRID_SIZE; x++) {
@@ -1188,15 +1210,29 @@ export class DioramaEngine {
           const easeOutBack = 1 + 2.1 * Math.pow(t - 1, 3) + 1.1 * Math.pow(t - 1, 2);
           entry.visual.group.position.y = (1 - Math.min(1, t * 1.4)) * 0.65;
           entry.visual.group.scale.setScalar(0.55 + 0.45 * Math.max(0.1, easeOutBack));
+          anyBouncing = true;
         } else {
           entry.visual.group.position.y = 0;
           entry.visual.group.scale.setScalar(1);
         }
 
-        updateTileVisualState(entry.visual, tile, time, this.sim.nightFactor, route);
+        const refs = entry.visual.animRefs;
+        if (
+          refs.lanternPivot ||
+          refs.flameGroup ||
+          refs.lilyPads?.length ||
+          refs.syncPath ||
+          refs.glowHalos?.length ||
+          refs.fireGlowHalo ||
+          tile.tileId === 'fire' ||
+          tile.tileId === 'lantern'
+        ) {
+          updateTileVisualState(entry.visual, tile, time, this.sim.nightFactor, route);
+        }
       }
     }
     if (this.lastTerrainSeed !== this.sim.seed) {
+      geometryChanged = true;
       this.lastTerrainSeed = this.sim.seed;
       while (this.terrainAccents.children.length > 0) {
         const child = this.terrainAccents.children[0];
@@ -1314,6 +1350,107 @@ export class DioramaEngine {
     if (geometryChanged) {
       this.shadowPass.invalidateCache();
       this.worldRevision++;
+      this.staticBatchDirty = true;
+    }
+    if (this.hadBouncingTile && !anyBouncing) {
+      this.staticBatchDirty = true;
+    }
+    this.hadBouncingTile = anyBouncing;
+    if (this.staticBatchDirty) {
+      this.staticBatchDirty = false;
+      this.rebuildStaticBatches();
+    }
+  }
+
+  private clearStaticBatches(): void {
+    for (const inst of this.staticBatches.values()) {
+      this.batchGroup.remove(inst);
+      inst.dispose();
+    }
+    this.staticBatches.clear();
+  }
+
+  /**
+   * Collapse dozens of static 2-triangle foliage cards and foot shades into one InstancedMesh
+   * per material key. Rebuilt only when tiles or terrain accents change, never per frame.
+   */
+  private rebuildStaticBatches(): void {
+    this.tileGroup.updateMatrixWorld(true);
+    this.terrainAccents.updateMatrixWorld(true);
+
+    const groups = new Map<string, {
+      geometry: THREE.BufferGeometry;
+      material: THREE.Material;
+      renderOrder: number;
+      matrices: THREE.Matrix4[];
+    }>();
+
+    const collectFrom = (obj: THREE.Object3D, skipBouncing: boolean): void => {
+      if (skipBouncing && (obj.position.y !== 0 || Math.abs(obj.scale.x - 1) > 1e-4)) {
+        obj.traverse((child) => {
+          if ((child as THREE.Mesh).isMesh && child.userData.batchKey && child.userData.batched) {
+            child.visible = true;
+            child.userData.batched = false;
+          }
+        });
+        return;
+      }
+      obj.traverse((child) => {
+        if (!(child as THREE.Mesh).isMesh) return;
+        const key = child.userData.batchKey as string | undefined;
+        if (!key) return;
+        const mesh = child as THREE.Mesh;
+        if (mesh.parent && !mesh.parent.visible) return;
+        mesh.visible = false;
+        mesh.userData.batched = true;
+        let bucket = groups.get(key);
+        if (!bucket) {
+          bucket = {
+            geometry: mesh.geometry,
+            material: mesh.material as THREE.Material,
+            renderOrder: mesh.renderOrder,
+            matrices: [],
+          };
+          groups.set(key, bucket);
+        }
+        bucket.matrices.push(mesh.matrixWorld.clone());
+      });
+    };
+
+    for (const tileObj of this.tileGroup.children) collectFrom(tileObj, true);
+    for (const accentObj of this.terrainAccents.children) collectFrom(accentObj, false);
+
+    // Dispose buckets that vanished or shrank/grew beyond capacity
+    for (const [key, inst] of this.staticBatches.entries()) {
+      const bucket = groups.get(key);
+      if (!bucket || bucket.matrices.length > inst.instanceMatrix.count || inst.geometry !== bucket.geometry || inst.material !== bucket.material) {
+        this.batchGroup.remove(inst);
+        inst.dispose();
+        this.staticBatches.delete(key);
+      }
+    }
+
+    for (const [key, bucket] of groups.entries()) {
+      const count = bucket.matrices.length;
+      let inst = this.staticBatches.get(key);
+      if (!inst) {
+        const capacity = Math.max(16, count * 2);
+        inst = new THREE.InstancedMesh(bucket.geometry, bucket.material, capacity);
+        inst.name = `batch_${key}`;
+        inst.renderOrder = bucket.renderOrder;
+        inst.frustumCulled = false;
+        inst.raycast = () => {};
+        inst.userData.noShadowCaster = true;
+        inst.userData.sharedGeometry = true;
+        inst.userData.sharedMaterial = true;
+        this.batchGroup.add(inst);
+        this.staticBatches.set(key, inst);
+      }
+      for (let i = 0; i < count; i++) {
+        inst.setMatrixAt(i, bucket.matrices[i]);
+      }
+      inst.count = count;
+      inst.instanceMatrix.needsUpdate = true;
     }
   }
 
@@ -1406,7 +1543,16 @@ export class DioramaEngine {
     // Lit path already shows where light burns. Marking every tile would bury the rest.
     const shown = (back ? back.hits : asked === 'none' ? [] : (asked === 'special' ? plan.special : asked === 'boss' ? plan.boss ?? plan : plan).hits)
       .map(({ pos, hits }) => ({ pos, hits: hits.filter((h) => h.kind !== 'light') })).filter((h) => h.hits.length);
-    const key = `${this.worldRevision}|${!!back}|` + JSON.stringify(shown.map((h) => [h.pos, h.hits.map((x) => [x.kind, x.half])]));
+    let key = `${this.worldRevision}|${back ? 1 : 0}|`;
+    for (let i = 0; i < shown.length; i++) {
+      const h = shown[i];
+      key += `${h.pos.x},${h.pos.y}:`;
+      for (let j = 0; j < h.hits.length; j++) {
+        const x = h.hits[j];
+        key += `${x.kind}${x.half ? 'h' : ''}`;
+      }
+      key += ';';
+    }
     if (key !== this.lastHitMarksKey) {
       this.lastHitMarksKey = key;
       for (const child of [...this.hitMarksLayer.children]) {
@@ -1462,7 +1608,16 @@ export class DioramaEngine {
       }
     }
     if (!back) for (const tip of this.sim.getSnuffedLanterns?.() ?? []) labels.push({ tip, text: this.sim.day === STAG_NIGHT ? 'Goes out tonight' : `Goes out Night ${STAG_NIGHT}`, tone: 'boss', lift: 1.25 });
-    const brute = back ? null : this.sim.getBruteOutlook?.() ?? null;
+    let brute: ReturnType<NonNullable<DioramaSim['getBruteOutlook']>> = null;
+    if (!back) {
+      const h = this.sim.hoveredTile;
+      const bruteKey = `${this.worldRevision}|${this.sim.day}|${this.sim.selectedCardUid ?? ''}|${h ? `${h.x},${h.y}` : ''}|${this.sim.playsLeft ?? ''}|${this.sim.pathheads?.[0]?.tiles.length ?? 0}`;
+      if (bruteKey !== this.lastBruteKey) {
+        this.lastBruteKey = bruteKey;
+        this.cachedBruteOutlook = this.sim.getBruteOutlook?.() ?? null;
+      }
+      brute = this.cachedBruteOutlook;
+    }
     this.syncFootprints(brute?.line ?? []);
     if (brute) {
       labels.push({ tip: brute.at, text: brute.text, tone: 'boss', lift: 1.75 });
@@ -1875,7 +2030,7 @@ export class DioramaEngine {
     }
     // A won run paints past the edge of the sheet and colours the whole wood.
     this.postProcess.setSheetSpread(Math.max(0, this.victoryWashRadius - 6) * 2.4);
-    this.lightMap.update(lightMapLights, this.elapsedTime, realDt, previewWash);
+    this.lightMap.update(lightMapLights, this.elapsedTime, realDt, previewWash, undefined, this.nightShown > 0.005);
     this.turnLight(realDt);
     // With reduced motion the wind drops: leaves, grass and water hold still
     if (!this.reducedMotion) this.sharedUniforms.uTime.value = this.elapsedTime;
@@ -2079,9 +2234,9 @@ export class DioramaEngine {
       const dynamicUnitsActive =
         this.sim.enemies.length > 0 ||
         this.sim.phase === 'NIGHT_PHASE';
-      // Throttle dynamic shadow map updates on balanced (1/2) & low (1/3) quality tiers
+      // Throttle dynamic shadow map updates (soft 5-tap PCF shadows stay smooth)
       this.shadowFrameCounter++;
-      const shadowThrottle = this.qualityTier === 'low' ? 3 : this.qualityTier === 'balanced' ? 2 : 1;
+      const shadowThrottle = this.qualityTier === 'low' ? 4 : this.qualityTier === 'balanced' ? 3 : 2;
       const forceShadow = dynamicUnitsActive && this.shadowFrameCounter % shadowThrottle === 0;
       const renderedShadow =
         !dynamicUnitsActive || forceShadow
@@ -2144,7 +2299,6 @@ export class DioramaEngine {
     const phaseChanged = this.sim.phase !== this.lastSnapshotPhase;
     const hasMajorEvent = events.some(
       (ev) =>
-        ev.type === 'TILE_PLACED' ||
         ev.type === 'FIRE_DAMAGED' ||
         ev.type === 'DAWN_CHIME' ||
         ev.type === 'NIGHTFALL' ||
@@ -2441,7 +2595,7 @@ export class DioramaEngine {
       act();
       if (input === 'keyboard') announce?.(`${this.getTileName(pos)}. ${this.getTilePower(pos)}. No action here.`);
     }
-    this.forceSnapshot();
+    if (!this.callbacks.onBoardAction) this.forceSnapshot();
   }
 
   private onPointerUp = (e: PointerEvent): void => {
@@ -2685,6 +2839,7 @@ export class DioramaEngine {
     this.enemyVisuals.clear();
     this.inkWorld.free();
     this.storyCritters.dispose();
+    this.clearStaticBatches();
     disposeObject3D(this.terrainAccents);
     this.clearCliffLayer();
     disposeObject3D(this.pathheadArchLayer);

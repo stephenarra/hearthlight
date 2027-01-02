@@ -342,8 +342,30 @@ export function isPointLit(
 
 /** Share of the whole map that is lit, 0 to 1. */
 export function litShare(grid: TileNode[][]): number {
+  const lights: { x: number; y: number; rSq: number }[] = [];
+  for (let gy = 0; gy < GRID_SIZE; gy++) {
+    const row = grid[gy];
+    for (let gx = 0; gx < GRID_SIZE; gx++) {
+      const tile = row[gx];
+      if (!tile.isConnectedToFire || tile.baseLightRadius <= 0.01) continue;
+      lights.push({ x: gx, y: gy, rSq: tile.baseLightRadius * tile.baseLightRadius });
+    }
+  }
+  if (lights.length === 0) return 0;
   let lit = 0;
-  for (let y = 0; y < GRID_SIZE; y++) for (let x = 0; x < GRID_SIZE; x++) if (isPointLit(grid, x, y)) lit++;
+  for (let y = 0; y < GRID_SIZE; y++) {
+    for (let x = 0; x < GRID_SIZE; x++) {
+      for (let i = 0; i < lights.length; i++) {
+        const l = lights[i];
+        const dx = x - l.x;
+        const dy = y - l.y;
+        if (dx * dx + dy * dy <= l.rSq) {
+          lit++;
+          break;
+        }
+      }
+    }
+  }
   return lit / (GRID_SIZE * GRID_SIZE);
 }
 

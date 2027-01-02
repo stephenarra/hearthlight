@@ -5,6 +5,7 @@ import { buildEnemyVisual, updateEnemyVisual, type CritterVisual } from './meshe
 import { disposeObject3D } from './meshes/tileMeshes';
 import { LABEL_LAYER } from './watercolorPass';
 import { woodsView } from './mistyWoods';
+import { createFlatMaterial } from './shaders/basicShader';
 import type { PainterlyUniforms } from './shaders/painterlyShader';
 
 /**
@@ -84,8 +85,8 @@ void main() {
 }
 `;
 
-const BODY = new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0, 0), side: THREE.DoubleSide, toneMapped: false });
-const EYES = new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 1, 0), side: THREE.DoubleSide, toneMapped: false });
+const BODY = createFlatMaterial({ color: new THREE.Color(1, 0, 0), side: THREE.DoubleSide });
+const EYES = createFlatMaterial({ color: new THREE.Color(1, 1, 0), side: THREE.DoubleSide });
 BODY.userData.sharedMaterial = EYES.userData.sharedMaterial = true;
 
 export class BossInWoods {

@@ -69,8 +69,8 @@ export class AudioEngine {
     if (this.noiseBuffer && this.noiseBuffer.sampleRate === ctx.sampleRate) {
       return this.noiseBuffer;
     }
-    // 2.0s looping pink-ish warm noise buffer shared across all effects & breeze bed.
-    const length = Math.max(1, Math.floor(ctx.sampleRate * 2));
+    // 1.0s looping pink-ish warm noise buffer shared across all effects & breeze bed.
+    const length = Math.max(1, Math.floor(ctx.sampleRate));
     const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
     const data = buffer.getChannelData(0);
     let b0 = 0;
@@ -87,7 +87,16 @@ export class AudioEngine {
     return buffer;
   }
 
-  private ensureContext(): AudioContext | null {
+  /**
+   * Create the AudioContext ahead of the first click (stays suspended until a gesture calls resume),
+   * moving the ~70-80ms OS audio-device initialization off the user's first tap.
+   */
+  public prewarm(): void {
+    if (this.muted || this.ctx || typeof window === 'undefined') return;
+    this.ensureContext(false);
+  }
+
+  private ensureContext(shouldResume = true): AudioContext | null {
     if (typeof window === 'undefined') return null;
 
     if (!this.ctx) {
@@ -96,7 +105,8 @@ export class AudioEngine {
         (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return null;
       try {
-        const ctx = new AudioCtx();
+        // 'balanced' avoids the ~70ms synchronous interactive audio-device stall on first click.
+        const ctx = new AudioCtx({ latencyHint: 'balanced' });
         const masterFilter = ctx.createBiquadFilter();
         masterFilter.type = 'lowpass';
         masterFilter.frequency.value = 18000;
@@ -136,15 +146,22 @@ export class AudioEngine {
         this.ensureNoiseBuffer(ctx);
         this.setupAmbientBed(ctx, masterFilter);
         void this.loadSounds(ctx);
-        this.music = new MusicPlayer(ctx);
-        this.music.setMood(this.state);
         this.applyStateMix();
+        // Defer music MP3 downloads & OfflineAudioContext decode off the click/pointerdown stack
+        if (typeof window !== 'undefined') {
+          window.setTimeout(() => {
+            if (this.ctx !== ctx) return;
+            this.music = new MusicPlayer(ctx);
+            this.music.setMood(this.state);
+            this.applyStateMix();
+          }, 0);
+        }
       } catch {
         return null;
       }
     }
 
-    if (this.ctx.state === 'suspended' && !this.hidden) {
+    if (shouldResume && this.ctx.state === 'suspended' && !this.hidden) {
       void this.ctx.resume().catch(() => {});
     }
     return this.ctx;
@@ -377,6 +394,12 @@ export class AudioEngine {
     this.pressHandler = (event) => {
       const button = event.target instanceof Element ? event.target.closest('button, summary') : null;
       if (!button || button.matches(':disabled, [aria-disabled="true"]') || this.muted) return;
+      if (!this.ctx) {
+        // Defer cold AudioContext creation off pointerdown so the first tap never stalls.
+        // (`sounds.mp3` isn't fetched/decoded yet on cold start anyway.)
+        window.setTimeout(() => { if (!this.muted) this.ensureContext(true); }, 0);
+        return;
+      }
       this.play('press');
     };
     window.addEventListener('pointerdown', this.pressHandler, true);

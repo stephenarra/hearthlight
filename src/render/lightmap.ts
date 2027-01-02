@@ -33,9 +33,12 @@ export class LightMapField {
   private ripples: BloomRipple[] = [];
   /** How far each light's pigment has soaked out so far. Null until the first picture is laid down. */
   private washes: { x: number; z: number; r: number }[] | null = null;
-  private readonly was = new Uint8Array(LIGHTMAP_SIZE * LIGHTMAP_SIZE);
+  private was = new Uint8Array(LIGHTMAP_SIZE * LIGHTMAP_SIZE);
   private readonly wet = new Float32Array(LIGHTMAP_SIZE * LIGHTMAP_SIZE);
   private settled = false;
+  private lastKey = '';
+  private lastSoakMoving = true;
+  private lastWetActive = true;
 
   constructor() {
     const buffer = new ArrayBuffer(LIGHTMAP_SIZE * LIGHTMAP_SIZE * 4);
@@ -96,7 +99,33 @@ export class LightMapField {
     lights: LightSource[], time: number, realDt: number,
     preview?: Pick<LightSource, 'x' | 'z' | 'radius'>,
     darkSpots: readonly { x: number; z: number; strength?: number }[] = [],
+    flicker = true,
   ): void {
+    // Build lightweight state key so steady daytime frames skip rasterization and GPU upload.
+    let key = preview ? `p${preview.x.toFixed(2)},${preview.z.toFixed(2)},${preview.radius.toFixed(2)}|` : '|';
+    for (let i = 0; i < lights.length; i++) {
+      const l = lights[i];
+      key += `${l.x.toFixed(2)},${l.z.toFixed(2)},${(l.radius * l.intensity).toFixed(2)};`;
+    }
+    if (darkSpots.length > 0) {
+      key += '|d';
+      for (let i = 0; i < darkSpots.length; i++) {
+        const s = darkSpots[i];
+        key += `${s.x.toFixed(2)},${s.z.toFixed(2)},${(s.strength ?? 1).toFixed(2)};`;
+      }
+    }
+    if (
+      this.settled &&
+      !flicker &&
+      !this.lastSoakMoving &&
+      !this.lastWetActive &&
+      this.ripples.length === 0 &&
+      key === this.lastKey
+    ) {
+      return;
+    }
+    this.lastKey = key;
+
     const size = LIGHTMAP_SIZE;
     const half = LIGHTMAP_WORLD_HALF;
     const worldSpan = half * 2;
@@ -111,6 +140,15 @@ export class LightMapField {
     this.data32.fill(0xff000000);
 
     const soaked = this.soak(lights, stillPicture() ? 0 : realDt);
+    let soakMoving = false;
+    for (let i = 0; i < lights.length; i++) {
+      if (i >= soaked.length || Math.abs(soaked[i].r - lights[i].radius * lights[i].intensity) > 0.01) {
+        soakMoving = true;
+        break;
+      }
+    }
+    if (soaked.length !== lights.length) soakMoving = true;
+    this.lastSoakMoving = soakMoving;
 
     // Stamp each light source with soft painterly falloff and gentle candle flicker
     const count = soaked.length + (preview ? 1 : 0);
@@ -247,22 +285,27 @@ export class LightMapField {
       }
     }
 
-    this.dampen(dt, !!preview);
+    this.lastWetActive = this.dampen(dt, !!preview);
     this.texture.needsUpdate = true;
   }
 
   /** Remember where the picture has just changed. It dries over a second or two. */
-  private dampen(dt: number, preview: boolean): void {
+  private dampen(dt: number, preview: boolean): boolean {
     const { data, was, wet } = this;
     const still = dt <= 0 || preview || !this.settled || stillPicture();
     const dry = Math.exp(-dt * 1.7);
+    let anyWet = false;
     for (let i = 0, p = 0; i < wet.length; i++, p += 4) {
       const moved = data[p] - was[i];
-      wet[i] = Math.max(-127, Math.min(127, wet[i] * dry + (still || Math.abs(moved) < 1 ? 0 : moved * 1.5)));
+      const nextWet = Math.max(-127, Math.min(127, wet[i] * dry + (still || Math.abs(moved) < 1 ? 0 : moved * 1.5)));
+      wet[i] = nextWet;
       if (!preview) was[i] = data[p];
-      data[p + 3] = dt <= 0 ? 128 : 128 + Math.round(wet[i]);
+      const rounded = dt <= 0 ? 0 : Math.round(nextWet);
+      if (rounded !== 0) anyWet = true;
+      data[p + 3] = 128 + rounded;
     }
     if (dt > 0) this.settled = true;
+    return anyWet;
   }
 
   public dispose(): void {

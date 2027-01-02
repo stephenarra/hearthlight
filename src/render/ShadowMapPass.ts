@@ -16,7 +16,7 @@ export class ShadowMapPass {
   public readonly shadowMatrix = new THREE.Matrix4();
   public resolution: number;
 
-  private depthOverrideMat: THREE.MeshBasicMaterial;
+  private depthOverrideMat: THREE.ShaderMaterial;
   private biasMatrix = new THREE.Matrix4().set(
     0.5, 0.0, 0.0, 0.5,
     0.0, 0.5, 0.0, 0.5,
@@ -32,8 +32,8 @@ export class ShadowMapPass {
   private hasRenderedOnce = false;
   private lastDynamicActive = false;
 
-  constructor(isMobile: boolean) {
-    this.resolution = isMobile ? 1024 : 2048;
+  constructor(_isMobile: boolean) {
+    this.resolution = 1024;
 
     this.depthTexture = this.createDepthTexture(this.resolution);
     this.renderTarget = this.createRenderTarget(this.resolution, this.depthTexture);
@@ -42,8 +42,10 @@ export class ShadowMapPass {
     const half = 13.2;
     this.lightCamera = new THREE.OrthographicCamera(-half, half, half, -half, 1.0, 52.0);
 
-    // Simple opaque material for depth-only rendering (GPU skips color work nicely)
-    this.depthOverrideMat = new THREE.MeshBasicMaterial({
+    // Minimal depth-only ShaderMaterial (~120 bytes GLSL vs ~32KB for MeshBasicMaterial)
+    this.depthOverrideMat = new THREE.ShaderMaterial({
+      vertexShader: 'void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
+      fragmentShader: 'void main(){}',
       colorWrite: false,
       side: THREE.FrontSide,
     });

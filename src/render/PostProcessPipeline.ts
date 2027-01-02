@@ -67,22 +67,18 @@ void main() {
   float sa = sin(ang);
   mat2 rot = mat2(ca, -sa, sa, ca);
 
-  vec2 disk[8];
+  vec2 disk[4];
   disk[0] = vec2(-0.707, -0.707);
   disk[1] = vec2( 0.707, -0.707);
   disk[2] = vec2(-0.707,  0.707);
   disk[3] = vec2( 0.707,  0.707);
-  disk[4] = vec2(-1.0,    0.0);
-  disk[5] = vec2( 1.0,    0.0);
-  disk[6] = vec2( 0.0,   -1.0);
-  disk[7] = vec2( 0.0,    1.0);
 
   // Scale screen radius inversely with depth so contact shadows stay physically sized
   float screenR = clamp((uRadius * 26.0) / max(4.0, centerZ), 2.5, 18.0);
   float occ = 0.0;
   float total = 0.0;
 
-  for (int i = 0; i < 8; i++) {
+  for (int i = 0; i < 4; i++) {
     vec2 ofs = rot * disk[i] * uTexelSize * screenR;
     vec2 suv = clamp(vUv + ofs, 0.0, 1.0);
     float sRaw = texture2D(uDepth, suv).r;
@@ -158,7 +154,6 @@ void main() {
 const COMPOSITE_FRAG = /* glsl */ `
 uniform sampler2D uScene;
 uniform sampler2D uBloom1;
-uniform sampler2D uBloom2;
 uniform sampler2D uAo;
 uniform float uNightFactor;
 uniform float uExposure;
@@ -195,21 +190,23 @@ void main() {
   vec3 baseCol = drawn.rgb;
 
   // Warm grounded SSAO contact shadows (protected off bright lantern flames)
-  float ao = texture2D(uAo, vUv).r;
-  float luma = dot(baseCol, vec3(0.2126, 0.7152, 0.0722));
-  float emissiveProtect = smoothstep(0.85, 1.55, luma);
-  // Nothing casts a shadow on a flame
-  float wet = 1.0 - smoothstep(0.10, 0.35, abs(drawn.a - ${WET}));
-  float aoFactor = mix(1.0, ao, uAoStrength * (1.0 - emissiveProtect) * (1.0 - wet));
-  vec3 aoTint = mix(vec3(0.60, 0.58, 0.56), vec3(0.66, 0.64, 0.76), uNightFactor);
-  baseCol *= mix(aoTint, vec3(1.0), aoFactor);
+  if (uAoStrength > 0.001) {
+    float ao = texture2D(uAo, vUv).r;
+    float luma = dot(baseCol, vec3(0.2126, 0.7152, 0.0722));
+    float emissiveProtect = smoothstep(0.85, 1.55, luma);
+    // Nothing casts a shadow on a flame
+    float wet = 1.0 - smoothstep(0.10, 0.35, abs(drawn.a - ${WET}));
+    float aoFactor = mix(1.0, ao, uAoStrength * (1.0 - emissiveProtect) * (1.0 - wet));
+    vec3 aoTint = mix(vec3(0.60, 0.58, 0.56), vec3(0.66, 0.64, 0.76), uNightFactor);
+    baseCol *= mix(aoTint, vec3(1.0), aoFactor);
+  }
 
-  // Tight, delicate HDR bloom concentrated on flames & lantern glass
-  vec3 b1 = texture2D(uBloom1, vUv).rgb;
-  vec3 b2 = texture2D(uBloom2, vUv).rgb;
-  vec3 bloom = b1 * 0.68 + b2 * 0.30;
-  vec3 bloomTint = mix(vec3(1.04, 0.96, 0.85), vec3(1.02, 0.95, 0.86), uNightFactor);
-  baseCol += bloom * bloomTint * uBloomStrength;
+  // Tight, delicate HDR bloom concentrated on flames & lantern glass (single quarter-res fetch)
+  if (uBloomStrength > 0.001) {
+    vec3 bloom = texture2D(uBloom1, vUv).rgb * 0.98;
+    vec3 bloomTint = mix(vec3(1.04, 0.96, 0.85), vec3(1.02, 0.95, 0.86), uNightFactor);
+    baseCol += bloom * bloomTint * uBloomStrength;
+  }
 
   // Barely-there directional atmospheric warmth (no bleached corner wash)
   vec2 sunUv = mix(vec2(0.82, 0.88), vec2(0.24, 0.86), uNightFactor);
@@ -342,16 +339,16 @@ export class PostProcessPipeline {
   private gradedRT: THREE.WebGLRenderTarget;
 
   private aoRT: THREE.WebGLRenderTarget;
-  private aoBlurRT: THREE.WebGLRenderTarget;
   private bloomBrightRT: THREE.WebGLRenderTarget;
-  private bloomBlurA: THREE.WebGLRenderTarget[];
-  private bloomBlurB: THREE.WebGLRenderTarget[];
+  private bloomBlurA: THREE.WebGLRenderTarget;
+  private bloomBlurB: THREE.WebGLRenderTarget;
 
   private ssaoMat: THREE.ShaderMaterial;
   private bloomBrightMat: THREE.ShaderMaterial;
   private blurMat: THREE.ShaderMaterial;
   private compositeMat: THREE.ShaderMaterial;
   private watercolorMat: THREE.ShaderMaterial;
+  private watercolorLowMat: THREE.ShaderMaterial;
   private fxaaMat: THREE.ShaderMaterial;
   private turnMat: THREE.ShaderMaterial;
   /** Holds the painting being left behind; only exists while the light turns. */
@@ -406,19 +403,22 @@ export class PostProcessPipeline {
 
     const halfW = Math.max(1, Math.floor(this.width * 0.5));
     const halfH = Math.max(1, Math.floor(this.height * 0.5));
-    this.aoRT = new THREE.WebGLRenderTarget(halfW, halfH, rtOpts);
-    this.aoBlurRT = new THREE.WebGLRenderTarget(halfW, halfH, rtOpts);
+    const byteRtOpts: THREE.RenderTargetOptions = {
+      type: THREE.UnsignedByteType,
+      format: THREE.RGBAFormat,
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      depthBuffer: false,
+      stencilBuffer: false,
+    };
+    this.aoRT = new THREE.WebGLRenderTarget(halfW, halfH, byteRtOpts);
 
-    this.bloomBrightRT = new THREE.WebGLRenderTarget(halfW, halfH, rtOpts);
-    this.bloomBlurA = [];
-    this.bloomBlurB = [];
-    for (let i = 0; i < 2; i++) {
-      const div = Math.pow(2, i + 1);
-      const bw = Math.max(1, Math.floor(this.width / div));
-      const bh = Math.max(1, Math.floor(this.height / div));
-      this.bloomBlurA.push(new THREE.WebGLRenderTarget(bw, bh, rtOpts));
-      this.bloomBlurB.push(new THREE.WebGLRenderTarget(bw, bh, rtOpts));
-    }
+    // Quarter-res bloom cuts fill-rate 4x vs half-res with a softer natural flame halo
+    const qW = Math.max(1, Math.floor(this.width * 0.25));
+    const qH = Math.max(1, Math.floor(this.height * 0.25));
+    this.bloomBrightRT = new THREE.WebGLRenderTarget(qW, qH, rtOpts);
+    this.bloomBlurA = new THREE.WebGLRenderTarget(qW, qH, rtOpts);
+    this.bloomBlurB = new THREE.WebGLRenderTarget(qW, qH, rtOpts);
 
     this.ssaoMat = new THREE.ShaderMaterial({
       uniforms: {
@@ -463,9 +463,8 @@ export class PostProcessPipeline {
     this.compositeMat = new THREE.ShaderMaterial({
       uniforms: {
         uScene: { value: this.sceneRT.texture },
-        uBloom1: { value: this.bloomBlurB[0].texture },
-        uBloom2: { value: this.bloomBlurB[1].texture },
-        uAo: { value: this.aoBlurRT.texture },
+        uBloom1: { value: this.bloomBlurB.texture },
+        uAo: { value: this.aoRT.texture },
         uNightFactor: { value: 0.0 },
         uExposure: { value: 1.04 },
         uBloomStrength: { value: 0.42 },
@@ -497,6 +496,20 @@ export class PostProcessPipeline {
         uTime: { value: 0 },
         uPigments: { value: mixPaintbox() },
       },
+      vertexShader: FULLSCREEN_VERT,
+      fragmentShader: WATERCOLOR_FRAG,
+      depthTest: false,
+      depthWrite: false,
+    });
+
+    // Fused composite + watercolor pass for low quality: skips the intermediate gradedRT round-trip
+    this.watercolorLowMat = new THREE.ShaderMaterial({
+      uniforms: {
+        ...this.watercolorMat.uniforms,
+        uInput: { value: this.sceneRT.texture },
+        uExposure: { value: 0.95 },
+      },
+      defines: { FUSE_COMPOSITE: 1 },
       vertexShader: FULLSCREEN_VERT,
       fragmentShader: WATERCOLOR_FRAG,
       depthTest: false,
@@ -557,13 +570,11 @@ export class PostProcessPipeline {
     const halfW = Math.max(1, Math.floor(w * 0.5));
     const halfH = Math.max(1, Math.floor(h * 0.5));
     this.aoRT.setSize(halfW, halfH);
-    this.aoBlurRT.setSize(halfW, halfH);
-    this.bloomBrightRT.setSize(halfW, halfH);
-    for (let i = 0; i < 2; i++) {
-      const div = Math.pow(2, i + 1);
-      this.bloomBlurA[i].setSize(Math.max(1, Math.floor(w / div)), Math.max(1, Math.floor(h / div)));
-      this.bloomBlurB[i].setSize(Math.max(1, Math.floor(w / div)), Math.max(1, Math.floor(h / div)));
-    }
+    const qW = Math.max(1, Math.floor(w * 0.25));
+    const qH = Math.max(1, Math.floor(h * 0.25));
+    this.bloomBrightRT.setSize(qW, qH);
+    this.bloomBlurA.setSize(qW, qH);
+    this.bloomBlurB.setSize(qW, qH);
 
     this.ssaoMat.uniforms.uTexelSize.value.set(1 / halfW, 1 / halfH);
     this.bloomBrightMat.uniforms.uTexelSize.value.set(1 / w, 1 / h);
@@ -620,12 +631,14 @@ export class PostProcessPipeline {
   /** The painting pass watches the same light as everything else, to wet the page where it is moving. */
   public followLight(light: { value: THREE.Texture | null }): void {
     this.watercolorMat.uniforms.uLightMap = light;
+    this.watercolorLowMat.uniforms.uLightMap = light;
     this.turnMat.uniforms.uLightMap = light;
   }
 
   /** It also leaves out the same small detail as everything else when the map is small on screen. */
   public followDetail(close: { value: number }): void {
     this.watercolorMat.uniforms.uClose = close;
+    this.watercolorLowMat.uniforms.uClose = close;
   }
 
   /** Tell the watercolour pass where the ground sits on screen, so its paper grain travels with it. */
@@ -649,6 +662,17 @@ export class PostProcessPipeline {
     time: number,
     turn: LightTurn | null = null,
   ): void {
+    // Skip FXAA when low/balanced quality or high DPR (watercolor pass already softens edges naturally)
+    if (!turn && (this.quality !== 'high' || this.renderer.getPixelRatio() >= 1.5)) {
+      if (this.turnRT) {
+        this.turnRT.dispose();
+        this.turnRT = null;
+      }
+      this.paint(scene, camera, nightFactor, time, null);
+      this.lastPassStats.fxaaMs = 0;
+      this.drawLabels(scene, camera);
+      return;
+    }
     let page = this.fxaaInputRT;
     if (turn) {
       // The painting we are leaving, the one arriving, and the wet front between them.
@@ -702,11 +726,10 @@ export class PostProcessPipeline {
     camera: THREE.PerspectiveCamera,
     nightFactor: number,
     time: number,
-    target: THREE.WebGLRenderTarget,
+    target: THREE.WebGLRenderTarget | null,
   ): void {
     const q = this.quality;
-    const useSsao = q !== 'low';
-    const bloomLevels = q === 'low' ? 1 : 2;
+    const useSsao = q === 'high';
 
     const stats = this.lastPassStats;
     const t0 = stats.enabled ? performance.now() : 0;
@@ -722,53 +745,32 @@ export class PostProcessPipeline {
     }
     const t1 = stats.enabled ? performance.now() : 0;
 
-    // 2. Half-res SSAO contact shadow pass + bilateral-style soft blur
+    // 2. Half-res 4-tap SSAO contact shadow pass (bilinear lookup softens directly in composite)
     if (useSsao) {
       this.ssaoMat.uniforms.uNear.value = camera.near;
       this.ssaoMat.uniforms.uFar.value = camera.far;
       this.renderPass(this.ssaoMat, this.aoRT);
-
-      this.blurMat.uniforms.uInput.value = this.aoRT.texture;
-      this.blurMat.uniforms.uTexelSize.value.set(1 / this.aoRT.width, 1 / this.aoRT.height);
-      this.blurMat.uniforms.uDirection.value.set(1, 0);
-      this.renderPass(this.blurMat, this.aoBlurRT);
-      this.blurMat.uniforms.uInput.value = this.aoBlurRT.texture;
-      this.blurMat.uniforms.uDirection.value.set(0, 1);
-      this.renderPass(this.blurMat, this.aoRT);
     }
     const t2 = stats.enabled ? performance.now() : 0;
 
-    // 3. Multi-level HDR Bloom pyramid (tight soft-knee hugs only flames & lantern glass)
-    this.bloomBrightMat.uniforms.uThreshold.value = THREE.MathUtils.lerp(1.08, 1.00, nightFactor);
-    this.renderPass(this.bloomBrightMat, this.bloomBrightRT);
+    // 3. Single-level quarter-res HDR Bloom (skipped on low quality for 3 fewer passes)
+    const useBloom = q !== 'low';
+    if (useBloom) {
+      this.bloomBrightMat.uniforms.uThreshold.value = THREE.MathUtils.lerp(1.08, 1.00, nightFactor);
+      this.renderPass(this.bloomBrightMat, this.bloomBrightRT);
 
-    let prevTex: THREE.Texture = this.bloomBrightRT.texture;
-    for (let i = 0; i < bloomLevels; i++) {
-      const rtA = this.bloomBlurA[i];
-      const rtB = this.bloomBlurB[i];
-      this.blurMat.uniforms.uTexelSize.value.set(1 / rtA.width, 1 / rtA.height);
-      this.blurMat.uniforms.uInput.value = prevTex;
-      this.blurMat.uniforms.uDirection.value.set(1.25, 0);
-      this.renderPass(this.blurMat, rtA);
+      this.blurMat.uniforms.uTexelSize.value.set(1 / this.bloomBlurA.width, 1 / this.bloomBlurA.height);
+      this.blurMat.uniforms.uInput.value = this.bloomBrightRT.texture;
+      this.blurMat.uniforms.uDirection.value.set(1.5, 0);
+      this.renderPass(this.blurMat, this.bloomBlurA);
 
-      this.blurMat.uniforms.uInput.value = rtA.texture;
-      this.blurMat.uniforms.uDirection.value.set(0, 1.25);
-      this.renderPass(this.blurMat, rtB);
-      prevTex = rtB.texture;
+      this.blurMat.uniforms.uInput.value = this.bloomBlurA.texture;
+      this.blurMat.uniforms.uDirection.value.set(0, 1.5);
+      this.renderPass(this.blurMat, this.bloomBlurB);
     }
     const t3 = stats.enabled ? performance.now() : 0;
 
-    // 4. Composite -> Watercolor -> Single-pass FXAA -> Screen
-    this.compositeMat.uniforms.uScene.value = this.sceneRT.texture;
-    this.compositeMat.uniforms.uBloom2.value = bloomLevels >= 2 ? this.bloomBlurB[1].texture : this.bloomBlurB[0].texture;
-    this.compositeMat.uniforms.uAo.value = this.aoRT.texture;
-    this.compositeMat.uniforms.uNightFactor.value = nightFactor;
-    this.compositeMat.uniforms.uExposure.value = THREE.MathUtils.lerp(0.95, 1.00, nightFactor);
-    this.compositeMat.uniforms.uBloomStrength.value = THREE.MathUtils.lerp(0.16, 0.28, nightFactor);
-    this.compositeMat.uniforms.uAoStrength.value = useSsao ? THREE.MathUtils.lerp(0.56, 0.40, nightFactor) : 0.0;
-    this.renderPass(this.compositeMat, this.gradedRT);
-    const tComp = stats.enabled ? performance.now() : 0;
-
+    // 4. Composite -> Watercolor (fused single pass on low quality without SSAO/Bloom)
     this.pinPaperToGround(camera);
     this.watercolorMat.uniforms.uViewToWorld.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
     this.watercolorMat.uniforms.uNightFactor.value = nightFactor;
@@ -776,9 +778,30 @@ export class PostProcessPipeline {
     woodsView.uDepth.value = this.sceneRT.depthTexture;
     woodsView.uScreen.value.set(this.width, this.height);
     woodsView.uNearFar.value.set(camera.near, camera.far);
-    this.watercolorMat.uniforms.uDetail.value = q === 'low' ? 0 : 1;
-    this.renderPass(this.watercolorMat, target);
-    const tWc = stats.enabled ? performance.now() : 0;
+
+    let tComp = t3;
+    let tWc = t3;
+    if (q === 'low') {
+      // Shared uniforms (uPaperOrigin, uViewToWorld, uNightFactor, uTime, etc.) already updated via reference.
+      this.watercolorLowMat.uniforms.uDetail.value = 0;
+      this.watercolorLowMat.uniforms.uExposure.value = THREE.MathUtils.lerp(0.95, 1.00, nightFactor);
+      this.renderPass(this.watercolorLowMat, target);
+      tWc = stats.enabled ? performance.now() : 0;
+      tComp = t3;
+    } else {
+      this.compositeMat.uniforms.uScene.value = this.sceneRT.texture;
+      this.compositeMat.uniforms.uBloom1.value = this.bloomBlurB.texture;
+      this.compositeMat.uniforms.uAo.value = this.aoRT.texture;
+      this.compositeMat.uniforms.uNightFactor.value = nightFactor;
+      this.compositeMat.uniforms.uExposure.value = THREE.MathUtils.lerp(0.95, 1.00, nightFactor);
+      this.compositeMat.uniforms.uBloomStrength.value = useBloom ? THREE.MathUtils.lerp(0.16, 0.28, nightFactor) : 0.0;
+      this.compositeMat.uniforms.uAoStrength.value = useSsao ? THREE.MathUtils.lerp(0.56, 0.40, nightFactor) : 0.0;
+      this.renderPass(this.compositeMat, this.gradedRT);
+      tComp = stats.enabled ? performance.now() : 0;
+      this.watercolorMat.uniforms.uDetail.value = 1;
+      this.renderPass(this.watercolorMat, target);
+      tWc = stats.enabled ? performance.now() : 0;
+    }
 
     if (stats.enabled) {
       stats.sceneMs = t1 - t0;
@@ -805,17 +828,15 @@ export class PostProcessPipeline {
     this.fxaaInputRT.dispose();
     this.gradedRT.dispose();
     this.aoRT.dispose();
-    this.aoBlurRT.dispose();
     this.bloomBrightRT.dispose();
-    for (let i = 0; i < 2; i++) {
-      this.bloomBlurA[i].dispose();
-      this.bloomBlurB[i].dispose();
-    }
+    this.bloomBlurA.dispose();
+    this.bloomBlurB.dispose();
     this.ssaoMat.dispose();
     this.bloomBrightMat.dispose();
     this.blurMat.dispose();
     this.compositeMat.dispose();
     this.watercolorMat.dispose();
+    this.watercolorLowMat.dispose();
     this.fxaaMat.dispose();
     this.turnMat.dispose();
     this.turnRT?.dispose();

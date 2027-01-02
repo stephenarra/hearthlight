@@ -88,37 +88,46 @@ void main() {
     float evening = smoothstep(-0.50, -0.20, past + ragged * 0.10) * (1.0 - turned);
     vec3 glow = mix(vec3(0.98, 0.85, 0.60), vec3(0.91, 0.66, 0.50), smoothstep(-0.30, -0.03, past + pools * 0.20));
     col *= mix(vec3(1.0), glow, evening * (0.85 + fine * 0.35) * open);
-    float brim = exp(-pow((past + 0.44 + ragged * 0.10) / 0.020, 2.0));
+    float bT = (past + 0.44 + ragged * 0.10) / 0.020;
+    float brim = exp(-bT * bT);
     col *= mix(vec3(1.0), vec3(0.86, 0.66, 0.42), brim * 0.45 * open);
     // Lit ground catches the last of the sun
     col *= mix(vec3(1.0), vec3(1.0, 0.90, 0.72), kept * sin(3.1416 * smoothstep(0.0, 0.75, clock)) * 0.55);
 
     // Ink stands darkest just inside its edge, and runs where the paper was wetter
-    float lip = exp(-pow((past - 0.035) / 0.034, 2.0));
+    float lT = (past - 0.035) / 0.034;
+    float lip = exp(-lT * lT);
     col *= mix(vec3(1.0), vec3(0.38, 0.40, 0.48), lip * 0.80 * open * (1.0 - smoothstep(0.95, 1.15, uProgress)));
     float ink = turned * open * wet;
-    col = pigment(col, 1.0 + ink * (pools * 2.6 + ragged * 1.3 + fine * 0.5));
-    // Evening colour caught in the wet ink
-    float caught = smoothstep(0.02, 0.22, pools * 0.9 + fingers * 0.8 + ragged * 0.35) * ink;
-    col = mix(col, col * vec3(1.55, 1.02, 0.74) + vec3(0.07, 0.025, 0.0), caught * 0.75);
-    // Water blooms: each opens from a drop, pushing the ink into a ragged dark rim
-    vec2 cell = ground / 4.6;
-    for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
-      vec2 id = floor(cell) + vec2(float(i), float(j));
-      vec2 luck = fract(sin(vec2(dot(id, vec2(127.1, 311.7)), dot(id, vec2(269.5, 183.3)))) * 43758.5453);
-      float size = (0.28 + 0.42 * luck.x) * smoothstep(0.10 + 0.14 * luck.y, 0.95, clock);
-      float ring = length(cell - id - 0.2 - 0.6 * luck) + ragged * 0.34 + fine * 0.10 - size;
-      float inside = smoothstep(0.015, -0.16, ring) * step(0.02, size);
-      float edge = exp(-pow(ring / 0.022, 2.0)) * smoothstep(0.02, 0.12, size);
-      float show = ink * step(0.30, luck.y);
-      col = mix(col, col * 1.28 + vec3(0.045, 0.045, 0.050), inside * show * 0.75);
-      col *= 1.0 - edge * show * 0.34;
+    if (ink > 0.005) {
+      col = pigment(col, 1.0 + ink * (pools * 2.6 + ragged * 1.3 + fine * 0.5));
+      // Evening colour caught in the wet ink
+      float caught = smoothstep(0.02, 0.22, pools * 0.9 + fingers * 0.8 + ragged * 0.35) * ink;
+      col = mix(col, col * vec3(1.55, 1.02, 0.74) + vec3(0.07, 0.025, 0.0), caught * 0.75);
+      // Water blooms: each opens from a drop, pushing the ink into a ragged dark rim
+      vec2 cell = ground / 4.6;
+      vec2 baseId = floor(cell);
+      for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+        vec2 id = baseId + vec2(float(i), float(j));
+        vec2 luck = fract(sin(vec2(dot(id, vec2(127.1, 311.7)), dot(id, vec2(269.5, 183.3)))) * 43758.5453);
+        if (luck.y < 0.30) continue;
+        float size = (0.28 + 0.42 * luck.x) * smoothstep(0.10 + 0.14 * luck.y, 0.95, clock);
+        if (size <= 0.02) continue;
+        float ring = length(cell - id - 0.2 - 0.6 * luck) + ragged * 0.34 + fine * 0.10 - size;
+        if (ring > 0.10) continue;
+        float inside = smoothstep(0.015, -0.16, ring);
+        float eT = ring / 0.022;
+        float edge = exp(-eT * eT) * smoothstep(0.02, 0.12, size);
+        col = mix(col, col * 1.28 + vec3(0.045, 0.045, 0.050), inside * ink * 0.75);
+        col *= 1.0 - edge * ink * 0.34;
+      }
     }
   } else if (uToNight > 0.5) {
     // Damp creeps ahead of the ink, and the ink stands darkest just inside its edge
     float damp = smoothstep(-0.16, 0.0, past) * (1.0 - turned);
     col *= mix(vec3(1.0), vec3(0.76, 0.78, 0.84), damp * (0.55 + ragged) * settling * (1.0 - kept));
-    float lip = exp(-pow((past - 0.035) / mix(0.030, 0.085, uDrowns), 2.0));
+    float lT = (past - 0.035) / mix(0.030, 0.085, uDrowns);
+    float lip = exp(-lT * lT);
     col *= mix(vec3(1.0), vec3(0.38, 0.40, 0.48), lip * mix(0.80, 1.0, uDrowns) * settling * (1.0 - kept));
   } else {
     // Clean water loosens the night first, then a honey wash floods in: deep while wet, lifting as it dries
@@ -128,7 +137,8 @@ void main() {
     col = pigment(col, 1.0 + 0.75 * wet);
     col *= mix(vec3(1.0), vec3(1.0, 0.84, 0.60), wet * 0.75);
     // Pigment gathers where the wash stops
-    float rim = exp(-pow((past - 0.055) / 0.020, 2.0));
+    float rT = (past - 0.055) / 0.020;
+    float rim = exp(-rT * rT);
     col *= mix(vec3(1.0), vec3(0.86, 0.60, 0.42), rim * 0.55 * settling);
   }
   gl_FragColor = vec4(col, 1.0);

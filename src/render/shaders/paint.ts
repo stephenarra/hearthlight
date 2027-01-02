@@ -95,8 +95,8 @@ uniform vec3 uTwilight;
 uniform vec2 uHearth; // where the Fire stands
 ${LIGHT_GLSL}${NOISE_GLSL}
 float lum(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
-/** Colours are mixed as they look, and handed on as light. */
-vec3 toLight(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }
+/** Colours are mixed as they look, and handed on as light (polynomial sRGB->Linear, zero pow()). */
+vec3 toLight(vec3 c) { c = max(c, vec3(0.0)); return c * (c * (c * 0.305306011 + 0.682171111) + 0.012522878); }
 /** How much of this spot a loose wash covers, with an edge that dried clear. */
 float wash(vec2 p, float from) { return smoothstep(from, from + 0.02, noise(p) * 0.72 + noise(p * 3.3 + 7.0) * 0.28); }
 /** A pen line at whole numbers of x, dropped once lines would crowd together. */
@@ -133,6 +133,7 @@ vec3 firelit(vec3 c, float pool, float night) {
 float sunAt(vec4 coord, float bias, float spread) {
   if (uHasShadowMap < 0.5) return 1.0;
   vec3 sc = coord.xyz / coord.w;
+  if (sc.x < 0.01 || sc.x > 0.99 || sc.y < 0.01 || sc.y > 0.99 || sc.z < 0.0 || sc.z > 1.0) return 1.0;
   vec2 o = uShadowTexelSize * spread;
   return 0.25 * (step(sc.z - bias, texture2D(uShadowMap, sc.xy + vec2(-0.7, -0.6) * o).r)
     + step(sc.z - bias, texture2D(uShadowMap, sc.xy + vec2(0.7, -0.6) * o).r)
