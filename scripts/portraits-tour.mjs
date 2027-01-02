@@ -27,8 +27,8 @@ export default async ({ ev, sleep, click }) => {
     for(const t of sim.grid.flat()) if(t!==fire) t.tileId='meadow';
     fire.baseLightRadius=20;
     const r=Object.values(__relics), G=sim.grid.length;
-    const room=sim.grid.flat().filter(t=>t!==fire&&!t.isCliff&&!t.isBramble&&t.terrain!=='creek').map(t=>t.gridPos)
-      .map(p=>({p,d:Math.min(p.x+1,p.y+1,G-p.x,G-p.y,...sim.grid.flat().filter(t=>t===fire||t.isCliff||t.isBramble||t.terrain==='creek'||t.relic).map(t=>Math.hypot(t.gridPos.x-p.x,t.gridPos.y-p.y)))})).sort((a,b)=>b.d-a.d);
+    const room=sim.grid.flat().filter(t=>t!==fire&&!t.isCliff&&!t.isThorn&&t.terrain!=='creek').map(t=>t.gridPos)
+      .map(p=>({p,d:Math.min(p.x+1,p.y+1,G-p.x,G-p.y,...sim.grid.flat().filter(t=>t===fire||t.isCliff||t.isThorn||t.terrain==='creek'||t.relic).map(t=>Math.hypot(t.gridPos.x-p.x,t.gridPos.y-p.y)))})).sort((a,b)=>b.d-a.d);
     window.__at=room[0].p;
     e.pathLabelLayer.visible=false; e.syncPathLabels=()=>{}; if(e.storyCritters) { e.storyCritters.update=()=>{}; for(const k of ['group','root','layer']) if(e.storyCritters[k]) e.storyCritters[k].visible=false; }
     sim.wavePlan={...sim.wavePlan, groups:[]}; sim.phase='NIGHT_PHASE'; sim.isPaused=true; sim.pendingSpawns=[]; sim.enemies=[];

@@ -185,10 +185,16 @@ function createPlacementMarkTexture(powered: boolean, useful: boolean, crossing 
     ctx.stroke(path);
   };
   if (path) {
-    // The next tile of the path: a washed-in square with a plus (drawn turned, since the board is seen from a corner)
+    // The next tile of the path: a washed-in square with a dot (a rotated plus reads as an X)
     ctx.fillStyle = 'rgba(96, 168, 38, 0.8)';
     ctx.fillRect(9, 9, 78, 78);
-    ink(new Path2D('M 36 36 L 60 60 M 60 36 L 36 60'), '#FFFFFF');
+    const dot = new Path2D();
+    dot.arc(48, 48, 10, 0, Math.PI * 2);
+    ctx.strokeStyle = '#514437';
+    ctx.lineWidth = 5;
+    ctx.stroke(dot);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fill(dot);
   }
   ink(new Path2D('M 9 26 L 9 9 L 26 9 M 70 9 L 87 9 L 87 26 M 87 70 L 87 87 L 70 87 M 26 87 L 9 87 L 9 70'), crossing ? '#8AD2F0' : path ? '#5FA826' : '#A9DD75');
   if (crossing) {
@@ -289,8 +295,8 @@ function createInkSkipTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-/** Subtle warm-rust thorny ring: extending the path over brambles hurts raiders. */
-function createBrambleHazardTexture(): THREE.CanvasTexture {
+/** Subtle warm-rust thorny ring: extending the path over thorns hurts raiders. */
+function createThornHazardTexture(): THREE.CanvasTexture {
   const size = 128;
   const c = document.createElement('canvas');
   c.width = size;
@@ -1285,7 +1291,7 @@ export class EffectsManager {
   private smokeDabTex = createSmokeDabTexture();
   private honeyRingTex = createHoneyStingTexture();
   private inkSkipTex = createInkSkipTexture();
-  private brambleRingTex = createBrambleHazardTexture();
+  private thornRingTex = createThornHazardTexture();
   private previewMarkGeo = new THREE.PlaneGeometry(0.92, 0.92).rotateX(-Math.PI * 0.5);
   private honeyMarkMat = new THREE.MeshBasicMaterial({
     map: this.honeyRingTex,
@@ -1303,8 +1309,8 @@ export class EffectsManager {
     depthWrite: false,
     side: THREE.DoubleSide,
   });
-  private brambleMarkMat = new THREE.MeshBasicMaterial({
-    map: this.brambleRingTex,
+  private thornMarkMat = new THREE.MeshBasicMaterial({
+    map: this.thornRingTex,
     transparent: true,
     opacity: 0.9,
     depthTest: false,
@@ -1349,7 +1355,7 @@ export class EffectsManager {
       transparent: true,
       opacity: 0.92,
       depthWrite: false,
-      depthTest: !path, // brambles are good ground for the path, and must not hide its marks
+      depthTest: !path, // thorns are good ground for the path, and must not hide its marks
     })
   );
   private lastValidKey = '';
@@ -1414,8 +1420,8 @@ export class EffectsManager {
     this.honeyMarkMat.userData.sharedTexture = true;
     this.inkSkipMat.userData.sharedMaterial = true;
     this.inkSkipMat.userData.sharedTexture = true;
-    this.brambleMarkMat.userData.sharedMaterial = true;
-    this.brambleMarkMat.userData.sharedTexture = true;
+    this.thornMarkMat.userData.sharedMaterial = true;
+    this.thornMarkMat.userData.sharedTexture = true;
     this.validTilesGroup.visible = false;
     this.previewLayer.add(this.validTilesGroup);
 
@@ -1918,7 +1924,7 @@ export class EffectsManager {
     const neighborKey = lanternLinks?.neighborPositions.map(({ x, y }) => `${x},${y}`).join(';') ?? '';
     const modifier = extra?.modifier ?? null;
     const isHighGround = Boolean(extra?.isHighGround || tile.isCliff || tile.elevation >= HILL_TOP);
-    const isBramble = Boolean(tile.isBramble);
+    const isThorn = Boolean(tile.isThorn);
     const wakeRadius = previewLinks?.relayRadius ?? lanternRadius;
     const relicKey = cardTileId === 'lantern' && extra?.relicPositions?.length
       ? extra.relicPositions.map((p) => `${p.x},${p.y}`).join(';')
@@ -1938,7 +1944,7 @@ export class EffectsManager {
       }
       beeKey = beeTargets.map((b) => `${b.p.x},${b.p.y}:${b.lit ? 1 : 0}`).join(';');
     }
-    const key = `${pos.x},${pos.y}|${cardTileId}|${valid ? 1 : 0}|${willAutoBridge ? 1 : 0}|${linkRange.toFixed(2)}|${lanternRadius.toFixed(2)}|${wakeRadius.toFixed(2)}|${neighborKey}|${modifier ?? ''}|${isHighGround ? 1 : 0}|${isBramble ? 1 : 0}|${relicKey}|${beeKey}`;
+    const key = `${pos.x},${pos.y}|${cardTileId}|${valid ? 1 : 0}|${willAutoBridge ? 1 : 0}|${linkRange.toFixed(2)}|${lanternRadius.toFixed(2)}|${wakeRadius.toFixed(2)}|${neighborKey}|${modifier ?? ''}|${isHighGround ? 1 : 0}|${isThorn ? 1 : 0}|${relicKey}|${beeKey}`;
     if (key !== this.lastPreviewKey) {
       this.lastPreviewKey = key;
       this.ghostFill.geometry.dispose();
@@ -2008,16 +2014,16 @@ export class EffectsManager {
         }
       }
 
-      // d) Bramble hazard preview: subtle warm-rust thorny ring when extending the path over brambles.
-      if (valid && cardTileId === 'path' && isBramble) {
-        const brambleMark = new THREE.Mesh(this.previewMarkGeo, this.brambleMarkMat);
-        brambleMark.position.set(w.x, this.getTileTopY(grid, pos.x, pos.y) + 0.08, w.z);
-        brambleMark.renderOrder = 15;
-        brambleMark.userData.sharedGeometry = true;
-        brambleMark.userData.sharedMaterial = true;
-        brambleMark.userData.sharedTexture = true;
-        brambleMark.raycast = () => {};
-        this.placementRangeGroup.add(brambleMark);
+      // d) Thorn hazard preview: subtle warm-rust thorny ring when extending the path over thorns.
+      if (valid && cardTileId === 'path' && isThorn) {
+        const thornMark = new THREE.Mesh(this.previewMarkGeo, this.thornMarkMat);
+        thornMark.position.set(w.x, this.getTileTopY(grid, pos.x, pos.y) + 0.08, w.z);
+        thornMark.renderOrder = 15;
+        thornMark.userData.sharedGeometry = true;
+        thornMark.userData.sharedMaterial = true;
+        thornMark.userData.sharedTexture = true;
+        thornMark.raycast = () => {};
+        this.placementRangeGroup.add(thornMark);
       }
     }
 
@@ -2847,10 +2853,10 @@ export class EffectsManager {
     this.previewMarkGeo.dispose();
     this.honeyRingTex.dispose();
     this.inkSkipTex.dispose();
-    this.brambleRingTex.dispose();
+    this.thornRingTex.dispose();
     this.honeyMarkMat.dispose();
     this.inkSkipMat.dispose();
-    this.brambleMarkMat.dispose();
+    this.thornMarkMat.dispose();
     this.validTileGeo.dispose();
     for (const mat of this.placementMarkMaterials) {
       (mat.uniforms.uMap?.value as THREE.Texture | undefined)?.dispose();

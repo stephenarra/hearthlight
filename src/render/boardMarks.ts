@@ -56,31 +56,58 @@ export function createBoardMark(kind: BoardMark, capacity: number, depthTest = t
   return mesh;
 }
 
-/** The Root Brute's big rooty footprints, left and right in turn, along the way it will walk. */
+/** The Root Brute's bear prints, left and right in turn, along the way it will walk. */
 export function createFootprints(points: readonly THREE.Vector3[]): THREE.InstancedMesh {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 128;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    const foot = new Path2D('M 64 118 C 38 118 34 84 42 66 C 48 52 80 52 86 66 C 94 84 90 118 64 118 Z M 40 54 Q 24 40 22 18 M 64 46 V 10 M 88 54 Q 104 40 106 18');
-    ctx.lineCap = ctx.lineJoin = 'round';
-    for (const [width, color] of [[26, '#f6ead0'], [14, '#7a2c3a']] as const) {
-      ctx.lineWidth = width; ctx.strokeStyle = ctx.fillStyle = color;
-      ctx.stroke(foot);
-    }
-    ctx.fill(new Path2D('M 64 118 C 38 118 34 84 42 66 C 48 52 80 52 86 66 C 94 84 90 118 64 118 Z'));
+    // Draw the cream halo for every part first so neighboring halos never cut across red pads.
+    const palm = new Path2D('M 64 66 C 41 66 22 73 23 89 C 24 103 39 107 53 102 Q 64 98 75 102 C 89 107 104 103 105 89 C 106 73 87 66 64 66 Z');
+    const toes: readonly [number, number, number, number, number][] = [
+      [24, 55, 6.8, 8.2, -0.16],
+      [44, 48, 7.0, 8.8, -0.08],
+      [64, 45, 7.2, 9.0, 0],
+      [84, 48, 7.0, 8.8, 0.08],
+      [104, 55, 6.8, 8.2, 0.16],
+    ];
+    const claws = new Path2D(toes.map(([x, y, , ry, a]) => {
+      const s = Math.sin(a), c = Math.cos(a);
+      const x1 = x + s * (ry + 3.5), y1 = y - c * (ry + 3.5);
+      const x2 = x + s * (ry + 8.0), y2 = y - c * (ry + 8.0);
+      return `M ${x1.toFixed(1)} ${y1.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+    }).join(' '));
+    const paint = (color: string, halo: number) => {
+      ctx.fillStyle = ctx.strokeStyle = color;
+      ctx.lineCap = ctx.lineJoin = 'round';
+      if (halo > 0) {
+        ctx.lineWidth = halo * 2;
+        ctx.stroke(palm);
+      }
+      ctx.fill(palm);
+      for (const [x, y, rx, ry, a] of toes) {
+        ctx.beginPath();
+        ctx.ellipse(x, y, rx + halo, ry + halo, a, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.lineWidth = 4.0 + halo * 2;
+      ctx.stroke(claws);
+    };
+    paint('#f6ead0', 4.5);
+    paint('#7a2c3a', 0);
   }
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
   const at: { p: THREE.Vector3; turn: number }[] = [];
   for (let i = 0; i < points.length - 1; i++) for (const t of i === points.length - 2 ? [0.25] : [0.25, 0.75]) {
-    const a = points[i], b = points[i + 1], dx = b.x - a.x, dz = b.z - a.z, n = Math.hypot(dx, dz) || 1, side = at.length % 2 ? 0.15 : -0.15;
+    const a = points[i], b = points[i + 1], dx = b.x - a.x, dz = b.z - a.z, n = Math.hypot(dx, dz) || 1;
+    const right = at.length % 2 === 1, side = right ? 0.09 : -0.09;
     const p = a.clone().lerp(b, t);
     p.y = Math.max(a.y, b.y) + 0.06;
     p.x -= (dz / n) * side; p.z += (dx / n) * side;
-    at.push({ p, turn: Math.atan2(-dx, -dz) });
+    at.push({ p, turn: Math.atan2(-dx, -dz) + (right ? 0.08 : -0.08) });
   }
-  const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.56, 0.56).rotateX(-Math.PI / 2),
+  const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.38, 0.38).rotateX(-Math.PI / 2),
     createFlatMaterial({ map, transparent: true, depthTest: false, depthWrite: false }), Math.max(1, at.length));
   const m = new THREE.Matrix4();
   at.forEach(({ p, turn }, i) => mesh.setMatrixAt(i, m.makeRotationY(turn).setPosition(p)));
@@ -91,37 +118,293 @@ export function createFootprints(points: readonly THREE.Vector3[]): THREE.Instan
   return mesh;
 }
 
-/** Parchment tag naming a path above its archway, with a second, smaller line if there is more to say. */
+const TAU = Math.PI * 2;
+const portraitCache = new Map<string, HTMLImageElement>();
+const portraitPending = new Map<string, Set<(img: HTMLImageElement) => void>>();
+
+function loadPortrait(url: string, onLoad: (img: HTMLImageElement) => void): void {
+  const cached = portraitCache.get(url);
+  if (cached) {
+    onLoad(cached);
+    return;
+  }
+  const listeners = portraitPending.get(url);
+  if (listeners) {
+    listeners.add(onLoad);
+    return;
+  }
+  const set = new Set<(img: HTMLImageElement) => void>([onLoad]);
+  portraitPending.set(url, set);
+  const img = new Image();
+  img.decoding = 'async';
+  img.onload = () => {
+    portraitCache.set(url, img);
+    portraitPending.delete(url);
+    for (const cb of set) cb(img);
+  };
+  img.onerror = () => {
+    portraitPending.delete(url);
+  };
+  img.src = url;
+}
+
+const seedNoise = (n: number) => {
+  const v = Math.sin(n * 127.1 + 31.7) * 43758.5453;
+  return v - Math.floor(v);
+};
+
+/** Hand-inked parchment slip with a downward pointer tail anchored at bottom center. */
+function drawLedgerTag(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  tailH: number,
+  fill: string,
+  stroke: string,
+  seed: number,
+): void {
+  const pad = 6;
+  const r = 14;
+  const top = pad;
+  const bottom = h - tailH - pad;
+  const left = pad;
+  const right = w - pad;
+  const cx = w / 2;
+  const tailHalf = 11;
+  const jit = (k: number) => (seedNoise(seed + k) - 0.5) * 2.4;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(left + r, top + jit(1));
+  ctx.quadraticCurveTo(cx, top + jit(2), right - r, top + jit(3));
+  ctx.quadraticCurveTo(right, top, right + jit(4), top + r);
+  ctx.lineTo(right + jit(5), bottom - r);
+  ctx.quadraticCurveTo(right, bottom, right - r, bottom + jit(6));
+  ctx.lineTo(cx + tailHalf, bottom + jit(7));
+  ctx.lineTo(cx, h - pad + 1);
+  ctx.lineTo(cx - tailHalf, bottom + jit(8));
+  ctx.lineTo(left + r, bottom + jit(9));
+  ctx.quadraticCurveTo(left, bottom, left + jit(10), bottom - r);
+  ctx.lineTo(left + jit(11), top + r);
+  ctx.quadraticCurveTo(left, top, left + r, top + jit(1));
+  ctx.closePath();
+
+  // Crisp subtle contact shadow instead of a wide blurred halo so it holds up on bare white paper.
+  ctx.shadowColor = 'rgba(52, 37, 29, 0.24)';
+  ctx.shadowBlur = 4;
+  ctx.shadowOffsetY = 2;
+  ctx.fillStyle = fill;
+  ctx.fill();
+
+  ctx.shadowColor = 'transparent';
+  ctx.lineWidth = 3.2;
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = stroke;
+  ctx.stroke();
+  ctx.restore();
+}
+
+export type MapPinKind = 'mole' | 'boss';
+
+function drawPinFallback(ctx: CanvasRenderingContext2D, kind: MapPinKind, cx: number, cy: number, r: number, ink: string): void {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  if (kind === 'mole') {
+    // Turned-earth burrow mound with a small upward notch.
+    ctx.fillStyle = '#7c6248';
+    ctx.beginPath();
+    ctx.arc(0, r * 0.28, r * 0.56, Math.PI, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, -r * 0.02);
+    ctx.lineTo(0, -r * 0.44);
+    ctx.moveTo(-r * 0.22, -r * 0.24);
+    ctx.lineTo(0, -r * 0.44);
+    ctx.lineTo(r * 0.22, -r * 0.24);
+    ctx.stroke();
+  } else {
+    // Simple crowned/antlered boss mark.
+    ctx.fillStyle = ink;
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.38, r * 0.24);
+    ctx.lineTo(-r * 0.42, -r * 0.24);
+    ctx.lineTo(-r * 0.14, -r * 0.02);
+    ctx.lineTo(0, -r * 0.38);
+    ctx.lineTo(r * 0.14, -r * 0.02);
+    ctx.lineTo(r * 0.42, -r * 0.24);
+    ctx.lineTo(r * 0.38, r * 0.24);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function paintPinCanvas(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  kind: MapPinKind,
+  tone: 'open' | 'closed' | 'boss' | 'selected',
+  img: HTMLImageElement | null,
+): void {
+  ctx.clearRect(0, 0, w, h);
+  const cx = w / 2;
+  const r = 33;
+  const cy = 42;
+  const [fill, ring, ink] = {
+    open: ['#fbf0d5', '#3d2a1c', '#3d2a1c'],
+    closed: ['#f3eadb', '#5a4635', '#4a3a2c'],
+    boss: ['#7a2c3a', '#fbeedd', '#fbeedd'],
+    selected: ['#f0be60', '#3d2a1c', '#3d2a1c'],
+  }[tone];
+
+  ctx.save();
+  // Soft tight contact shadow on the tip.
+  ctx.fillStyle = 'rgba(52, 37, 29, 0.25)';
+  ctx.beginPath();
+  ctx.ellipse(cx, h - 7, 10, 4, 0, 0, TAU);
+  ctx.fill();
+
+  // Teardrop pin silhouette: circular head + tapered pointer down to ground anchor.
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, Math.PI * 0.22, Math.PI * 0.78, true);
+  ctx.lineTo(cx, h - 7);
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.lineWidth = 4;
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = ring;
+  ctx.stroke();
+
+  // Inner circular medallion clipped for portrait art.
+  const ir = r - 6;
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, ir, 0, TAU);
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.clip();
+  if (img) {
+    const scale = Math.max((ir * 2) / img.naturalWidth, (ir * 2) / img.naturalHeight);
+    const dw = img.naturalWidth * scale;
+    const dh = img.naturalHeight * scale;
+    ctx.drawImage(img, cx - dw / 2, cy - dh / 2, dw, dh);
+  } else {
+    drawPinFallback(ctx, kind, cx, cy, ir, ink);
+  }
+  ctx.restore();
+
+  // Crisp inner ink rim framing the portrait.
+  ctx.beginPath();
+  ctx.arc(cx, cy, ir, 0, TAU);
+  ctx.lineWidth = 2.4;
+  ctx.strokeStyle = ring;
+  ctx.stroke();
+
+  // Small upward emerge badge on Mole pins so "comes up here" reads without prose.
+  if (kind === 'mole') {
+    const bx = cx + r - 6;
+    const by = cy - r + 10;
+    ctx.beginPath();
+    ctx.arc(bx, by, 12, 0, TAU);
+    ctx.fillStyle = '#fbf0d5';
+    ctx.fill();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = '#3d2a1c';
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(bx, by + 5.5);
+    ctx.lineTo(bx, by - 5.5);
+    ctx.moveTo(bx - 4.5, by - 1);
+    ctx.lineTo(bx, by - 5.5);
+    ctx.lineTo(bx + 4.5, by - 1);
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#7a2c3a';
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/** Crisp ink-rimmed atlas pin anchored by its tip (`center.y = 0`) right above a board landmark. */
+export function createMapPin(
+  kind: MapPinKind,
+  tone: 'open' | 'closed' | 'boss' | 'selected',
+  portraitUrl?: string,
+) {
+  const canvas = document.createElement('canvas');
+  const w = 96;
+  const h = 108;
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+  paintPinCanvas(ctx, w, h, kind, tone, null);
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  if (portraitUrl) {
+    loadPortrait(portraitUrl, (img) => {
+      paintPinCanvas(ctx, w, h, kind, tone, img);
+      map.needsUpdate = true;
+    });
+  }
+  const sprite = new THREE.Sprite(
+    new THREE.SpriteMaterial({ map, transparent: true, depthTest: false, depthWrite: false, toneMapped: false, fog: false }),
+  );
+  sprite.center.set(0.5, 0);
+  sprite.scale.set((0.5 * w) / h, 0.5, 1);
+  sprite.userData.aspect = w / h;
+  sprite.userData.tall = 1;
+  sprite.userData.isPin = true;
+  sprite.renderOrder = 37;
+  sprite.layers.set(LABEL_LAYER);
+  sprite.raycast = () => {};
+  return sprite;
+}
+
+/** Inked parchment tag with a short pointer tail anchored at its tip (`center.y = 0`). */
 export function createPathLabel(text: string, tone: 'open' | 'closed' | 'boss' | 'selected', note = '') {
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d')!;
-  const font = '700 46px Caveat, Georgia, serif';
+  const font = '700 44px Caveat, Georgia, serif';
   ctx.font = font;
-  const small = '600 38px Caveat, Georgia, serif', wide = ctx.measureText(text).width;
+  const small = '600 34px Caveat, Georgia, serif', wide = ctx.measureText(text).width;
   ctx.font = small;
-  const w = Math.ceil(Math.max(wide, note ? ctx.measureText(note).width : 0)) + 56;
-  const h = note ? 116 : 72;
+  const w = Math.ceil(Math.max(wide, note ? ctx.measureText(note).width : 0)) + 48;
+  const tailH = 14;
+  const bodyH = note ? 104 : 62;
+  const h = bodyH + tailH;
   canvas.width = w;
   canvas.height = h;
-  const [fill, ink] = {
-    open: ['rgba(251, 240, 213, 0.9)', '#2e1d12'],
-    closed: ['#f3eadb', '#4a3a2c'],
-    boss: ['rgba(122, 44, 58, 0.96)', '#fbeedd'],
-    selected: ['rgba(240, 190, 96, 0.98)', '#3d2a1c'],
+  const [fill, ink, border] = {
+    open: ['#fbf2dc', '#2e1d12', '#5b3f28'],
+    closed: ['#f5ecdc', '#433325', '#6b533e'],
+    boss: ['#7a2c3a', '#fbeedd', '#fbeedd'],
+    selected: ['#f0be60', '#3d2a1c', '#3d2a1c'],
   }[tone];
-  paper(ctx, w, h, fill, text.length);
+  drawLedgerTag(ctx, w, h, tailH, fill, border, text.length);
   ctx.font = font;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = ink;
-  ctx.fillText(text, w / 2, note ? 40 : h / 2 + 2);
-  if (note) { ctx.font = small; ctx.fillText(note, w / 2, 80); }
+  ctx.fillText(text, w / 2, note ? 34 : bodyH / 2 + 1);
+  if (note) { ctx.font = small; ctx.fillText(note, w / 2, 72); }
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent: true, depthTest: false, depthWrite: false, toneMapped: false, fog: false }));
+  sprite.center.set(0.5, 0);
   sprite.scale.set((0.46 * w) / h, 0.46, 1);
   sprite.userData.aspect = w / h;
-  sprite.userData.tall = h / 72;
+  sprite.userData.tall = h / 76;
+  sprite.userData.isPin = false;
   sprite.renderOrder = 37;
   sprite.layers.set(LABEL_LAYER);
   sprite.raycast = () => {};

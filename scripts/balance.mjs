@@ -77,7 +77,7 @@ for (const [g, R] of Object.entries(Object.groupBy(res, (r) => `${r.label.padEnd
   const m = {};
   for (const r of R) for (const [x, v] of Object.entries(r.mix)) m[x] = (m[x] ?? 0) + v;
   const T = Object.values(m).reduce((a, b) => a + b, 0);
-  console.log(`${g} ${String(pc(R)).padStart(3)}% n${R.length} (mole ${pc(R.filter((r) => r.raider === 'mole'))} boar ${pc(R.filter((r) => r.raider === 'boar'))}) A${av(R, (r) => r.a)} H${av(R, (r) => r.h)} L${av(R, (r) => r.l)} path${av(R, (r) => r.len)} lift${av(R, (r) => r.lifts)} bramble${av(R, (r) => r.br)} hill${av(R, (r) => r.hill)} climb${av(R, (r) => r.high)} | ${['BL', 'BB', 'LL', 'B', 'L', '-'].map((x) => `${x} ${Math.round(100 * (m[x] ?? 0) / T)}`).join(' ')}`);
+  console.log(`${g} ${String(pc(R)).padStart(3)}% n${R.length} (mole ${pc(R.filter((r) => r.raider === 'mole'))} boar ${pc(R.filter((r) => r.raider === 'boar'))}) A${av(R, (r) => r.a)} H${av(R, (r) => r.h)} L${av(R, (r) => r.l)} path${av(R, (r) => r.len)} lift${av(R, (r) => r.lifts)} thorn${av(R, (r) => r.thorn)} hill${av(R, (r) => r.hill)} climb${av(R, (r) => r.high)} | ${['BL', 'BB', 'LL', 'B', 'L', '-'].map((x) => `${x} ${Math.round(100 * (m[x] ?? 0) / T)}`).join(' ')}`);
 }
 console.log(`${((Date.now() - t0) / 1000) | 0}s · ${out}`);
 if (errs.length) {

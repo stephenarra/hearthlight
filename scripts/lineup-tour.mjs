@@ -6,7 +6,7 @@ export default async ({ ev, shot, click, sleep }) => {
   console.log(await ev(`(()=>{const g=__sim.grid; let n=0; const f=g.flat().find(t=>t.tileId==='fire').gridPos;
     for (const t of g.flat()) { const {x,y}=t.gridPos, d=Math.hypot(x-f.x,y-f.y);
       if (t.terrain==='creek' && (x+y)%2 && d<5) { t.tileId='bridge'; t.placed=true; continue; }
-      if (t.tileId!=='meadow'||t.terrain==='creek'||t.isBramble||t.relic||d>4.3) continue;
+      if (t.tileId!=='meadow'||t.terrain==='creek'||t.isThorn||t.relic||d>4.3) continue;
       t.tileId=['acorn_tower','beehive','lantern'][(x+2*y)%3]; t.baseLightRadius=1.6; n++; }
     __sim.recomputePathNetwork(true); return n})()`));
   await sleep(2500); await shot('lineup');

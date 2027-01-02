@@ -61,8 +61,8 @@ function MapPicker(props: GameHudProps & { close: () => void }) {
             </div>
           </details>}
         </section>
-        {unlocks.modifiers && <section aria-label="Modifier">
-          <h3 className="section-label">Modifier</h3>
+        {unlocks.modifiers && <section aria-label="Extra rule">
+          <h3 className="section-label">Extra rule</h3>
           <div className="pick-modifiers">
             {modifiers.map(m => <button type="button" key={m.name} className="pick" aria-pressed={choice.modifier === m.value}
               onClick={() => onChoose({ ...choice, modifier: m.value })}>

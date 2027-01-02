@@ -73,7 +73,7 @@ export interface TileNode {
   /** A piece of the great tree. Nothing can be built here. */
   relic?: Relic;
   /** Thorns. Only the path can cross them. */
-  isBramble?: boolean;
+  isThorn?: boolean;
   variant: number; // deterministic 0..1 visual seed
 }
 

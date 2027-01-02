@@ -36,7 +36,7 @@ describe('docs/models.md', () => {
   });
 
   it('defines every model the game builds', () => {
-    const built = page.match(/`(hearth|acornTower|beehive|lanternPost|lanternLamp|bridge|bramble|pine|emberHeart|glowroot)`/g) ?? [];
+    const built = page.match(/`(hearth|acornTower|beehive|lanternPost|lanternLamp|bridge|thorn|pine|emberHeart|glowroot)`/g) ?? [];
     const models = source('src/render/storybookTrees.ts').match(/^const MODELS = \{(.*)\};$/m)![1].split(',').map((m) => m.split(':').pop()!.trim());
     for (const m of models) expect(built).toContain('`' + m + '`');
   });

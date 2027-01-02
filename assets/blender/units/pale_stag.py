@@ -33,7 +33,7 @@ TINES = [
 
 
 def wind(points, turns, gap, start=0.0, flip=1):
-    """A bramble spiralling along a path."""
+    """A thorn spiralling along a path."""
     path = _spline(points)
     out = []
     for i in range(0, len(path), max(1, len(path) // int(turns * 7))):

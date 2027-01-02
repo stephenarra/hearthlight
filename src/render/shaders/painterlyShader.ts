@@ -56,6 +56,8 @@ export interface PainterlyMaterialOptions {
   doubleSided?: boolean;
   alwaysLit?: boolean;
   unlitTint?: string | number;
+  /** Blend strength for unlitTint in the daytime sketch (0..1, defaults to 0.20). */
+  unlitTintStrength?: number;
   inkBias?: number;
   roughness?: number;
   metalness?: number;
@@ -687,7 +689,7 @@ void main() {
   float grisailleAmt = smoothstep(0.28, 0.88, inkTone);
   vec3 sketchPaper = mix(washedParchment, lavenderWash, ((1.0 - softStep) * 0.12 + sideMask * 0.08 + undersideMask * 0.10));
   sketchPaper = mix(sketchPaper, grisailleWash, grisailleAmt * 0.34);
-  vec3 sketchTarget = mix(sketchPaper, uUnlitTint, uHasUnlitTint * 0.20);
+  vec3 sketchTarget = mix(sketchPaper, uUnlitTint, uHasUnlitTint);
   // Ground-contact ink wash seam where unlit trunks, ledges, logs & walls sit on the paper
   float baseGroundAo = (1.0 - smoothstep(0.05, 0.30, vWorldPos.y)) * sideMask * (1.0 - uIsFoliage * 0.6);
   sketchTarget = mix(sketchTarget, grisailleWash * 0.78, baseGroundAo * 0.42);
@@ -1251,7 +1253,7 @@ export function createPainterlyMaterial(
       uAlpha: { value: alpha },
       uAlwaysLit: { value: opts.alwaysLit ? 1.0 : 0.0 },
       uUnlitTint: { value: toSrgbColor(opts.unlitTint ?? PALETTE.parchment) },
-      uHasUnlitTint: { value: opts.unlitTint !== undefined ? 1.0 : 0.0 },
+      uHasUnlitTint: { value: opts.unlitTint !== undefined ? (opts.unlitTintStrength ?? 0.20) : 0.0 },
       uInkBias: { value: opts.inkBias ?? 0.1 },
       uFlash: { value: 0.0 },
     },

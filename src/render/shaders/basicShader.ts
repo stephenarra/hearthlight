@@ -83,5 +83,6 @@ export function createFlatMaterial(opts: FlatMaterialOptions = {}): THREE.Shader
     polygonOffsetUnits: opts.polygonOffsetUnits ?? 0,
     toneMapped: false,
   });
+  mat.userData.isFlat = true;
   return mat;
 }

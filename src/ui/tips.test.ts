@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BOSS_SPECS, DEFAULT_BOSSES, MAPS, PATH_PER_DAY, RUN_MAX_DAYS, SPECIAL_RAIDER_FROM, nextBoss, upcomingBoss, getUnlocks, nextMap, nextUnlock, unlockNews } from '../game/rules';
+import { BOSS_SPECS, DEFAULT_BOSSES, MAPS, PATH_PER_DAY, RELICS, RUN_MAX_DAYS, SPECIAL_RAIDER_FROM, nextBoss, upcomingBoss, getUnlocks, nextMap, nextUnlock, unlockNews } from '../game/rules';
 import { Sim } from '../game/sim';
 import { getTip } from './tips';
 
@@ -48,6 +48,13 @@ describe('daily tips', () => {
       }
       expect(seen.indexOf('w-relic')).toBe(1);
       expect(seen.indexOf(`w-${snap.runRaider}`)).toBe(2);
+      const relicTip = getTip({ ...snap, day: 2 }, ['w-start']);
+      expect(relicTip?.id).toBe('w-relic');
+      expect(relicTip?.items).toEqual(snap.relics.map((r) => ({
+        picture: r.kind,
+        name: RELICS[r.kind].name,
+        text: RELICS[r.kind].text,
+      })));
       // Once seen, neither relics nor the special raider repeat.
       expect(getTip({ ...snap, day: 2 }, seen)).toBeNull();
       expect(getTip({ ...snap, day: SPECIAL_RAIDER_FROM }, seen)).toBeNull();
@@ -117,8 +124,8 @@ describe('unlock cadence', () => {
     const at = (bestDay: number, totalWins = 0) => getUnlocks({ bestDay, totalWins });
     expect(unlockNews(at(0), at(3))).toBe('Unlocked: 3 more maps.');
     expect(unlockNews(at(3), at(4))).toBeNull();
-    expect(unlockNews(at(3), at(6))).toBe('Unlocked: modifiers and the Daily.');
-    expect(unlockNews(at(0), at(9, 1))).toBe('Unlocked: 3 more maps, modifiers and the Daily, random maps.');
+    expect(unlockNews(at(3), at(6))).toBe('Unlocked: extra rules and the Daily.');
+    expect(unlockNews(at(0), at(9, 1))).toBe('Unlocked: 3 more maps, extra rules and the Daily, random maps.');
     expect(nextUnlock(at(3))).toContain('Night 5');
     expect(nextUnlock(at(6))).toContain('Win a game');
     expect(nextUnlock(at(9, 1))).toBeNull();

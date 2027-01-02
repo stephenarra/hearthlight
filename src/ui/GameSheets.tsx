@@ -87,9 +87,9 @@ export function Guide({ modifiers, bosses = DEFAULT_BOSSES }: { modifiers: boole
     <ol>
       <li><strong>Add path.</strong> Lay {PATH_PER_DAY} tiles a day. To move it, tap the ring at its end to take a tile back, up to {LIFTS_PER_DAY} times a day.</li>
       <li><strong>Play {RUN_PLAYS_PER_DAY} cards.</strong> Lanterns light the dark. Towers only go in the light.</li>
-      <li><strong>Loop the path.</strong> A tower hits each time a raider walks into reach. Leave and come back to hit again.</li>
+      <li><strong>Loop the path.</strong> A tower hits once each time a raider walks into reach. If the path leaves and comes back, it hits again.</li>
       <li><strong>Mix towers.</strong> Two of the same kind in a row do half damage.</li>
-      <li><strong>Use the ground.</strong> {GROUND_TEXT.bramble} {GROUND_TEXT.high}</li>
+      <li><strong>Use the ground.</strong> {GROUND_TEXT.thorn} {GROUND_TEXT.high}</li>
       <li><strong>Relics.</strong> {RELIC_TEXT}
         <div className="guide-stamps">{RELIC_KINDS.map(r => <div key={r} className="guide-stamp-item"><RelicStamp kind={r} /><span><b>{RELICS[r].name}:</b> {RELICS[r].text}</span></div>)}</div>
       </li>
@@ -99,7 +99,7 @@ export function Guide({ modifiers, bosses = DEFAULT_BOSSES }: { modifiers: boole
       <li><strong>Bosses.</strong>
         <div className="guide-stamps">{bosses.map(b => <div key={`${b.kind}-${b.night}`} className="guide-stamp-item"><BossStamp kind={b.kind} /><span><b>{getEnemyName(b.kind)}</b> (Night {b.night}): {BOSS_SPECS[b.kind].rule}</span></div>)}</div>
       </li>
-      {modifiers && <li><strong>Modifiers.</strong>
+      {modifiers && <li><strong>Extra rules.</strong>
         <div className="guide-stamps">{MODIFIERS_IN_PLAY.map(f => <div key={f} className="guide-stamp-item"><ModifierStamp kind={f} /><span><b>{MODIFIERS[f].name}:</b> {MODIFIERS[f].text}</span></div>)}</div>
       </li>}
     </ol>
@@ -215,7 +215,7 @@ export function AfterNight(props: GameHudProps) {
     return <div className="hud-inspect-bar paper">
       {hurt > 0 && <h2>Night {s.day}: −{hurt} fire</h2>}
       {hurt > 0 && s.bossOutcome && <p>{s.bossOutcome}</p>}
-      {!victory && <p>{idle ? `${idle === 1 ? '1 building' : `${idle} buildings`} hit nobody.` : 'Tap a raider to see its hits.'}</p>}
+      {!victory && <p>{idle ? `${idle === 1 ? '1 tower' : `${idle} towers`} hit nobody.` : 'Tap a raider to see its hits.'}</p>}
       <div className="inspect-row">
         {!victory && <div className="raider-row" role="group" aria-label="Raiders last night">{falls.map(f =>
           <button key={f.kind} aria-pressed={raider === f.kind} onClick={() => lookAt(f.kind)} title={`${getEnemyName(f.kind)}: show hits`}>

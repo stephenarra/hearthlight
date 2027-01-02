@@ -83,7 +83,7 @@ export function createHitPips(hits: readonly Hit[], numbered = false): THREE.Spr
       ctx.fillText(String(h.damage), x + 21, 33);
     }
     const r = h.half ? 9.5 : 16;
-    if (h.kind === 'bramble') {
+    if (h.kind === 'thorn') {
       // A cane with three thorns.
       ctx.save();
       ctx.strokeStyle = ctx.fillStyle = '#8c3a32';
@@ -152,9 +152,32 @@ function inkTexture(kind: InkMark): THREE.Texture {
   const ctx = canvas.getContext('2d')!;
   ctx.lineCap = 'round';
   if (kind === 'hill') {
-    // A few clods of turned earth, a shade darker than the road they came out of.
-    const clods = [[128, 150, 58, 26], [96, 146, 26, 18], [164, 148, 24, 17], [122, 122, 40, 24], [146, 130, 22, 16], [104, 126, 17, 12]];
-    clods.forEach(([x, y, rx, ry], i) => dab(ctx, x, y, rx, ry, i % 2 ? '#a39485' : '#93836f', '#57493d', 21 + i * 4, 0.92));
+    // Turned-earth mole mound with a darker rim and shallow burrow opening so it reads clearly on bare paper too.
+    const clods: readonly [number, number, number, number][] = [
+      [128, 152, 62, 27],
+      [92, 148, 28, 19],
+      [166, 150, 26, 18],
+      [122, 122, 43, 25],
+      [148, 132, 23, 17],
+      [104, 127, 19, 13],
+    ];
+    clods.forEach(([x, y, rx, ry], i) => {
+      dab(ctx, x, y, rx, ry, i % 2 ? '#988570' : '#85705b', '#433325', 21 + i * 4, 0.96);
+      ctx.save();
+      blob(ctx, x, y, rx, ry, 21 + i * 4, 0.07);
+      ctx.strokeStyle = '#4a3829';
+      ctx.lineWidth = 4;
+      ctx.globalAlpha = 0.72;
+      ctx.stroke();
+      ctx.restore();
+    });
+    // Dark burrow dip on the top face.
+    ctx.save();
+    blob(ctx, 128, 134, 22, 11, 51, 0.08);
+    ctx.fillStyle = '#33251b';
+    ctx.globalAlpha = 0.85;
+    ctx.fill();
+    ctx.restore();
   } else {
     // A loose brushed ring with a curl: take hold of the path here.
     ctx.strokeStyle = '#fff6de';

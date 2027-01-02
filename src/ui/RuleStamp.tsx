@@ -1,5 +1,5 @@
 import React from 'react';
-import { BRAMBLE_DAMAGE, CLIMB_REACH, EMBER_BURN, GLOWROOT, HIGH_REACH, type Modifier, type Relic, type TerrainMix } from '../game/rules';
+import { THORN_DAMAGE, CLIMB_REACH, EMBER_BURN, GLOWROOT, HIGH_REACH, type Modifier, type Relic, type TerrainMix } from '../game/rules';
 import { RUN_MOLE_SURFACE_TILES } from '../game/constants';
 import type { BossEnemyKind, RunRaiderKind } from '../game/types';
 
@@ -42,12 +42,12 @@ export function GroundStamp({ mix }: { mix: TerrainMix }) {
         </>
       ) : (
         <>
-          <rect x="12" y="10" width="70" height="22" rx="5" className="rs-bramble-bg" />
+          <rect x="12" y="10" width="70" height="22" rx="5" className="rs-thorn-bg" />
           <path d="M18 25 Q29 12 43 23 Q57 12 72 24" className="rs-moss-stroke" fill="none" strokeWidth="2.1" />
           <circle cx="33" cy="23" r="2" className="rs-rust-fill" />
           <circle cx="58" cy="22" r="2" className="rs-rust-fill" />
           <rect x="92" y="11" width="34" height="20" rx="5" className="rs-badge-rust" />
-          <text x="109" y="25" textAnchor="middle" className="rs-badge-text-light">−{BRAMBLE_DAMAGE}</text>
+          <text x="109" y="25" textAnchor="middle" className="rs-badge-text-light">−{THORN_DAMAGE}</text>
         </>
       )}
     </svg>
@@ -156,19 +156,19 @@ export function ModifierStamp({ kind }: { kind: Modifier }) {
         <g transform="translate(10, 12)">
           <rect x="0" y="6" width="26" height="14" rx="2.5" className="rs-path-dashed" />
           <path d="M13 10 V0 M8.5 4.5 L13 0 L17.5 4.5" className="rs-ink-stroke" fill="none" strokeWidth="1.7" />
-          <text x="13" y="28" textAnchor="middle" className="rs-caption">lift tile</text>
+          <text x="13" y="28" textAnchor="middle" className="rs-caption">take back</text>
         </g>
 
         <path d="M46 21 H64 M59.5 16.5 L64 21 L59.5 25.5" className="rs-ink-stroke" fill="none" strokeWidth="1.7" />
 
-        {/* Bramble patch */}
+        {/* Thorn patch */}
         <g transform="translate(74, 8)">
-          <rect x="0" y="6" width="50" height="18" rx="4" className="rs-bramble-bg" />
+          <rect x="0" y="6" width="50" height="18" rx="4" className="rs-thorn-bg" />
           <path d="M6 19 Q14 8 24 17 Q33 8 43 18" className="rs-moss-stroke" fill="none" strokeWidth="2" />
           <path d="M12 12 L9 8 M20 13 L22 8 M31 12 L29 8 M39 14 L42 9" className="rs-ink-stroke" strokeWidth="1.3" />
           <circle cx="15" cy="17" r="1.8" className="rs-rust-fill" />
           <circle cx="34" cy="16" r="1.8" className="rs-rust-fill" />
-          <text x="25" y="32" textAnchor="middle" className="rs-caption">bramble −{BRAMBLE_DAMAGE}</text>
+          <text x="25" y="32" textAnchor="middle" className="rs-caption">thorns −{THORN_DAMAGE}</text>
         </g>
       </svg>
     );

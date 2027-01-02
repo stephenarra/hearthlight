@@ -112,4 +112,15 @@ describe('planning controls', () => {
     expect(html).toContain('hud-hand-divider');
     expect(html).toContain('End of path');
   });
+
+  it('formats the Day 2 relic tip with each relic as its own item', () => {
+    const sim = new Sim(MAPS[0].seed);
+    const snap = { ...sim.getRunSnapshot(), day: 2 };
+    const html = renderToStaticMarkup(<PlanningDock {...({ snap, tips: true, seenTips: ['w-start'] } as unknown as GameHudProps)} />);
+    expect(html).toContain('has-items');
+    expect(html).toContain('tip-items');
+    expect(html).toContain('Ember Heart');
+    expect(html).toContain('Glowroot');
+    expect(html).toContain('Two relics sleep in the dark.');
+  });
 });

@@ -164,10 +164,23 @@ export function PlanningDock(allProps: GameHudProps) {
         <Portrait name={woke} size={56} />
         <span><b>{RELICS[woke].name} is awake!</b> {RELICS[woke].text} It lasts the whole game.</span>
         <button className="hud-text" onClick={() => setMetRelic(true)}>Got it</button>
-      </div> : tip && <div role="note" className={`hud-tip paper${!tip.step && tip.id.startsWith('w-boss-') ? ' is-boss-tip' : ''}`}>
-        {tip.pictures && <span className="tip-pictures">{tip.pictures.map(name => <Portrait key={name} name={name} size={44} />)}</span>}
-        <span>{tip.step && <b className="tip-step">{tip.step} of 3</b>}{tip.text}</span>
-        {(!tip.step || tip.step === 3) && <button className="hud-text" onClick={() => props.onDismissTip?.(tip.id)}>Got it</button>}
+      </div> : tip && <div role="note" className={`hud-tip paper${!tip.step && tip.id.startsWith('w-boss-') ? ' is-boss-tip' : ''}${tip.items ? ' has-items' : ''}`}>
+        {tip.items ? <>
+          <div className="tip-head">
+            <span>{tip.text}</span>
+            <button className="hud-text" onClick={() => props.onDismissTip?.(tip.id)}>Got it</button>
+          </div>
+          <div className="tip-items">
+            {tip.items.map(item => <div key={item.name} className="tip-item">
+              <Portrait name={item.picture} size={40} />
+              <div><strong>{item.name}</strong><small>{item.text}</small></div>
+            </div>)}
+          </div>
+        </> : <>
+          {tip.pictures && <span className="tip-pictures">{tip.pictures.map(name => <Portrait key={name} name={name} size={44} />)}</span>}
+          <span>{tip.step && <b className="tip-step">{tip.step} of 3</b>}{tip.text}</span>
+          {(!tip.step || tip.step === 3) && <button className="hud-text" onClick={() => props.onDismissTip?.(tip.id)}>Got it</button>}
+        </>}
       </div>}
       <div className="hud-day-dock paper">
         <Hand {...props} />

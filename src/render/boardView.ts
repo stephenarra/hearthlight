@@ -206,8 +206,8 @@ export function getBoardBounds(
   }
   // Ground worth steering for, as far as the path could go in the next few days.
   const fire = grid.flat().find((t) => t.tileId === 'fire')?.gridPos;
-  if (fire && !close) for (const { isCliff, isBramble, gridPos: p } of grid.flat()) {
-    if ((isCliff || isBramble) && Math.hypot(p.x - fire.x, p.y - fire.y) <= 5) addFootprint(points, p, TILE_SIZE * 0.76, 0.55);
+  if (fire && !close) for (const { isCliff, isThorn, gridPos: p } of grid.flat()) {
+    if ((isCliff || isThorn) && Math.hypot(p.x - fire.x, p.y - fire.y) <= 5) addFootprint(points, p, TILE_SIZE * 0.76, 0.55);
   }
   for (const head of pathheads) {
     // Wide enough for the words that hang over the entrance
@@ -451,23 +451,11 @@ export interface BoardControls {
   focus(worldX: number, worldZ: number): void;
 }
 
-export interface RelicMarker {
-  kind: 'ember' | 'root';
-  x: number;
-  y: number;
-  /** Degrees clockwise from pointing right. */
-  angle: number;
-  worldX: number;
-  worldZ: number;
-}
-
-export type HudFocus = 'boss_lights' | 'relics' | 'bees' | null;
+export type HudFocus = 'boss_lights' | 'relics' | 'bees' | 'mole' | null;
 
 /** Link between the 3D board and the map buttons drawn by the HUD. */
 let arrows: EdgeArrow[] = [];
 let arrowKey = '[]';
-let relics: RelicMarker[] = [];
-let relicKey = '[]';
 let moved = false;
 let hudFocus: HudFocus = null;
 let relicPulseUntil = 0;
@@ -479,7 +467,6 @@ export const boardUi = {
     return () => { listeners.delete(listener); };
   },
   getArrows: () => arrows,
-  getRelics: () => relics,
   /** The player has moved or zoomed the map away from the automatic framing. */
   getMoved: () => moved,
   getHudFocus: () => hudFocus,
@@ -500,13 +487,6 @@ export const boardUi = {
     if (key === arrowKey) return;
     arrowKey = key;
     arrows = next;
-    listeners.forEach(listener => listener());
-  },
-  setRelics(next: RelicMarker[]) {
-    const key = JSON.stringify(next);
-    if (key === relicKey) return;
-    relicKey = key;
-    relics = next;
     listeners.forEach(listener => listener());
   },
 };

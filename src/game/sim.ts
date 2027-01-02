@@ -17,7 +17,7 @@ import type {
 import type { DioramaSim } from '../render/DioramaEngine';
 
 import {
-  BOSS_SPECS, DEFAULT_BOSSES, CLIMB_REACH, STARTER_DECK, RELICS, RELIC_DISTANCE, RELIC_KINDS, GLOWROOT, buildingReach, isBossKind, upcomingBoss, type BossSlot, type Relic, type Modifier, LIFTS_PER_DAY, MIN_PATH, PATH_PER_DAY, BRAMBLE_DAMAGE, TERRAIN_PATCHES, buildPlan, moleTunnel, terrainMix, damageShort, type Ground, planHits, getWave, hitsOn, litForStag, isSnuffed, bruteLine, bruteWalk, SNUFF_REACH, type Light, type PlacedBuilding, type Hit, type HitPlan,
+  BOSS_SPECS, DEFAULT_BOSSES, CLIMB_REACH, HIGH_REACH, STARTER_DECK, RELICS, RELIC_DISTANCE, RELIC_KINDS, GLOWROOT, buildingReach, isBossKind, upcomingBoss, type BossSlot, type Relic, type Modifier, LIFTS_PER_DAY, MIN_PATH, PATH_PER_DAY, THORN_DAMAGE, TERRAIN_PATCHES, buildPlan, moleTunnel, terrainMix, damageShort, type Ground, planHits, getWave, hitsOn, litForStag, isSnuffed, bruteLine, bruteWalk, SNUFF_REACH, type Light, type PlacedBuilding, type Hit, type HitPlan,
 } from './rules';
 
 interface PendingSpawn {
@@ -96,7 +96,7 @@ export interface PlanningSnapshot {
   hitView: HitChoice;
   bestCoverage: { key: string; best: number };
   tiles: Array<Pick<TileNode,
-    'tileId' | 'placed' | 'isBramble' | 'isCliff' | 'elevation' | 'relic' |
+    'tileId' | 'placed' | 'isThorn' | 'isCliff' | 'elevation' | 'relic' |
     'baseLightRadius' | 'currentLightRadius' | 'isConnectedToFire' |
     'linkedNeighbors' | 'hp' | 'maxHp' | 'placedAtTime'
   >>;
@@ -319,7 +319,7 @@ export class Sim implements DioramaSim {
     // 2. Build the path out from the Fire.
     this.initPathheads();
 
-    // 3. Scatter the high ground and brambles, then light the network.
+    // 3. Scatter the high ground and thorns, then light the network.
     this.layGround();
     this.layRelics();
     this.recomputePathNetwork(true);
@@ -335,10 +335,10 @@ export class Sim implements DioramaSim {
 
   groundAt = (p: GridPos): Ground | null => {
     const t = this.grid[p.y]?.[p.x];
-    return t?.isCliff ? 'high' : t?.isBramble ? 'bramble' : null;
+    return t?.isCliff ? 'high' : t?.isThorn ? 'thorn' : null;
   };
 
-  /** Patches of high ground and brambles, clear of the Fire and the start of the path. */
+  /** Patches of high ground and thorns, clear of the Fire and the start of the path. */
   private layGround(): void {
     const rng = createRng((this.seed ^ 0x51a7c0de) >>> 0);
     const start = this.pathheads[0].tiles;
@@ -346,9 +346,9 @@ export class Sim implements DioramaSim {
       gridDist(p, this.firePos) > 1.6 && gridDist(p, start[0]) > 1.1;
     const lay = (p: GridPos, kind: Ground) => {
       const t = this.grid[p.y][p.x];
-      if (kind === 'high') t.isCliff = true; else t.isBramble = true;
+      if (kind === 'high') t.isCliff = true; else t.isThorn = true;
     };
-    for (const kind of ['high', 'bramble'] as const) {
+    for (const kind of ['high', 'thorn'] as const) {
       const { patches, size } = TERRAIN_PATCHES[terrainMix(this.seed)][kind];
       for (let n = 0; n < patches; n++) {
         const tiles = this.grid.flat().map((t) => t.gridPos);
@@ -783,7 +783,7 @@ export class Sim implements DioramaSim {
             };
           }
         }
-        return { valid: false, code: 'taken', reason: 'Already taken' };
+        return { valid: false, code: 'taken', reason: this.takenReason(tile, pos) };
       }
       return { valid: false, code: 'not_path_end', reason: 'Place at the path end' };
     }
@@ -792,9 +792,9 @@ export class Sim implements DioramaSim {
     if (tile.terrain === 'creek') return { valid: false, code: 'creek', reason: 'Can’t build in water' };
     if (tile.isCliff && this.modifier === 'goat') return { valid: false, code: 'goat_high_ground', reason: 'Goat Path: only the path goes here' };
     if (tile.relic) return { valid: false, code: 'relic', reason: this.relicHint(tile.relic) };
-    if (tile.isBramble) return { valid: false, code: 'bramble', reason: 'Only path crosses brambles' };
+    if (tile.isThorn) return { valid: false, code: 'thorn', reason: 'Only path crosses thorns' };
     if (tile.tileId !== 'meadow' || this.isPathTile(pos)) {
-      return { valid: false, code: 'taken', reason: 'Already taken' };
+      return { valid: false, code: 'taken', reason: this.takenReason(tile, pos) };
     }
 
     if (card.kind === 'lantern') {
@@ -932,7 +932,7 @@ export class Sim implements DioramaSim {
   private isEmptyBuildable(pos: GridPos): boolean {
     if (!isInBounds(pos.x, pos.y)) return false;
     const tile = this.grid[pos.y][pos.x];
-    return tile.terrain !== 'creek' && !tile.isBramble && tile.tileId === 'meadow';
+    return tile.terrain !== 'creek' && !tile.isThorn && tile.tileId === 'meadow';
   }
 
   private copyNetworkWithout(from?: GridPos): TileNode[][] {
@@ -1292,7 +1292,7 @@ export class Sim implements DioramaSim {
       if (queue) {
         if (queue.wait <= 0) {
           const { kind } = queue.hits[0];
-          if (kind !== 'bramble') this.launchHit(e, queue.hits[0]);
+          if (kind !== 'thorn') this.launchHit(e, queue.hits[0]);
           // Light burns as they walk. Everything else stops them for a beat.
           queue.wait = kind === 'light' ? 0 : HIT_BEAT;
         }
@@ -1302,7 +1302,7 @@ export class Sim implements DioramaSim {
           this.damageEnemy(e, hit.damage, hit.kind === 'light');
           this.events.push({
             type: 'FLOATING_TEXT', pos: { x: e.pos.x, y: e.pos.y }, text: `${hit.damage}`,
-            color: hit.kind === 'bramble' ? '#C4574F' : hit.kind === 'light' ? '#E8701C' : hit.half ? '#B9A58C' : hit.kind === 'acorn' ? '#F2C08A' : '#F7D65A',
+            color: hit.kind === 'thorn' ? '#C4574F' : hit.kind === 'light' ? '#E8701C' : hit.half ? '#B9A58C' : hit.kind === 'acorn' ? '#F2C08A' : '#F7D65A',
           });
           queue.hits = queue.hits.slice(1);
           if (e.hp <= 0) {
@@ -1485,7 +1485,7 @@ export class Sim implements DioramaSim {
         tiles.push({
           tileId: t.tileId,
           placed: t.placed,
-          isBramble: t.isBramble,
+          isThorn: t.isThorn,
           isCliff: t.isCliff,
           elevation: t.elevation,
           relic: t.relic,
@@ -1555,7 +1555,7 @@ export class Sim implements DioramaSim {
         const src = snap.tiles[idx++];
         dst.tileId = src.tileId;
         dst.placed = src.placed;
-        dst.isBramble = src.isBramble;
+        dst.isThorn = src.isThorn;
         dst.isCliff = src.isCliff;
         dst.elevation = src.elevation;
         dst.relic = src.relic;
@@ -1653,7 +1653,7 @@ export class Sim implements DioramaSim {
     return this.phase === 'DAY_PHASE' && this.liftsLeft > 0 && !!tiles && tiles.length > MIN_PATH && sameTile(pos, tiles[0]);
   }
 
-  /** Pick up the end of the path. The tile goes back to today's supply, or grows into brambles on Thorn Trail. */
+  /** Pick up the end of the path. The tile goes back to today's supply, or grows into thorns on Thorn Trail. */
   private liftPath(): boolean {
     const th = this.pathheads[0];
     const [tip, ...rest] = th.tiles;
@@ -1662,7 +1662,7 @@ export class Sim implements DioramaSim {
     this.liftsLeft--;
     if (this.modifier === 'thorn') {
       const t = this.grid[tip.y][tip.x];
-      if (t.terrain !== 'creek' && !t.isCliff) t.isBramble = true;
+      if (t.terrain !== 'creek' && !t.isCliff) t.isThorn = true;
     } else {
       this.pathLeft++;
       this.pathCard ??= this.makeCard('path');
@@ -1681,6 +1681,13 @@ export class Sim implements DioramaSim {
       const kind = t.tileId === 'acorn_tower' ? 'acorn' : t.tileId === 'beehive' ? 'hive' : null;
       return kind ? [{ pos: t.gridPos, kind }] : [];
     });
+  }
+
+  private takenReason(tile: TileNode, pos: GridPos): string {
+    if (tile.relic) return RELICS[tile.relic].name;
+    if (tile.tileId !== 'meadow') return TILE_SPECS[tile.tileId].name;
+    if (this.isPathTile(pos)) return TILE_SPECS.path.name;
+    return 'Already taken';
   }
 
   private relicHint(relic: Relic): string {
@@ -1878,7 +1885,7 @@ export class Sim implements DioramaSim {
     const hitsBy = (plan: HitPlan, at: GridPos) => [...plan.hits, ...plan.special.hits, ...(plan.boss?.hits ?? [])].some((h) => h.hits.some((x) => sameTile(x.from, at)));
     if (card.kind === 'path') {
       const { length } = path;
-      if (this.relicAwake === 'root' && length === GLOWROOT.path) hints.push(`Path over ${GLOWROOT.path} tiles: ${RELICS.root.name} stops helping`);
+      if (this.relicAwake === 'root' && length === GLOWROOT.path) hints.push(`Path over ${GLOWROOT.path} tiles: ${RELICS.root.name} turns off`);
       return hints;
     }
     const glow = TILE_SPECS[card.tileId].baseLightRadius;
@@ -1889,7 +1896,7 @@ export class Sim implements DioramaSim {
     } else {
       const fresh = this.grid.flat().filter((t) => gridDist(t.gridPos, pos) <= glow && !this.isLitForPlanning(t.gridPos));
       const onPath = fresh.filter((t) => this.isPathTile(t.gridPos)).length;
-      const spots = fresh.filter((t) => this.isEmptyBuildable(t.gridPos) && !t.isBramble && !t.relic && !sameTile(t.gridPos, pos)).length;
+      const spots = fresh.filter((t) => this.isEmptyBuildable(t.gridPos) && !t.isThorn && !t.relic && !sameTile(t.gridPos, pos)).length;
       const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
       if (onPath) hints.push(`Lights ${count(onPath, 'path tile', 'path tiles')}`);
       else if (spots) hints.push(`Lights ${count(spots, 'build spot', 'build spots')}`);
@@ -1941,6 +1948,23 @@ export class Sim implements DioramaSim {
     this.updateHoverInfo();
   }
 
+  private landmarkHints(pos: GridPos): string[] {
+    const hints: string[] = [];
+    const tile = this.grid[pos.y]?.[pos.x];
+    if (tile?.relic && !this.relicAwake) {
+      hints.push(`${RELICS[tile.relic].name}: ${RELICS[tile.relic].short}`);
+    }
+    if (this.getMoleSurfaceTiles().some((p) => sameTile(p, pos))) {
+      hints.push('Moles pop up here');
+    }
+    const { bossKind, groups } = this.wavePlan;
+    const bossStartsHere = !!bossKind && BOSS_SPECS[bossKind].startsAtPathHead && groups.some((g) => g.enemyCounts[bossKind]);
+    if (this.pathheads.some((th) => th.tiles[0] && sameTile(th.tiles[0], pos)) && (this.day === 1 || bossStartsHere)) {
+      hints.push(bossStartsHere ? 'Boss starts here' : 'Raiders start here');
+    }
+    return hints;
+  }
+
   private updateHoverInfo(): void {
     this.hoverInfo = null;
     if (this.phase !== 'DAY_PHASE' || !this.pathheads[0]) return;
@@ -1948,11 +1972,11 @@ export class Sim implements DioramaSim {
     const pos = this.hoveredTile;
     if (!pos || !isInBounds(pos.x, pos.y)) return;
     const active = this.activeCard;
-    const hints: string[] = [];
+    const hints: string[] = this.landmarkHints(pos);
     if (this.canLiftPath(pos)) {
-      const liftHint = this.modifier === 'thorn' ? 'Turn path end to brambles (tile lost)' : 'Take path tile back';
+      const liftHint = this.modifier === 'thorn' ? 'Turn path end to thorns (tile lost)' : 'Take path tile back';
       const restoresRoot = this.relicAwake === 'root' && this.pathheads[0].tiles.length === GLOWROOT.path + 1;
-      this.hoverInfo = { pos: { ...pos }, valid: true, hints: [restoresRoot ? `${liftHint} · Turns ${RELICS.root.name} back on` : liftHint] };
+      this.hoverInfo = { pos: { ...pos }, valid: true, hints: [restoresRoot ? `${liftHint} · Turns ${RELICS.root.name} back on` : liftHint, ...hints] };
       return;
     }
     if (!active) {
@@ -1981,9 +2005,9 @@ export class Sim implements DioramaSim {
         hints.push(...(news.length ? news : [fallback]));
       }
       if (active.kind === 'path') {
-        if (this.groundAt(pos) === 'bramble') hints.unshift(`Brambles: −${BRAMBLE_DAMAGE} (even in dark)`);
+        if (this.groundAt(pos) === 'thorn') hints.unshift(`Thorns: −${THORN_DAMAGE} (even in the dark)`);
         else if (this.groundAt(pos) === 'high') hints.unshift(`High ground: +${CLIMB_REACH} reach here`);
-      } else if (active.kind !== 'lantern' && this.groundAt(pos) === 'high') hints.unshift('High ground: +1 reach');
+      } else if (active.kind !== 'lantern' && this.groundAt(pos) === 'high') hints.unshift(`High ground: +${HIGH_REACH} reach`);
       if (active.kind === 'path' && !this.getValidHeadExtensions(pos).some((p) => !sameTile(p, pos))) hints.push('Dead end');
     }
     this.hoverInfo = { pos: { ...pos }, valid: check.valid, reason: check.reason, hints };

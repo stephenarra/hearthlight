@@ -181,7 +181,7 @@ export class InkWorld {
     group.traverse((o) => {
       if (o instanceof THREE.Sprite || o.name === 'ink_outline') spare.push(o);
       else if (o instanceof THREE.Mesh) {
-        if (o.material instanceof THREE.ShaderMaterial) {
+        if (o.material instanceof THREE.ShaderMaterial && !o.material.userData.isFlat) {
           if (!o.material.userData.sharedMaterial) paints.add(o.material);
           o.material = mat;
         } else spare.push(o); // ground shadow, hit box

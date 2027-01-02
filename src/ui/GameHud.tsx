@@ -91,8 +91,14 @@ function Forecast({ snap: s, onHitView, onForecastOpen }: GameHudProps) {
       <div className="raider-row">{falls.map(f => {
         const view = f.kind === special.kind ? 'special' : isBossKind(f.kind) ? 'boss' : 'others';
         const short = damageShort(f);
+        const onEnter = f.kind === 'mole' ? () => boardUi.setHudFocus('mole') : undefined;
+        const onLeave = f.kind === 'mole' ? () => { if (boardUi.getHudFocus() === 'mole') boardUi.setHudFocus(null); } : undefined;
         return <button key={f.kind} aria-pressed={s.hitView === view && asked === f.kind}
           onClick={() => { if (s.hitView !== view || asked === f.kind) onHitView(view); setAsked(f.kind); }}
+          onPointerEnter={onEnter}
+          onPointerLeave={onLeave}
+          onFocus={onEnter}
+          onBlur={onLeave}
           title={`${getEnemyName(f.kind)}: show hits on map`}>
           <span><EnemyGlyph kind={f.kind} size={30} label={getEnemyName(f.kind)} />×{f.count}</span>
           <small className={short ? 'hud-danger' : 'hud-heal'}>{short ? <>Needs {short}<span className="roomy-only"> more</span></> : 'Stopped'}</small>
@@ -105,39 +111,10 @@ function Forecast({ snap: s, onHitView, onForecastOpen }: GameHudProps) {
         <p>{SPECIAL_RAIDER_ADVICE[special.kind]}</p>
         {falls.map(f => <div key={f.kind}>
           <EnemyGlyph kind={f.kind} size={38} /><strong>×{f.count}</strong>
-          <p><b>{f.hp} health · takes {f.damage}.</b> {RAIDER_TEXT[f.kind]} {f.at ? 'Stopped.' : <span className="hud-danger">−{getEnemyFireDamage(f.kind)} fire each.</span>}</p>
+          <p><b>{f.hp} health · takes {f.damage}.</b> {RAIDER_TEXT[f.kind]} {f.at ? 'Stopped.' : <span className="hud-danger">−{getEnemyFireDamage(f.kind)} fire health each.</span>}</p>
         </div>)}
       </section>
     </div>
-  );
-}
-
-/** Off-screen compass markers pointing toward sleeping relics so players can pan straight to them. */
-function RelicEdgeMarkers() {
-  const relics = useSyncExternalStore(boardUi.subscribe, boardUi.getRelics, boardUi.getRelics);
-  return (
-    <>
-      {relics.map((relic) => {
-        const name = RELICS[relic.kind].name;
-        return (
-          <button
-            key={relic.kind}
-            type="button"
-            className="board-arrow relic-edge-arrow paper"
-            style={{ left: relic.x, top: relic.y }}
-            onClick={() => boardUi.controls?.focus(relic.worldX, relic.worldZ)}
-            aria-label={`Pan to ${name}`}
-            title={`${name}: ${RELICS[relic.kind].short}`}
-          >
-            <svg className="board-arrow-head relic-arrow-head" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"
-              style={{ transform: `rotate(${relic.angle}deg)` }}>
-              <path d="M2 2 14 8 2 14 5 8Z" fill="currentColor" />
-            </svg>
-            <Portrait name={relic.kind} size={22} />
-          </button>
-        );
-      })}
-    </>
   );
 }
 
@@ -146,7 +123,6 @@ function MapControls({ onFit }: { onFit: () => void }) {
   const arrows = useSyncExternalStore(boardUi.subscribe, boardUi.getArrows, boardUi.getArrows);
   return (
     <>
-      <RelicEdgeMarkers />
       {arrows.map((arrow, i) => {
         const names = arrow.enemies.map(e => `${e.count} ${getEnemyName(e.kind)}`).join(', ');
         return (
@@ -286,7 +262,7 @@ export function GameHud(props: GameHudProps) {
                 ? <PortraitNote name={s.relicAwake} title={RELICS[s.relicAwake].name}>
                     <RelicStamp kind={s.relicAwake} />
                     <p>{RELICS[s.relicAwake].text}</p>
-                    {s.relicAwake === 'root' && <p className={rootOff ? 'hud-danger' : 'target-note'}>{rootOff ? `Off: path is ${pathLen} tiles (max ${GLOWROOT.path}).` : `On: path is ${pathLen}/${GLOWROOT.path} tiles.`}</p>}
+                    {s.relicAwake === 'root' && <p className={rootOff ? 'hud-danger' : 'target-note'}>{rootOff ? `Off: path is ${pathLen} tiles (needs ${GLOWROOT.path} or shorter).` : `On: path is ${pathLen} of ${GLOWROOT.path} tiles.`}</p>}
                   </PortraitNote>
                 : <><h3>Relics</h3><p>{RELIC_TEXT}</p>
                   {s.relics.map(r => <PortraitNote key={r.kind} name={r.kind} title={RELICS[r.kind].name}>
@@ -294,8 +270,8 @@ export function GameHud(props: GameHudProps) {
                     <p>{RELICS[r.kind].text}</p>
                   </PortraitNote>)}</>}
             </section>}
-            {s.modifier && <section id="modifier" popover="auto" className="forecast-details ribbon-popover paper" aria-label="Modifier">
-              <button type="button" className="close-note" aria-label="Close modifier" popoverTarget="modifier" popoverTargetAction="hide">×</button>
+            {s.modifier && <section id="modifier" popover="auto" className="forecast-details ribbon-popover paper" aria-label="Extra rule">
+              <button type="button" className="close-note" aria-label="Close rule" popoverTarget="modifier" popoverTargetAction="hide">×</button>
               <div className="ribbon-popover-head">
                 <ModifierGlyph kind={s.modifier} />
                 <h3>{MODIFIERS[s.modifier].name}</h3>

@@ -58,7 +58,7 @@ The rules every row shares are in `src/render/shaders/paint.ts`: where light tur
 | Kind | How it is painted | Code |
 |---|---|---|
 | Land: meadow, road, river, ledges | Two or three flat washes laid over each other with clear edges. No fine texture, no shine. At most one thin brown pen line, which breaks now and then | `groundShader.ts`, `groundWash.ts`, `riverWash.ts`, `painterlyCliffs.ts` |
-| Things standing on it: buildings, pines, brambles | A few broad brush dabs. In the light a building has a firm dark outline round the whole of it, and soft broken lines inside. Wood is darker than the ground, and shade and worn earth lie at its foot. No pale border: it makes things look cut out and stuck on. Few big leaves, not many small ones | `storybookTrees.ts` |
+| Things standing on it: buildings, pines, thorns | A few broad brush dabs. In the light a building has a firm dark outline round the whole of it, and soft broken lines inside. Wood is darker than the ground, and shade and worn earth lie at its foot. No pale border: it makes things look cut out and stuck on. Few big leaves, not many small ones | `storybookTrees.ts` |
 | Small things: grass, flowers, bees | Loose wet dabs with no line at all in the light. In the dark, a thin pen drawing. If it only reads with an outline, leave it out | `meadowPainting.ts`, `woodlandDrawings.ts` |
 | Fire: flames and coals | Wet washes over each other, rust at the rim to bare paper at the heart. Never a line. Writes `WET` as its alpha, which keeps the pen and contact shadows off it | `fireWash.ts` |
 | Background: the woods round the map | One flat misty wash, no line | `mistyWoods.ts` |
@@ -67,8 +67,8 @@ The rules every row shares are in `src/render/shaders/paint.ts`: where light tur
 - In the light the river is two clear blues with a few long pale ripples. Never white foam, never grey.
 - Outside the light the river is drawn as on an old map: a soft warm wash along each bank, broken lines that follow the shore, bare paper in the middle. Lily pads open only in the light.
 - Lily pads are painted on the water (`lilyPads.ts`): two or three wet greens, a dark pooled rim, a little colour bleeding into the river. No pen line.
-- In the light a bramble thicket is one broad green wash that wanders from light to dark, with a few big leaves and berries in threes. At playing size it is only light on one side and shaded on the other.
-- Outside the light a bramble thicket is one flat pale wash with a ruffled outline. No leaf is drawn on its own. Leaves and berries open when light arrives.
+- In the light a thorn thicket is one broad green wash that wanders from light to dark, with a few big leaves and berries in threes. At playing size it is only light on one side and shaded on the other.
+- Outside the light a thorn thicket is one flat pale wash with a ruffled outline. No leaf is drawn on its own. Leaves and berries open when light arrives.
 - A ledge has the meadow's grass on top, a little paler, and a warm stone wall with uneven cracks. Grass hangs over the lip.
 - The edge of the board has no line. Its wash feathers unevenly into the paper, as if the paper were damp.
 - Past the edge of the board there is only bare paper, the river and the misty woods. No drawn hills or paths.
@@ -96,7 +96,7 @@ The rules every row shares are in `src/render/shaders/paint.ts`: where light tur
 - At night the dark laps slowly at the edge of the light.
 
 ## Keep it clear
-- What to notice, in order: road, then buildings and the Fire, then river, brambles and ledges, then everything else.
+- What to notice, in order: road, then buildings and the Fire, then river, thorns and ledges, then everything else.
 - The road is a slender worn earth path with no outline and no streaks. It is mixed from the same warm ink and paper as the rest of the map, in two flat overlapping washes like the grass. It wanders a little and its bends are curves. The washes stay close in tone, so it still reads as one line. It is clearly narrower than the river. Ordinary grass leans over its edges. In the light it is paler than the grass; outside the light it is darker than the paper.
 - No cool grey on the map by day. Beside cream paper it looks blue and does not belong.
 - Say what happens in plain words ("Stopped", "Needs 10 damage"), in the forecast at the top. No forecast tags on the map. Show hits on the map only for a raider the player picked.

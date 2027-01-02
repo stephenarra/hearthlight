@@ -297,7 +297,7 @@ export function computeLightSources(grid: TileNode[][]): LightSource[] {
     }
   }
 
-  // Glowing brambles are many and small, so they give way first
+  // Glowing thorns are many and small, so they give way first
   return sources.sort((a, b) => b.radius - a.radius).slice(0, MAX_LIGHTS);
 }
 

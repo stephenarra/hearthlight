@@ -30,12 +30,12 @@
       content="Keep the fire burning for 9 nights. Build the path, add light, and stop the raiders."
     />
 
-    <!-- Link previews need the full address. The picture comes from scripts/cover-tour.mjs -->
+    <!-- Link previews need the full address. public/cover.jpg is the link preview; public/loading*.jpg match the title screen woods -->
     <meta property="og:url" content="https://unfaded-wood.arraworld.workers.dev/" />
     <meta property="og:image" content="https://unfaded-wood.arraworld.workers.dev/cover.jpg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="Ink-black raiders file along a path at night. In the firelight of a small village the first one turns into an orange weasel." />
+    <meta property="og:image:alt" content="Ink-black woodland raiders walk out of an uncolored forest toward a warm watercolor hearth, lantern, and acorn tower where a small hare stands guard." />
     <meta name="twitter:image" content="https://unfaded-wood.arraworld.workers.dev/cover.jpg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -59,38 +59,148 @@
         background: #f5ebd6;
       }
       .hud-loading {
+        --edge: clamp(8px, 1.65vw, 26px);
+        --top: max(var(--edge), env(safe-area-inset-top));
+        --bottom: max(var(--edge), env(safe-area-inset-bottom));
+        --side: max(var(--edge), env(safe-area-inset-left), env(safe-area-inset-right));
         position: fixed;
         inset: 0;
+        height: 100dvh;
         box-sizing: border-box;
-        background: #f7edda url('./art/storybook/paper-tooth.png') center / 450px;
+        overflow: hidden;
+        isolation: isolate;
+        background: #f5ebd6;
         color: #34251d;
-        font-family: var(--font-body, 'Crimson Pro', Georgia, 'Palatino Linotype', serif);
-        display: grid;
-        place-content: center;
+        font: 500 17px/1.22 var(--font-body, 'Crimson Pro', Georgia, 'Palatino Linotype', serif);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: space-between;
+        padding: var(--top) var(--side) calc(var(--bottom) + 40px);
         text-align: center;
-        padding: 2rem;
         z-index: 20;
       }
-      .hud-loading img {
-        justify-self: center;
-        width: min(100%, 46rem, 95vh);
-        height: auto;
-        margin-bottom: 1rem;
-        /* A wash that fades into the paper, with no frame */
-        -webkit-mask: linear-gradient(90deg, #0000, #000 12% 88%, #0000), linear-gradient(#0000, #000 14% 86%, #0000);
-        -webkit-mask-composite: source-in;
-        mask: linear-gradient(90deg, #0000, #000 12% 88%, #0000), linear-gradient(#0000, #000 14% 86%, #0000);
-        mask-composite: intersect;
+      /* Exact title-screen misty woods rendered from src/render/mistyWoods.ts */
+      .hud-loading::before {
+        content: '';
+        position: fixed;
+        inset: 0;
+        z-index: -2;
+        pointer-events: none;
+        background: url('./loading.jpg') center / cover no-repeat;
+      }
+      /* Exact .cover-margin + .vignette-overlay fade from GameHud.css / index.css, plus clean paper clearing */
+      .hud-loading::after {
+        content: '';
+        position: fixed;
+        inset: 0;
+        z-index: -1;
+        pointer-events: none;
+        background:
+          radial-gradient(ellipse 60% 34% at 50% 0%, #fff6df 20%, #fbf1dbd9 60%, transparent),
+          linear-gradient(transparent 70%, #f1dfbd 100%),
+          radial-gradient(ellipse at center, rgba(139, 112, 85, 0) 56%, rgba(139, 112, 85, 0.07) 82%, rgba(139, 112, 85, 0.16) 100%),
+          radial-gradient(ellipse 48% 38% at 50% 52%, #f7f0e2 0%, #f5ebd6e0 55%, #f5ebd600 100%);
+        box-shadow: inset 0 0 72px rgba(139, 112, 85, 0.12);
+      }
+      .hud-loading header {
+        text-align: center;
+        margin-top: clamp(20px, 5vh, 58px);
       }
       .hud-loading h1 {
-        font: 700 2.8rem var(--font-display, 'Fraunces', Georgia, 'Palatino Linotype', serif);
-        margin: 0;
+        font: 800 clamp(48px, min(7.4vw, 11vh), 108px)/1 var(--font-display, 'Fraunces', Georgia, 'Palatino Linotype', serif);
+        letter-spacing: -0.036em;
+        word-spacing: 0.055em;
+        padding: 0 0.08em 0.12em;
+        margin: 0 0 -0.12em;
+        color: #39261b;
+        background: radial-gradient(ellipse 35% 115% at 83% 70%, #c46a13, #964214 46%, #432415 95%);
+        -webkit-background-clip: text;
+        background-clip: text;
+        -webkit-text-fill-color: transparent;
+        filter: drop-shadow(0 2px 0 #fff6de) drop-shadow(0 3px 3px #8e561c22);
       }
-      .hud-loading p {
-        justify-self: center;
-        font-size: 1.12rem;
+      .hud-loading header p {
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        gap: 0.65em;
+        margin: 0.2em 0 0;
+        color: #5e432e;
+        font: 600 clamp(21px, 2vw, 32px)/1.1 var(--font-hand, 'Caveat', Georgia, serif);
+      }
+      .hud-loading header p::before,
+      .hud-loading header p::after {
+        content: '';
+        width: 3.6em;
+        height: 1.55em;
+        background: url('./art/storybook/briar-sprig.svg') center / contain no-repeat;
+      }
+      .hud-loading header p::after {
+        transform: scaleX(-1);
+      }
+      .hud-loading > p {
+        margin: auto 0;
+        font-size: 1.15rem;
+        color: #5e432e;
         max-width: 30em;
-        margin: 0;
+      }
+      @media (max-aspect-ratio: 1/1) {
+        .hud-loading::before {
+          background-image: url('./loading-phone.jpg');
+        }
+      }
+      @media (max-width: 760px), (max-height: 520px) and (orientation: landscape) {
+        .hud-loading {
+          --edge: 8px;
+          padding-bottom: calc(var(--bottom) + 48px);
+        }
+        .hud-loading header {
+          margin-top: max(50px, 8vh);
+        }
+        .hud-loading header p {
+          gap: 7px;
+        }
+        .hud-loading header p::before,
+        .hud-loading header p::after {
+          display: none;
+        }
+      }
+      @media (max-width: 490px) {
+        .hud-loading h1 {
+          font-size: 9.2vw;
+        }
+        .hud-loading header p {
+          font-size: 5.6vw;
+        }
+      }
+      @media (max-height: 680px) and (orientation: portrait) {
+        .hud-loading header {
+          margin-top: 48px;
+        }
+      }
+      @media (max-height: 520px) and (orientation: landscape) {
+        .hud-loading {
+          padding-bottom: var(--bottom);
+        }
+        .hud-loading header {
+          margin-top: 2px;
+        }
+        .hud-loading h1 {
+          font-size: min(7vw, 11vh);
+        }
+        .hud-loading header p {
+          font-size: 18px;
+        }
+        .hud-loading header p::before,
+        .hud-loading header p::after {
+          width: 36px;
+        }
+      }
+      @media (max-height: 520px) and (orientation: landscape) and (max-width: 805px) {
+        .hud-loading h1 {
+          font-size: min(5.5vw, 11vh);
+        }
       }
     </style>
   </head>
@@ -98,8 +208,10 @@
     <div id="root">
       <!-- Shown while the code downloads. The same as the loading screen in src/GameMode.tsx, which takes over -->
       <div role="status" class="hud-loading">
-        <img src="./cover.jpg" alt="" width="1200" height="630" />
-        <h1>Unfaded Wood</h1>
+        <header>
+          <h1>The Unfaded Wood</h1>
+          <p>Keep the fire burning for 9 nights.</p>
+        </header>
         <p>Loading…</p>
       </div>
     </div>

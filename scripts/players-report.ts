@@ -20,7 +20,7 @@ const STILL_PLAYING_MS = 6 * 3600_000;
 const REFUSED: Record<string, string> = {
   outside: 'off the map', no_plays: 'no plays left today', path_high_ground: 'path up high ground', already_path: 'already a path',
   bridge_beside: 'bridge next to a bridge', bridge_shape: 'bridge over a bend', taken: 'spot taken', not_path_end: 'path not at its end',
-  creek: 'building in the creek', goat_high_ground: 'building on high ground (Goat Path)', relic: 'on a relic', bramble: 'building on brambles',
+  creek: 'building in the creek', goat_high_ground: 'building on high ground (Goat Path)', relic: 'on a relic', thorn: 'building on thorns',
   lantern_far: 'Lantern too far from light', dark: 'building in the dark',
 };
 

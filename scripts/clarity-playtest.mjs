@@ -398,7 +398,7 @@ async function main() {
             await sleep(2500);
             const nightImg = await shot(cdp, `night-${s.day}`);
             await call(cdp, 'finishNight'); await sleep(1500);
-            const seenHurting = { acorn: 'wooden towers throwing acorns', hive: 'bees stinging', bramble: 'thorny bushes on the path', light: 'small flames where the path is lit' };
+            const seenHurting = { acorn: 'wooden towers throwing acorns', hive: 'bees stinging', thorn: 'thorny bushes on the path', light: 'small flames where the path is lit' };
             const defenses = s.hurts.map((k) => seenHurting[k]);
             const stopped = (await call(cdp, 'stopped')) - stoppedBefore;
             const end = await call(cdp, 'state');

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { newCheckpoint, playAction, replayCheckpoint, nightEntry, type PlanAction } from './journal';
 import { Sim } from './sim';
 import { LANTERN_LIGHT_RADIUS, RUN_MOLE_SURFACE_TILES } from './constants';
-import { BRAMBLE_DAMAGE, BUILDINGS, EMBER_BURN, RELIC_KINDS, GLOWROOT, SPECIAL_RAIDER_FROM, bossOn, planHits, terrainMix, getWave, upcomingBoss, type Relic } from './rules';
+import { THORN_DAMAGE, BUILDINGS, EMBER_BURN, RELIC_KINDS, GLOWROOT, SPECIAL_RAIDER_FROM, bossOn, planHits, terrainMix, getWave, upcomingBoss, type Relic } from './rules';
 import { MAPS, getEnemyFireDamage, rollRunRaider } from './rules';
 
 const line = (n: number) => Array.from({ length: n }, (_, x) => ({ x, y: 0 }));
@@ -88,9 +88,9 @@ describe('Mole and Boar', () => {
 describe('Ground', () => {
   const hive = [{ pos: { x: 3, y: 2 }, kind: 'hive' as const }];
   const none = () => false;
-  it('hurts raiders on brambles in the dark, but not a Mole underground', () => {
-    const at = (p: { x: number }) => (p.x === 1 ? 'bramble' as const : null);
-    expect(planHits(line(8), [], none, undefined, at).map((h) => [h.step, h.damage])).toEqual([[1, BRAMBLE_DAMAGE]]);
+  it('hurts raiders on thorns in the dark, but not a Mole underground', () => {
+    const at = (p: { x: number }) => (p.x === 1 ? 'thorn' as const : null);
+    expect(planHits(line(8), [], none, undefined, at).map((h) => [h.step, h.damage])).toEqual([[1, THORN_DAMAGE]]);
     expect(planHits(line(8), [], none, 'boar', at).length).toBe(1);
     expect(planHits(line(RUN_MOLE_SURFACE_TILES + 4), [], none, 'mole', at)).toEqual([]);
   });
@@ -106,16 +106,16 @@ describe('Ground', () => {
       const first = read();
       for (const p of [...sim.pathheads[0].tiles, sim.firePos]) expect(sim.groundAt(p)).toBe(null);
       const count = (g: string) => sim.grid.flat().filter((t) => sim.groundAt(t.gridPos) === g).length;
-      expect(count(terrainMix(seed) === 'cliff' ? 'high' : 'bramble')).toBeGreaterThan(5);
+      expect(count(terrainMix(seed) === 'cliff' ? 'high' : 'thorn')).toBeGreaterThan(5);
       sim.startGame(seed);
       expect(read()).toBe(first);
     }
   });
-  it('keeps the path off high ground and buildings off brambles', () => {
+  it('keeps the path off high ground and buildings off thorns', () => {
     const sim = new Sim(1); sim.forceModifier = 'none'; sim.startGame(1);
     const spot = (g: string) => sim.grid.flat().find((t) => sim.groundAt(t.gridPos) === g)!.gridPos;
     expect(sim.canPlaceCard(spot('high'), sim.pathCard!).valid).toBe(false);
-    for (const c of sim.handCards) expect(sim.canPlaceCard(spot('bramble'), c).valid).toBe(false);
+    for (const c of sim.handCards) expect(sim.canPlaceCard(spot('thorn'), c).valid).toBe(false);
   });
 });
 
@@ -158,7 +158,7 @@ describe('Sim', () => {
         const again = new Sim(9);
         expect(replayCheckpoint(again, cp)).toBe(true);
         expect(again.modifier).toBe(modifier);
-        const board = (x: Sim) => [x.fireHp, x.grid.flat().map((t) => `${t.tileId}${t.isBramble}`).join()];
+        const board = (x: Sim) => [x.fireHp, x.grid.flat().map((t) => `${t.tileId}${t.isThorn}`).join()];
         expect(board(again)).toEqual(board(sim));
       }
     }
@@ -172,14 +172,14 @@ describe('Modifiers', () => {
     expect(planHits(line(9), b, lit).map((h) => h.kind)).toEqual(['acorn']);
     expect(planHits(line(9), b, lit, undefined, () => null, 'bees').map((h) => [h.kind, h.step])).toEqual([['acorn', 0], ['hive', 5]]);
   });
-  it('Thorn Trail: a lifted tile becomes brambles and is not given back', () => {
+  it('Thorn Trail: a lifted tile becomes thorns and is not given back', () => {
     const sim = new Sim(12); sim.forceModifier = 'thorn'; sim.startGame(12);
     playDay(sim, []);
     const tip = { ...sim.pathheads[0].tiles[0] };
     expect(sim.handleTileLeftClick(tip)).toBe(true);
     expect(sim.pathLeft).toBe(0);
     expect(sim.pathCard).toBe(null);
-    expect(sim.groundAt(tip)).toBe('bramble');
+    expect(sim.groundAt(tip)).toBe('thorn');
   });
   it('Goat Path: the path can climb, buildings can’t, and raiders up there are hit from farther', () => {
     const sim = new Sim(1); sim.forceModifier = 'goat'; sim.startGame(1);
@@ -250,9 +250,9 @@ describe('Relics', () => {
     const boarHits = planHits(back, [{ pos: { x: 2, y: 1 }, kind: 'acorn' as const }], () => true, 'boar', () => null, null, 'ember');
     expect(boarHits.filter((h) => h.kind === 'acorn').length).toBe(1);
     expect(boarHits.filter((h) => h.kind === 'light').length).toBe(back.length);
-    // Glowroot × Bramble: multiplies buildings, not brambles
-    const mixed = planHits(line(GLOWROOT.path), [{ pos: { x: 4, y: 1 }, kind: 'hive' as const }], () => true, undefined, (p) => (p.x === 1 ? 'bramble' : null), null, 'root');
-    expect(mixed.find((h) => h.kind === 'bramble')!.damage).toBe(BRAMBLE_DAMAGE);
+    // Glowroot × Thorn: multiplies buildings, not thorns
+    const mixed = planHits(line(GLOWROOT.path), [{ pos: { x: 4, y: 1 }, kind: 'hive' as const }], () => true, undefined, (p) => (p.x === 1 ? 'thorn' : null), null, 'root');
+    expect(mixed.find((h) => h.kind === 'thorn')!.damage).toBe(THORN_DAMAGE);
     expect(mixed.find((h) => h.kind === 'hive')!.damage).toBe(BUILDINGS.hive.damage * GLOWROOT.mult);
     // Goat Path × High Ground × Mole: underground Moles stay safe even on climbed high ground
     const moleCliff = planHits(line(RUN_MOLE_SURFACE_TILES + 3), [{ pos: { x: 1, y: 2 }, kind: 'hive' as const }], () => true, 'mole', (p) => (p.y === 0 ? 'high' : null), 'goat');
@@ -319,7 +319,7 @@ describe('What a card says before it is placed', () => {
     for (const t of sim.grid.flat()) {
       if (placed >= 2) break;
       const dFire = Math.hypot(t.gridPos.x - sim.firePos.x, t.gridPos.y - sim.firePos.y);
-      if (t.terrain !== 'creek' && !t.isBramble && !t.relic && t.tileId === 'meadow' && dFire <= 1.5) {
+      if (t.terrain !== 'creek' && !t.isThorn && !t.relic && t.tileId === 'meadow' && dFire <= 1.5) {
         t.tileId = placed === 0 ? 'beehive' : 'acorn_tower';
         placed++;
       }
@@ -335,7 +335,7 @@ describe('What a card says before it is placed', () => {
     expect(after.damage).toBeLessThan(before.damage);
     sim.selectCard(sim.pathCard!.uid);
     sim.setHoveredTile(nextSpot);
-    expect(sim.hoverInfo?.hints.some((h) => h.includes('Glowroot stops helping'))).toBe(true);
+    expect(sim.hoverInfo?.hints.some((h) => h.includes('Glowroot turns off'))).toBe(true);
     expect(sim.hoverInfo?.hints.some((h) => h.includes('Less damage'))).toBe(true);
     // After adding the 14th tile, hovering the path end explains lifting turns Glowroot back on.
     expect(addPath()).toBe(true);

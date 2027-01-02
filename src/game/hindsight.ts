@@ -30,7 +30,7 @@ function bestPlays(sim: Sim, morning: Village, hand: Play['kind'][], relicAtDawn
   const wave = getWave(sim.day, sim.runRaider, sim.modifier);
   const relics = sim.grid.flat().filter((t) => t.relic);
   const taken = [...path, sim.firePos, ...morning.buildings.map((b) => b.pos), ...morning.lanterns, ...relics.map((t) => t.gridPos)];
-  const free = sim.grid.flat().filter((t) => t.terrain !== 'creek' && !t.isBramble && !(sim.modifier === 'goat' && t.isCliff) &&
+  const free = sim.grid.flat().filter((t) => t.terrain !== 'creek' && !t.isThorn && !(sim.modifier === 'goat' && t.isCliff) &&
     !taken.some((p) => sameTile(p, t.gridPos))).map((t) => t.gridPos);
   const glow = { lantern: TILE_SPECS.lantern.baseLightRadius, acorn: TILE_SPECS.acorn_tower.baseLightRadius, hive: TILE_SPECS.beehive.baseLightRadius };
   const reaches = (kind: Play['kind'], p: GridPos) => kind === 'lantern' || path.some((q) => gridDist(p, q) <= buildingReach(kind, sim.groundAt(p) === 'high') + 0.04);

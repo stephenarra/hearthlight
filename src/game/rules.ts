@@ -46,23 +46,23 @@ export const REPEAT_MULT = 0.5;
 export const STARTER_DECK = ['lantern', 'lantern', 'lantern', 'acorn', 'acorn', 'acorn', 'hive', 'hive', 'hive'] as const;
 
 // Ground and terrain rules.
-export type Ground = 'bramble' | 'high';
+export type Ground = 'thorn' | 'high';
 export type GroundAt = (p: GridPos) => Ground | null;
-/** Damage each time a raider walks onto a bramble tile, lit or dark. */
-export const BRAMBLE_DAMAGE = 10;
+/** Damage each time a raider walks onto a thorn tile, lit or dark. */
+export const THORN_DAMAGE = 10;
 /** Extra reach for a building on high ground. */
 export const HIGH_REACH = 1;
 export const GROUND_TEXT: Record<Ground, string> = {
-  bramble: `Brambles hurt raiders (−${BRAMBLE_DAMAGE}), even in the dark.`,
-  high: 'Buildings on high ground reach 1 tile farther.',
+  thorn: `Thorns hurt raiders (−${THORN_DAMAGE}), even in the dark.`,
+  high: `Towers on high ground reach ${HIGH_REACH} tile farther.`,
 };
 
-export type TerrainMix = 'bramble' | 'cliff';
-export const terrainMix = (seed: number): TerrainMix => (seed % 2 ? 'cliff' : 'bramble');
+export type TerrainMix = 'thorn' | 'cliff';
+export const terrainMix = (seed: number): TerrainMix => (seed % 2 ? 'cliff' : 'thorn');
 /** Patches of each ground on a map, and tiles in each patch. */
 export const TERRAIN_PATCHES: Record<TerrainMix, Record<Ground, { patches: number; size: number }>> = {
-  bramble: { high: { patches: 1, size: 4 }, bramble: { patches: 5, size: 3 } },
-  cliff: { high: { patches: 5, size: 4 }, bramble: { patches: 2, size: 3 } },
+  thorn: { high: { patches: 1, size: 4 }, thorn: { patches: 5, size: 3 } },
+  cliff: { high: { patches: 5, size: 4 }, thorn: { patches: 2, size: 3 } },
 };
 
 // Modifiers: a run can change one of the base rules from Day 1.
@@ -70,9 +70,9 @@ export type Modifier = 'bees' | 'thorn' | 'goat';
 /** Extra reach for hits on raiders walking over high ground on Goat Path. */
 export const CLIMB_REACH = 1;
 export const MODIFIERS: Record<Modifier, { name: string; short: string; text: string }> = {
-  bees: { name: 'Night Bees', short: 'Bees need dark', text: 'Beehives only sting in the dark. Acorn Towers need light.' },
-  thorn: { name: 'Thorn Trail', short: 'Lifts turn thorny', text: 'Path you pick up turns to brambles. You don’t get it back.' },
-  goat: { name: 'Goat Path', short: 'Path climbs ledges', text: `Path can climb high ground. Buildings can’t. +${CLIMB_REACH} reach against high ground.` },
+  bees: { name: 'Night Bees', short: 'Beehives need dark', text: 'Beehives only sting in the dark. Acorn Towers need light.' },
+  thorn: { name: 'Thorn Trail', short: 'Taken path turns thorny', text: 'Path tiles you take back turn into thorns. You don’t get the tile back.' },
+  goat: { name: 'Goat Path', short: 'Path climbs ledges', text: `Path can climb high ground. Nothing else can. Towers reach ${CLIMB_REACH} tile farther onto high ground.` },
 };
 /** Modifiers in rotation. Goat Path is parked: bots do nearly as well ignoring it. */
 export const MODIFIERS_IN_PLAY: readonly Modifier[] = ['bees', 'thorn'];
@@ -90,10 +90,10 @@ export const GLOWROOT = { path: 13, mult: 1.5 };
 export const RELIC_DISTANCE = { min: 5.2, max: 6.8 };
 /** `short` is what the map says under its name. */
 export const RELICS: Record<Relic, { name: string; short: string; text: string }> = {
-  ember: { name: 'Ember Heart', short: 'Lit path burns raiders', text: `Lit path tiles hit raiders for ${EMBER_BURN}.` },
-  root: { name: 'Glowroot', short: 'Short path hits harder', text: `${GLOWROOT.mult}× damage while path is ${GLOWROOT.path} tiles or less.` },
+  ember: { name: 'Ember Heart', short: `Lit path burns for ${EMBER_BURN}`, text: `Every lit path tile burns raiders for ${EMBER_BURN}.` },
+  root: { name: 'Glowroot', short: `Short path: ${GLOWROOT.mult}× tower hits`, text: `Towers hit ${GLOWROOT.mult}× harder while the path is ${GLOWROOT.path} tiles or shorter.` },
 };
-export const RELIC_TEXT = 'Light one relic to wake it. The other stays asleep.';
+export const RELIC_TEXT = 'Put a Lantern near one relic to wake it. The other stays asleep.';
 
 /** Why a building hit nobody last night, on a tag at its foot. */
 export const IDLE_TEXT: Record<IdleReason, string> = {
@@ -114,9 +114,9 @@ export const buildingReach = (kind: BuildingKind, high: boolean) => BUILDINGS[ki
 
 // Preset clearing maps (terrain + raider). Modifiers are chosen or rolled independently.
 export const MAPS: readonly { seed: number; label: string; note: string }[] = [
-  { seed: 14, label: 'Bramble Hollow', note: 'Brambles and Moles.' },
+  { seed: 14, label: 'Thorn Hollow', note: 'Thorns and Moles.' },
   { seed: 1, label: 'Stone Ledges', note: 'High ground and Boars.' },
-  { seed: 12, label: 'Thorny Delta', note: 'Brambles and Boars.' },
+  { seed: 12, label: 'Thorny Delta', note: 'Thorns and Boars.' },
   { seed: 9003, label: 'High Clearing', note: 'High ground and Moles.' },
 ];
 
@@ -144,7 +144,7 @@ export function getUnlocks(best: { bestDay: number; totalWins: number }): RunUnl
 
 /** What is still locked, in one line. */
 export function nextUnlock(u: RunUnlocks): string | null {
-  if (!u.modifiers) return `Reach Night ${UNLOCK_NIGHT} to unlock modifiers and the Daily.`;
+  if (!u.modifiers) return `Reach Night ${UNLOCK_NIGHT} to unlock extra rules and the Daily.`;
   return u.custom ? null : 'Win a game to unlock random maps.';
 }
 
@@ -152,7 +152,7 @@ export function nextUnlock(u: RunUnlocks): string | null {
 export function unlockNews(before: RunUnlocks, after: RunUnlocks): string | null {
   const news = [
     !before.maps && after.maps && `${MAPS.length - 1} more maps`,
-    !before.modifiers && after.modifiers && 'modifiers and the Daily',
+    !before.modifiers && after.modifiers && 'extra rules and the Daily',
     !before.custom && after.custom && 'random maps',
   ].filter(Boolean);
   return news.length ? `Unlocked: ${news.join(', ')}.` : null;
@@ -177,13 +177,13 @@ export const RUN_CARD_SPECS: Record<
   acorn: {
     kind: 'acorn',
     name: 'Acorn Tower',
-    shortDesc: `Long reach. Hits for ${BUILDINGS.acorn.damage} each time raiders enter.`,
+    shortDesc: `Long reach. Hits for ${BUILDINGS.acorn.damage} each time raiders walk in.`,
     tileId: 'acorn_tower',
   },
   hive: {
     kind: 'hive',
     name: 'Beehive',
-    shortDesc: `Short reach. Hits for ${BUILDINGS.hive.damage} each time raiders enter.`,
+    shortDesc: `Short reach. Stings for ${BUILDINGS.hive.damage} each time raiders walk in.`,
     tileId: 'beehive',
   },
 };
@@ -214,7 +214,7 @@ export const BRUTE_TEXT = 'It walks straight from the path’s end to the fire, 
 /** Per-boss behavior and presentation metadata, so runs can swap boss slots freely. */
 export const BOSS_SPECS: Record<BossEnemyKind, BossSpec> = {
   pale_stag: {
-    short: 'Snuffs near lights',
+    short: 'Puts out Lanterns',
     rule: STAG_TEXT,
     soon: 'Lanterns next to the path go out.',
     plan: 'Light the path from 2 tiles away. Those Lanterns stay lit.',
@@ -223,7 +223,7 @@ export const BOSS_SPECS: Record<BossEnemyKind, BossSpec> = {
     dimsLights: true,
   },
   root_brute: {
-    short: 'Straight to fire',
+    short: 'Walks straight to fire',
     rule: BRUTE_TEXT,
     soon: 'It walks straight from the path’s end to the fire.',
     plan: 'End the path where its walk passes your towers.',
@@ -235,18 +235,18 @@ export const BOSS_SPECS: Record<BossEnemyKind, BossSpec> = {
 export const RAIDER_TEXT: Record<RaiderKind, string> = {
   weasel: 'Fast and weak.',
   raccoon: 'Takes more hits.',
-  boar: 'Each building can only hit it once.',
+  boar: 'Each tower can only hit it once.',
   mole: `Safe underground until ${RUN_MOLE_SURFACE_TILES} tiles from the fire.`,
   pale_stag: `Boss. ${STAG_TEXT}`,
   root_brute: `Final boss. ${BRUTE_TEXT}`,
 };
 export const SPECIAL_RAIDER_NAME: Record<RunRaiderKind, string> = { boar: 'Boar', mole: 'Mole' };
 export const SPECIAL_RAIDER_SHORT: Record<RunRaiderKind, string> = {
-  boar: 'Once per tower',
-  mole: 'Digs under path',
+  boar: '1 hit per tower',
+  mole: 'Digs underground',
 };
 export const SPECIAL_RAIDER_ADVICE: Record<RunRaiderKind, string> = {
-  boar: 'Each building can only hit a Boar once.',
+  boar: 'Each tower can only hit a Boar once.',
   mole: `Moles dig underground. Nothing can hit them until ${RUN_MOLE_SURFACE_TILES} tiles from the fire.`,
 };
 export interface WaveGroup { kind: RaiderKind; count: number; hp: number }
@@ -365,9 +365,9 @@ export function getCardCategoryMeta(input: { kind: CardKind }): CardCategoryMeta
 
 /** What a card does. A modifier or relic can change it. */
 export function getCardShortDesc(card: Card, modifier: Modifier | null = null, relic: Relic | null = null): string {
-  if (relic === 'ember' && card.kind === 'lantern') return `Lights the ground. Lit path hits raiders for ${EMBER_BURN}.`;
-  if (modifier === 'bees' && card.kind === 'hive') return `Short reach. Only stings in the dark (${BUILDINGS.hive.damage}).`;
-  if (modifier === 'bees' && card.kind === 'lantern') return 'Lights the ground. Acorns need light. Bees need dark.';
+  if (relic === 'ember' && card.kind === 'lantern') return `Lights the ground. Lit path burns raiders for ${EMBER_BURN}.`;
+  if (modifier === 'bees' && card.kind === 'hive') return `Short reach. Stings for ${BUILDINGS.hive.damage} — only in the dark.`;
+  if (modifier === 'bees' && card.kind === 'lantern') return 'Lights the ground. Acorn Towers need light. Beehives need dark.';
   return RUN_CARD_SPECS[card.kind]?.shortDesc ?? card.shortDesc;
 }
 
@@ -384,9 +384,9 @@ export interface PlacedBuilding { pos: GridPos; kind: BuildingKind }
 export interface Hit {
   /** Index into the path, 0 = where raiders come in. */
   step: number;
-  /** The building, or the path tile itself for brambles and light. */
+  /** The building, or the path tile itself for thorns and light. */
   from: GridPos;
-  kind: BuildingKind | 'bramble' | 'light';
+  kind: BuildingKind | 'thorn' | 'light';
   damage: number;
   half: boolean;
 }
@@ -420,7 +420,7 @@ export function bruteWalk(path: readonly GridPos[], fire: GridPos, lights: reado
 /**
  * Every hit one raider takes walking the path. A building hits once per visit: at the first
  * lit tile after the path enters its reach. It must leave reach before it can hit again.
- * Brambles hurt first, lit or not, and don't count as a kind of building.
+ * Thorns hurt first, lit or not, and don't count as a kind of building.
  * On Night Bees, Beehives hit on dark tiles instead of lit ones.
  * With the Ember Heart awake, every lit tile burns. With the Glowroot awake, a short path makes buildings hit harder.
  * A Mole can't be hit until it comes up. A Boar can only be hit once by each building.
@@ -436,7 +436,7 @@ export function planHits(
   const strength = relic === 'root' && (own?.length ?? path.length) <= GLOWROOT.path ? GLOWROOT.mult : 1;
   let last: BuildingKind | null = null;
   path.forEach((tile, step) => {
-    if (at(tile) === 'bramble' && step >= surface) hits.push({ step, from: tile, kind: 'bramble', half: false, damage: BRAMBLE_DAMAGE });
+    if (at(tile) === 'thorn' && step >= surface) hits.push({ step, from: tile, kind: 'thorn', half: false, damage: THORN_DAMAGE });
     const lit = isLit(tile, step);
     if (relic === 'ember' && lit && step >= surface) hits.push({ step, from: tile, kind: 'light', half: false, damage: EMBER_BURN });
     const climb = at(tile) === 'high' ? CLIMB_REACH : 0;

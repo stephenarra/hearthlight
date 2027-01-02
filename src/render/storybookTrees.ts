@@ -11,7 +11,7 @@ import { HEARTH_TOP } from './villageLayout';
  * hundreds of overlapping leaf dabs, each one a small curved shape in space.
  * In the dark every dab is a pen scallop on paper. When light arrives, pigment climbs from the roots.
  */
-export type WoodlandKind = 'pine' | 'bramble' | 'acorn_tower' | 'beehive' | 'hearth' | 'lantern_post' | 'lantern_lamp' | 'ember_heart' | 'glowroot' | 'bridge';
+export type WoodlandKind = 'pine' | 'thorn' | 'acorn_tower' | 'beehive' | 'hearth' | 'lantern_post' | 'lantern_lamp' | 'ember_heart' | 'glowroot' | 'bridge';
 export const TREE_VARIANTS = 3;
 /** Every building is drawn from a number, and no two numbers give the same one. */
 export const BUILDING_VARIANTS = 21;
@@ -418,7 +418,7 @@ const MOSS = greens('#55683A', '#83944F', '#B7BC72', '#C9A048');
 const REEDS = greens('#8A9A5C', '#A9B46F', '#CDCC92', '#C9A048');
 
 /** A low dark thicket: one solid mound of leaves, a few thorny canes looping out of it, and berries. */
-function bramble(variant: number): THREE.BufferGeometry {
+function thorn(variant: number): THREE.BufferGeometry {
   const rng = mulberry(5309 + variant * 131);
   const m = new Model();
   const cane = toSrgbColor('#54473A');
@@ -928,7 +928,7 @@ function emberHeart(): THREE.BufferGeometry {
   return m.geometry();
 }
 
-/** A root of the great tree that still flowers, and wakes the brambles. */
+/** A root of the great tree that still flowers, and wakes the thorns. */
 function glowroot(): THREE.BufferGeometry {
   const rng = mulberry(3067);
   const m = new Model();
@@ -954,7 +954,7 @@ function glowroot(): THREE.BufferGeometry {
   return m.geometry();
 }
 
-const MODELS = { bridge, pine, bramble, acorn_tower: acornTower, beehive, hearth, lantern_post: lanternPost, lantern_lamp: lanternLamp, ember_heart: emberHeart, glowroot };
+const MODELS = { bridge, pine, thorn, acorn_tower: acornTower, beehive, hearth, lantern_post: lanternPost, lantern_lamp: lanternLamp, ember_heart: emberHeart, glowroot };
 const modelCache = new Map<string, THREE.BufferGeometry>();
 
 const VERTEX = /* glsl */ `
@@ -1056,6 +1056,9 @@ const FRAGMENT = /* glsl */ `
 ${PAINT_GLSL}
 uniform float uWhole; // 1 = coloured all at once when its tile is lit, and not at all before, never cut in two by the edge of the light
 uniform float uCalm; // 1 = no leaf is drawn on its own in the dark
+uniform float uOminous; // 1 = sleeping relic rendered in a single ominous dusky indigo wash while unlit
+uniform vec3 uOminousTint;
+uniform vec3 uOminousInk;
 uniform vec3 uSeasonFoliage;
 varying vec3 vPigment;
 varying vec4 vMark;
@@ -1247,7 +1250,11 @@ void main() {
     value = kind == ${PLAIN}.0 ? mix(0.80, 0.52, uClose) : 0.84 - 0.12 * foot;
     nib = 0.0;
   }
-  vec3 sketch = mix(uParchment * vec3(1.0, 0.985, 0.96) * value, vec3(0.27, 0.21, 0.18), nib * 0.86);
+  vec3 plainSketch = mix(uParchment * vec3(1.0, 0.985, 0.96) * value, vec3(0.27, 0.21, 0.18), nib * 0.86);
+  // Match the unlit arch directly: subtle cool dark-blue wash (#2f415e) over warm paper in linear space.
+  vec3 relicPaper = mix(uParchment * vec3(1.0, 0.985, 0.96), uOminousTint, 0.54) * value;
+  vec3 relicSketch = mix(relicPaper, uOminousInk, nib * 0.86);
+  vec3 sketch = mix(plainSketch, relicSketch, uOminous);
 
   // Three washes: cool shade, true colour, and a warm crest where the paper shows through
   float grain = (paper.r - 0.84) * 0.9;
@@ -1278,7 +1285,7 @@ void main() {
     // Cold and dark until light arrives, then it breathes
     float breath = 0.86 + 0.14 * sin(uTime * 1.6 + vLuck * 12.0);
     float heart = 1.0 - smoothstep(0.35, 1.0, vMark.z * length(at));
-    vec3 cold = mix(sketch * 0.86, moon * 0.62, uNightFactor);
+    vec3 cold = mix(sketch * mix(0.86, 0.92, uOminous), moon * 0.62, uNightFactor);
     vec3 warm = mix(vec3(0.80, 0.30, 0.12), vec3(1.0, 0.84, 0.42), heart * breath);
     if (dot(at, at) < 0.0001 && vMark.z < 0.5) warm = pigment * mix(0.72, 1.18, smoothstep(-0.2, 0.9, N.y) * breath);
     col = mix(cold, warm, paint);
@@ -1309,10 +1316,11 @@ const materials = new WeakMap<object, THREE.ShaderMaterial>();
 
 const stillMaterials = new WeakMap<object, THREE.ShaderMaterial>();
 const calmMaterials = new WeakMap<object, THREE.ShaderMaterial>();
+const relicMaterials = new WeakMap<object, THREE.ShaderMaterial>();
 
 function treeMaterial(shared: PainterlyUniforms, kind: WoodlandKind): THREE.ShaderMaterial {
-  const sways = kind === 'pine', calm = kind === 'bramble';
-  const known = sways ? materials : calm ? calmMaterials : stillMaterials;
+  const sways = kind === 'pine', calm = kind === 'thorn', relic = kind === 'ember_heart' || kind === 'glowroot';
+  const known = sways ? materials : calm ? calmMaterials : relic ? relicMaterials : stillMaterials;
   let mat = known.get(shared);
   if (!mat) {
     mat = new THREE.ShaderMaterial({
@@ -1321,6 +1329,9 @@ function treeMaterial(shared: PainterlyUniforms, kind: WoodlandKind): THREE.Shad
         uSways: { value: Number(sways) },
         uCalm: { value: Number(calm) },
         uWhole: { value: Number(!sways && !calm) },
+        uOminous: { value: Number(relic) },
+        uOminousTint: { value: toSrgbColor('#2f415e') },
+        uOminousInk: { value: toSrgbColor('#1e293b') },
         uSeasonFoliage: shared.uSeasonFoliage,
       },
       vertexShader: VERTEX,

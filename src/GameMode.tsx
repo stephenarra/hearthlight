@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AudioEngine } from './game/audio';
 import { getDailyLabel, getDailySeed } from './game/constants';
 import { addTime, leaveDawn, newCheckpoint, nightEntry, playAction, replayCheckpoint, RULES_VERSION, runRecord, undoIndex, type Checkpoint, type PlanAction, type RunRecord } from './game/journal';
-import { GAME_TITLE, MAPS, MODIFIERS, RAIDER_TEXT, getEnemyName, getUnlocks, isFireLow, modifierFor, nextMap, unlockNews, type Modifier, type RunChoice } from './game/rules';
+import { GAME_TAGLINE, GAME_TITLE, MAPS, MODIFIERS, RAIDER_TEXT, getEnemyName, getUnlocks, isFireLow, modifierFor, nextMap, unlockNews, type Modifier, type RunChoice } from './game/rules';
 import { addNightResult, factsFor, mapInfo, nightFacts, refusalCode, type RunSource } from './game/dayFacts';
 import { rewindTo, type Hindsight } from './game/hindsight';
 import { disposeHindsightWorker, runHindsightAsync } from './game/hindsightRunner';
@@ -650,8 +650,10 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
       {status !== 'ready' ? (
         <div role="status" className="hud-loading">
           {/* index.html shows the same while this code downloads */}
-          {status === 'loading' && <img src="./cover.jpg" alt="" width="1200" height="630" />}
-          <h1>{GAME_TITLE}</h1>
+          <header>
+            <h1>The {GAME_TITLE}</h1>
+            <p>{GAME_TAGLINE}</p>
+          </header>
           <p>{status === 'loading' ? 'Loading…' : status === 'lost'
             ? 'Display lost. Reconnecting…'
             : 'Your browser can’t show the map.'}</p>

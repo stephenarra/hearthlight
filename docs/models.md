@@ -137,7 +137,7 @@ The road raiders walk. The player lays it.
 
 # The wood
 
-## Bramble
+## Thorn
 A thorny thicket that hurts raiders.
 - **Shape:** a low rounded mound, and three of them to a tile.
 - **Parts:** a few big soft leaves. Three thin thorny canes looping out. Berries in threes.
@@ -146,7 +146,7 @@ A thorny thicket that hurts raiders.
 - **Dark and night:** one flat pale wash with a ruffled outline. Leaves and berries open in the light.
 - **Picture:** none needed. It has no card.
 - **Never:** a hedge, many small leaves, roses, or bright red berries.
-- **3D:** `bramble` in `src/render/storybookTrees.ts`
+- **3D:** `thorn` in `src/render/storybookTrees.ts`
 
 ## The boss in the woods
 The night before a boss comes, it walks past once behind the trees.
@@ -180,7 +180,7 @@ Where raiders come out of the wood.
 
 ## Green path marks
 - **Is:** the spots where the next path tile can go.
-- **Look:** a tile washed in strong green with a white plus and inked corners. Bolder than the marks for buildings, since unlit ground is pale and this is the first thing a new player has to find.
+- **Look:** a tile washed in strong green with a white dot and inked corners. Bolder than the marks for buildings, since unlit ground is pale and this is the first thing a new player has to find.
 - **Drawn by:** `createPlacementMarkTexture` in `src/render/effects.ts`
 
 ## Last night's marks
@@ -284,7 +284,7 @@ Boss of the last night. A very old bear the wood has started to keep.
 - **Parts:** a broad scarred face, grey as old bone, with ember eyes in black hollows. The rest is black ink. Forearms and shoulders covered in a few rough plates of dark old bark, each a different size, cracked and edged with dull moss. Pale dead roots grip the arms and back. A little shelf fungus, and one small sapling with a few leaves.
 - **Colors:** dirty cheeks `#857A70`, dark `#4C4443`, face `#D9D0BF`, bark `#514842`, its cracks `#2F2A2B` and broken ends `#8F7F6C`, root `#A3937F`, moss `#7E8656`, leaves `#BDC57E`, fungus `#8E6248`, ink `#2B2A31`.
 - **Picture:** a black hill that has just opened its eyes. The hunched back is one mass of ink rising above the head, with roots, broken bark and one small green sapling on its ridge. Low in front, only a scarred grey muzzle and two embers show.
-- **When it comes:** it leaves the path and walks straight to the Fire. What it steps on goes flat with a splash of ink, and stands again afterwards. From Day 6 its way is marked on the map with big wine-red footprints, three rooty toes each, edged in cream.
+- **When it comes:** it leaves the path and walks straight to the Fire. What it steps on goes flat with a splash of ink, and stands again afterwards. From Day 6 its way is marked on the map with wine-red bear prints, each a broad pad with five rounded toes and short claws, edged in cream.
 - **Never:** bark in even stripes (it looks like a circus tent), a tree-man, a beard, antlers of wood, muscles, or glowing cracks.
 - **3D:** `assets/blender/units/root_brute.py`
 - **2D:** `public/art/portraits/root_brute.jpg`

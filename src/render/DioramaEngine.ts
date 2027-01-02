@@ -14,7 +14,7 @@ import {
 import type { Sim } from '../game/sim';
 import { playPerfNight } from './perfScenario';
 import { DAWN_SECONDS, DROWN_SECONDS, DUSK_DRY, type LightTurn } from './turnPass';
-import { createBoardMark, createFootprints, createPathLabel } from './boardMarks';
+import { createBoardMark, createFootprints, createMapPin, createPathLabel, type MapPinKind } from './boardMarks';
 import { createHitPips, createInkMark } from './hitMarks';
 import type { HitPlan } from '../game/rules';
 import { buildPathheadArch } from './pathheadArch';
@@ -37,11 +37,10 @@ import {
   type BoardCamera,
   type BoardControls,
   type Box,
-  type RelicMarker,
 } from './boardView';
 import { getGrassTexture } from './textures';
 import { getLedgeRim, makeWoodlandLedge } from './woodlandLedge';
-import { addBrambles } from './brambles';
+import { addThorns } from './thorns';
 import { InkWorld } from './inkworld';
 import { buildPainterlyCliffGroup, getCliffLayoutKey, cliffHeightAt } from './painterlyCliffs';
 import { EffectsManager } from './effects';
@@ -49,7 +48,7 @@ import { createPainterlyEnvMaps, type PainterlyEnvMaps } from './envMap';
 import { LightMapField } from './lightmap';
 import { PostProcessPipeline, type QualityTier } from './PostProcessPipeline';
 import { ShadowMapPass } from './ShadowMapPass';
-import { BOSS_SPECS, IDLE_TEXT, RELICS, bossOn, isBossKind, type BossSlot, type Modifier } from '../game/rules';
+import { BOSS_SPECS, IDLE_TEXT, bossOn, isBossKind, type BossSlot, type Modifier } from '../game/rules';
 import type { BossPreview } from '../game/runTypes';
 import { BossInWoods } from './bossInWoods';
 import { FIRE_PROP_OFFSET, bridgeDeckHeight, structureClearance } from './villageLayout';
@@ -724,7 +723,6 @@ export class DioramaEngine {
   private syncEdgeArrows(): void {
     if (this.sim.phase !== 'DAY_PHASE') {
       boardUi.setArrows([]);
-      boardUi.setRelics([]);
       this.arrowAreaAge = 0;
       return;
     }
@@ -759,83 +757,6 @@ export class DioramaEngine {
       };
     }), area, this.isCompactScreen(), this.arrowBlock);
     boardUi.setArrows(arrows);
-
-    if (this.sim.relicAwake) {
-      boardUi.setRelics([]);
-      return;
-    }
-    const relicPositions = this.getSleepingRelicPositions();
-    if (!relicPositions.length) {
-      boardUi.setRelics([]);
-      return;
-    }
-    const cx = (area.left + area.right) / 2;
-    const cy = (area.top + area.bottom) / 2;
-    const markerW = this.isCompactScreen() ? 60 : 74;
-    const markerH = 52;
-    const halfW = Math.max(1, (area.right - area.left - markerW) / 2);
-    const halfH = Math.max(1, (area.bottom - area.top - markerH) / 2);
-    const minX = Math.min(area.left + markerW / 2 + 4, cx);
-    const maxX = Math.max(area.right - markerW / 2 - 4, cx);
-    // Also dodge the centered TONIGHT card so top relics sit in the open margin beside it, never over the center cliff.
-    const root = this.container.parentElement ?? document;
-    const forecastBox = root.querySelector('.hud-forecast')?.getBoundingClientRect();
-    const statsBox = root.querySelector('.hud-stats-strip')?.getBoundingClientRect();
-    const topBandY = Math.min(
-      area.top,
-      Math.max(statsBox?.bottom ? statsBox.bottom + 8 : area.top, 0),
-    );
-    const hasTopMargin = !this.isCompactScreen() && !!forecastBox && forecastBox.width > 0 && forecastBox.width < this.boardWidth * 0.65;
-    const minY = Math.min((hasTopMargin ? topBandY : area.top) + markerH / 2 + 4, cy);
-    const maxY = Math.max(area.bottom - markerH / 2 - 4, cy);
-    const relics: RelicMarker[] = [];
-    for (const pos of relicPositions) {
-      const kind = this.sim.grid[pos.y]?.[pos.x]?.relic;
-      if (!kind) continue;
-      const w = gridToWorld(pos.x, pos.y);
-      point.set(w.x, this.getElevationAtContinuous(pos.x, pos.y) + 0.6, w.z).project(this.camera);
-      const sx = (1 + point.x) * 0.5 * this.boardWidth;
-      const sy = (1 - point.y) * 0.5 * this.boardHeight;
-      if (sx >= area.left && sx <= area.right && sy >= area.top && sy <= area.bottom) continue;
-      const dx = sx - cx;
-      const dy = sy - cy;
-      const scale = Math.min(halfW / Math.max(1e-6, Math.abs(dx)), halfH / Math.max(1e-6, Math.abs(dy)));
-      let x = cx + dx * scale;
-      let y = cy + dy * scale;
-      if (hasTopMargin && forecastBox && sy < area.top) {
-        y = topBandY + markerH / 2 + 4;
-        if (x + markerW / 2 > forecastBox.left - 6 && x - markerW / 2 < forecastBox.right + 6) {
-          const rightX = forecastBox.right + markerW / 2 + 8;
-          const leftX = forecastBox.left - markerW / 2 - 8;
-          x = dx >= 0 && rightX <= maxX ? rightX : leftX >= minX ? leftX : rightX;
-        }
-      } else if (this.isCompactScreen() && sy < area.top) {
-        // On narrow phones TONIGHT spans full width; park the relic pill toward the side edge, clear of the middle.
-        x = dx >= 0 ? maxX : minX;
-      }
-      const block = this.arrowBlock;
-      if (block && x + markerW / 2 > block.left && x - markerW / 2 < block.right &&
-        y + markerH / 2 > block.top && y - markerH / 2 < block.bottom) {
-        x = block.left > cx ? block.left - markerW / 2 - 4 : block.right + markerW / 2 + 4;
-      }
-      // Keep clear of raider edge arrows and already-placed relic markers.
-      const padY = markerH + 6;
-      for (const obstacle of [
-        ...arrows.map((a) => ({ x: a.x, y: a.y, w: 64 })),
-        ...relics.map((r) => ({ x: r.x, y: r.y, w: markerW })),
-      ]) {
-        if (Math.abs(x - obstacle.x) < (markerW + obstacle.w) / 2 && Math.abs(y - obstacle.y) < padY) {
-          const altY = y <= cy ? obstacle.y + padY : obstacle.y - padY;
-          if (altY >= minY && altY <= maxY) y = altY;
-          else x = x <= cx ? obstacle.x + (markerW + obstacle.w) / 2 + 6 : obstacle.x - (markerW + obstacle.w) / 2 - 6;
-        }
-      }
-      x = Math.round(THREE.MathUtils.clamp(x, minX, maxX));
-      y = Math.round(THREE.MathUtils.clamp(y, minY, maxY));
-      const angle = Math.round(Math.atan2(dy, dx) * 180 / Math.PI);
-      relics.push({ kind, x, y, angle, worldX: w.x, worldZ: w.z });
-    }
-    boardUi.setRelics(relics);
   }
 
   public forceSnapshot(): void {
@@ -1286,7 +1207,7 @@ export class DioramaEngine {
         const tile = row[x];
         const bridgeRotKey =
           tile.tileId === 'bridge' ? Math.round(getBridgeRotationY(x, y, grid) * 100) : 0;
-        const key = `${tile.tileId}|${tile.placed ? 1 : 0}|${tile.isCliff ? 1 : 0}${tile.isBramble ? 'b' : ''}|${bridgeRotKey}`;
+        const key = `${tile.tileId}|${tile.placed ? 1 : 0}|${tile.isCliff ? 1 : 0}${tile.isThorn ? 't' : ''}|${bridgeRotKey}`;
         const cacheId = `${x},${y}`;
         let entry = this.tileCache.get(cacheId);
 
@@ -1297,7 +1218,7 @@ export class DioramaEngine {
             disposeObject3D(entry.visual.group);
           }
           const visual = buildTileMesh(this.sharedUniforms, tile, grid, route);
-          if (tile.isBramble) addBrambles(visual.group, this.sharedUniforms, tile);
+          if (tile.isThorn) addThorns(visual.group, this.sharedUniforms, tile);
           // Keep empty meadow calm like a watercolor painting — matching spots illuminate when a card is selected.
           const world = gridToWorld(x, y);
           visual.group.position.set(world.x, 0, world.z);
@@ -1626,9 +1547,12 @@ export class DioramaEngine {
   private syncPlanMarks(): void {
     // One heap of turned earth where Moles come up; the rest of the road stays clear.
     const exits = this.sim.getMoleSurfaceTiles?.() ?? [];
+    const molePulse = this.sim.phase === 'DAY_PHASE' && boardUi.getHudFocus() === 'mole'
+      ? 1 + 0.1 * Math.sin(this.elapsedTime * 7)
+      : 1;
     while (this.hillMarks.length < exits.length) {
       const mark = createInkMark('hill', this.hillMarks.length);
-      mark.scale.setScalar(0.72);
+      mark.scale.setScalar(0.86);
       mark.renderOrder = 11;
       this.markLayer.add(mark);
       this.hillMarks.push(mark);
@@ -1638,6 +1562,7 @@ export class DioramaEngine {
       if (!mark.visible) return;
       const at = gridToWorld(exits[i].x, exits[i].y);
       mark.position.set(at.x, this.getElevationAtContinuous(exits[i].x, exits[i].y) + 0.15, at.z);
+      mark.scale.setScalar(0.86 * molePulse);
     });
     if (!this.grip) {
       this.grip = createInkMark('grip');
@@ -1704,35 +1629,55 @@ export class DioramaEngine {
     this.pathLabelLayer.visible = show;
     if (this.footprints) this.footprints.visible = show;
     if (!show) return;
+    type LabelTone = 'boss' | 'open' | 'closed';
+    type MarkSpec =
+      | { kind: 'pin'; pin: MapPinKind; portrait?: string; tip: GridPos; tone: LabelTone; lift: number; focusKey?: 'mole' }
+      | { kind: 'tag'; tip: GridPos; text: string; note?: string; tone: LabelTone; lift: number };
+
     const { bossKind, groups } = this.sim.wavePlan;
-    const labels: { tip: GridPos; text: string; note?: string; tone: 'boss' | 'open' | 'closed'; lift: number }[] = back ? [
-      back.stopped ? { tip: back.stopped, text: 'Stopped here', tone: 'open', lift: 0.95 } : { tip: this.sim.firePos ?? FIRE_POS, text: `${getEnemyName(this.lookingBackAt!)}: needed ${back.short} more`, tone: 'boss', lift: -0.75 },
+    const hudFocus = this.sim.phase === 'DAY_PHASE' ? boardUi.getHudFocus() : null;
+    const hover = this.sim.hoveredTile;
+    const showMolePins = !back && (hudFocus === 'mole' || this.sim.hitView === 'special');
+
+    const marks: MarkSpec[] = back ? [
+      back.stopped
+        ? { kind: 'tag', tip: back.stopped, text: 'Stopped here', tone: 'open', lift: 0.72 }
+        : { kind: 'tag', tip: this.sim.firePos ?? FIRE_POS, text: `${getEnemyName(this.lookingBackAt!)}: needed ${back.short} more`, tone: 'boss', lift: 0.25 },
       // Neighbours' tags sit at different heights so they don't cover each other
       ...back.idle.map(({ pos, why }, i) => ({
+        kind: 'tag' as const,
         tip: pos, text: IDLE_TEXT[why], tone: 'closed' as const,
-        lift: -0.15 - 0.45 * (back.idle.slice(0, i).filter((b) => Math.hypot(b.pos.x - pos.x, b.pos.y - pos.y) < 3).length % 2),
+        lift: 0.42 + 0.48 * (back.idle.slice(0, i).filter((b) => Math.hypot(b.pos.x - pos.x, b.pos.y - pos.y) < 3).length % 2),
       })),
-    ] : (this.sim.pathheads ?? []).flatMap((th) => {
+    ] : (this.sim.pathheads ?? []).flatMap<MarkSpec>((th) => {
       const tip = th.tiles[0];
       if (!tip) return [];
-      const boss = !!bossKind && groups.some((g) => g.enemyCounts[bossKind]);
-      const text = `${boss ? 'Boss starts here' : 'Raiders start here'}`;
-      const tone = boss ? 'boss' as const : 'open' as const;
-      return this.sim.day === 1 || (boss && BOSS_SPECS[bossKind].startsAtPathHead) ? [{ tip, text, tone, lift: 1.75 }] : [];
+      const bossHere = !!bossKind && BOSS_SPECS[bossKind].startsAtPathHead && groups.some((g) => g.enemyCounts[bossKind]);
+      return bossHere
+        ? [{ kind: 'pin', pin: 'boss', portrait: `/art/portraits/${bossKind}.jpg`, tip, tone: 'boss', lift: 0.56 }]
+        : [];
     });
     if (!back) {
-      // Paths often come up side by side, so one label covers neighbouring spots.
+      // Mole pins are learning/focus aids: show on hover, when inspecting the Mole chip, or viewing Mole hits.
       const named: GridPos[] = [];
       for (const tile of this.sim.getMoleSurfaceTiles?.() ?? []) {
         if (named.some((p) => Math.abs(p.x - tile.x) + Math.abs(p.y - tile.y) <= 3)) continue;
         named.push(tile);
-        labels.push({ tip: tile, text: 'Moles pop up here', tone: 'closed' as const, lift: 1.45 });
+        if (!showMolePins && !(hover && sameTile(hover, tile))) continue;
+        marks.push({
+          kind: 'pin',
+          pin: 'mole',
+          portrait: '/art/enemies/mole.jpg',
+          tip: tile,
+          tone: 'open',
+          lift: 0.26,
+          focusKey: 'mole',
+        });
       }
     }
     let boss: ReturnType<NonNullable<DioramaSim['getBossPreview']>> = null;
     if (!back) {
-      const h = this.sim.hoveredTile;
-      const bossKey = `${this.worldRevision}|${this.sim.day}|${this.sim.selectedCardUid ?? ''}|${h ? `${h.x},${h.y}` : ''}|${this.sim.playsLeft ?? ''}|${this.sim.hitView ?? ''}|${this.sim.pathheads?.map((p) => p.tiles.length).join(',') ?? ''}`;
+      const bossKey = `${this.worldRevision}|${this.sim.day}|${this.sim.selectedCardUid ?? ''}|${hover ? `${hover.x},${hover.y}` : ''}|${this.sim.playsLeft ?? ''}|${this.sim.hitView ?? ''}|${this.sim.pathheads?.map((p) => p.tiles.length).join(',') ?? ''}`;
       if (bossKey !== this.lastBossPreviewKey) {
         this.lastBossPreviewKey = bossKey;
         this.cachedBossPreview = this.sim.getBossPreview?.() ?? null;
@@ -1741,23 +1686,25 @@ export class DioramaEngine {
     }
     this.syncFootprints(boss?.route ?? []);
     if (boss) {
-      if (boss.entryLabel) labels.push({ tip: boss.entryLabel.pos, text: boss.entryLabel.text, tone: 'boss', lift: 1.75 });
-      for (const item of boss.affected) labels.push({ tip: item.pos, text: item.text, tone: 'boss', lift: boss.route.length ? 0.45 : 1.25 });
+      if (boss.entryLabel) marks.push({ kind: 'tag', tip: boss.entryLabel.pos, text: boss.entryLabel.text, tone: 'boss', lift: 1.05 });
+      for (const item of boss.affected) marks.push({ kind: 'tag', tip: item.pos, text: item.text, tone: 'boss', lift: boss.route.length ? 0.52 : 0.78 });
     }
-    // Sleeping relics carry their name until one is chosen
-    if (!back && !this.sim.relicAwake) for (const tile of this.sim.grid.flat()) {
-      if (tile.relic) labels.push({ tip: tile.gridPos, text: RELICS[tile.relic].name, note: RELICS[tile.relic].short, tone: 'closed' as const, lift: 1.45 });
-    }
-    // Enforce at most one floating parchment label per anchor neighborhood.
-    // Drop generic "Moles pop up here" when a boss label owns the same anchor so unrelated notes never fuse.
-    const toneRank: Record<'boss' | 'open' | 'closed', number> = { boss: 2, open: 1, closed: 0 };
-    const bossAnchors = labels.filter((l) => l.tone === 'boss').map((l) => l.tip);
-    const filteredLabels = labels.filter((l) =>
-      !(l.text === 'Moles pop up here' && bossAnchors.some((p) => Math.hypot(p.x - l.tip.x, p.y - l.tip.y) <= 1.1)),
+
+    // Keep at most one mark per anchor neighborhood: boss tags win over pins so unrelated notes never stack.
+    const toneRank: Record<LabelTone, number> = { boss: 2, open: 1, closed: 0 };
+    const bossTags = marks.filter((m) => m.kind === 'tag' && m.tone === 'boss').map((m) => m.tip);
+    const filtered = marks.filter((m) =>
+      !(m.kind === 'pin' && bossTags.some((p) => Math.hypot(p.x - m.tip.x, p.y - m.tip.y) <= 1.1)),
     );
-    const merged: { tip: GridPos; text: string; note?: string; tone: 'boss' | 'open' | 'closed'; lift: number }[] = [];
-    for (const item of filteredLabels) {
-      const near = merged.find((g) => Math.hypot(g.tip.x - item.tip.x, g.tip.y - item.tip.y) <= 1.1);
+    const merged: MarkSpec[] = [];
+    for (const item of filtered) {
+      if (item.kind === 'pin') {
+        if (!merged.some((m) => m.kind === 'pin' && Math.hypot(m.tip.x - item.tip.x, m.tip.y - item.tip.y) <= 1.0)) {
+          merged.push(item);
+        }
+        continue;
+      }
+      const near = merged.find((g): g is Extract<MarkSpec, { kind: 'tag' }> => g.kind === 'tag' && Math.hypot(g.tip.x - item.tip.x, g.tip.y - item.tip.y) <= 1.1);
       if (!near) {
         merged.push({ ...item });
         continue;
@@ -1774,18 +1721,33 @@ export class DioramaEngine {
       near.text = lines[0] ?? primary.text;
       near.note = lines.length > 1 ? lines.slice(1).join(' · ') : undefined;
     }
-    const key = `${this.worldRevision}|` + merged.map((l) => `${l.tip.x},${l.tip.y}:${l.text}:${l.note ?? ''}:${l.tone}:${l.lift}`).join(';');
+    const key = `${this.worldRevision}|` + merged.map((m) =>
+      m.kind === 'pin'
+        ? `P:${m.pin}:${m.tip.x},${m.tip.y}:${m.tone}:${m.lift}:${m.focusKey ?? ''}`
+        : `T:${m.tip.x},${m.tip.y}:${m.text}:${m.note ?? ''}:${m.tone}:${m.lift}`,
+    ).join(';');
     if (key !== this.lastPathLabelKey) this.buildPathLabels(key, merged);
-    // Hold a readable on-screen size at any zoom.
+
+    // Hold a readable on-screen size at any zoom, gently lifting hovered/focused pins.
     const perPx = (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2)) / Math.max(1, this.boardHeight);
     for (const label of this.pathLabelLayer.children) {
-      const h = perPx * this.camera.position.distanceTo(label.position) * (this.boardWidth < 600 ? 20 : 24) * label.userData.tall;
+      const isPin = !!label.userData.isPin;
+      const tip: GridPos | undefined = label.userData.tip;
+      const focusKey: 'mole' | undefined = label.userData.focusKey;
+      const hovered = !!(isPin && tip && hover && sameTile(tip, hover));
+      const focused = isPin && !!focusKey && hudFocus === focusKey;
+      const pulse = focused && !this.reducedMotion ? 1 + 0.1 * Math.sin(this.elapsedTime * 7) : 1;
+      const basePx = isPin ? (this.boardWidth < 600 ? 34 : 40) : (this.boardWidth < 600 ? 22 : 26);
+      const px = basePx * (hovered ? 1.16 : 1) * pulse;
+      const h = perPx * this.camera.position.distanceTo(label.position) * px * label.userData.tall;
       label.scale.set(h * label.userData.aspect, h, 1);
-      // Slide a tag that would run off the side back onto the screen, as long as what it names is on it
-      const x = (this.tempIntersect.copy(label.position).project(this.camera).x + 1) / 2 * this.boardWidth;
-      const wide = h / (perPx * this.camera.position.distanceTo(label.position)) * label.userData.aspect;
-      const center = x < 0 || x > this.boardWidth ? 0.5 : THREE.MathUtils.clamp(0.5, (x + wide + 4 - this.boardWidth) / wide, (x - 4) / wide);
-      (label as THREE.Sprite).center.x = THREE.MathUtils.clamp(center, 0, 1);
+      // Slide tags that would run off the side back onto the screen; pins stay anchored over their spot.
+      if (!isPin) {
+        const x = (this.tempIntersect.copy(label.position).project(this.camera).x + 1) / 2 * this.boardWidth;
+        const wide = h / (perPx * this.camera.position.distanceTo(label.position)) * label.userData.aspect;
+        const center = x < 0 || x > this.boardWidth ? 0.5 : THREE.MathUtils.clamp(0.5, (x + wide + 4 - this.boardWidth) / wide, (x - 4) / wide);
+        (label as THREE.Sprite).center.x = THREE.MathUtils.clamp(center, 0, 1);
+      }
     }
   }
 
@@ -1800,17 +1762,27 @@ export class DioramaEngine {
     this.markLayer.add(this.footprints);
   }
 
-  private buildPathLabels(key: string, labels: { tip: GridPos; text: string; note?: string; tone: Parameters<typeof createPathLabel>[1]; lift: number }[]): void {
+  private buildPathLabels(
+    key: string,
+    marks: (
+      | { kind: 'pin'; pin: MapPinKind; portrait?: string; tip: GridPos; tone: Parameters<typeof createMapPin>[1]; lift: number; focusKey?: 'mole' }
+      | { kind: 'tag'; tip: GridPos; text: string; note?: string; tone: Parameters<typeof createPathLabel>[1]; lift: number }
+    )[],
+  ): void {
     this.lastPathLabelKey = key;
     for (const child of [...this.pathLabelLayer.children]) {
       this.pathLabelLayer.remove(child);
       disposeObject3D(child);
     }
-    for (const { tip, text, note, tone, lift } of labels) {
-      const label = createPathLabel(text, tone, note);
-      const w = gridToWorld(tip.x, tip.y);
-      label.position.set(w.x, this.getElevationAtContinuous(tip.x, tip.y) + lift, w.z);
-      this.pathLabelLayer.add(label);
+    for (const mark of marks) {
+      const sprite = mark.kind === 'pin'
+        ? createMapPin(mark.pin, mark.tone, mark.portrait)
+        : createPathLabel(mark.text, mark.tone, mark.note);
+      sprite.userData.tip = mark.tip;
+      if (mark.kind === 'pin' && mark.focusKey) sprite.userData.focusKey = mark.focusKey;
+      const w = gridToWorld(mark.tip.x, mark.tip.y);
+      sprite.position.set(w.x, this.getElevationAtContinuous(mark.tip.x, mark.tip.y) + mark.lift, w.z);
+      this.pathLabelLayer.add(sprite);
     }
   }
 
@@ -2732,7 +2704,7 @@ export class DioramaEngine {
     const tile = this.sim.grid[pos.y][pos.x];
     if (tile.tileId === 'meadow') {
       if (tile.isCliff) return 'High ground';
-      if (tile.isBramble) return 'Brambles';
+      if (tile.isThorn) return 'Thorns';
       if (tile.terrain === 'creek') return 'Creek';
       if (tile.elevation >= HIGH_GROUND_ELEVATION) return 'High ground';
       return 'Meadow';
@@ -2986,7 +2958,6 @@ export class DioramaEngine {
     if (boardUi.controls === this.boardControls) {
       boardUi.controls = null;
       boardUi.setArrows([]);
-      boardUi.setRelics([]);
       boardUi.setHudFocus(null);
     }
     el.removeEventListener('pointermove', this.onPointerMove);

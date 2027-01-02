@@ -132,6 +132,17 @@ describe('Sim rules & initialization', () => {
     });
   });
 
+  it('names what occupies a taken tile instead of saying Already taken', () => {
+    const sim = new Sim(1);
+    const lanternCard: Card = { uid: 't_lantern', kind: 'lantern', name: 'Lantern', shortDesc: '', tileId: 'lantern' };
+    const spot = findDryEmptyTile(sim, true);
+    sim.grid[spot.y][spot.x].tileId = 'acorn_tower';
+
+    expect(sim.canPlaceCard(spot, lanternCard)).toEqual({ valid: false, code: 'taken', reason: 'Acorn Tower' });
+    expect(sim.canPlaceCard(spot, sim.pathCard!)).toEqual({ valid: false, code: 'taken', reason: 'Acorn Tower' });
+    expect(sim.canPlaceCard(sim.firePos, lanternCard)).toEqual({ valid: false, code: 'taken', reason: 'Fire' });
+  });
+
   it('loses with no defenses and wins on Night 9 with a strong one', () => {
     const finish = (sim: Sim) => {
       while (sim.phase !== 'GAME_OVER' && sim.phase !== 'VICTORY') {

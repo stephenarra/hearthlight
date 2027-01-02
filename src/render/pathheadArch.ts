@@ -82,6 +82,8 @@ export function buildPathheadArch(
     roughness: 0.94,
     inkBias: 0.14,
     normalScale: 0.2,
+    unlitTint: '#2f415e',
+    unlitTintStrength: 0.58,
   });
   // Weathered, barkless wood: paler and greyer than the living trunks the texture was drawn for
   barkMat.uniforms.uBaseColor.value.setRGB(1.16, 1.18, 1.20);
@@ -91,7 +93,7 @@ export function buildPathheadArch(
     mesh.castShadow = shadow;
     mesh.receiveShadow = shadow;
     mesh.raycast = () => {};
-    addInkOutline(mesh, outline, '#3B2C22');
+    addInkOutline(mesh, outline, '#1e293b');
     group.add(mesh);
     return mesh;
   };
@@ -133,10 +135,10 @@ export function buildPathheadArch(
   accentCol.setHSL(hsl.h, hsl.s * 0.48, Math.min(hsl.l, 0.24));
   const accentMat = createPainterlyMaterial(shared, {
     color: `#${accentCol.getHexString()}`,
-    isEnemy: true,
-    unlitEnemySoftness: 0.52,
+    unlitTint: '#2f415e',
+    unlitTintStrength: 0.66,
     roughness: 0.9,
-    inkBias: 0.10,
+    inkBias: 0.12,
   });
   accentMat.side = THREE.DoubleSide;
 

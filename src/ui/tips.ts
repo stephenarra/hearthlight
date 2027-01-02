@@ -4,7 +4,8 @@ import type { PortraitName } from './icons';
 
 
 /** A step stays until the player has done it. Other tips have a "Got it" button. */
-export interface Tip { id: string; text: string; step?: 1 | 2 | 3; pictures?: PortraitName[] }
+export interface TipItem { picture: PortraitName; name: string; text: string }
+export interface Tip { id: string; text: string; step?: 1 | 2 | 3; pictures?: PortraitName[]; items?: TipItem[] }
 
 /** The first day, one step at a time: path, building, forecast. */
 function firstDay(s: Snapshot): Tip {
@@ -46,7 +47,11 @@ export function getTip(s: Snapshot, seen: readonly string[] = []): Tip | null {
       text: `${getEnemyName(boss.kind)} tonight. ${BOSS_SPECS[boss.kind].plan}`,
     },
     s.day === SPECIAL_RAIDER_FROM && { id: `w-${s.runRaider}`, text: `${SPECIAL_RAIDER_NAME[s.runRaider]}s start tonight. ${SPECIAL_RAIDER_ADVICE[s.runRaider]}` },
-    s.relics.length > 0 && !s.relicAwake && { id: 'w-relic', pictures: ['ember', 'root'] as PortraitName[], text: `Two old relics sleep in the dark. Put a Lantern near one to wake it. ${RELICS.ember.name}: ${RELICS.ember.short.toLowerCase()}. ${RELICS.root.name}: ${RELICS.root.short.toLowerCase()}. You only get one!` },
+    s.relics.length > 0 && !s.relicAwake && {
+      id: 'w-relic',
+      text: 'Two relics sleep in the dark. Put a Lantern near one to wake it. The other stays asleep.',
+      items: s.relics.map((r) => ({ picture: r.kind, name: RELICS[r.kind].name, text: RELICS[r.kind].text })),
+    },
   ];
   return tips.find((tip): tip is Tip => !!tip && fresh(tip.id)) ?? null;
 }

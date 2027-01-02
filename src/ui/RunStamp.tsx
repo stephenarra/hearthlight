@@ -28,8 +28,8 @@ export function RunStampView({
 }: RunStampProps & { dialogRef?: React.Ref<HTMLDialogElement>; titleId: string; closing?: boolean }) {
   const mapLabel = MAPS.find((m) => m.seed === s.seed)?.label ?? 'Woodland';
   const mix = terrainMix(s.seed);
-  const groundLabel = mix === 'cliff' ? 'High ground' : 'Brambles';
-  const groundShort = mix === 'cliff' ? 'Put towers on ledges' : 'Path hurts raiders';
+  const groundLabel = mix === 'cliff' ? 'High ground' : 'Thorns';
+  const groundShort = mix === 'cliff' ? 'Towers reach farther on ledges' : 'Hurts raiders on the path';
   const specialName = SPECIAL_RAIDER_NAME[s.runRaider];
   const nights = Array.from({ length: s.maxDays }, (_, i) => i + 1);
 
@@ -85,7 +85,7 @@ export function RunStampView({
 
       {s.relics.length > 0 && (
         <section className="run-stamp-relics" aria-label="Relics">
-          <span className="section-label">Light one to wake it</span>
+          <span className="section-label">Light one with a Lantern</span>
           <div className="run-stamp-relic-row">
             {s.relics.map((r) => (
               <div key={r.kind} className="run-stamp-relic">

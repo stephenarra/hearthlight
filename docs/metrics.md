@@ -25,7 +25,7 @@ Each line is one modifier and one plan:
 
 - **Win rate**, overall and for Mole and Boar runs.
 - **n**: the number of runs.
-- **Board**: average Acorn Towers, Beehives, Lanterns, path length, tiles picked up, brambles and high ground used.
+- **Board**: average Acorn Towers, Beehives, Lanterns, path length, tiles picked up, thorns and high ground used.
 - **Daily cards**: how often each pair was played, where `L` is a Lantern and `B` is a building.
 
 The useful numbers are differences between lines on the same maps:

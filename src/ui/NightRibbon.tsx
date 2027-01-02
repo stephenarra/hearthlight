@@ -56,7 +56,10 @@ function bossPinId(b: BossSlot, idx: number): string {
 }
 
 export function NightRibbon({ snap: s, onForecastOpen, guided = false }: NightRibbonProps) {
-  useEffect(() => () => { if (boardUi.getHudFocus() === 'boss_lights') boardUi.setHudFocus(null); }, []);
+  useEffect(() => () => {
+    const f = boardUi.getHudFocus();
+    if (f === 'boss_lights' || f === 'mole') boardUi.setHudFocus(null);
+  }, []);
   const phaseWord = s.phase === 'DAY_PHASE' ? 'Day' : 'Night';
   const nights = Array.from({ length: s.maxDays }, (_, i) => i + 1);
   const specialId = 'ribbon-special-raider';
@@ -114,6 +117,10 @@ export function NightRibbon({ snap: s, onForecastOpen, guided = false }: NightRi
                       type="button"
                       className={`ribbon-pin is-special ${specialState}`}
                       popoverTarget={specialId}
+                      onPointerEnter={s.runRaider === 'mole' && s.phase === 'DAY_PHASE' ? () => boardUi.setHudFocus('mole') : undefined}
+                      onPointerLeave={s.runRaider === 'mole' ? () => { if (boardUi.getHudFocus() === 'mole') boardUi.setHudFocus(null); } : undefined}
+                      onFocus={s.runRaider === 'mole' && s.phase === 'DAY_PHASE' ? () => boardUi.setHudFocus('mole') : undefined}
+                      onBlur={s.runRaider === 'mole' ? () => { if (boardUi.getHudFocus() === 'mole') boardUi.setHudFocus(null); } : undefined}
                       aria-label={`${specialName} (${specialWhenLabel(s.day)})`}
                       title={`${specialName} · ${specialWhenLabel(s.day)}`}
                     >

@@ -181,7 +181,7 @@
       if (t.relic) s = sim.relicAwake ? 'old piece of tree' : `old piece of tree with a sign "${t.relic === 'ember' ? 'Ember Heart' : 'Glowroot'}"`;
       const ground = sim.groundAt(p);
       if (ground === 'high') s += ' on a raised rocky ledge';
-      if (ground === 'bramble' || t.isBramble) s += ' covered in thorny bushes';
+      if (ground === 'thorn' || t.isThorn) s += ' covered in thorny bushes';
       if (k === end) s += ', the far end of the path, where it starts';
       if (k === end && sim.canLiftPath(p)) s += ', with a small ink ring on it';
       const bits = [s, sim.isLitForPlanning(p) ? 'colored area' : 'sketched area', where(pt)];
@@ -231,7 +231,7 @@
   function describeLastNight() {
     const e = engine(), back = e.lookingBackAt && e.sim.lookBack(e.lookingBackAt);
     if (!back) return [];
-    const look = { acorn: 'acorn', hive: 'bee', bramble: 'thorny twig' };
+    const look = { acorn: 'acorn', hive: 'bee', thorn: 'thorny twig' };
     const len = e.sim.pathheads[0].tiles.length;
     const lines = ['The woodland by daylight, as it was last night. Notes are drawn on it:'];
     for (const { pos, hits } of back.hits) for (const h of hits) {

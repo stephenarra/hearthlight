@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { Sim } from '../game/sim';
 import {
-  BRAMBLE_DAMAGE,
+  THORN_DAMAGE,
   CLIMB_REACH,
   EMBER_BURN,
   GLOWROOT,
@@ -38,7 +38,7 @@ describe('RuleStamp', () => {
     const goat = renderToStaticMarkup(<ModifierStamp kind="goat" />);
     expect(bees).toContain('dark');
     expect(bees).toContain('lit');
-    expect(thorn).toContain(`−${BRAMBLE_DAMAGE}`);
+    expect(thorn).toContain(`−${THORN_DAMAGE}`);
     expect(goat).toContain(`+${CLIMB_REACH}`);
 
     const ember = renderToStaticMarkup(<RelicStamp kind="ember" />);
@@ -52,9 +52,9 @@ describe('RuleStamp', () => {
     expect(mole).toContain(`${RUN_MOLE_SURFACE_TILES}`);
     expect(boar).toContain('×1 hit');
 
-    const brambleGround = renderToStaticMarkup(<GroundStamp mix="bramble" />);
+    const thornGround = renderToStaticMarkup(<GroundStamp mix="thorn" />);
     const cliffGround = renderToStaticMarkup(<GroundStamp mix="cliff" />);
-    expect(brambleGround).toContain(`−${BRAMBLE_DAMAGE}`);
+    expect(thornGround).toContain(`−${THORN_DAMAGE}`);
     expect(cliffGround).toContain('rs-badge-moss');
   });
 });
@@ -108,7 +108,7 @@ describe('RunStamp', () => {
     expect(html).toContain(MAPS[0].label);
     expect(html).toContain(RELICS.ember.name);
     expect(html).toContain(RELICS.root.name);
-    expect(html).toContain('Light one to wake it');
+    expect(html).toContain('Light one with a Lantern');
     expect(html).not.toContain(MODIFIERS.bees.name);
     expect(html).not.toContain(MODIFIERS.thorn.name);
     expect(html).toContain('Begin');

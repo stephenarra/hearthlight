@@ -17,7 +17,7 @@ interface S { path: GridPos[]; b: PlacedBuilding[]; lights: Light[]; thorns: Set
 
 function play(seed: number, relicGoal: string) {
   const sim = new Sim(seed); sim.forceRaider = (process.env.RAIDER as 'mole') || null; sim.forceModifier = (process.env.MODIFIER as 'bees') || null; sim.startGame(seed);
-  // 'noGround' plans as if the ground did nothing. 'only-high' and 'only-bramble' see one kind.
+  // 'noGround' plans as if the ground did nothing. 'only-high' and 'only-thorn' see one kind.
   const seen = (p: GridPos) => { const g = sim.groundAt(p); return policy === 'noGround' || (policy.startsWith('only-') && g !== policy.slice(5)) ? null : g; };
   // 'blindModifier' plans as if the run used standard rules.
   // 'blindrelic' wakes a relic but plans as if it did nothing.
@@ -42,7 +42,7 @@ function play(seed: number, relicGoal: string) {
       const believed = real ? sim.runRaider : policy === 'asMole' ? 'mole' : policy === 'asBoar' ? 'boar' : sim.runRaider;
       const lit = (p: GridPos) => isLit(s, p), wave = getWave(d, believed, sim.modifier);
       // 'plain' knows how tough the Mole or Boar is, but not what makes it special.
-      return buildPlan(s.path, s.b, lit, wave, (policy === 'plain' && !real ? 'none' : believed) as 'mole', (p) => (real || seenModifier) && s.thorns.has(k(p)) ? 'bramble' : (real ? sim.groundAt : seen)(p), real ? sim.modifier : seenModifier, !real && policy === 'blindrelic' ? null : awake(s),
+      return buildPlan(s.path, s.b, lit, wave, (policy === 'plain' && !real ? 'none' : believed) as 'mole', (p) => (real || seenModifier) && s.thorns.has(k(p)) ? 'thorn' : (real ? sim.groundAt : seen)(p), real ? sim.modifier : seenModifier, !real && policy === 'blindrelic' ? null : awake(s),
         // 'blindstag' plans as if the Pale Stag were only tough.
         !real && policy === 'blindstag' ? undefined : litForStag(s.path, s.lights),
         // 'blindbrute' plans as if the Root Brute kept to the path.
@@ -91,7 +91,7 @@ function play(seed: number, relicGoal: string) {
     for (let n = 0; n < 2; n++) step((s) => {
       const out: S[] = [s];
       for (const t of tiles) {
-        const p = t.gridPos; if (s.used.has(k(p)) || t.terrain === 'creek' || t.isBramble || s.thorns.has(k(p)) || (sim.modifier === 'goat' && t.isCliff)) continue;
+        const p = t.gridPos; if (s.used.has(k(p)) || t.terrain === 'creek' || t.isThorn || s.thorns.has(k(p)) || (sim.modifier === 'goat' && t.isCliff)) continue;
         for (const kind of new Set(s.hand)) {
           // 'habit' plays one Lantern and one building a day, as the owner did.
           if (recipe === 'lb' && s.acts.some((a) => a.t === 'card' && (a.kind === 'lantern') === (kind === 'lantern'))) continue;
@@ -142,8 +142,8 @@ function play(seed: number, relicGoal: string) {
   const visits = plain.hits.reduce((n, h) => n + h.hits.length, 0) / Math.max(1, towers.length);
   const close = towers.reduce((n, t) => n + gridDist(t.gridPos, fp), 0) / Math.max(1, towers.length);
   const places = towers.map((t) => k(t.gridPos)), pathKeys = end.map(k);
-  const brs = end.filter((p) => sim.groundAt(p) === 'bramble');
-  return { rules: RULES_VERSION, relic: sim.relicAwake ?? 'none', woke, mix, lifts, thorns: sim.grid.flat().filter((t) => t.isBramble).length, high: end.filter((p) => sim.groundAt(p) === 'high').length, map: terrainMix(seed), br: brs.length, brDark: brs.filter((p) => !sim.isLitForPlanning(p)).length, hill: towers.filter((t) => t.isCliff).length, seed, visits, near: plain.special.damage, close, places, pathKeys, won: sim.phase as string === 'VICTORY', day: sim.day, hp: sim.fireHp, a: count('acorn_tower'), h: count('beehive'), l: count('lantern'), stuck, len: sim.pathheads[0].tiles.length, secs: Math.max(...near), fire, nightSecs: near };
+  const ths = end.filter((p) => sim.groundAt(p) === 'thorn');
+  return { rules: RULES_VERSION, relic: sim.relicAwake ?? 'none', woke, mix, lifts, thorns: sim.grid.flat().filter((t) => t.isThorn).length, high: end.filter((p) => sim.groundAt(p) === 'high').length, map: terrainMix(seed), thorn: ths.length, thornDark: ths.filter((p) => !sim.isLitForPlanning(p)).length, hill: towers.filter((t) => t.isCliff).length, seed, visits, near: plain.special.damage, close, places, pathKeys, won: sim.phase as string === 'VICTORY', day: sim.day, hp: sim.fireHp, a: count('acorn_tower'), h: count('beehive'), l: count('lantern'), stuck, len: sim.pathheads[0].tiles.length, secs: Math.max(...near), fire, nightSecs: near };
 }
 const goals = process.env.RELIC ? [process.env.RELIC] : policy === 'free' || policy === 'blindModifier' || policy === 'blindstag' || policy === 'blindbrute' ? ['none', 'ember', 'root'] : policy === 'blindrelic' ? ['ember', 'root'] : ['none'];
 const R = seedArg.split(',').map(Number).map((seed) => goals.map((g) => play(seed, g)).sort((a, b) => Number(b.won) - Number(a.won) || b.day - a.day || b.hp - a.hp)[0]);
