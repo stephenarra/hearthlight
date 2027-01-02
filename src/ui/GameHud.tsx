@@ -10,7 +10,7 @@ import { guideStep } from './tips';
 import { AfterNight, Menu } from './GameSheets';
 import { Title, SoundButton } from './Title';
 import { NightRibbon } from './NightRibbon';
-import { ModifierGlyph, ModifierStamp, RelicStamp } from './RuleStamp';
+import { ModifierGlyph, ModifierStamp } from './RuleStamp';
 import { RunStamp } from './RunStamp';
 import { boardUi, type SpotlightId } from '../render/boardView';
 import './GameHud.css';
@@ -265,13 +265,11 @@ export function GameHud(props: GameHudProps) {
               <button type="button" className="close-note" aria-label="Close relics" popoverTarget="relics" popoverTargetAction="hide">×</button>
               {s.relicAwake
                 ? <PortraitNote name={s.relicAwake} title={RELICS[s.relicAwake].name}>
-                    <RelicStamp kind={s.relicAwake} />
                     <p>{RELICS[s.relicAwake].text}</p>
                     {s.relicAwake === 'root' && <p className={rootOff ? 'hud-danger' : 'target-note'}>{rootOff ? `Off: path is ${pathLen} tiles (needs ${GLOWROOT.path} or shorter).` : `On: path is ${pathLen} of ${GLOWROOT.path} tiles.`}</p>}
                   </PortraitNote>
                 : <><h3>Relics</h3><p>{RELIC_TEXT}</p>
                   {s.relics.map(r => <PortraitNote key={r.kind} name={r.kind} title={RELICS[r.kind].name}>
-                    <RelicStamp kind={r.kind} />
                     <p>{RELICS[r.kind].text}</p>
                   </PortraitNote>)}</>}
             </section>}

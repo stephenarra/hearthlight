@@ -26,6 +26,7 @@ uniform float uClose;        // 0 at the size the map is played, 1 zoomed in
 uniform float uNear;
 uniform float uFar;
 uniform float uNightFactor;
+uniform float uDrowned;      // 1 once a run is lost
 uniform mat4 uViewToWorld;   // clip space back to the ground, for the edge of the sheet
 uniform float uSheetHalf;    // half the board, in world units
 #ifdef FUSE_COMPOSITE
@@ -51,9 +52,15 @@ float viewZ(vec2 uv) {
 
 #define HUSH 0.40   // how far unlit ground fades toward paper by day
 #define WOODS 0.27  // how much of the woods' night wash is left by day
+#define DROWNED vec3(0.149, 0.145, 0.182)   // the ink of a lost run, as it lies on the finished page
 // Bousseau pigment density: above 1 deepens a wash, below 1 thins it toward bare paper.
 vec3 pigment(vec3 c, float density) {
   return clamp(c - (c - c * c) * (density - 1.0), 0.0, 1.0);
+}
+
+// One wash over the board's edge and everything past it, so a lost run's page has no seam
+vec3 drown(vec3 col, float past, float mottle) {
+  return mix(col, DROWNED * (1.0 + mottle), uDrowned * smoothstep(-3.0, 0.2, past));
 }
 
 #ifdef FUSE_COMPOSITE
@@ -151,6 +158,7 @@ void main() {
   float grit = (0.84 - grain.r) * 3.4 + (0.97 - grain.g) * 0.4;
   float ringAt = (bloom.b - 0.56) / 0.035;
   float backrun = exp(-ringAt * ringAt);
+  float mottle = (wash.b - 0.5) * 0.14 + (bloom.a - 0.5) * 0.08;
 
   // Single depth fetch + unprojection for both board-edge bounds and standing-object check
   float centerDepthRaw = texture2D(uDepth, vUv).r;
@@ -193,7 +201,7 @@ void main() {
       float pencil = clamp((lum(sheetCol) - lum(rawV)) * 0.30, 0.0, mix(0.11, 0.30, uNightFactor)) * (1.0 - 0.6 * smoothstep(1.0, 7.0, upper));
       vec3 beyond = sheetCol * (1.0 - pencil) * mix(vec3(1.0), mix(dayInk, vec3(0.42, 0.42, 0.56), uNightFactor), settle);
       beyond = mix(beyond, rawV, smoothstep(0.58, 0.66, rawV.r - rawV.b) * uNightFactor);
-      gl_FragColor = vec4(fromPaintbox(beyond, uNightFactor), 1.0);
+      gl_FragColor = vec4(drown(fromPaintbox(beyond, uNightFactor), past, mottle), 1.0);
       return;
     }
   }
@@ -336,6 +344,6 @@ void main() {
     col = mix(painting, under, bareUpper);
   }
 
-  gl_FragColor = vec4(fromPaintbox(col, uNightFactor), 1.0);
+  gl_FragColor = vec4(drown(fromPaintbox(col, uNightFactor), past, mottle), 1.0);
 }
 `;

@@ -3,10 +3,6 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { Sim } from '../game/sim';
 import {
-  THORN_DAMAGE,
-  CLIMB_REACH,
-  EMBER_BURN,
-  GLOWROOT,
   MAPS,
   MODIFIERS,
   RELICS,
@@ -16,7 +12,7 @@ import {
 } from '../game/rules';
 import { RUN_MOLE_SURFACE_TILES } from '../game/constants';
 import { NightRibbon } from './NightRibbon';
-import { GroundStamp, BossStamp, ModifierStamp, RelicStamp, SpecialRaiderStamp } from './RuleStamp';
+import { BossStamp, ModifierStamp, SpecialRaiderStamp } from './RuleStamp';
 import { RunStamp, RunStampView } from './RunStamp';
 
 function baseSnapshot(seed = MAPS[0].seed) {
@@ -25,7 +21,7 @@ function baseSnapshot(seed = MAPS[0].seed) {
 }
 
 describe('RuleStamp', () => {
-  it('renders valid inline SVGs for all bosses, modifiers, relics, and special raiders reading numbers from rules.ts', () => {
+  it('renders only the 4 spatial diagrams (Pale Stag, Root Brute, Night Bees, Mole with tiles unit)', () => {
     const stag = renderToStaticMarkup(<BossStamp kind="pale_stag" />);
     const brute = renderToStaticMarkup(<BossStamp kind="root_brute" />);
     expect(stag).toContain('<svg');
@@ -38,24 +34,13 @@ describe('RuleStamp', () => {
     const goat = renderToStaticMarkup(<ModifierStamp kind="goat" />);
     expect(bees).toContain('dark');
     expect(bees).toContain('lit');
-    expect(thorn).toContain(`−${THORN_DAMAGE}`);
-    expect(goat).toContain(`+${CLIMB_REACH}`);
-
-    const ember = renderToStaticMarkup(<RelicStamp kind="ember" />);
-    const root = renderToStaticMarkup(<RelicStamp kind="root" />);
-    expect(ember).toContain(`−${EMBER_BURN}`);
-    expect(root).toContain(`≤${GLOWROOT.path}`);
-    expect(root).toContain(`×${GLOWROOT.mult}`);
+    expect(thorn).toBe('');
+    expect(goat).toBe('');
 
     const mole = renderToStaticMarkup(<SpecialRaiderStamp kind="mole" />);
     const boar = renderToStaticMarkup(<SpecialRaiderStamp kind="boar" />);
-    expect(mole).toContain(`${RUN_MOLE_SURFACE_TILES}`);
-    expect(boar).toContain('×1 hit');
-
-    const thornGround = renderToStaticMarkup(<GroundStamp mix="thorn" />);
-    const cliffGround = renderToStaticMarkup(<GroundStamp mix="cliff" />);
-    expect(thornGround).toContain(`−${THORN_DAMAGE}`);
-    expect(cliffGround).toContain('rs-badge-moss');
+    expect(mole).toContain(`${RUN_MOLE_SURFACE_TILES} tiles`);
+    expect(boar).toBe('');
   });
 });
 

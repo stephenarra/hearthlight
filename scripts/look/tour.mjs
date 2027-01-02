@@ -35,4 +35,6 @@ export default async ({ ev, sleep, click }) => {
   await click('Start night'); await sleep(300);
   await step(45); if (PART !== 'phone') await at('nightfall', 45);
   await step(300); await at('night');
+  // The run is lost: every light goes out and the ink closes over the map
+  await ev(`__sim.phase='GAME_OVER'`); await step(300); await at('lost');
 };

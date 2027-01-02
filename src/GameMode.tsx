@@ -330,8 +330,6 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
     }
     acceptShare();
     resetControls();
-    const isFirstRun = source !== 'daily' && bestRuns.bestDay === 0 && bestRuns.totalWins === 0 && Object.keys(winBook.current).length === 0;
-    setShowRunStamp(!isFirstRun && source !== 'restart' && source !== 'replay' && source !== 'retry');
     completedJournal.current = null;
     audio.playUi('click');
     sim.forceModifier = modifier ?? 'none';

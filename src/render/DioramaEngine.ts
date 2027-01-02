@@ -270,7 +270,8 @@ export class DioramaEngine {
   private userView: BoardCamera | null = null;
   private autoView: BoardCamera | null = null;
   private mapDistance = 0;
-  private viewDay = 0;
+  /** The player's view, set aside while a spotlight frames something. */
+  private heldView: BoardCamera | null = null;
   private arrowArea: Box | null = null;
   private arrowBlock: Box | undefined;
   private arrowAreaAge = 0;
@@ -560,6 +561,7 @@ export class DioramaEngine {
       const map = out ? this.noLight : this.lightMap.texture;
       this.sharedUniforms.uLightMap.value = map;
       bindInkLightMap(map);
+      this.postProcess.setDrowned(out);
       this.effects.group.visible = !out;
       if (out) this.findLamps();
       for (const lamp of this.lamps) lamp.visible = !out;
@@ -648,6 +650,7 @@ export class DioramaEngine {
   public resetCamera(): void {
     this.fitRevision = "";
     this.userView = null;
+    this.heldView = null;
     this.entryStart = null;
   }
 
@@ -1006,17 +1009,13 @@ export class DioramaEngine {
     if (fromTitle) {
       this.resetCamera();
     }
-    // A new day starts from the automatic framing again.
-    if (this.sim.phase === 'DAY_PHASE' && this.sim.day !== this.viewDay) {
-      this.viewDay = this.sim.day;
-      this.userView = null;
-      this.fitRevision = '';
-    }
     const spotlight = this.sim.phase === 'DAY_PHASE' ? boardUi.getSpotlight() : null;
     const spotlightChanged = spotlight !== this.wasSpotlight;
-    this.wasSpotlight = spotlight;
     if (spotlightChanged) {
-      this.userView = null;
+      // The spotlight borrows the camera, then hands back the player's zoom and place
+      if (!this.wasSpotlight) this.heldView = this.userView;
+      this.userView = spotlight ? null : this.heldView;
+      this.wasSpotlight = spotlight;
       this.fitRevision = '';
     }
     if (this.sim.phase === 'DAY_PHASE' || this.sim.phase === 'NIGHT_PHASE' || this.lookingBackAt) {
@@ -1024,7 +1023,7 @@ export class DioramaEngine {
       const hud = this.container.parentElement;
       const panels = ['.hud-night-bar', '.hud-inspect-bar', '.is-guide', '.hud-forecast', '.hud-tip'].map((name) => Number(!!hud?.querySelector(name))).join('');
       const revision = (this.sim.phase === 'DAY_PHASE' ? this.placementRevision : 'night') + panels + (spotlight ? `|sp:${spotlight}` : '');
-      if (revision !== this.fitRevision && !this.userView) {
+      if (revision !== this.fitRevision && (!this.userView || spotlightChanged)) {
         if ((this.cameraPhase === 'DAY_PHASE' || this.lookingBackAt || spotlightChanged) && !this.reducedMotion) {
           this.entryStart = time;
           this.entryDuration = spotlightChanged ? 0.65 : ENTRY_DURATION;

@@ -1108,8 +1108,10 @@ button.pick:hover { background-color: #b7873824; }
 }
 
 /* Bosses and relics, as they look on the map */
-.hud-portrait { flex: none; object-fit: cover; border-radius: 50%; border: 1.5px solid #8a6237; background: #93a860; }
+.hud-portrait { flex: none; object-fit: cover; border-radius: 50%; border: 1.5px solid #8a6237; background: #faf4e4; }
 .hud-portrait.hud-enemy-glyph { mix-blend-mode: normal; display: inline-block; vertical-align: middle; }
+/* Gentle face framing inside clipped circular pins so Pale Stag reads cleanly when tiny. */
+.ribbon-pin.is-boss .hud-portrait[src*="pale_stag"] { object-position: 50% 60%; transform: scale(1.24); }
 .portrait-note { display: flex; align-items: flex-start; gap: 14px; text-align: left; }
 .portrait-note h3 { font: 700 20px/1.15 var(--font-display); padding: 0; }
 .portrait-note p, .hud-inspect-bar .portrait-note p { margin: 4px 0 0; text-align: left; }
@@ -1154,8 +1156,6 @@ button.pick:hover { background-color: #b7873824; }
 }
 .rule-stamp .rs-path { fill: #e8d5b2; stroke: #8a6943; stroke-width: 1.1; }
 .is-night .rule-stamp .rs-path { fill: #494138; stroke: #c5a87a; }
-.rule-stamp .rs-path-dashed { fill: #efe0c1; stroke: var(--rs-ink-soft); stroke-width: 1.2; stroke-dasharray: 3 2; }
-.is-night .rule-stamp .rs-path-dashed { fill: #3f3b36; }
 .rule-stamp .rs-tile-dim { fill: #ddd6ca; stroke: var(--rs-slate); stroke-width: 1; stroke-dasharray: 2.5 1.8; opacity: .8; }
 .is-night .rule-stamp .rs-tile-dim { fill: #393f4c; }
 .rule-stamp .rs-tile-gap { fill: transparent; stroke: var(--rs-ink-soft); stroke-width: 1; stroke-dasharray: 2 2; opacity: .65; }
@@ -1167,7 +1167,6 @@ button.pick:hover { background-color: #b7873824; }
 .rule-stamp .rs-ink-stroke { stroke: var(--rs-ink); stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
 .rule-stamp .rs-ink-fill { fill: var(--rs-ink); }
 .rule-stamp .rs-rust-stroke { stroke: var(--rs-rust); stroke-linecap: round; stroke-linejoin: round; }
-.rule-stamp .rs-rust-fill { fill: var(--rs-rust); }
 .rule-stamp .rs-moss-stroke { stroke: var(--rs-moss); stroke-linecap: round; stroke-linejoin: round; }
 .rule-stamp .rs-straw-fill { fill: var(--rs-straw); }
 .rule-stamp .rs-straw-stroke { stroke: #c98f32; stroke-linecap: round; }
@@ -1177,16 +1176,6 @@ button.pick:hover { background-color: #b7873824; }
 .rule-stamp .rs-rule-line { stroke: var(--rs-ink-soft); stroke-width: 1; opacity: .35; }
 .rule-stamp .rs-ground-line { stroke: var(--rs-ink-soft); stroke-width: 1.3; stroke-linecap: round; }
 .rule-stamp .rs-mound { fill: #a17a53; stroke: var(--rs-ink); stroke-width: 1.1; stroke-linejoin: round; }
-.rule-stamp .rs-thorn-bg { fill: #e1ebd3; stroke: #4c663870; stroke-width: 1; }
-.is-night .rule-stamp .rs-thorn-bg { fill: #2f3e2d; stroke: #7aa36266; }
-.rule-stamp .rs-ledge { stroke: var(--rs-ink); stroke-width: 1.5; stroke-linejoin: round; }
-.rule-stamp .rs-ledge-fill { fill: #d7ccb6; opacity: .55; }
-.is-night .rule-stamp .rs-ledge-fill { fill: #4a4c56; }
-.rule-stamp .rs-badge-rust { fill: var(--rs-rust); }
-.rule-stamp .rs-badge-moss { fill: var(--rs-moss); }
-.rule-stamp .rs-badge-slate { fill: var(--rs-slate); }
-.rule-stamp .rs-badge-text-light { fill: #fbf5e9; font: 700 10.5px/1 var(--font-display); letter-spacing: .01em; }
-.rule-stamp .rs-badge-text-dark { fill: var(--rs-ink); font: 700 10.5px/1 var(--font-display); }
 .rule-stamp .rs-label { fill: var(--rs-ink); font: 700 9.5px/1 var(--font-body); }
 .rule-stamp .rs-caption { fill: var(--rs-ink-soft); font: 600 8.5px/1 var(--font-body); }
 

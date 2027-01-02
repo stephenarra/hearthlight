@@ -491,6 +491,7 @@ export class PostProcessPipeline {
         uViewToWorld: { value: new THREE.Matrix4() },
         uSheetHalf: { value: GRID_SIZE * TILE_SIZE * 0.5 },
         uNightFactor: { value: 0 },
+        uDrowned: { value: 0 },
         uDetail: { value: 1 },
         uLightMap: { value: null as THREE.Texture | null },
         uTime: { value: 0 },
@@ -626,6 +627,11 @@ export class PostProcessPipeline {
     scene.background = background;
     scene.matrixWorldAutoUpdate = matrixWorldAutoUpdate;
     camera.layers.mask = layers;
+  }
+
+  /** A lost run's ink covers the paper round the board too. */
+  public setDrowned(drowned: boolean): void {
+    this.watercolorMat.uniforms.uDrowned.value = Number(drowned);
   }
 
   /** The painting pass watches the same light as everything else, to wet the page where it is moving. */

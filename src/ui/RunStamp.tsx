@@ -12,7 +12,7 @@ import {
 } from '../game/rules';
 import type { Snapshot } from '../game/runTypes';
 import { EnemyGlyph, Portrait } from './icons';
-import { GroundStamp, ModifierStamp, RelicStamp, SpecialRaiderStamp } from './RuleStamp';
+import { ModifierStamp, SpecialRaiderStamp } from './RuleStamp';
 
 export interface RunStampProps {
   snap: Snapshot;
@@ -59,7 +59,6 @@ export function RunStampView({
         <article className="run-stamp-card">
           <span className="section-label">Ground</span>
           <strong>{groundLabel}</strong>
-          <GroundStamp mix={mix} />
           <small>{groundShort}</small>
         </article>
 
@@ -92,7 +91,6 @@ export function RunStampView({
                 <Portrait name={r.kind} size={38} />
                 <div>
                   <strong>{RELICS[r.kind].name}</strong>
-                  <RelicStamp kind={r.kind} />
                   <small>{RELICS[r.kind].short}</small>
                 </div>
               </div>

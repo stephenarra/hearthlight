@@ -5,7 +5,7 @@ import { MAPS, RUN_MAX_DAYS, RUN_PLAYS_PER_DAY, getEnemyName, getUnlocks } from 
 import { BOSS_SPECS, DEFAULT_BOSSES, RELICS, RELIC_KINDS, RELIC_TEXT, MODIFIERS, MODIFIERS_IN_PLAY, LIFTS_PER_DAY, PATH_PER_DAY, GROUND_TEXT, SPECIAL_RAIDER_ADVICE, damageShort, type BossSlot } from '../game/rules';
 import type { Snapshot } from '../game/runTypes';
 import { EnemyGlyph } from './icons';
-import { BossStamp, ModifierStamp, RelicStamp, SpecialRaiderStamp } from './RuleStamp';
+import { BossStamp, ModifierStamp, SpecialRaiderStamp } from './RuleStamp';
 import type { GameHudProps } from './GameHud';
 
 interface SheetProps {
@@ -91,7 +91,7 @@ export function Guide({ modifiers, bosses = DEFAULT_BOSSES }: { modifiers: boole
       <li><strong>Mix towers.</strong> Two of the same kind in a row do half damage.</li>
       <li><strong>Use the ground.</strong> {GROUND_TEXT.thorn} {GROUND_TEXT.high}</li>
       <li><strong>Relics.</strong> {RELIC_TEXT}
-        <div className="guide-stamps">{RELIC_KINDS.map(r => <div key={r} className="guide-stamp-item"><RelicStamp kind={r} /><span><b>{RELICS[r].name}:</b> {RELICS[r].text}</span></div>)}</div>
+        <ul className="guide-list">{RELIC_KINDS.map(r => <li key={r}><b>{RELICS[r].name}:</b> {RELICS[r].text}</li>)}</ul>
       </li>
       <li><strong>Special raiders.</strong> Each game has Moles or Boars.
         <div className="guide-stamps">{(['boar', 'mole'] as const).map(k => <div key={k} className="guide-stamp-item"><SpecialRaiderStamp kind={k} /><span>{SPECIAL_RAIDER_ADVICE[k]}</span></div>)}</div>
