@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { GRID_SIZE, LANTERN_LIGHT_RADIUS, sameTile } from './constants';
-import { MAPS, SNUFF_REACH, STAG_NIGHT, buildPlan, litForStag, isSnuffed, type Light, type PlacedBuilding } from './rules';
+import { DEFAULT_BOSSES, MAPS, SNUFF_REACH, buildPlan, litForStag, isSnuffed, type Light, type PlacedBuilding } from './rules';
+
+const STAG_NIGHT = DEFAULT_BOSSES.find((b) => b.kind === 'pale_stag')!.night;
 import { Sim } from './sim';
 
 const line = Array.from({ length: 10 }, (_, x) => ({ x, y: 5 }));
@@ -35,11 +37,25 @@ describe('the Pale Stag and Lanterns', () => {
     sim.selectCard(card.uid);
     let spots = 0;
     for (const { gridPos } of sim.grid.flat()) {
-      if (!sim.canPlaceCard(gridPos, card).valid || !sim.lightsStagPath(gridPos)) continue;
+      if (!sim.canPlaceCard(gridPos, card).valid || !sim.getBossLanternScore(gridPos)) continue;
       spots++;
       expect(isSnuffed(gridPos, sim.pathheads[0].tiles)).toBe(false);
     }
     expect(spots).toBeGreaterThan(0);
+  });
+
+  it('keeps earlier days clear of Lantern warnings and dims only on its night', () => {
+    const sim = new Sim(14); sim.forceModifier = 'none'; sim.startGame(14);
+    for (let day = 1; day < STAG_NIGHT - 1; day++) {
+      sim.day = day;
+      expect(sim.getBossPreview()).toBeNull();
+      expect(sim.getDimmedLights()).toEqual([]);
+      expect(sim.planningForBossLights).toBe(false);
+    }
+    sim.day = STAG_NIGHT - 1;
+    expect(sim.getBossPreview()).toEqual({ kind: 'pale_stag', night: STAG_NIGHT, alert: 'tomorrow', affected: [], route: [], entryLabel: null });
+    expect(sim.getDimmedLights()).toEqual([]);
+    expect(sim.planningForBossLights).toBe(false);
   });
 
   it('lets Night Bees sting in the dark it makes', () => {
@@ -63,8 +79,10 @@ describe('the Pale Stag and Lanterns', () => {
         if (!pos || !sim.handleTileLeftClick(pos)) break;
       }
       sim.setHoveredTile(null);
-      const marked = sim.getSnuffedLanterns(), stagNight = sim.day === STAG_NIGHT;
+      const preview = sim.getBossPreview(), stagNight = sim.day === STAG_NIGHT;
+      const marked = preview?.affected.map((a) => a.pos) ?? [];
       if (stagNight) expect(marked.length).toBeGreaterThan(0);
+      else expect(marked).toEqual([]);
       sim.ringBell(); sim.drainEvents();
       const gone: { x: number; y: number }[] = [];
       while ((sim.phase as string) === 'NIGHT_PHASE') {

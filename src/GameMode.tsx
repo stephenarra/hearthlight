@@ -74,6 +74,8 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
   const [announcement, setAnnouncement] = useState('');
   const [notice, setNotice] = useState('');
   const [enemyInfo, setEnemyInfo] = useState('');
+  const [showRunStamp, setShowRunStamp] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   // Light links are highlighted while a Lantern is being placed.
   const networkVisible = runSnap.phase === 'DAY_PHASE' && runSnap.activeCard?.kind === 'lantern';
   const menuPaused = useRef(false);
@@ -273,6 +275,10 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
   }, [networkVisible]);
 
   useEffect(() => {
+    engineRef.current?.setInteractionBlocked(showRunStamp || menuOpen);
+  }, [showRunStamp, menuOpen]);
+
+  useEffect(() => {
     if (status !== 'ready' || runSnap.phase !== 'TITLE') return;
     const shell = containerRef.current?.parentElement;
     const crest = shell?.querySelector('.hud-title-crest');
@@ -299,6 +305,8 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
     setEnemyInfo('');
     setAnnouncement('');
     undoStack.current = [];
+    setShowRunStamp(false);
+    setMenuOpen(false);
     inspecting.current = menuPaused.current = pendingNight.current = false;
     clock.current.at = null;
     engineRef.current?.setInteractionBlocked(false);
@@ -321,6 +329,8 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
     }
     acceptShare();
     resetControls();
+    const isFirstRun = source !== 'daily' && bestRuns.bestDay === 0 && bestRuns.totalWins === 0 && Object.keys(winBook.current).length === 0;
+    setShowRunStamp(!isFirstRun && source !== 'restart' && source !== 'replay' && source !== 'retry');
     completedJournal.current = null;
     audio.playUi('click');
     sim.forceModifier = modifier ?? 'none';
@@ -429,6 +439,8 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
       dawnSnapshots.current.set(sim.day, sim.capturePlanningSnapshot());
     }
     undoStack.current = [];
+    setShowRunStamp(false);
+    setMenuOpen(false);
     inspecting.current = menuPaused.current = pendingNight.current = false;
     clock.current.at = null;
     engineRef.current?.setInteractionBlocked(false);
@@ -509,7 +521,8 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
   };
 
   const menuChange = (open: boolean) => {
-    engineRef.current?.setInteractionBlocked(open);
+    setMenuOpen(open);
+    engineRef.current?.setInteractionBlocked(open || showRunStamp);
     if (open) menuPaused.current = sim.phase === 'NIGHT_PHASE' && !sim.isPaused;
     if (menuPaused.current && sim.phase === 'NIGHT_PHASE' && sim.isPaused !== open) sim.togglePause();
     if (!open) menuPaused.current = false;
@@ -530,7 +543,7 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
   useEffect(() => {
     const keyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey || event.shiftKey ||
-        status !== 'ready' || inspecting.current || document.querySelector('dialog[open], :popover-open')) return;
+        status !== 'ready' || showRunStamp || inspecting.current || document.querySelector('dialog[open], :popover-open')) return;
       const el = event.target;
       if (el instanceof HTMLElement && el.closest('input, textarea, select, [contenteditable]')) return;
       const key = event.key.toLowerCase();
@@ -551,7 +564,7 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
     return () => {
       window.removeEventListener('keydown', keyDown);
     };
-  }, [sim, plan, pause, bell, speed, status, undo]);
+  }, [sim, plan, pause, bell, speed, status, showRunStamp, undo]);
 
   // Every run leaves a painting behind. Wait for the last colour to finish spreading before taking it.
   const [postcardImage, setPostcardImage] = useState<string | null>(null);
@@ -682,6 +695,9 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
         tips={bestRuns.totalWins === 0}
         seenTips={seenTips}
         onDismissTip={dismissTip}
+        showRunStamp={showRunStamp}
+        onDismissRunStamp={() => setShowRunStamp(false)}
+        onOpenRunStamp={() => { setMenuOpen(false); setShowRunStamp(true); }}
         onResetCamera={() => { engineRef.current?.resetCamera(); audio.playUi('click'); }}
         onRestart={() => start(sim.seed, 'restart', sim.modifier)}
         onReplayMap={() => start(sim.seed, 'replay', sim.modifier)}

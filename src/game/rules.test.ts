@@ -2,16 +2,29 @@ import { describe, expect, it } from 'vitest';
 import { newCheckpoint, playAction, replayCheckpoint, nightEntry, type PlanAction } from './journal';
 import { Sim } from './sim';
 import { LANTERN_LIGHT_RADIUS, RUN_MOLE_SURFACE_TILES } from './constants';
-import { BRAMBLE_DAMAGE, BUILDINGS, EMBER_BURN, RELIC_KINDS, GLOWROOT, SPECIAL_RAIDER_FROM, bossOn, planHits, terrainMix, getWave, type Relic } from './rules';
+import { BRAMBLE_DAMAGE, BUILDINGS, EMBER_BURN, RELIC_KINDS, GLOWROOT, SPECIAL_RAIDER_FROM, bossOn, planHits, terrainMix, getWave, upcomingBoss, type Relic } from './rules';
 import { MAPS, getEnemyFireDamage, rollRunRaider } from './rules';
 
 const line = (n: number) => Array.from({ length: n }, (_, x) => ({ x, y: 0 }));
 const all = () => true;
 
-describe('bossOn', () => {
+describe('bossOn and boss schedule', () => {
   it('names the boss of Nights 5 and 9, and nothing after the last night', () => {
     const nights = Array.from({ length: 11 }, (_, i) => bossOn(i));
     expect(nights.flatMap((boss, night) => boss ? [[night, boss]] : [])).toEqual([[5, 'pale_stag'], [9, 'root_brute']]);
+  });
+
+  it('supports swapping boss slots per run in getWave and upcomingBoss', () => {
+    const swapped = [{ kind: 'root_brute' as const, night: 4 }, { kind: 'pale_stag' as const, night: 8 }];
+    expect(getWave(4, 'mole', null, swapped).some((g) => g.kind === 'root_brute')).toBe(true);
+    expect(getWave(5, 'mole', null, swapped).some((g) => g.kind === 'pale_stag')).toBe(false);
+    expect(getWave(8, 'mole', null, swapped).some((g) => g.kind === 'pale_stag')).toBe(true);
+    expect(upcomingBoss(2, swapped)).toBeNull();
+    expect(upcomingBoss(3, swapped)).toEqual({ kind: 'root_brute', night: 4, alert: 'tomorrow' });
+    expect(upcomingBoss(4, swapped)).toEqual({ kind: 'root_brute', night: 4, alert: 'tonight' });
+    expect(upcomingBoss(6, swapped)).toBeNull();
+    expect(upcomingBoss(7, swapped)).toEqual({ kind: 'pale_stag', night: 8, alert: 'tomorrow' });
+    expect(upcomingBoss(9, swapped)).toBeNull();
   });
 });
 

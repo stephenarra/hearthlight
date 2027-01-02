@@ -1,12 +1,37 @@
 import { describe, expect, it } from 'vitest';
-import { MAPS, RUN_MAX_DAYS, STAG_NIGHT, meetBoss, nextBoss, getUnlocks, nextMap, nextUnlock, unlockNews } from '../game/rules';
+import { BOSS_SPECS, DEFAULT_BOSSES, MAPS, PATH_PER_DAY, RUN_MAX_DAYS, SPECIAL_RAIDER_FROM, nextBoss, upcomingBoss, getUnlocks, nextMap, nextUnlock, unlockNews } from '../game/rules';
 import { Sim } from '../game/sim';
-import { SPECIAL_RAIDER_FROM } from '../game/rules';
 import { getTip } from './tips';
 
+function playSelectedCard(sim: Sim) {
+  const tile = sim.grid.flat().find(t => !sim.canLiftPath(t.gridPos) && sim.canPlaceCard(t.gridPos, sim.activeCard!).valid);
+  expect(tile).toBeDefined();
+  expect(sim.handleTileLeftClick(tile!.gridPos)).toBe(true);
+}
+
 describe('daily tips', () => {
+  it('steps Day 1 cleanly through 1 -> 2 -> 3', () => {
+    const sim = new Sim(MAPS[0].seed);
+    expect(getTip(sim.getRunSnapshot())?.step).toBe(1);
+    for (let i = 0; i < PATH_PER_DAY; i++) playSelectedCard(sim);
+    expect(getTip(sim.getRunSnapshot())?.step).toBe(2);
+    const weapon = sim.handCards.find(c => c.kind === 'acorn' || c.kind === 'hive')!;
+    sim.selectCard(weapon.uid);
+    const spot = sim.grid.flat().map(t => t.gridPos).find(p => {
+      const check = new Sim(MAPS[0].seed);
+      for (let i = 0; i < PATH_PER_DAY; i++) playSelectedCard(check);
+      check.selectCard(check.handCards.find(c => c.kind === 'acorn' || c.kind === 'hive')!.uid);
+      if (!check.canPlaceCard(p, check.activeCard!).valid) return false;
+      check.handleTileLeftClick(p);
+      return check.previewHits().hits.some(h => h.hits.some(x => x.kind === 'acorn' || x.kind === 'hive'));
+    })!;
+    expect(sim.handleTileLeftClick(spot)).toBe(true);
+    expect(getTip(sim.getRunSnapshot())?.step).toBe(3);
+    expect(getTip(sim.getRunSnapshot(), ['w-start'])).toBeNull();
+  });
+
   it.each(MAPS.flatMap((m) => ([null, 'bees', 'thorn'] as const).map((modifier) => [`${m.label} (${modifier ?? 'none'})`, m.seed, modifier] as const)))(
-    '%s: a player who closes one a day meets the relics early and never sees a repeat',
+    '%s: only high-signal first-time tips fire and never repeat',
     (_, seed, modifier) => {
       const sim = new Sim(seed);
       sim.forceModifier = modifier ?? 'none';
@@ -17,22 +42,65 @@ describe('daily tips', () => {
         const tip = getTip({ ...snap, day }, seen);
         if (!tip) continue;
         expect(seen).not.toContain(tip.id);
+        expect(tip.id).not.toMatch(/^w-(modifier|mix|lift|view|ground|hit)/);
         if (day === SPECIAL_RAIDER_FROM) expect(tip.id).toBe(`w-${snap.runRaider}`);
         seen.push(tip.id);
       }
-      expect(seen.indexOf('w-relic')).toBeLessThanOrEqual(modifier === 'bees' ? 3 : 1);
+      expect(seen.indexOf('w-relic')).toBe(1);
+      expect(seen.indexOf(`w-${snap.runRaider}`)).toBe(2);
+      // Once seen, neither relics nor the special raider repeat.
+      expect(getTip({ ...snap, day: 2 }, seen)).toBeNull();
+      expect(getTip({ ...snap, day: SPECIAL_RAIDER_FROM }, seen)).toBeNull();
     },
   );
 });
 
-describe('meeting the bosses', () => {
-  it('always knows who is next, and says so when they become next and the day they come', () => {
-    expect(nextBoss(1)).toEqual({ kind: 'pale_stag', night: STAG_NIGHT });
-    expect(nextBoss(STAG_NIGHT)!.kind).toBe('pale_stag');
-    expect(nextBoss(STAG_NIGHT + 1)).toEqual({ kind: 'root_brute', night: RUN_MAX_DAYS });
+describe('boss schedule and tips', () => {
+  it('only raises a tip banner on the boss night itself', () => {
+    const [first, second] = DEFAULT_BOSSES;
+    expect(nextBoss(1)).toEqual({ ...first, alert: 'far' });
+    expect(upcomingBoss(1)).toBeNull();
+    expect(upcomingBoss(first.night - 2)).toBeNull();
+    expect(upcomingBoss(first.night - 1)).toEqual({ ...first, alert: 'tomorrow' });
+    expect(upcomingBoss(first.night)).toEqual({ ...first, alert: 'tonight' });
+    expect(upcomingBoss(first.night + 1)).toBeNull();
+    expect(nextBoss(first.night + 1)).toEqual({ ...second, alert: 'far' });
+    expect(upcomingBoss(second.night - 1)).toEqual({ ...second, alert: 'tomorrow' });
+    expect(upcomingBoss(second.night)).toEqual({ ...second, alert: 'tonight' });
     expect(nextBoss(RUN_MAX_DAYS + 1)).toBeNull();
-    const met = Array.from({ length: RUN_MAX_DAYS }, (_, i) => i + 1).filter((done) => meetBoss(done));
-    expect(met).toEqual([1, STAG_NIGHT - 1, STAG_NIGHT, RUN_MAX_DAYS - 1]);
+    expect(upcomingBoss(RUN_MAX_DAYS + 1)).toBeNull();
+
+    const sim = new Sim(MAPS[0].seed);
+    sim.forceModifier = 'none';
+    sim.startGame(MAPS[0].seed);
+    const snap = sim.getRunSnapshot();
+    const seen = ['w-start', `w-${snap.runRaider}`, 'w-relic'];
+    expect(getTip({ ...snap, day: first.night - 2 }, seen)).toBeNull();
+    expect(getTip({ ...snap, day: first.night - 1 }, seen)).toBeNull();
+    expect(getTip({ ...snap, day: first.night }, seen)).toMatchObject({
+      id: `w-boss-${first.kind}`,
+      pictures: [first.kind],
+      text: expect.stringContaining(BOSS_SPECS[first.kind].plan),
+    });
+    expect(getTip({ ...snap, day: first.night }, seen)?.text).toMatch(/tonight\./);
+    expect(getTip({ ...snap, day: second.night - 2 }, seen)).toBeNull();
+    expect(getTip({ ...snap, day: second.night - 1 }, seen)).toBeNull();
+    expect(getTip({ ...snap, day: second.night }, seen)).toMatchObject({
+      id: `w-boss-${second.kind}`,
+      pictures: [second.kind],
+      text: expect.stringContaining(BOSS_SPECS[second.kind].plan),
+    });
+  });
+
+  it('retires global rule lecture banners on normal days', () => {
+    const sim = new Sim(MAPS[0].seed);
+    sim.forceModifier = 'bees';
+    sim.startGame(MAPS[0].seed);
+    const snap = sim.getRunSnapshot();
+    const seen = ['w-start', 'w-relic', `w-${snap.runRaider}`];
+    for (const day of [2, 4, 6, 7, 8]) {
+      expect(getTip({ ...snap, day }, seen)).toBeNull();
+    }
   });
 });
 

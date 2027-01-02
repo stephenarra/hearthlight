@@ -1,9 +1,9 @@
 import { LABEL_LAYER } from './watercolorPass';
 import * as THREE from 'three';
 import {
-  FIRE_POS, LANTERN_LIGHT_RADIUS, PALETTE, LINK_RANGE, TILE_SIZE, gridToWorld, isInBounds, worldToGrid,
+  FIRE_POS, HILL_TOP, LANTERN_LIGHT_RADIUS, PALETTE, LINK_RANGE, TILE_SIZE, gridDist, gridToWorld, isInBounds, worldToGrid,
 } from '../game/constants';
-import { getTowerRange, isBossKind } from '../game/rules';
+import { HIGH_REACH, getTowerRange, isBossKind, isWithinTowerRange } from '../game/rules';
 import { previewPlacementLinks } from '../game/network';
 import { resolvePathBadgeAnchor } from './boardView';
 import { StringLights } from './stringLights';
@@ -24,6 +24,16 @@ export interface WavePreviewFigure {
   x: number;
   z: number;
   facingAngle: number;
+}
+
+export interface PlacementPreviewExtra {
+  modifier?: string | null;
+  relicPositions?: readonly GridPos[];
+  canLift?: boolean;
+  isHighGround?: boolean;
+  hitPathTiles?: readonly GridPos[];
+  pathTiles?: readonly GridPos[];
+  isLit?: (p: GridPos) => boolean;
 }
 
 interface BurstParticle {
@@ -201,6 +211,165 @@ function createPlacementMarkTexture(powered: boolean, useful: boolean, crossing 
   return texture;
 }
 const INK_SPLATTER_PALETTE = ['#261E30', '#261E30', '#4D3661', '#4D3661', '#F8F2E7'];
+
+/** Warm straw-amber honey ring with soft stipples: Night Bees sting this dark path tile. */
+function createHoneyStingTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+  ctx.save();
+  ctx.beginPath();
+  for (let i = 0; i <= 48; i++) {
+    const a = (i / 48) * Math.PI * 2;
+    const r = size * (0.37 + 0.024 * Math.sin(a * 3 + 0.6) + 0.014 * Math.cos(a * 5 - 1.1));
+    const x = cx + Math.cos(a) * r;
+    const y = cy + Math.sin(a) * r;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(219, 169, 85, 0.24)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(163, 114, 51, 0.88)';
+  ctx.lineWidth = 4.5;
+  ctx.stroke();
+
+  // Gentle honey stipples around the wash, like pollen settled on parchment.
+  const dots: Array<[number, number, number]> = [
+    [0.24, 0.31, 4.2], [0.72, 0.28, 3.5], [0.78, 0.60, 4.6], [0.30, 0.72, 3.8],
+    [0.54, 0.24, 3.0], [0.58, 0.76, 3.3], [0.22, 0.53, 2.8], [0.73, 0.45, 2.6],
+    [0.44, 0.42, 3.1], [0.58, 0.56, 2.9], [0.40, 0.62, 2.4],
+  ];
+  for (const [fx, fy, r] of dots) {
+    ctx.beginPath();
+    ctx.arc(fx * size, fy * size, r, 0, Math.PI * 2);
+    ctx.fillStyle = '#a37233';
+    ctx.fill();
+  }
+  ctx.restore();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.minFilter = THREE.LinearFilter;
+  tex.userData.sharedTexture = true;
+  return tex;
+}
+
+/** Faint warm dark ink X: Night Bees skip this lit path tile. */
+function createInkSkipTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  // Soft bare-paper halo so the warm ink X stays legible over lit road.
+  ctx.strokeStyle = 'rgba(251, 240, 213, 0.72)';
+  ctx.lineWidth = 14;
+  ctx.beginPath();
+  ctx.moveTo(36, 36); ctx.quadraticCurveTo(64, 65, 92, 92);
+  ctx.moveTo(92, 36); ctx.quadraticCurveTo(63, 62, 36, 92);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(91, 45, 23, 0.78)';
+  ctx.lineWidth = 6.5;
+  ctx.beginPath();
+  ctx.moveTo(36, 36); ctx.quadraticCurveTo(64, 65, 92, 92);
+  ctx.moveTo(92, 36); ctx.quadraticCurveTo(63, 62, 36, 92);
+  ctx.stroke();
+  ctx.restore();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.minFilter = THREE.LinearFilter;
+  tex.userData.sharedTexture = true;
+  return tex;
+}
+
+/** Subtle warm-rust thorny ring: extending the path over brambles hurts raiders. */
+function createBrambleHazardTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+  ctx.save();
+  ctx.beginPath();
+  for (let i = 0; i <= 48; i++) {
+    const a = (i / 48) * Math.PI * 2;
+    const r = size * (0.40 + 0.02 * Math.sin(a * 4 + 0.4));
+    const x = cx + Math.cos(a) * r;
+    const y = cy + Math.sin(a) * r;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+  ctx.strokeStyle = 'rgba(152, 70, 44, 0.85)';
+  ctx.lineWidth = 5;
+  ctx.stroke();
+  // Small outward thorns drawn in warm rust ink.
+  ctx.fillStyle = '#4b2219';
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + 0.2;
+    const r0 = size * 0.39;
+    const r1 = size * 0.47;
+    const da = 0.09;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a - da) * r0, cy + Math.sin(a - da) * r0);
+    ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+    ctx.lineTo(cx + Math.cos(a + da) * r0, cy + Math.sin(a + da) * r0);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.minFilter = THREE.LinearFilter;
+  tex.userData.sharedTexture = true;
+  return tex;
+}
+
+/** Dashed ring draped onto the terrain surface (clamped inside board bounds). */
+function buildDrapedDashedCircle(
+  center: { x: number; z: number },
+  radius: number,
+  edge: number,
+  lift: number,
+  color: string,
+  opacity: number,
+  dashes = 44,
+): THREE.LineSegments {
+  const positions: number[] = [];
+  const step = (Math.PI * 2) / dashes;
+  for (let i = 0; i < dashes; i++) {
+    const a0 = i * step;
+    const a1 = a0 + step * 0.54;
+    const x0 = center.x + Math.cos(a0) * radius;
+    const z0 = center.z + Math.sin(a0) * radius;
+    const x1 = center.x + Math.cos(a1) * radius;
+    const z1 = center.z + Math.sin(a1) * radius;
+    if (Math.abs(x0) > edge || Math.abs(z0) > edge || Math.abs(x1) > edge || Math.abs(z1) > edge) continue;
+    positions.push(x0, landHeightAt(x0, z0) + lift, z0, x1, landHeightAt(x1, z1) + lift, z1);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  const mat = new THREE.LineBasicMaterial({
+    color: new THREE.Color(color),
+    transparent: true,
+    opacity,
+    depthWrite: false,
+    depthTest: false,
+  });
+  const line = new THREE.LineSegments(geo, mat);
+  line.renderOrder = 12;
+  line.raycast = () => {};
+  return line;
+}
 
 function createWatercolorBloomTexture(): THREE.CanvasTexture {
   const size = 256;
@@ -1091,6 +1260,11 @@ export class EffectsManager {
   private waveRibbonMeta: Array<{ mesh: THREE.Mesh; pathT: number; isBoss: boolean }> = [];
   private waveChevrons: THREE.Mesh[] = [];
   private previewPulseMats: Array<THREE.LineBasicMaterial | THREE.MeshBasicMaterial> = [];
+  private relicWakeMeshes: Array<{ mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial }> = [];
+  private focusGroup = new THREE.Group();
+  private focusCacheKey = '';
+  private focusPulseMeshes: Array<{ mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; phase: number; baseOpacity: number; baseScale: number }> = [];
+  private focusSmokeAccum = 0;
 
   // Shared tiny geometries for burst particles / projectiles
   private sparkGeo = new THREE.OctahedronGeometry(0.055, 0);
@@ -1109,6 +1283,34 @@ export class EffectsManager {
   private bloomTex = createWatercolorBloomTexture();
   private placementBrushTex = createPlacementBrushTexture();
   private smokeDabTex = createSmokeDabTexture();
+  private honeyRingTex = createHoneyStingTexture();
+  private inkSkipTex = createInkSkipTexture();
+  private brambleRingTex = createBrambleHazardTexture();
+  private previewMarkGeo = new THREE.PlaneGeometry(0.92, 0.92).rotateX(-Math.PI * 0.5);
+  private honeyMarkMat = new THREE.MeshBasicMaterial({
+    map: this.honeyRingTex,
+    transparent: true,
+    opacity: 0.94,
+    depthTest: false,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  private inkSkipMat = new THREE.MeshBasicMaterial({
+    map: this.inkSkipTex,
+    transparent: true,
+    opacity: 0.85,
+    depthTest: false,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  private brambleMarkMat = new THREE.MeshBasicMaterial({
+    map: this.brambleRingTex,
+    transparent: true,
+    opacity: 0.9,
+    depthTest: false,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
   private routeDashTexs: THREE.CanvasTexture[] = [
     createWatercolorDashTexture(1.3),
     createWatercolorDashTexture(3.7),
@@ -1208,6 +1410,12 @@ export class EffectsManager {
     this.ghostGroup.add(this.ghostOutline, this.ghostFill);
     this.ghostGroup.visible = false;
 
+    this.honeyMarkMat.userData.sharedMaterial = true;
+    this.honeyMarkMat.userData.sharedTexture = true;
+    this.inkSkipMat.userData.sharedMaterial = true;
+    this.inkSkipMat.userData.sharedTexture = true;
+    this.brambleMarkMat.userData.sharedMaterial = true;
+    this.brambleMarkMat.userData.sharedTexture = true;
     this.validTilesGroup.visible = false;
     this.previewLayer.add(this.validTilesGroup);
 
@@ -1217,6 +1425,7 @@ export class EffectsManager {
       this.ghostGroup,
       this.placementRangeGroup,
       this.buildingHoverGroup,
+      this.focusGroup,
     );
 
     this.speckInst = new THREE.InstancedMesh(new THREE.SphereGeometry(0.023, 5, 4), createFlatMaterial(), MAX_SPECKS);
@@ -1675,17 +1884,21 @@ export class EffectsManager {
     grid: TileNode[][],
     time: number,
     linkRange = LINK_RANGE,
-    previewLinks?: { neighborPositions: GridPos[] },
-    lanternRadius = LANTERN_LIGHT_RADIUS
+    previewLinks?: { neighborPositions: GridPos[]; relayRadius?: number },
+    lanternRadius = LANTERN_LIGHT_RADIUS,
+    extra?: PlacementPreviewExtra,
   ): void {
     if (!pos || !cardTileId || !isInBounds(pos.x, pos.y)) {
       this.ghostGroup.visible = false;
       this.placementRangeGroup.visible = false;
-        this.lastPreviewKey = '';
+      this.previewPulseMats = [];
+      this.relicWakeMeshes = [];
+      this.lastPreviewKey = '';
       return;
     }
 
     const w = gridToWorld(pos.x, pos.y);
+    const tile = grid[pos.y][pos.x];
     const y = this.getTileTopY(grid, pos.x, pos.y) + 0.04;
     const colorHex = valid ? (willAutoBridge ? '#6AA4B0' : '#6DA35D') : '#C24B4A';
 
@@ -1703,30 +1916,238 @@ export class EffectsManager {
       ? previewLinks ?? previewPlacementLinks(grid, pos, cardTileId, linkRange)
       : null;
     const neighborKey = lanternLinks?.neighborPositions.map(({ x, y }) => `${x},${y}`).join(';') ?? '';
-    const key = `${pos.x},${pos.y}|${cardTileId}|${valid ? 1 : 0}|${willAutoBridge ? 1 : 0}|${linkRange.toFixed(2)}|${lanternRadius.toFixed(2)}|${neighborKey}`;
+    const modifier = extra?.modifier ?? null;
+    const isHighGround = Boolean(extra?.isHighGround || tile.isCliff || tile.elevation >= HILL_TOP);
+    const isBramble = Boolean(tile.isBramble);
+    const wakeRadius = previewLinks?.relayRadius ?? lanternRadius;
+    const relicKey = cardTileId === 'lantern' && extra?.relicPositions?.length
+      ? extra.relicPositions.map((p) => `${p.x},${p.y}`).join(';')
+      : '';
+    let beeTargets: Array<{ p: GridPos; lit: boolean }> | null = null;
+    let beeKey = '';
+    if (valid && cardTileId === 'beehive' && modifier === 'bees') {
+      const hiveRange = getTowerRange(tile.elevation, 'hive');
+      const candidates = extra?.pathTiles?.length
+        ? extra.pathTiles
+        : grid.flat().filter((t) => t.tileId === 'path' || t.tileId === 'bridge').map((t) => t.gridPos);
+      beeTargets = [];
+      for (const p of candidates) {
+        if (!isInBounds(p.x, p.y) || !isWithinTowerRange(pos, p, hiveRange)) continue;
+        const lit = extra?.isLit ? extra.isLit(p) : grid[p.y][p.x].isConnectedToFire;
+        beeTargets.push({ p, lit });
+      }
+      beeKey = beeTargets.map((b) => `${b.p.x},${b.p.y}:${b.lit ? 1 : 0}`).join(';');
+    }
+    const key = `${pos.x},${pos.y}|${cardTileId}|${valid ? 1 : 0}|${willAutoBridge ? 1 : 0}|${linkRange.toFixed(2)}|${lanternRadius.toFixed(2)}|${wakeRadius.toFixed(2)}|${neighborKey}|${modifier ?? ''}|${isHighGround ? 1 : 0}|${isBramble ? 1 : 0}|${relicKey}|${beeKey}`;
     if (key !== this.lastPreviewKey) {
       this.lastPreviewKey = key;
       this.ghostFill.geometry.dispose();
       this.ghostFill.geometry = drapedPaint(w, -0.59, 0.59, -0.59, 0.59, 0.05);
       this.previewPulseMats = [];
+      this.relicWakeMeshes = [];
       this.clearGroup(this.placementRangeGroup);
 
       const radius = cardTileId === 'lantern' ? lanternRadius
-        : cardTileId === 'beehive' ? getTowerRange(grid[pos.y][pos.x].elevation, 'hive')
-        : cardTileId === 'acorn_tower' ? getTowerRange(grid[pos.y][pos.x].elevation)
+        : cardTileId === 'beehive' ? getTowerRange(tile.elevation, 'hive')
+        : cardTileId === 'acorn_tower' ? getTowerRange(tile.elevation)
         : 0;
       if (radius > 0) {
         this.addGroundPaint(this.placementRangeGroup, grid, pos, radius, valid ? selectionPaint : '#F68F84');
       }
 
+      const boardEdge = (grid.length * TILE_SIZE) / 2;
+
+      // b) High-ground +1 reach: show the base reach faintly and a warm straw-gold dashed outer ring.
+      if (valid && (cardTileId === 'acorn_tower' || cardTileId === 'beehive') && isHighGround && radius > HIGH_REACH) {
+        const innerRing = buildDrapedDashedCircle(w, radius - HIGH_REACH, boardEdge, 0.06, '#5b2d17', 0.36, 36);
+        const outerRing = buildDrapedDashedCircle(w, radius, boardEdge, 0.07, '#a37233', 0.88, 48);
+        this.placementRangeGroup.add(innerRing, outerRing);
+      }
+
+      // a) Night Bees Beehive preview: amber honey stipples on dark tiles, soft warm ink X on lit tiles.
+      if (beeTargets) {
+        for (const { p, lit } of beeTargets) {
+          const pw = gridToWorld(p.x, p.y);
+          const mark = new THREE.Mesh(this.previewMarkGeo, lit ? this.inkSkipMat : this.honeyMarkMat);
+          mark.position.set(pw.x, this.getTileTopY(grid, p.x, p.y) + 0.075, pw.z);
+          mark.renderOrder = 12;
+          mark.userData.sharedGeometry = true;
+          mark.userData.sharedMaterial = true;
+          mark.userData.sharedTexture = true;
+          mark.raycast = () => {};
+          this.placementRangeGroup.add(mark);
+        }
+      }
+
+      // c) Sleeping Relic Wake Halo: calm warm-gold watercolor ring around any sleeping relic this Lantern wakes.
+      if (valid && cardTileId === 'lantern' && extra?.relicPositions?.length) {
+        for (const rp of extra.relicPositions) {
+          if (gridDist(pos, rp) > wakeRadius) continue;
+          const rw = gridToWorld(rp.x, rp.y);
+          const haloMat = new THREE.MeshBasicMaterial({
+            map: this.bloomTex,
+            color: new THREE.Color('#dba955'),
+            transparent: true,
+            opacity: 0.65,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+            depthTest: false,
+          });
+          haloMat.userData.sharedTexture = true;
+          const halo = new THREE.Mesh(this.bloomRingGeo, haloMat);
+          halo.position.set(rw.x, this.getTileTopY(grid, rp.x, rp.y) + 0.08, rw.z);
+          halo.scale.setScalar(1.0);
+          halo.renderOrder = 13;
+          halo.userData.sharedGeometry = true;
+          halo.userData.sharedTexture = true;
+          halo.raycast = () => {};
+          this.placementRangeGroup.add(halo);
+          this.relicWakeMeshes.push({ mesh: halo, mat: haloMat });
+          const innerRing = buildDrapedDashedCircle(rw, 0.56, boardEdge, 0.085, '#a37233', 0.85, 24);
+          this.placementRangeGroup.add(innerRing);
+        }
+      }
+
+      // d) Bramble hazard preview: subtle warm-rust thorny ring when extending the path over brambles.
+      if (valid && cardTileId === 'path' && isBramble) {
+        const brambleMark = new THREE.Mesh(this.previewMarkGeo, this.brambleMarkMat);
+        brambleMark.position.set(w.x, this.getTileTopY(grid, pos.x, pos.y) + 0.08, w.z);
+        brambleMark.renderOrder = 15;
+        brambleMark.userData.sharedGeometry = true;
+        brambleMark.userData.sharedMaterial = true;
+        brambleMark.userData.sharedTexture = true;
+        brambleMark.raycast = () => {};
+        this.placementRangeGroup.add(brambleMark);
+      }
     }
 
     for (const pm of this.previewPulseMats) {
       pm.opacity = 0.6 + 0.4 * Math.sin(time * 7.5);
     }
+    if (this.relicWakeMeshes.length > 0) {
+      const pulse = Math.sin(time * 2.2);
+      for (const item of this.relicWakeMeshes) {
+        item.mat.opacity = 0.48 + 0.24 * pulse;
+        item.mesh.scale.setScalar(0.98 + 0.06 * pulse);
+      }
+    }
 
     this.placementRangeGroup.visible = this.placementRangeGroup.children.length > 0;
 
+  }
+
+  /** Ephemeral hover/handoff overlay tying HUD chips directly to the 3D board. */
+  public updateFocusOverlay(
+    mode: 'boss_lights' | 'relics' | 'bees' | null,
+    grid: TileNode[][],
+    time: number,
+    realDt: number,
+    reducedMotion: boolean,
+    opts: {
+      relicPositions?: readonly GridPos[];
+      pathTiles?: readonly GridPos[];
+      isLit?: (p: GridPos) => boolean;
+      snuffedLanterns?: readonly GridPos[];
+    },
+  ): void {
+    const key = mode === 'relics'
+      ? `relics|${(opts.relicPositions ?? []).map((p) => `${p.x},${p.y}`).join(';')}`
+      : mode === 'bees'
+        ? `bees|${(opts.pathTiles ?? []).map((p) => `${p.x},${p.y}:${opts.isLit?.(p) ? 1 : 0}`).join(';')}`
+        : mode === 'boss_lights'
+          ? `boss_lights|${(opts.snuffedLanterns ?? []).map((p) => `${p.x},${p.y}`).join(';')}`
+          : '';
+
+    if (key !== this.focusCacheKey) {
+      this.focusCacheKey = key;
+      this.focusPulseMeshes = [];
+      this.clearGroup(this.focusGroup);
+      const boardEdge = (grid.length * TILE_SIZE) / 2;
+
+      if (mode === 'relics' && opts.relicPositions?.length) {
+        opts.relicPositions.forEach((rp, idx) => {
+          const rw = gridToWorld(rp.x, rp.y);
+          const haloMat = new THREE.MeshBasicMaterial({
+            map: this.bloomTex,
+            color: new THREE.Color('#d4922d'),
+            transparent: true,
+            opacity: 0.78,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+            depthTest: false,
+          });
+          haloMat.userData.sharedTexture = true;
+          const halo = new THREE.Mesh(this.bloomRingGeo, haloMat);
+          halo.position.set(rw.x, this.getTileTopY(grid, rp.x, rp.y) + 0.085, rw.z);
+          halo.scale.setScalar(1.28);
+          halo.renderOrder = 14;
+          halo.userData.sharedGeometry = true;
+          halo.userData.sharedTexture = true;
+          halo.raycast = () => {};
+          this.focusGroup.add(halo);
+          this.focusPulseMeshes.push({ mesh: halo, mat: haloMat, phase: idx * 0.9, baseOpacity: 0.72, baseScale: 1.24 });
+          this.focusGroup.add(buildDrapedDashedCircle(rw, 0.76, boardEdge, 0.1, '#a86a19', 0.96, 28));
+        });
+      } else if (mode === 'bees' && opts.pathTiles?.length && opts.isLit) {
+        for (const p of opts.pathTiles) {
+          const lit = opts.isLit(p);
+          const pw = gridToWorld(p.x, p.y);
+          const mark = new THREE.Mesh(this.previewMarkGeo, lit ? this.inkSkipMat : this.honeyMarkMat);
+          mark.position.set(pw.x, this.getTileTopY(grid, p.x, p.y) + 0.08, pw.z);
+          mark.renderOrder = 14;
+          mark.userData.sharedGeometry = true;
+          mark.userData.sharedMaterial = true;
+          mark.userData.sharedTexture = true;
+          mark.raycast = () => {};
+          this.focusGroup.add(mark);
+        }
+      } else if (mode === 'boss_lights' && opts.snuffedLanterns?.length) {
+        opts.snuffedLanterns.forEach((lp, idx) => {
+          const lw = gridToWorld(lp.x, lp.y);
+          const ringMat = new THREE.MeshBasicMaterial({
+            map: this.bloomTex,
+            color: new THREE.Color('#c85b4c'),
+            transparent: true,
+            opacity: 0.34,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+            depthTest: false,
+          });
+          ringMat.userData.sharedTexture = true;
+          const halo = new THREE.Mesh(this.bloomRingGeo, ringMat);
+          halo.position.set(lw.x, this.getTileTopY(grid, lp.x, lp.y) + 0.11, lw.z);
+          halo.scale.setScalar(0.92);
+          halo.renderOrder = 15;
+          halo.userData.sharedGeometry = true;
+          halo.userData.sharedTexture = true;
+          halo.raycast = () => {};
+          this.focusGroup.add(halo);
+          this.focusPulseMeshes.push({ mesh: halo, mat: ringMat, phase: idx * 0.7, baseOpacity: 0.32, baseScale: 0.92 });
+          this.focusGroup.add(buildDrapedDashedCircle(lw, 0.72, boardEdge, 0.12, '#e27462', 0.96, 24));
+        });
+      }
+    }
+
+    if (mode === 'boss_lights' && opts.snuffedLanterns?.length && !reducedMotion) {
+      this.focusSmokeAccum += realDt;
+      if (this.focusSmokeAccum >= 0.65) {
+        this.focusSmokeAccum = 0;
+        for (const lp of opts.snuffedLanterns) {
+          const lw = gridToWorld(lp.x, lp.y);
+          this.spawnHitSparks({ x: lw.x, y: this.getTileTopY(grid, lp.x, lp.y) + 0.92, z: lw.z }, '#4b5262', 3);
+        }
+      }
+    } else {
+      this.focusSmokeAccum = 0;
+    }
+
+    const pulse = reducedMotion ? 0 : 1;
+    for (const item of this.focusPulseMeshes) {
+      const wave = Math.sin(time * 3.0 + item.phase) * pulse;
+      item.mat.opacity = item.baseOpacity + 0.22 * wave;
+      item.mesh.scale.setScalar(item.baseScale + 0.1 * wave);
+    }
+    this.focusGroup.visible = this.focusGroup.children.length > 0;
   }
 
   private addGroundPaint(
@@ -2397,6 +2818,10 @@ export class EffectsManager {
     this.waveRibbonMeta = [];
     this.waveChevrons = [];
     this.previewPulseMats = [];
+    this.relicWakeMeshes = [];
+    this.focusPulseMeshes = [];
+    this.focusCacheKey = '';
+    this.clearGroup(this.focusGroup);
     this.duskBirds = [];
     this.stingFlights = [];
     this.currentGrid = null;
@@ -2419,6 +2844,13 @@ export class EffectsManager {
     this.speckInst.dispose();
     this.bloomTex.dispose();
     this.placementBrushTex.dispose();
+    this.previewMarkGeo.dispose();
+    this.honeyRingTex.dispose();
+    this.inkSkipTex.dispose();
+    this.brambleRingTex.dispose();
+    this.honeyMarkMat.dispose();
+    this.inkSkipMat.dispose();
+    this.brambleMarkMat.dispose();
     this.validTileGeo.dispose();
     for (const mat of this.placementMarkMaterials) {
       (mat.uniforms.uMap?.value as THREE.Texture | undefined)?.dispose();

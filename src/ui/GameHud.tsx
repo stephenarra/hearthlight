@@ -1,14 +1,17 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { fireLoss, getEnemyFireDamage, getEnemyName, isFireLow } from '../game/rules';
-import { BOSS_TEXT, nextBoss, isBossKind, MODIFIERS, RELICS, RELIC_TEXT, RAIDER_TEXT, GLOWROOT, SPECIAL_RAIDER_ADVICE, SPECIAL_RAIDER_FROM, SPECIAL_RAIDER_NAME, damageShort, type Modifier, type RunChoice } from '../game/rules';
+import { isBossKind, MODIFIERS, RELICS, RELIC_TEXT, RAIDER_TEXT, GLOWROOT, SPECIAL_RAIDER_ADVICE, SPECIAL_RAIDER_FROM, SPECIAL_RAIDER_NAME, damageShort, type Modifier, type RunChoice } from '../game/rules';
 import type { HitChoice, Snapshot } from '../game/runTypes';
-import type { BossEnemyKind, EnemyKind } from '../game/types';
+import type { EnemyKind } from '../game/types';
 import type { BestRuns, SoundSettings } from '../storage';
 import { EnemyGlyph, Portrait, PortraitNote, FireIcon, PauseIcon, PlayIcon, ResetCameraIcon, CompassDotsIcon } from './icons';
 import { PlanningDock, ResetView } from './PlanningDock';
 import { guideStep } from './tips';
 import { AfterNight, Menu } from './GameSheets';
 import { Title, SoundButton } from './Title';
+import { NightRibbon } from './NightRibbon';
+import { ModifierGlyph, ModifierStamp, RelicStamp } from './RuleStamp';
+import { RunStamp } from './RunStamp';
 import { boardUi } from '../render/boardView';
 import './GameHud.css';
 
@@ -61,16 +64,11 @@ export interface GameHudProps {
   tips?: boolean;
   seenTips?: string[];
   onDismissTip?: (id: string) => void;
+  showRunStamp?: boolean;
+  onDismissRunStamp?: () => void;
+  onOpenRunStamp?: () => void;
 }
 
-
-/** A boss, its one rule, and what to do about it. */
-export function BossNote({ kind, night, today }: { kind: BossEnemyKind; night: number; today?: boolean }) {
-  return <PortraitNote name={kind} title={getEnemyName(kind)}>
-    <p><b className="hud-danger">Boss {today ? 'tonight' : `on Night ${night}`}.</b> {BOSS_TEXT[kind].rule}</p>
-    <p><b>To stop it:</b> {BOSS_TEXT[kind].plan}</p>
-  </PortraitNote>;
-}
 
 function Forecast({ snap: s, onHitView, onForecastOpen }: GameHudProps) {
   const { falls, special } = s.hitPlan;
@@ -79,8 +77,6 @@ function Forecast({ snap: s, onHitView, onForecastOpen }: GameHudProps) {
   const coming = s.day < SPECIAL_RAIDER_FROM;
   const through = falls.filter(f => !f.at);
   const loss = fireLoss(through);
-  const next = nextBoss(s.day);
-  const later = next && next.night > s.day ? next : null;
   return (
     <div className="hud-forecast paper">
       <button className="forecast-toggle" popoverTarget="tonight">
@@ -89,7 +85,7 @@ function Forecast({ snap: s, onHitView, onForecastOpen }: GameHudProps) {
           <path d="m2 2 5 5 5-5" stroke="currentColor" fill="none" strokeWidth="2" strokeLinecap="round" />
         </svg>
       </button>
-      <span className={'forecast-outcome' + (loss ? ' hud-danger' : ' hud-heal')}>{loss
+      <span key={loss ? `loss-${loss}` : 'safe'} className={'forecast-outcome' + (loss ? ' hud-danger' : ' hud-heal')}>{loss
         ? <><span className="roomy-only">Fire loses {loss} health</span><span className="phone-only">Fire −{loss}</span></>
         : <><span className="roomy-only">Fire is safe</span><span className="phone-only">Fire safe</span></>}</span>
       <div className="raider-row">{falls.map(f => {
@@ -102,15 +98,7 @@ function Forecast({ snap: s, onHitView, onForecastOpen }: GameHudProps) {
           <small className={short ? 'hud-danger' : 'hud-heal'}>{short ? <>Needs {short}<span className="roomy-only"> more</span></> : 'Stopped'}</small>
         </button>;
       })}
-        {later && <button className="next-boss" popoverTarget="next-boss" title={`${getEnemyName(later.kind)} comes Night ${later.night}`}>
-          <span><Portrait name={later.kind} size={30} label={getEnemyName(later.kind)} /></span>
-          <small>Night {later.night}</small>
-        </button>}
       </div>
-      {later && <section id="next-boss" popover="auto" onToggle={e => { if (e.newState === 'open') onForecastOpen?.(); }} className="forecast-details paper" aria-label="Next boss">
-        <button className="close-note" aria-label="Close boss" popoverTarget="next-boss" popoverTargetAction="hide">×</button>
-        <BossNote kind={later.kind} night={later.night} />
-      </section>}
       <section id="tonight" popover="auto" onToggle={e => { if (e.newState === 'open') onForecastOpen?.(); }} className="forecast-details paper" aria-label="Tonight’s forecast">
         <button className="close-note" aria-label="Close forecast" popoverTarget="tonight" popoverTargetAction="hide">×</button>
         <h3>{name}s {coming ? `start Night ${SPECIAL_RAIDER_FROM}` : 'are in this game'}</h3>
@@ -124,11 +112,41 @@ function Forecast({ snap: s, onHitView, onForecastOpen }: GameHudProps) {
   );
 }
 
+/** Off-screen compass markers pointing toward sleeping relics so players can pan straight to them. */
+function RelicEdgeMarkers() {
+  const relics = useSyncExternalStore(boardUi.subscribe, boardUi.getRelics, boardUi.getRelics);
+  return (
+    <>
+      {relics.map((relic) => {
+        const name = RELICS[relic.kind].name;
+        return (
+          <button
+            key={relic.kind}
+            type="button"
+            className="board-arrow relic-edge-arrow paper"
+            style={{ left: relic.x, top: relic.y }}
+            onClick={() => boardUi.controls?.focus(relic.worldX, relic.worldZ)}
+            aria-label={`Pan to ${name}`}
+            title={`${name}: ${RELICS[relic.kind].short}`}
+          >
+            <svg className="board-arrow-head relic-arrow-head" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"
+              style={{ transform: `rotate(${relic.angle}deg)` }}>
+              <path d="M2 2 14 8 2 14 5 8Z" fill="currentColor" />
+            </svg>
+            <Portrait name={relic.kind} size={22} />
+          </button>
+        );
+      })}
+    </>
+  );
+}
+
 /** Zoom buttons, plus arrows to raiders waiting outside the current view. */
 function MapControls({ onFit }: { onFit: () => void }) {
   const arrows = useSyncExternalStore(boardUi.subscribe, boardUi.getArrows, boardUi.getArrows);
   return (
     <>
+      <RelicEdgeMarkers />
       {arrows.map((arrow, i) => {
         const names = arrow.enemies.map(e => `${e.count} ${getEnemyName(e.kind)}`).join(', ');
         return (
@@ -154,12 +172,23 @@ function MapControls({ onFit }: { onFit: () => void }) {
 
 function NightStrip({ snap, onTogglePause, onToggleSpeed, onResetCamera }: GameHudProps) {
   const label = snap.isPaused ? 'Resume' : 'Pause';
+  const boss = snap.activeBossHp;
   return (
     <div className="hud-bottom-zone">
       <ResetView onResetCamera={onResetCamera} />
-      <div className="hud-night-bar paper">
+      <div className={'hud-night-bar paper' + (boss ? ' has-boss' : '')}>
+        {boss && (
+          <div className="night-boss-status">
+            <Portrait name={boss.kind} size={36} label={getEnemyName(boss.kind)} />
+            <div className="night-boss-meta">
+              <strong>{getEnemyName(boss.kind)}</strong>
+              <span className="night-boss-hp">{boss.hp}<small>/{boss.maxHp}</small></span>
+              <progress className="boss-hp-bar" aria-label={`${getEnemyName(boss.kind)} health`} value={boss.hp} max={boss.maxHp} />
+            </div>
+          </div>
+        )}
         <div className="night-progress">
-          <strong>{snap.wavePlan.nightTitle}</strong>
+          <strong>{boss ? `Night ${snap.day}` : snap.wavePlan.nightTitle}</strong>
           <span>{snap.enemiesRemaining} left</span>
           <progress aria-label="Night progress" value={Math.max(0, snap.enemiesTotal - snap.enemiesRemaining)} max={Math.max(1, snap.enemiesTotal)} />
         </div>
@@ -183,7 +212,7 @@ export function GameHud(props: GameHudProps) {
   const day = s.phase === 'DAY_PHASE';
   const pathLen = s.pathheads[0]?.tiles.length ?? 0;
   const rootOff = s.relicAwake === 'root' && pathLen > GLOWROOT.path;
-  // On the first day the forecast, modifier and relics wait until there is something to read in them
+  // On the first day the forecast, modifier, relics and timeline wait until there is something to read in them
   const guided = day && !!guideStep(s, props.tips, props.seenTips);
   const openMenu = (open: boolean) => {
     setMenu(open);
@@ -192,6 +221,7 @@ export function GameHud(props: GameHudProps) {
 
   // While the map is being dragged, everything laid over the painting steps aside.
   const layer = useRef<HTMLDivElement>(null);
+  useEffect(() => () => { boardUi.setHudFocus(null); }, []);
   useEffect(() => {
     let from: { x: number; y: number } | null = null;
     const set = (looking: boolean) => layer.current?.toggleAttribute('data-looking', looking);
@@ -209,29 +239,68 @@ export function GameHud(props: GameHudProps) {
         <>
           <header className="hud-top-bar">
             <div className="hud-stats-strip paper ui-tnum">
-              <strong>{day ? 'Day' : 'Night'} {s.day}<small>{' / ' + s.maxDays}</small></strong>
-              <span title="Lose all fire health and you lose." className={isFireLow(s.fireHp, s.fireMaxHp) ? 'hud-danger' : ''}>
-                <FireIcon size={26} />
+              <NightRibbon snap={s} onForecastOpen={props.onForecastOpen} guided={guided} />
+              <span className={'hud-fire-chip' + (isFireLow(s.fireHp, s.fireMaxHp) ? ' hud-danger' : '')} title="Lose all fire health and you lose.">
+                <FireIcon size={24} />
                 <span className="stat"><span className="stat-label">Fire</span><span>{s.fireHp}<small>/{s.fireMaxHp}</small></span></span>
               </span>
-              {!guided && s.modifier && <button className="rule-name" popoverTarget="modifier" title={MODIFIERS[s.modifier].text}>
-                  <span className="stat"><span className="stat-label">Modifier</span><span>{MODIFIERS[s.modifier].name}</span></span>
-              </button>}
-              {!guided && s.relics.length > 0 && <button className={'rule-name' + (rootOff ? ' hud-danger' : '')} popoverTarget="relics" title={s.relicAwake ? (rootOff ? `Off: path is ${pathLen} tiles. ${RELICS.root.text}` : RELICS[s.relicAwake].text) : RELIC_TEXT}>
-                  <span className="stat"><span className="stat-label">Relic</span><span>{s.relicAwake ? `${RELICS[s.relicAwake].name}${s.relicAwake === 'root' ? ` ${pathLen}/${GLOWROOT.path}` : ''}` : <><span className="wide-only">Asleep</span><span className="narrow-only">Relics</span></>}</span></span>
-              </button>}
+              {!guided && s.modifier && (
+                <button
+                  type="button"
+                  className="rule-name hud-modifier-chip"
+                  popoverTarget="modifier"
+                  onPointerEnter={s.modifier === 'bees' ? () => boardUi.setHudFocus('bees') : undefined}
+                  onPointerLeave={s.modifier === 'bees' ? () => { if (boardUi.getHudFocus() === 'bees') boardUi.setHudFocus(null); } : undefined}
+                  onFocus={s.modifier === 'bees' ? () => boardUi.setHudFocus('bees') : undefined}
+                  onBlur={s.modifier === 'bees' ? () => { if (boardUi.getHudFocus() === 'bees') boardUi.setHudFocus(null); } : undefined}
+                  title={MODIFIERS[s.modifier].text}
+                >
+                  <ModifierGlyph kind={s.modifier} />
+                  <span className="stat"><span className="stat-label">Rule</span><span>{MODIFIERS[s.modifier].name}</span></span>
+                </button>
+              )}
+              {!guided && s.relics.length > 0 && (
+                <button
+                  type="button"
+                  className={'rule-name hud-relic-chip' + (s.relicAwake ? ' is-awake' : ' is-asleep') + (rootOff ? ' hud-danger' : '')}
+                  popoverTarget="relics"
+                  onPointerEnter={!s.relicAwake ? () => boardUi.setHudFocus('relics') : undefined}
+                  onPointerLeave={!s.relicAwake ? () => { if (boardUi.getHudFocus() === 'relics') boardUi.setHudFocus(null); } : undefined}
+                  onFocus={!s.relicAwake ? () => boardUi.setHudFocus('relics') : undefined}
+                  onBlur={!s.relicAwake ? () => { if (boardUi.getHudFocus() === 'relics') boardUi.setHudFocus(null); } : undefined}
+                  title={s.relicAwake ? (rootOff ? `Off: path is ${pathLen} tiles. ${RELICS.root.text}` : RELICS[s.relicAwake].text) : RELIC_TEXT}
+                >
+                  {s.relicAwake
+                    ? <Portrait name={s.relicAwake} size={22} label={RELICS[s.relicAwake].name} />
+                    : <span className="relic-dot" aria-hidden="true" />}
+                  <span className="stat">
+                    <span className="stat-label">Relic</span>
+                    <span>{s.relicAwake ? `${RELICS[s.relicAwake].name}${s.relicAwake === 'root' ? ` ${pathLen}/${GLOWROOT.path}` : ''}` : <><span className="wide-only">Asleep</span><span className="narrow-only">Relic</span></>}</span>
+                  </span>
+                </button>
+              )}
             </div>
-            {s.relics.length > 0 && <section id="relics" popover="auto" className="forecast-details paper" aria-label="Relics">
-              <button className="close-note" aria-label="Close relics" popoverTarget="relics" popoverTargetAction="hide">×</button>
+            {s.relics.length > 0 && <section id="relics" popover="auto" className="forecast-details ribbon-popover paper" aria-label="Relics">
+              <button type="button" className="close-note" aria-label="Close relics" popoverTarget="relics" popoverTargetAction="hide">×</button>
               {s.relicAwake
-                ? <PortraitNote name={s.relicAwake} title={RELICS[s.relicAwake].name}><p>{RELICS[s.relicAwake].text}</p>
-                  {s.relicAwake === 'root' && <p className={rootOff ? 'hud-danger' : 'target-note'}>{rootOff ? `Off: path is ${pathLen} tiles (max ${GLOWROOT.path}).` : `On: path is ${pathLen}/${GLOWROOT.path} tiles.`}</p>}</PortraitNote>
+                ? <PortraitNote name={s.relicAwake} title={RELICS[s.relicAwake].name}>
+                    <RelicStamp kind={s.relicAwake} />
+                    <p>{RELICS[s.relicAwake].text}</p>
+                    {s.relicAwake === 'root' && <p className={rootOff ? 'hud-danger' : 'target-note'}>{rootOff ? `Off: path is ${pathLen} tiles (max ${GLOWROOT.path}).` : `On: path is ${pathLen}/${GLOWROOT.path} tiles.`}</p>}
+                  </PortraitNote>
                 : <><h3>Relics</h3><p>{RELIC_TEXT}</p>
-                  {s.relics.map(r => <PortraitNote key={r.kind} name={r.kind} title={RELICS[r.kind].name}><p>{RELICS[r.kind].text}</p></PortraitNote>)}</>}
+                  {s.relics.map(r => <PortraitNote key={r.kind} name={r.kind} title={RELICS[r.kind].name}>
+                    <RelicStamp kind={r.kind} />
+                    <p>{RELICS[r.kind].text}</p>
+                  </PortraitNote>)}</>}
             </section>}
-            {s.modifier && <section id="modifier" popover="auto" className="forecast-details paper" aria-label="Modifier">
-              <button className="close-note" aria-label="Close modifier" popoverTarget="modifier" popoverTargetAction="hide">×</button>
-              <h3>{MODIFIERS[s.modifier].name}</h3>
+            {s.modifier && <section id="modifier" popover="auto" className="forecast-details ribbon-popover paper" aria-label="Modifier">
+              <button type="button" className="close-note" aria-label="Close modifier" popoverTarget="modifier" popoverTargetAction="hide">×</button>
+              <div className="ribbon-popover-head">
+                <ModifierGlyph kind={s.modifier} />
+                <h3>{MODIFIERS[s.modifier].name}</h3>
+              </div>
+              <ModifierStamp kind={s.modifier} />
               <p>{MODIFIERS[s.modifier].text}</p>
             </section>}
             {day && !guided && <Forecast {...props} />}
@@ -245,6 +314,10 @@ export function GameHud(props: GameHudProps) {
           <MapControls onFit={props.onResetCamera} />
           {day ? <PlanningDock key={s.day} {...props} /> : <NightStrip {...props} />}
           {menu && <Menu {...props} close={() => openMenu(false)} />}
+          {props.showRunStamp && day && <RunStamp snap={s} onBegin={() => {
+            if (!s.relicAwake && s.relics.length > 0) boardUi.pulseRelics(2400);
+            props.onDismissRunStamp?.();
+          }} />}
         </>
       ) : <AfterNight key={s.phase} {...props} />}
     </div>

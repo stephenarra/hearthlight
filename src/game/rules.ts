@@ -69,10 +69,10 @@ export const TERRAIN_PATCHES: Record<TerrainMix, Record<Ground, { patches: numbe
 export type Modifier = 'bees' | 'thorn' | 'goat';
 /** Extra reach for hits on raiders walking over high ground on Goat Path. */
 export const CLIMB_REACH = 1;
-export const MODIFIERS: Record<Modifier, { name: string; text: string }> = {
-  bees: { name: 'Night Bees', text: 'Beehives only sting in the dark. Acorn Towers need light.' },
-  thorn: { name: 'Thorn Trail', text: 'Path you pick up turns to brambles. You don’t get it back.' },
-  goat: { name: 'Goat Path', text: `Path can climb high ground. Buildings can’t. +${CLIMB_REACH} reach against high ground.` },
+export const MODIFIERS: Record<Modifier, { name: string; short: string; text: string }> = {
+  bees: { name: 'Night Bees', short: 'Bees need dark', text: 'Beehives only sting in the dark. Acorn Towers need light.' },
+  thorn: { name: 'Thorn Trail', short: 'Lifts turn thorny', text: 'Path you pick up turns to brambles. You don’t get it back.' },
+  goat: { name: 'Goat Path', short: 'Path climbs ledges', text: `Path can climb high ground. Buildings can’t. +${CLIMB_REACH} reach against high ground.` },
 };
 /** Modifiers in rotation. Goat Path is parked: bots do nearly as well ignoring it. */
 export const MODIFIERS_IN_PLAY: readonly Modifier[] = ['bees', 'thorn'];
@@ -189,15 +189,48 @@ export const RUN_CARD_SPECS: Record<
 };
 
 // Raiders and waves.
-export type RaiderKind = 'weasel' | 'raccoon' | RunRaiderKind | 'pale_stag' | 'root_brute';
+export type RaiderKind = 'weasel' | 'raccoon' | RunRaiderKind | BossEnemyKind;
+export interface BossSlot { kind: BossEnemyKind; night: number }
+export type BossAlert = 'far' | 'tomorrow' | 'tonight';
+export interface BossSpec {
+  /** Very short phrase for compact cards and the Run Stamp. */
+  short: string;
+  rule: string;
+  /** One short line for a calm heads-up the day before. */
+  soon: string;
+  /** What the player can do about it. */
+  plan: string;
+  /** Accent color for spawn/route markers. */
+  accent: string;
+  /** False when the boss walks its own route instead of the main path. */
+  startsAtPathHead: boolean;
+  /** True when viewing this boss should dim the lights it puts out. */
+  dimsLights: boolean;
+}
 /** The Pale Stag's one rule. */
 export const STAG_TEXT = 'Lanterns next to the path go out when it comes.';
 /** The Root Brute's one rule. */
 export const BRUTE_TEXT = 'It walks straight from the path’s end to the fire, flattening what’s in the way.';
-/** What to do about each boss. */
-export const BOSS_TEXT: Record<BossEnemyKind, { rule: string; plan: string }> = {
-  pale_stag: { rule: STAG_TEXT, plan: 'Light the path from 2 tiles away. Those Lanterns stay lit.' },
-  root_brute: { rule: BRUTE_TEXT, plan: 'End the path where its walk passes your towers.' },
+/** Per-boss behavior and presentation metadata, so runs can swap boss slots freely. */
+export const BOSS_SPECS: Record<BossEnemyKind, BossSpec> = {
+  pale_stag: {
+    short: 'Snuffs near lights',
+    rule: STAG_TEXT,
+    soon: 'Lanterns next to the path go out.',
+    plan: 'Light the path from 2 tiles away. Those Lanterns stay lit.',
+    accent: '#5B2B78',
+    startsAtPathHead: true,
+    dimsLights: true,
+  },
+  root_brute: {
+    short: 'Straight to fire',
+    rule: BRUTE_TEXT,
+    soon: 'It walks straight from the path’s end to the fire.',
+    plan: 'End the path where its walk passes your towers.',
+    accent: '#4F6A3B',
+    startsAtPathHead: false,
+    dimsLights: false,
+  },
 };
 export const RAIDER_TEXT: Record<RaiderKind, string> = {
   weasel: 'Fast and weak.',
@@ -208,6 +241,10 @@ export const RAIDER_TEXT: Record<RaiderKind, string> = {
   root_brute: `Final boss. ${BRUTE_TEXT}`,
 };
 export const SPECIAL_RAIDER_NAME: Record<RunRaiderKind, string> = { boar: 'Boar', mole: 'Mole' };
+export const SPECIAL_RAIDER_SHORT: Record<RunRaiderKind, string> = {
+  boar: 'Once per tower',
+  mole: 'Digs under path',
+};
 export const SPECIAL_RAIDER_ADVICE: Record<RunRaiderKind, string> = {
   boar: 'Each building can only hit a Boar once.',
   mole: `Moles dig underground. Nothing can hit them until ${RUN_MOLE_SURFACE_TILES} tiles from the fire.`,
@@ -224,41 +261,51 @@ const HP: Record<RaiderKind, (day: number) => number> = {
 };
 /** Each run has one special raider, known from Day 1. */
 export const SPECIAL_RAIDER_FROM = 3;
+/** Default boss lineup for a run; future runs can pass a different schedule. */
+export const DEFAULT_BOSSES: readonly BossSlot[] = [
+  { kind: 'pale_stag', night: 5 },
+  { kind: 'root_brute', night: 9 },
+];
 const WAVES: readonly (readonly [RaiderKind | 'special', number][])[] = [
   [['weasel', 2]],
   [['weasel', 3], ['raccoon', 1]],
   [['weasel', 3], ['raccoon', 1], ['special', 1]],
   [['weasel', 4], ['raccoon', 1], ['special', 1]],
-  [['weasel', 4], ['special', 1], ['pale_stag', 1]],
+  [['weasel', 4], ['special', 1]],
   [['weasel', 5], ['raccoon', 2], ['special', 2]],
   [['weasel', 6], ['raccoon', 2], ['special', 2]],
   [['weasel', 6], ['raccoon', 3], ['special', 3]],
-  [['weasel', 6], ['raccoon', 2], ['special', 3], ['root_brute', 1]],
+  [['weasel', 6], ['raccoon', 2], ['special', 3]],
 ];
 
-/** The night the Pale Stag comes. */
-export const STAG_NIGHT = WAVES.findIndex((w) => w.some(([k]) => k === 'pale_stag')) + 1;
+/** True for boss enemies. */
+export const isBossKind = (kind: string): kind is BossEnemyKind => kind in BOSS_SPECS;
 
-/** True for the two boss enemies. */
-export const isBossKind = (kind: string): kind is BossEnemyKind => kind === 'pale_stag' || kind === 'root_brute';
+/** How close a boss night is from `day`: tonight, tomorrow, or farther away. */
+export const bossAlert = (day: number, night: number): BossAlert =>
+  night === day ? 'tonight' : night === day + 1 ? 'tomorrow' : 'far';
 
 /** The boss that comes on this night, if there is one. */
-export const bossOn = (day: number): BossEnemyKind | undefined => WAVES[day - 1]?.find(([k]) => isBossKind(k))?.[0] as BossEnemyKind | undefined;
+export const bossOn = (day: number, bosses: readonly BossSlot[] = DEFAULT_BOSSES): BossEnemyKind | undefined =>
+  bosses.find((b) => b.night === day)?.kind;
 
 /** The next boss from this day on, tonight's included. */
-export function nextBoss(day: number): { kind: BossEnemyKind; night: number } | null {
-  for (let night = day; night <= WAVES.length; night++) { const kind = bossOn(night); if (kind) return { kind, night }; }
-  return null;
+export function nextBoss(day: number, bosses: readonly BossSlot[] = DEFAULT_BOSSES): (BossSlot & { alert: BossAlert }) | null {
+  const slot = bosses.find((b) => b.night >= day);
+  return slot ? { ...slot, alert: bossAlert(day, slot.night) } : null;
 }
 
-/** The mornings a boss is introduced: the first, when the last boss is done, and the day it comes. `done` is the night just finished. */
-export function meetBoss(done: number): ReturnType<typeof nextBoss> {
-  const next = nextBoss(done + 1);
-  return next && (done === 1 || bossOn(done) || next.night === done + 1) ? next : null;
+/** The boss to signal right now: only the day before or the day it comes. */
+export function upcomingBoss(day: number, bosses: readonly BossSlot[] = DEFAULT_BOSSES): (BossSlot & { alert: 'tomorrow' | 'tonight' }) | null {
+  const next = nextBoss(day, bosses);
+  return next && next.alert !== 'far' ? (next as BossSlot & { alert: 'tomorrow' | 'tonight' }) : null;
 }
 
-export function getWave(day: number, special: RunRaiderKind, modifier: Modifier | null = null): WaveGroup[] {
-  return WAVES[Math.min(day, WAVES.length) - 1].map(([k, count]) => {
+export function getWave(day: number, special: RunRaiderKind, modifier: Modifier | null = null, bosses: readonly BossSlot[] = DEFAULT_BOSSES): WaveGroup[] {
+  const base = WAVES[Math.min(day, WAVES.length) - 1];
+  const boss = bossOn(day, bosses);
+  const entries: readonly (readonly [RaiderKind | 'special', number])[] = boss ? [...base, [boss, 1]] : base;
+  return entries.map(([k, count]) => {
     const kind = k === 'special' ? special : k;
     return { kind, count, hp: Math.round(HP[kind](day) * MODIFIER_HEALTH[modifier ?? 'none'] * lateHealth(day)) };
   });

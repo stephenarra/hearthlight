@@ -451,10 +451,26 @@ export interface BoardControls {
   focus(worldX: number, worldZ: number): void;
 }
 
+export interface RelicMarker {
+  kind: 'ember' | 'root';
+  x: number;
+  y: number;
+  /** Degrees clockwise from pointing right. */
+  angle: number;
+  worldX: number;
+  worldZ: number;
+}
+
+export type HudFocus = 'boss_lights' | 'relics' | 'bees' | null;
+
 /** Link between the 3D board and the map buttons drawn by the HUD. */
 let arrows: EdgeArrow[] = [];
 let arrowKey = '[]';
+let relics: RelicMarker[] = [];
+let relicKey = '[]';
 let moved = false;
+let hudFocus: HudFocus = null;
+let relicPulseUntil = 0;
 const listeners = new Set<() => void>();
 export const boardUi = {
   controls: null as BoardControls | null,
@@ -463,8 +479,17 @@ export const boardUi = {
     return () => { listeners.delete(listener); };
   },
   getArrows: () => arrows,
+  getRelics: () => relics,
   /** The player has moved or zoomed the map away from the automatic framing. */
   getMoved: () => moved,
+  getHudFocus: () => hudFocus,
+  setHudFocus(next: HudFocus) {
+    hudFocus = next;
+  },
+  getRelicPulseUntil: () => relicPulseUntil,
+  pulseRelics(ms = 2200) {
+    relicPulseUntil = Math.max(relicPulseUntil, performance.now() + ms);
+  },
   setMoved(next: boolean) {
     if (next === moved) return;
     moved = next;
@@ -475,6 +500,13 @@ export const boardUi = {
     if (key === arrowKey) return;
     arrowKey = key;
     arrows = next;
+    listeners.forEach(listener => listener());
+  },
+  setRelics(next: RelicMarker[]) {
+    const key = JSON.stringify(next);
+    if (key === relicKey) return;
+    relicKey = key;
+    relics = next;
     listeners.forEach(listener => listener());
   },
 };

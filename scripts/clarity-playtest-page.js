@@ -208,13 +208,11 @@
     else lines.push('One old piece of tree is in color and glowing.');
     if (sim.day === 1) lines.push('A sign at the far end of the path says "Raiders come in here".');
     else if (sim.wavePlan.bossKind) lines.push('A sign at the far end of the path says "Boss comes in here".');
-    const goOut = sim.getSnuffedLanterns();
-    if (goOut.length) lines.push(`${goOut.length} of the lamp posts ${goOut.length === 1 ? 'has a red sign' : 'have red signs'} saying "${sim.day === 5 ? 'Goes out tonight' : 'Goes out Night 5'}".`);
-    const brute = sim.getBruteOutlook();
-    if (brute) {
-      lines.push(`A red sign at the far end of the path says "${brute.text}".`);
-      if (brute.line.length) lines.push('Big dark red footprints run in a straight line from there to the campfire.');
-      if (brute.flat.length) lines.push(`Red signs saying "Flattened" on ${brute.flat.length} of the things standing on that line.`);
+    const boss = sim.getBossPreview();
+    if (boss) {
+      if (boss.entryLabel) lines.push(`A red sign at the far end of the path says "${boss.entryLabel.text}".`);
+      if (boss.route.length) lines.push('Big dark red footprints run in a straight line from there to the campfire.');
+      if (boss.affected.length) lines.push(`${boss.affected.length} ${boss.affected.length === 1 ? 'thing has a red sign' : 'things have red signs'} saying "${boss.affected[0].text}".`);
     }
     if (sim.getMoleSurfaceTiles().length) lines.push('Small mounds of dirt sit along part of the path, and a sign there says "Moles come up here".');
     if ((sim.hitView ?? 'none') !== 'none') lines.push('Small ink marks now sit along the path, showing where raiders get hit. Some are smaller and paler.');

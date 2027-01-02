@@ -116,6 +116,25 @@ export function createHitPips(hits: readonly Hit[], numbered = false): THREE.Spr
       }
       ctx.restore();
     }
+    if (h.half) {
+      // Tiny cream badge stamped over the corner so repeat-tower half damage reads at a glance.
+      const bx = x + 10;
+      const by = 22;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(bx, by, 9.5, 0, TAU);
+      ctx.fillStyle = '#fbf0d5';
+      ctx.fill();
+      ctx.strokeStyle = '#5b2d17';
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+      ctx.font = '700 14px Georgia, serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#3d2413';
+      ctx.fillText('½', bx, by + 0.5);
+      ctx.restore();
+    }
   });
   return toSprite(canvas);
 }

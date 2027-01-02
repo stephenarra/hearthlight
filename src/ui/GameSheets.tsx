@@ -2,10 +2,11 @@ import './runReport.css';
 import React, { useContext, useId, useLayoutEffect, useRef, useState } from 'react';
 import { RunReportContext } from './runExport';
 import { MAPS, RUN_MAX_DAYS, RUN_PLAYS_PER_DAY, getEnemyName, getUnlocks } from '../game/rules';
-import { meetBoss, RELICS, RELIC_KINDS, RELIC_TEXT, MODIFIERS, MODIFIERS_IN_PLAY, LIFTS_PER_DAY, PATH_PER_DAY, GROUND_TEXT, SPECIAL_RAIDER_ADVICE, STAG_NIGHT, STAG_TEXT, BRUTE_TEXT, damageShort } from '../game/rules';
+import { BOSS_SPECS, DEFAULT_BOSSES, RELICS, RELIC_KINDS, RELIC_TEXT, MODIFIERS, MODIFIERS_IN_PLAY, LIFTS_PER_DAY, PATH_PER_DAY, GROUND_TEXT, SPECIAL_RAIDER_ADVICE, damageShort, type BossSlot } from '../game/rules';
 import type { Snapshot } from '../game/runTypes';
 import { EnemyGlyph } from './icons';
-import { BossNote, type GameHudProps } from './GameHud';
+import { BossStamp, ModifierStamp, RelicStamp, SpecialRaiderStamp } from './RuleStamp';
+import type { GameHudProps } from './GameHud';
 
 interface SheetProps {
   title: string;
@@ -80,7 +81,7 @@ function mapLabel(s: Snapshot) {
   ].filter(Boolean).join(' · ');
 }
 
-export function Guide({ modifiers }: { modifiers: boolean }) {
+export function Guide({ modifiers, bosses = DEFAULT_BOSSES }: { modifiers: boolean; bosses?: readonly BossSlot[] }) {
   return <div className="guide">
     <p>Keep the fire burning for {RUN_MAX_DAYS} nights. Raiders walk your path to reach it.</p>
     <ol>
@@ -89,10 +90,18 @@ export function Guide({ modifiers }: { modifiers: boolean }) {
       <li><strong>Loop the path.</strong> A tower hits each time a raider walks into reach. Leave and come back to hit again.</li>
       <li><strong>Mix towers.</strong> Two of the same kind in a row do half damage.</li>
       <li><strong>Use the ground.</strong> {GROUND_TEXT.bramble} {GROUND_TEXT.high}</li>
-      <li><strong>Relics.</strong> {RELIC_TEXT} {RELIC_KINDS.map(r => `${RELICS[r].name}: ${RELICS[r].text}`).join(' ')}</li>
-      <li><strong>Special raiders.</strong> Each game has Moles or Boars. {SPECIAL_RAIDER_ADVICE.boar} {SPECIAL_RAIDER_ADVICE.mole}</li>
-      <li><strong>Bosses.</strong> The Pale Stag comes on Night {STAG_NIGHT}. {STAG_TEXT} The Root Brute comes on Night {RUN_MAX_DAYS}. {BRUTE_TEXT}</li>
-      {modifiers && <li><strong>Modifiers.</strong> {MODIFIERS_IN_PLAY.map(f => `${MODIFIERS[f].name}: ${MODIFIERS[f].text}`).join(' ')}</li>}
+      <li><strong>Relics.</strong> {RELIC_TEXT}
+        <div className="guide-stamps">{RELIC_KINDS.map(r => <div key={r} className="guide-stamp-item"><RelicStamp kind={r} /><span><b>{RELICS[r].name}:</b> {RELICS[r].text}</span></div>)}</div>
+      </li>
+      <li><strong>Special raiders.</strong> Each game has Moles or Boars.
+        <div className="guide-stamps">{(['boar', 'mole'] as const).map(k => <div key={k} className="guide-stamp-item"><SpecialRaiderStamp kind={k} /><span>{SPECIAL_RAIDER_ADVICE[k]}</span></div>)}</div>
+      </li>
+      <li><strong>Bosses.</strong>
+        <div className="guide-stamps">{bosses.map(b => <div key={`${b.kind}-${b.night}`} className="guide-stamp-item"><BossStamp kind={b.kind} /><span><b>{getEnemyName(b.kind)}</b> (Night {b.night}): {BOSS_SPECS[b.kind].rule}</span></div>)}</div>
+      </li>
+      {modifiers && <li><strong>Modifiers.</strong>
+        <div className="guide-stamps">{MODIFIERS_IN_PLAY.map(f => <div key={f} className="guide-stamp-item"><ModifierStamp kind={f} /><span><b>{MODIFIERS[f].name}:</b> {MODIFIERS[f].text}</span></div>)}</div>
+      </li>}
     </ol>
     <details className="hud-details">
       <summary>Controls</summary>
@@ -133,7 +142,7 @@ export function Menu(props: GameHudProps & { close: () => void }) {
     <Sheet title="Menu" subtitle={mapLabel(s)} close={close}>
       <details className="hud-details">
         <summary>How to play</summary>
-        <Guide modifiers={getUnlocks(props.bestRuns).modifiers} />
+        <Guide modifiers={getUnlocks(props.bestRuns).modifiers} bosses={s.bosses} />
       </details>
       <section className="hud-audio" aria-label="Volume">
         {([['Music', 'music'], ['Effects', 'effects'], ['Ambience', 'ambience']] as const).map(([label, key]) =>
@@ -151,17 +160,12 @@ export function Menu(props: GameHudProps & { close: () => void }) {
       </div>}
       <div className="hud-sheet-actions">
         <button className="storybook-btn storybook-btn--bell hud-btn-play" onClick={close}>Continue</button>
+        {props.onOpenRunStamp && s.phase === 'DAY_PHASE' && <button className="storybook-btn" onClick={() => { close(); props.onOpenRunStamp?.(); }}>This clearing</button>}
         <button className="storybook-btn" onClick={() => setConfirm('restart')}>Restart</button>
         <button className="storybook-btn" onClick={() => setConfirm('title')}>Title</button>
       </div>
     </Sheet>
   );
-}
-
-/** The next boss, on the mornings it is introduced. */
-function MeetBoss({ done }: { done: number }) {
-  const next = meetBoss(done);
-  return next && <BossNote kind={next.kind} night={next.night} today={next.night === done + 1} />;
 }
 
 function Dawn({ snap: s, onContinueDawn, view, afterSunrise }: GameHudProps & { view: () => void; afterSunrise: boolean }) {
@@ -171,7 +175,6 @@ function Dawn({ snap: s, onContinueDawn, view, afterSunrise }: GameHudProps & { 
       subtitle={'Night ' + r.dayCompleted + ' done'} close={view} advance={onContinueDawn}
       wait={afterSunrise ? SUNRISE_MS : 0}>
       {s.bossOutcome && <p>{s.bossOutcome}</p>}
-      <MeetBoss done={s.day} />
       <div className="hud-sheet-actions">
         <button className="storybook-btn" onClick={view}>See hits</button>
         <button className="storybook-btn storybook-btn--bell hud-btn-play" onClick={onContinueDawn}>Next day</button>
@@ -225,7 +228,6 @@ export function AfterNight(props: GameHudProps) {
           ? <button ref={returnButton} className="storybook-btn storybook-btn--bell hud-btn-play" onClick={props.onContinueDawn}>Next day</button>
           : <button ref={returnButton} className="storybook-btn" onClick={() => setView(false)}>Back</button>}
       </div>
-      {hurt > 0 && <MeetBoss done={s.day} />}
     </div>;
   }
   if (hurt) return null;

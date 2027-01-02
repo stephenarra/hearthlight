@@ -1,5 +1,5 @@
-import type { Modifier, Hit, Relic } from './rules';
-import type { EnemyKind, GamePhase, GridPos, MapArchetype, RunRaiderKind, TileKind, WavePlan } from './types';
+import type { BossSlot, Modifier, Hit, Relic } from './rules';
+import type { BossEnemyKind, EnemyKind, GamePhase, GridPos, MapArchetype, RunRaiderKind, TileKind, WavePlan } from './types';
 
 export type { RunRaiderKind };
 
@@ -67,9 +67,24 @@ export interface HoverInfo {
 
 export type HitChoice = 'none' | 'others' | 'special' | 'boss';
 
+/** What the map should show for an upcoming boss (empty until its day). */
+export interface BossPreview {
+  kind: BossEnemyKind;
+  night: number;
+  alert: 'tomorrow' | 'tonight';
+  /** Board tiles directly affected when this boss arrives. */
+  affected: { pos: GridPos; text: string }[];
+  /** Custom route line if the boss doesn't follow the main path. */
+  route: GridPos[];
+  /** Optional sign at the boss's entry point. */
+  entryLabel: { pos: GridPos; text: string } | null;
+}
+
 export interface Snapshot {
   /** The base rule this run changes. */
   modifier: Modifier | null;
+  /** This run's boss schedule, ordered by night. */
+  bosses: readonly BossSlot[];
   relicAwake: Relic | null;
   relics: { kind: Relic; pos: GridPos }[];
   pathLeft: number;
@@ -108,6 +123,8 @@ export interface Snapshot {
   bossOutcome: string;
   /** How close the player came to stopping the boss that was still up when the Fire went out. */
   bossHealthLeft: string;
+  /** Live health of the boss currently on the board during a night, if any. */
+  activeBossHp?: { kind: BossEnemyKind; hp: number; maxHp: number } | null;
   wavePlan: WavePlan;
   enemiesRemaining: number;
   enemiesTotal: number;

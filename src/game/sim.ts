@@ -9,7 +9,7 @@ import {
   getEnemyHpScale, getEnemyName, getEnemyFireDamage, RUN_LANTERN_HP_MULT, RUN_CARD_SPECS, RUN_ENEMY_HP_MULT, RUN_ENEMY_SPEED_MULT, RUN_FIRST_ENEMY_ARRIVAL, RUN_HAND_SIZE, RUN_INTRO_WEASEL_INTERVAL, RUN_MAX_DAYS, RUN_PLAYS_PER_DAY, RUN_STARTING_FIRE_HP, RUN_LINK_RANGE, getTowerRange, isWithinTowerRange, modifierFor, rollRunRaider,
 } from './rules';
 import type {
-  Breach, Card, CardKind, DawnReport, HitChoice, IdleReason, LookBack, HoverInfo, NetworkPreview, Snapshot, PathheadState, RunRaiderKind,
+  BossPreview, Breach, Card, CardKind, DawnReport, HitChoice, IdleReason, LookBack, HoverInfo, NetworkPreview, Snapshot, PathheadState, RunRaiderKind,
 } from './runTypes';
 import type {
   BossEnemyKind, CardTileKind, EdgeSide, EnemyKind, EnemyState, GamePhase, GridPos, LightSource, MapArchetype, Projectile, SimEvent, SpawnGroupPlan, LightLink, TileCard, TileNode, WavePlan,
@@ -17,7 +17,7 @@ import type {
 import type { DioramaSim } from '../render/DioramaEngine';
 
 import {
-  CLIMB_REACH, STARTER_DECK, RELICS, RELIC_DISTANCE, RELIC_KINDS, GLOWROOT, buildingReach, isBossKind, type Relic, type Modifier, LIFTS_PER_DAY, MIN_PATH, PATH_PER_DAY, BRAMBLE_DAMAGE, TERRAIN_PATCHES, buildPlan, moleTunnel, terrainMix, damageShort, type Ground, planHits, getWave, hitsOn, litForStag, isSnuffed, bruteLine, bruteWalk, SNUFF_REACH, STAG_NIGHT, type Light, type PlacedBuilding, type Hit, type HitPlan,
+  BOSS_SPECS, DEFAULT_BOSSES, CLIMB_REACH, STARTER_DECK, RELICS, RELIC_DISTANCE, RELIC_KINDS, GLOWROOT, buildingReach, isBossKind, upcomingBoss, type BossSlot, type Relic, type Modifier, LIFTS_PER_DAY, MIN_PATH, PATH_PER_DAY, BRAMBLE_DAMAGE, TERRAIN_PATCHES, buildPlan, moleTunnel, terrainMix, damageShort, type Ground, planHits, getWave, hitsOn, litForStag, isSnuffed, bruteLine, bruteWalk, SNUFF_REACH, type Light, type PlacedBuilding, type Hit, type HitPlan,
 } from './rules';
 
 interface PendingSpawn {
@@ -161,6 +161,8 @@ export class Sim implements DioramaSim {
   hitPlan: HitPlan = { hits: [], falls: [], damage: 0, special: { kind: 'boar', hits: [], damage: 0 }, boss: null };
   /** Tests can fix the special raider. Otherwise the map's seed picks it. */
   forceRaider: RunRaiderKind | null = null;
+  /** This run's boss schedule, ordered by night. */
+  bosses: readonly BossSlot[] = DEFAULT_BOSSES;
   /** The base rule this run changes. The map decides it, unless a test fixes it. */
   modifier: Modifier | null = null;
   /** The relic that light reached first. It works for the rest of the run. */
@@ -992,8 +994,8 @@ export class Sim implements DioramaSim {
     title: string;
     flavor: string;
   } {
-    const n = (kind: string) => getWave(day, this.runRaider, this.modifier).find((g) => g.kind === kind)?.count ?? 0;
-    const boss = getWave(day, this.runRaider, this.modifier).find((g) => isBossKind(g.kind))?.kind as BossEnemyKind | undefined;
+    const n = (kind: string) => getWave(day, this.runRaider, this.modifier, this.bosses).find((g) => g.kind === kind)?.count ?? 0;
+    const boss = getWave(day, this.runRaider, this.modifier, this.bosses).find((g) => isBossKind(g.kind))?.kind as BossEnemyKind | undefined;
     return {
       weasels: n('weasel'), raccoons: n('raccoon'), raiders: n(this.runRaider),
       boss,
@@ -1057,7 +1059,7 @@ export class Sim implements DioramaSim {
     const spec = ENEMY_SPECS[ps.kind];
     const hpScale = getEnemyHpScale(this.day);
     const isBoss = isBossKind(ps.kind);
-    const maxHp = getWave(this.day, this.runRaider, this.modifier).find((g) => g.kind === ps.kind)?.hp
+    const maxHp = getWave(this.day, this.runRaider, this.modifier, this.bosses).find((g) => g.kind === ps.kind)?.hp
       ?? Math.max(12, Math.round(spec.hp * RUN_ENEMY_HP_MULT[ps.kind] * hpScale));
 
     const id = this.nextUid('enemy');
@@ -1702,7 +1704,7 @@ export class Sim implements DioramaSim {
     const lit = (p: GridPos) => (!!pos && glow > 0 && gridDist(p, pos) <= glow) || this.isLitForPlanning(p);
     // Light from this card may wake a relic, and that counts tonight
     const relic = this.relicAwake ?? (pos && glow > 0 ? this.relicInReach(pos, glow) : null);
-    return buildPlan(path, buildings, lit, getWave(day, this.runRaider, this.modifier), this.runRaider, this.groundAt, this.modifier, relic, stagLit, brute);
+    return buildPlan(path, buildings, lit, getWave(day, this.runRaider, this.modifier, this.bosses), this.runRaider, this.groundAt, this.modifier, relic, stagLit, brute);
   }
 
   /** Tonight's light as the Pale Stag finds it, with one more light if a card is being tried out. */
@@ -1716,64 +1718,123 @@ export class Sim implements DioramaSim {
     return extra ? [...lights, extra] : lights;
   }
 
-  /** The Pale Stag is still to come. Day 1 is left for learning the basics. */
-  private get stagAhead(): boolean {
-    return this.phase === 'DAY_PHASE' && this.day <= STAG_NIGHT && this.day >= 2;
+  /** The boss coming tomorrow or tonight, if any (null while planning earlier waves). */
+  private get activeBoss() {
+    return this.phase === 'DAY_PHASE' ? upcomingBoss(this.day, this.bosses) : null;
   }
 
-  /** Path tiles in the dark when the Pale Stag walks that a Lantern here would light. 0 if it would go out too. */
-  lightsStagPath(pos: GridPos): number {
-    const path = this.pathheads[0]?.tiles ?? [];
-    if (!this.stagAhead || isSnuffed(pos, path)) return 0;
+  /** Whether a card is currently being hovered onto a legal spot. */
+  private get hoveringValid(): { pos: GridPos; card: Card } | null {
+    const pos = this.hoveredTile, card = this.activeCard;
+    return pos && card && this.canPlaceCard(pos, card).valid ? { pos, card } : null;
+  }
+
+  /** The path as it stands, or with the hovered path card added. */
+  private previewPath(): GridPos[] {
+    const trying = this.hoveringValid;
+    return trying?.card.kind === 'path' ? this.getProposedPathheads(trying.pos)[0].tiles : this.pathheads[0].tiles;
+  }
+
+  /** Lanterns that will go out when a light-snuffing boss arrives, including a hovered Lantern. */
+  private snuffedLanterns(): GridPos[] {
+    const trying = this.hoveringValid;
+    const path = this.previewPath();
+    const lanterns = this.grid.flat().filter((t) => t.tileId === 'lantern').map((t) => t.gridPos);
+    if (trying?.card.kind === 'lantern') lanterns.push(trying.pos);
+    return lanterns.filter((p) => isSnuffed(p, path)).map((p) => ({ ...p }));
+  }
+
+  /** Path tiles in the dark for tonight's light-snuffing boss that a Lantern here would light. */
+  getBossLanternScore(pos: GridPos): number {
+    const boss = this.activeBoss;
+    if (!boss || boss.alert !== 'tonight' || !BOSS_SPECS[boss.kind].dimsLights || isSnuffed(pos, this.pathheads[0]?.tiles ?? [])) return 0;
+    const path = this.pathheads[0].tiles;
     const lit = this.stagLight(path);
     return path.filter((p) => gridDist(p, pos) <= LANTERN_LIGHT_RADIUS && !lit(p)).length;
   }
 
-  /** Before the Pale Stag comes, the best Lantern spots are the ones that stay lit beside dark path. */
-  get planningForStag(): boolean {
-    return this.stagAhead && this.getSnuffedLanterns().length > 0;
+  /** On a light-snuffing boss's own day, Lantern green highlights favor spots that stay lit. */
+  get planningForBossLights(): boolean {
+    const boss = this.activeBoss;
+    return !!boss && boss.alert === 'tonight' && BOSS_SPECS[boss.kind].dimsLights && this.snuffedLanterns().length > 0;
   }
 
-  /** Lanterns the Pale Stag will put out, with the card being pointed with. Empty until it is close. */
-  getSnuffedLanterns(): GridPos[] {
-    if (!this.stagAhead || !this.pathheads[0]) return [];
-    const card = this.activeCard, at = this.hoveredTile;
-    const trying = !!card && !!at && this.canPlaceCard(at, card).valid;
-    const path = trying && card.kind === 'path' ? this.getProposedPathheads(at)[0].tiles : this.pathheads[0].tiles;
-    const lanterns = this.grid.flat().filter((t) => t.tileId === 'lantern').map((t) => t.gridPos);
-    if (trying && card.kind === 'lantern') lanterns.push(at);
-    return lanterns.filter((p) => isSnuffed(p, path)).map((p) => ({ ...p }));
+  /** Lights to dim when inspecting a light-snuffing boss on the map. */
+  getDimmedLights(includeUpcoming = false): GridPos[] {
+    const boss = this.activeBoss;
+    if (!boss || !BOSS_SPECS[boss.kind].dimsLights || !this.pathheads[0]) return [];
+    if (!includeUpcoming && boss.alert !== 'tonight') return [];
+    return this.snuffedLanterns();
   }
 
-  /** The Root Brute is next, now the Pale Stag is past. */
-  private get bruteAhead(): boolean {
-    return this.phase === 'DAY_PHASE' && this.day > STAG_NIGHT;
-  }
-
-  /** Where the Root Brute will walk, with the path tile being pointed with. Empty until it is next. */
-  getBruteLine(): GridPos[] {
-    if (!this.bruteAhead || !this.pathheads[0]) return [];
-    const at = this.hoveredTile, card = this.activeCard;
-    const path = at && card?.kind === 'path' && this.canPlaceCard(at, card).valid ? this.getProposedPathheads(at)[0].tiles : this.pathheads[0].tiles;
-    return bruteLine(path, this.firePos);
-  }
-
-  /** How the board would do against the Root Brute, with the card being pointed with. */
-  private bruteShort(pos?: GridPos, card?: Card): number {
-    const fall = this.previewHits(pos, card, RUN_MAX_DAYS).falls.find((f) => f.kind === 'root_brute');
+  /** How much more damage tonight's board still needs against a boss on `night`. */
+  private bossShort(kind: BossEnemyKind, night: number, pos?: GridPos, card?: Card): number {
+    const fall = this.previewHits(pos, card, night).falls.find((f) => f.kind === kind);
     return fall ? damageShort(fall) : 0;
   }
 
-  /** What the map says about the Root Brute: a warning at the path's end, and on the last day also its steps and what they flatten. */
-  getBruteOutlook(): { at: GridPos; line: GridPos[]; text: string; flat: GridPos[] } | null {
-    const line = this.getBruteLine();
-    if (!line.length) return null;
-    const at = this.hoveredTile, card = this.activeCard;
-    const trying = !!at && !!card && this.canPlaceCard(at, card).valid;
-    const short = trying ? this.bruteShort(at, card) : this.bruteShort();
-    const tonight = this.day === RUN_MAX_DAYS;
-    const flat = !tonight ? [] : line.filter((p) => ['lantern', 'acorn_tower', 'beehive'].includes(this.grid[p.y][p.x].tileId) || (trying && card.kind !== 'path' && sameTile(p, at)));
-    return { at: line[0], line: tonight ? line : [], flat, text: `Root Brute${tonight ? '' : `, Night ${RUN_MAX_DAYS}`}: ${short ? `needs ${short} more` : 'stopped'}` };
+  /** Generic board preview for the upcoming boss: empty until tomorrow, full marks only on its day. */
+  getBossPreview(): BossPreview | null {
+    const boss = this.activeBoss;
+    if (!boss || !this.pathheads[0]) return null;
+    if (boss.alert === 'tomorrow') {
+      return { kind: boss.kind, night: boss.night, alert: 'tomorrow', affected: [], route: [], entryLabel: null };
+    }
+    if (boss.kind === 'pale_stag') {
+      return {
+        kind: boss.kind,
+        night: boss.night,
+        alert: 'tonight',
+        affected: this.snuffedLanterns().map((pos) => ({ pos, text: 'Out tonight' })),
+        route: [],
+        entryLabel: null,
+      };
+    }
+    const line = bruteLine(this.previewPath(), this.firePos);
+    const trying = this.hoveringValid;
+    const short = trying ? this.bossShort(boss.kind, boss.night, trying.pos, trying.card) : this.bossShort(boss.kind, boss.night);
+    const affected = line
+      .filter((p) => ['lantern', 'acorn_tower', 'beehive'].includes(this.grid[p.y][p.x].tileId) || (!!trying && trying.card.kind !== 'path' && sameTile(p, trying.pos)))
+      .map((pos) => ({ pos, text: 'Flattened' }));
+    return {
+      kind: boss.kind,
+      night: boss.night,
+      alert: 'tonight',
+      affected,
+      route: line,
+      entryLabel: { pos: line[0], text: `${getEnemyName(boss.kind)}: ${short ? `needs ${short} more` : 'stopped'}` },
+    };
+  }
+
+  /** Short hover warnings for a boss coming tomorrow or tonight (silent on earlier days). */
+  private bossPlacementHints(pos: GridPos, card: Card): string[] {
+    const boss = this.activeBoss;
+    if (!boss) return [];
+    const hints: string[] = [];
+    const name = getEnemyName(boss.kind);
+    const when = boss.alert === 'tonight' ? 'tonight' : 'tomorrow';
+    const path = this.pathheads[0].tiles;
+    if (boss.kind === 'pale_stag') {
+      if (card.kind === 'lantern') {
+        if (isSnuffed(pos, path)) hints.push(`Out ${when} (${name}): too close to path`);
+        else if (boss.alert === 'tonight') {
+          const kept = this.getBossLanternScore(pos);
+          if (kept) hints.push(`Stays lit for ${name}: ${kept} path ${kept === 1 ? 'tile' : 'tiles'}`);
+        }
+      } else if (card.kind === 'path') {
+        const lost = this.grid.flat().filter((t) => t.tileId === 'lantern' && !isSnuffed(t.gridPos, path) && gridDist(t.gridPos, pos) <= SNUFF_REACH).length;
+        if (lost) hints.push(`${name} puts out ${lost === 1 ? 'a Lantern' : `${lost} Lanterns`} here ${when}`);
+      }
+    } else if (boss.kind === 'root_brute') {
+      const line = bruteLine(card.kind === 'path' ? this.getProposedPathheads(pos)[0].tiles : path, this.firePos);
+      if (card.kind !== 'path' && line.some((p) => sameTile(p, pos))) hints.push(`${name} flattens this ${when}`);
+      // On the boss's own day, tonight's raider diff already reports the damage change.
+      if (boss.alert === 'tomorrow') {
+        const was = this.bossShort(boss.kind, boss.night), now = this.bossShort(boss.kind, boss.night, pos, card);
+        if (was !== now) hints.push(now ? `${name} tomorrow: needs ${now} more` : `Stops ${name} tomorrow`);
+      }
+    }
+    return hints;
   }
 
   /** The Root Brute steps on a building or Lantern. It stands again at dawn. */
@@ -1812,25 +1873,8 @@ export class Sim implements DioramaSim {
 
   /** What a card does here that the raiders' row can't show, above all when it does nothing. */
   private placementHints(pos: GridPos, card: Card, before: HitPlan, after: HitPlan): string[] {
-    const hints: string[] = [];
+    const hints = this.bossPlacementHints(pos, card);
     const path = this.pathheads[0].tiles;
-    if (this.stagAhead) {
-      if (card.kind === 'lantern') {
-        const kept = this.lightsStagPath(pos);
-        if (isSnuffed(pos, path)) hints.push(`Goes out Night ${STAG_NIGHT}: too close to the path`);
-        else if (kept) hints.push(`Stays lit for the Pale Stag: ${kept} path ${kept === 1 ? 'tile' : 'tiles'}`);
-      }
-      else if (card.kind === 'path') {
-        const lost = this.grid.flat().filter((t) => t.tileId === 'lantern' && !isSnuffed(t.gridPos, path) && gridDist(t.gridPos, pos) <= SNUFF_REACH).length;
-        if (lost) hints.push(`The Pale Stag will put out ${lost === 1 ? 'a Lantern' : `${lost} Lanterns`} here`);
-      }
-    }
-    if (this.bruteAhead) {
-      if (card.kind !== 'path' && this.getBruteLine().some((p) => sameTile(p, pos))) hints.push('The Root Brute will flatten it');
-      // On the last day tonight's news says it
-      const was = this.bruteShort(), now = this.bruteShort(pos, card);
-      if (this.day < RUN_MAX_DAYS && was !== now) hints.push(now ? `Root Brute: needs ${now} more` : 'Stops the Root Brute');
-    }
     const hitsBy = (plan: HitPlan, at: GridPos) => [...plan.hits, ...plan.special.hits, ...(plan.boss?.hits ?? [])].some((h) => h.hits.some((x) => sameTile(x.from, at)));
     if (card.kind === 'path') {
       const { length } = path;
@@ -1962,6 +2006,7 @@ export class Sim implements DioramaSim {
 
     return {
       modifier: this.modifier,
+      bosses: this.bosses,
       relicAwake: this.relicAwake,
       relics: this.grid.flat().flatMap((t) => t.relic ? [{ kind: t.relic, pos: { ...t.gridPos } }] : []),
       pathLeft: this.pathLeft,
@@ -1992,6 +2037,10 @@ export class Sim implements DioramaSim {
       defenseSummary: this.defenseSummary,
       bossOutcome: this.bossOutcome,
       bossHealthLeft: this.bossHealthLeft,
+      activeBossHp: (() => {
+        const b = this.enemies.find((e) => e.isBoss && e.hp > 0);
+        return b ? { kind: b.kind as BossEnemyKind, hp: Math.max(0, Math.round(b.hp)), maxHp: Math.max(1, Math.round(b.maxHp)) } : null;
+      })(),
       wavePlan: this.wavePlan,
       enemiesRemaining: this.getRemainingThreats(),
       enemiesTotal: this.enemiesTotal,

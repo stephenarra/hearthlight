@@ -37,6 +37,7 @@ import {
   type BoardCamera,
   type BoardControls,
   type Box,
+  type RelicMarker,
 } from './boardView';
 import { getGrassTexture } from './textures';
 import { getLedgeRim, makeWoodlandLedge } from './woodlandLedge';
@@ -48,7 +49,8 @@ import { createPainterlyEnvMaps, type PainterlyEnvMaps } from './envMap';
 import { LightMapField } from './lightmap';
 import { PostProcessPipeline, type QualityTier } from './PostProcessPipeline';
 import { ShadowMapPass } from './ShadowMapPass';
-import { IDLE_TEXT, RELICS, STAG_NIGHT, bossOn } from '../game/rules';
+import { BOSS_SPECS, IDLE_TEXT, RELICS, bossOn, isBossKind, type BossSlot, type Modifier } from '../game/rules';
+import type { BossPreview } from '../game/runTypes';
 import { BossInWoods } from './bossInWoods';
 import { FIRE_PROP_OFFSET, bridgeDeckHeight, structureClearance } from './villageLayout';
 import { StoryCritters } from './storyCritters';
@@ -82,6 +84,7 @@ import {
 
 export interface DioramaSim {
   relicAwake: import('../game/rules').Relic | null;
+  modifier?: Modifier | null;
   hitPlan?: HitPlan;
   hitView?: HitChoice;
   lookBack?(kind: EnemyKind): LookBack | null;
@@ -123,10 +126,11 @@ export interface DioramaSim {
   fireHp: number;
   selectCard?(uid: string | null): void;
   getMoleSurfaceTiles?(): GridPos[];
-  getSnuffedLanterns?(): GridPos[];
-  getBruteOutlook?(): { at: GridPos; line: GridPos[]; text: string; flat: GridPos[] } | null;
-  lightsStagPath?(pos: GridPos): number;
-  planningForStag?: boolean;
+  bosses?: readonly BossSlot[];
+  getBossPreview?(): BossPreview | null;
+  getDimmedLights?(includeUpcoming?: boolean): GridPos[];
+  getBossLanternScore?(pos: GridPos): number;
+  planningForBossLights?: boolean;
   handleTileLeftClick(pos: GridPos): boolean;
   setHoveredTile(pos: GridPos | null): void;
 }
@@ -175,8 +179,6 @@ export class DioramaEngine {
   private camera: THREE.PerspectiveCamera;
   private sharedUniforms: PainterlyUniforms;
   private lightMap: LightMapField;
-  /** Seconds left of this morning's look at the Pale Stag's night. */
-  private stagGlimpse = 0;
   private envMaps: PainterlyEnvMaps;
   private shadowPass: ShadowMapPass;
   private postProcess: PostProcessPipeline;
@@ -188,8 +190,8 @@ export class DioramaEngine {
   private smoothFor = 0;
   private sharpenTries = 2;
   private governorWarmup = 1.0;
-  private lastBruteKey = '';
-  private cachedBruteOutlook: ReturnType<NonNullable<DioramaSim['getBruteOutlook']>> = null;
+  private lastBossPreviewKey = '';
+  private cachedBossPreview: ReturnType<NonNullable<DioramaSim['getBossPreview']>> = null;
   private shadowFrameCounter = 0;
   private motionPreference: MediaQueryList | undefined;
   private reducedMotion = false;
@@ -279,8 +281,11 @@ export class DioramaEngine {
   private cameraPhase: GamePhase | null = null;
   private cameraTarget = new THREE.Vector3();
   private entryStart: number | null = null;
+  private entryDuration = ENTRY_DURATION;
   private entryPosition = new THREE.Vector3();
   private entryTarget = new THREE.Vector3();
+  private cachedRelicKey = '';
+  private cachedRelicPositions: GridPos[] = [];
   private firstTowerHelp = true;
   private keysDown = new Set<string>();
   private interactionBlocked = false;
@@ -701,9 +706,25 @@ export class DioramaEngine {
     return this.boardWidth <= 640 || this.boardHeight <= 520;
   }
 
+  private getSleepingRelicPositions(): GridPos[] {
+    if (this.sim.relicAwake) return [];
+    const key = `${this.worldRevision}|awake:0`;
+    if (key !== this.cachedRelicKey) {
+      this.cachedRelicKey = key;
+      this.cachedRelicPositions = [];
+      for (const row of this.sim.grid) {
+        for (const tile of row) {
+          if (tile.relic) this.cachedRelicPositions.push(tile.gridPos);
+        }
+      }
+    }
+    return this.cachedRelicPositions;
+  }
+
   private syncEdgeArrows(): void {
     if (this.sim.phase !== 'DAY_PHASE') {
       boardUi.setArrows([]);
+      boardUi.setRelics([]);
       this.arrowAreaAge = 0;
       return;
     }
@@ -725,7 +746,8 @@ export class DioramaEngine {
       };
     }
     const point = this.viewProbe;
-    boardUi.setArrows(getEdgeArrows(this.effects.getWavePreviewFigures().map(figure => {
+    const area = this.arrowArea;
+    const arrows = getEdgeArrows(this.effects.getWavePreviewFigures().map(figure => {
       point.set(figure.x, 1.6, figure.z).project(this.camera);
       return {
         kind: figure.kind,
@@ -735,7 +757,85 @@ export class DioramaEngine {
         worldX: figure.x,
         worldZ: figure.z,
       };
-    }), this.arrowArea, this.isCompactScreen(), this.arrowBlock));
+    }), area, this.isCompactScreen(), this.arrowBlock);
+    boardUi.setArrows(arrows);
+
+    if (this.sim.relicAwake) {
+      boardUi.setRelics([]);
+      return;
+    }
+    const relicPositions = this.getSleepingRelicPositions();
+    if (!relicPositions.length) {
+      boardUi.setRelics([]);
+      return;
+    }
+    const cx = (area.left + area.right) / 2;
+    const cy = (area.top + area.bottom) / 2;
+    const markerW = this.isCompactScreen() ? 60 : 74;
+    const markerH = 52;
+    const halfW = Math.max(1, (area.right - area.left - markerW) / 2);
+    const halfH = Math.max(1, (area.bottom - area.top - markerH) / 2);
+    const minX = Math.min(area.left + markerW / 2 + 4, cx);
+    const maxX = Math.max(area.right - markerW / 2 - 4, cx);
+    // Also dodge the centered TONIGHT card so top relics sit in the open margin beside it, never over the center cliff.
+    const root = this.container.parentElement ?? document;
+    const forecastBox = root.querySelector('.hud-forecast')?.getBoundingClientRect();
+    const statsBox = root.querySelector('.hud-stats-strip')?.getBoundingClientRect();
+    const topBandY = Math.min(
+      area.top,
+      Math.max(statsBox?.bottom ? statsBox.bottom + 8 : area.top, 0),
+    );
+    const hasTopMargin = !this.isCompactScreen() && !!forecastBox && forecastBox.width > 0 && forecastBox.width < this.boardWidth * 0.65;
+    const minY = Math.min((hasTopMargin ? topBandY : area.top) + markerH / 2 + 4, cy);
+    const maxY = Math.max(area.bottom - markerH / 2 - 4, cy);
+    const relics: RelicMarker[] = [];
+    for (const pos of relicPositions) {
+      const kind = this.sim.grid[pos.y]?.[pos.x]?.relic;
+      if (!kind) continue;
+      const w = gridToWorld(pos.x, pos.y);
+      point.set(w.x, this.getElevationAtContinuous(pos.x, pos.y) + 0.6, w.z).project(this.camera);
+      const sx = (1 + point.x) * 0.5 * this.boardWidth;
+      const sy = (1 - point.y) * 0.5 * this.boardHeight;
+      if (sx >= area.left && sx <= area.right && sy >= area.top && sy <= area.bottom) continue;
+      const dx = sx - cx;
+      const dy = sy - cy;
+      const scale = Math.min(halfW / Math.max(1e-6, Math.abs(dx)), halfH / Math.max(1e-6, Math.abs(dy)));
+      let x = cx + dx * scale;
+      let y = cy + dy * scale;
+      if (hasTopMargin && forecastBox && sy < area.top) {
+        y = topBandY + markerH / 2 + 4;
+        if (x + markerW / 2 > forecastBox.left - 6 && x - markerW / 2 < forecastBox.right + 6) {
+          const rightX = forecastBox.right + markerW / 2 + 8;
+          const leftX = forecastBox.left - markerW / 2 - 8;
+          x = dx >= 0 && rightX <= maxX ? rightX : leftX >= minX ? leftX : rightX;
+        }
+      } else if (this.isCompactScreen() && sy < area.top) {
+        // On narrow phones TONIGHT spans full width; park the relic pill toward the side edge, clear of the middle.
+        x = dx >= 0 ? maxX : minX;
+      }
+      const block = this.arrowBlock;
+      if (block && x + markerW / 2 > block.left && x - markerW / 2 < block.right &&
+        y + markerH / 2 > block.top && y - markerH / 2 < block.bottom) {
+        x = block.left > cx ? block.left - markerW / 2 - 4 : block.right + markerW / 2 + 4;
+      }
+      // Keep clear of raider edge arrows and already-placed relic markers.
+      const padY = markerH + 6;
+      for (const obstacle of [
+        ...arrows.map((a) => ({ x: a.x, y: a.y, w: 64 })),
+        ...relics.map((r) => ({ x: r.x, y: r.y, w: markerW })),
+      ]) {
+        if (Math.abs(x - obstacle.x) < (markerW + obstacle.w) / 2 && Math.abs(y - obstacle.y) < padY) {
+          const altY = y <= cy ? obstacle.y + padY : obstacle.y - padY;
+          if (altY >= minY && altY <= maxY) y = altY;
+          else x = x <= cx ? obstacle.x + (markerW + obstacle.w) / 2 + 6 : obstacle.x - (markerW + obstacle.w) / 2 - 6;
+        }
+      }
+      x = Math.round(THREE.MathUtils.clamp(x, minX, maxX));
+      y = Math.round(THREE.MathUtils.clamp(y, minY, maxY));
+      const angle = Math.round(Math.atan2(dy, dx) * 180 / Math.PI);
+      relics.push({ kind, x, y, angle, worldX: w.x, worldZ: w.z });
+    }
+    boardUi.setRelics(relics);
   }
 
   public forceSnapshot(): void {
@@ -861,8 +961,8 @@ export class DioramaEngine {
     const bossByTip = new Map<string, string>();
     for (const grp of plan.groups) {
       const k = `${grp.spawnTile.x},${grp.spawnTile.y}`;
-      if (grp.enemyCounts.pale_stag) bossByTip.set(k, '#5B2B78');
-      else if (grp.enemyCounts.root_brute) bossByTip.set(k, '#4F6A3B');
+      const bossKind = Object.keys(grp.enemyCounts).find(isBossKind);
+      if (bossKind) bossByTip.set(k, BOSS_SPECS[bossKind].accent);
     }
     const key =
       `${this.worldRevision}|` +
@@ -906,18 +1006,13 @@ export class DioramaEngine {
 
   private updateCameraTransform(time: number): void {
     const isTitle = this.sim.phase === 'TITLE';
-    if (this.cameraPhase === 'TITLE' && this.sim.phase === 'DAY_PHASE') {
+    const fromTitle = this.cameraPhase === 'TITLE' && this.sim.phase === 'DAY_PHASE';
+    if (fromTitle) {
       this.resetCamera();
-      if (!this.reducedMotion) {
-        this.entryStart = time;
-        this.entryPosition.copy(this.camera.position);
-        this.entryTarget.copy(this.cameraTarget);
-      }
     }
     // A new day starts from the automatic framing again.
     if (this.sim.phase === 'DAY_PHASE' && this.sim.day !== this.viewDay) {
       this.viewDay = this.sim.day;
-      this.stagGlimpse = this.sim.day === STAG_NIGHT || this.sim.day === STAG_NIGHT - 1 ? 3.5 : 0;
       this.userView = null;
       this.fitRevision = '';
     }
@@ -929,11 +1024,34 @@ export class DioramaEngine {
       if (revision !== this.fitRevision && !this.userView) {
         if ((this.cameraPhase === 'DAY_PHASE' || this.lookingBackAt) && !this.reducedMotion) {
           this.entryStart = time;
+          this.entryDuration = ENTRY_DURATION;
           this.entryPosition.copy(this.camera.position);
           this.entryTarget.copy(this.cameraTarget);
         }
         this.entryShift.set(this.camera.view?.offsetX ?? 0, this.camera.view?.offsetY ?? 0);
         this.updateBoardFit(this.boardWidth, this.boardHeight);
+        if (fromTitle && !this.reducedMotion && this.autoView) {
+          // Gently glide in from a wider overview framing the clearing and both sleeping relics.
+          const anchors = [this.sim.firePos ?? FIRE_POS, ...this.getSleepingRelicPositions()];
+          let sumX = 0;
+          let sumZ = 0;
+          for (const p of anchors) {
+            const w = gridToWorld(p.x, p.y);
+            sumX += w.x;
+            sumZ += w.z;
+          }
+          const midX = sumX / anchors.length;
+          const midZ = sumZ / anchors.length;
+          const startDist = Math.min(52, Math.max(this.autoView.distance * 1.24, this.mapDistance * 0.96));
+          this.entryStart = time;
+          this.entryDuration = 1.0;
+          this.entryTarget.set(midX, GROUND_Y, midZ);
+          this.entryPosition.set(
+            midX + this.tempOffsetDir.x * startDist,
+            GROUND_Y + this.tempOffsetDir.y * startDist,
+            midZ + this.tempOffsetDir.z * startDist,
+          );
+        }
         this.fitRevision = revision;
       }
     }
@@ -971,11 +1089,14 @@ export class DioramaEngine {
     );
     let entryProgress = 1;
     if (!isTitle && this.entryStart !== null) {
-      const t = Math.min(1, (time - this.entryStart) / ENTRY_DURATION);
+      const t = Math.min(1, (time - this.entryStart) / this.entryDuration);
       entryProgress = 1 - (1 - t) ** 3;
       this.camera.position.lerp(this.entryPosition, 1 - entryProgress);
       this.cameraTarget.lerp(this.entryTarget, 1 - entryProgress);
-      if (t === 1) this.entryStart = null;
+      if (t === 1) {
+        this.entryStart = null;
+        this.entryDuration = ENTRY_DURATION;
+      }
     }
     const { boardWidth: width, boardHeight: height } = this;
     const shiftX = isTitle ? 0 : THREE.MathUtils.lerp(this.entryShift.x, this.boardFit?.viewShiftX ?? 0, entryProgress);
@@ -1074,8 +1195,8 @@ export class DioramaEngine {
     this.hoverPreviewSourcePlan = null;
     this.focusedPlanSource = null;
     this.overlayWavePlan = null;
-    this.lastBruteKey = '';
-    this.cachedBruteOutlook = null;
+    this.lastBossPreviewKey = '';
+    this.cachedBossPreview = null;
     this.lastHitMarksKey = '';
     this.lastPathLabelKey = '';
     this.firstTowerHelp = !this.sim.grid.some((row) => row.some((tile) => TILE_SPECS[tile.tileId].category === 'tower'));
@@ -1529,6 +1650,7 @@ export class DioramaEngine {
     if (!tip || !this.grip.visible) return;
     const w = gridToWorld(tip.x, tip.y);
     const held = !!this.sim.hoveredTile && sameTile(this.sim.hoveredTile, tip);
+    this.grip.material.uniforms.uColor.value.setHex(held && this.sim.modifier === 'thorn' ? 0x9c463c : 0xffffff);
     this.grip.position.set(w.x, this.getElevationAtContinuous(tip.x, tip.y) + 0.12, w.z);
     this.grip.scale.setScalar(held ? 1.02 : 0.8);
   }
@@ -1596,7 +1718,7 @@ export class DioramaEngine {
       const boss = !!bossKind && groups.some((g) => g.enemyCounts[bossKind]);
       const text = `${boss ? 'Boss starts here' : 'Raiders start here'}`;
       const tone = boss ? 'boss' as const : 'open' as const;
-      return this.sim.day === 1 || (boss && bossKind !== 'root_brute') ? [{ tip, text, tone, lift: 1.75 }] : [];
+      return this.sim.day === 1 || (boss && BOSS_SPECS[bossKind].startsAtPathHead) ? [{ tip, text, tone, lift: 1.75 }] : [];
     });
     if (!back) {
       // Paths often come up side by side, so one label covers neighbouring spots.
@@ -1607,28 +1729,53 @@ export class DioramaEngine {
         labels.push({ tip: tile, text: 'Moles pop up here', tone: 'closed' as const, lift: 1.45 });
       }
     }
-    if (!back) for (const tip of this.sim.getSnuffedLanterns?.() ?? []) labels.push({ tip, text: this.sim.day === STAG_NIGHT ? 'Goes out tonight' : `Goes out Night ${STAG_NIGHT}`, tone: 'boss', lift: 1.25 });
-    let brute: ReturnType<NonNullable<DioramaSim['getBruteOutlook']>> = null;
+    let boss: ReturnType<NonNullable<DioramaSim['getBossPreview']>> = null;
     if (!back) {
       const h = this.sim.hoveredTile;
-      const bruteKey = `${this.worldRevision}|${this.sim.day}|${this.sim.selectedCardUid ?? ''}|${h ? `${h.x},${h.y}` : ''}|${this.sim.playsLeft ?? ''}|${this.sim.pathheads?.[0]?.tiles.length ?? 0}`;
-      if (bruteKey !== this.lastBruteKey) {
-        this.lastBruteKey = bruteKey;
-        this.cachedBruteOutlook = this.sim.getBruteOutlook?.() ?? null;
+      const bossKey = `${this.worldRevision}|${this.sim.day}|${this.sim.selectedCardUid ?? ''}|${h ? `${h.x},${h.y}` : ''}|${this.sim.playsLeft ?? ''}|${this.sim.hitView ?? ''}|${this.sim.pathheads?.map((p) => p.tiles.length).join(',') ?? ''}`;
+      if (bossKey !== this.lastBossPreviewKey) {
+        this.lastBossPreviewKey = bossKey;
+        this.cachedBossPreview = this.sim.getBossPreview?.() ?? null;
       }
-      brute = this.cachedBruteOutlook;
+      boss = this.cachedBossPreview;
     }
-    this.syncFootprints(brute?.line ?? []);
-    if (brute) {
-      labels.push({ tip: brute.at, text: brute.text, tone: 'boss', lift: 1.75 });
-      for (const tip of brute.flat) labels.push({ tip, text: 'Flattened', tone: 'boss', lift: 0.45 });
+    this.syncFootprints(boss?.route ?? []);
+    if (boss) {
+      if (boss.entryLabel) labels.push({ tip: boss.entryLabel.pos, text: boss.entryLabel.text, tone: 'boss', lift: 1.75 });
+      for (const item of boss.affected) labels.push({ tip: item.pos, text: item.text, tone: 'boss', lift: boss.route.length ? 0.45 : 1.25 });
     }
     // Sleeping relics carry their name until one is chosen
     if (!back && !this.sim.relicAwake) for (const tile of this.sim.grid.flat()) {
       if (tile.relic) labels.push({ tip: tile.gridPos, text: RELICS[tile.relic].name, note: RELICS[tile.relic].short, tone: 'closed' as const, lift: 1.45 });
     }
-    const key = `${this.worldRevision}|` + labels.map((l) => `${l.tip.x},${l.tip.y}:${l.text}:${l.tone}`).join(';');
-    if (key !== this.lastPathLabelKey) this.buildPathLabels(key, labels);
+    // Enforce at most one floating parchment label per anchor neighborhood.
+    // Drop generic "Moles pop up here" when a boss label owns the same anchor so unrelated notes never fuse.
+    const toneRank: Record<'boss' | 'open' | 'closed', number> = { boss: 2, open: 1, closed: 0 };
+    const bossAnchors = labels.filter((l) => l.tone === 'boss').map((l) => l.tip);
+    const filteredLabels = labels.filter((l) =>
+      !(l.text === 'Moles pop up here' && bossAnchors.some((p) => Math.hypot(p.x - l.tip.x, p.y - l.tip.y) <= 1.1)),
+    );
+    const merged: { tip: GridPos; text: string; note?: string; tone: 'boss' | 'open' | 'closed'; lift: number }[] = [];
+    for (const item of filteredLabels) {
+      const near = merged.find((g) => Math.hypot(g.tip.x - item.tip.x, g.tip.y - item.tip.y) <= 1.1);
+      if (!near) {
+        merged.push({ ...item });
+        continue;
+      }
+      const primary = toneRank[item.tone] > toneRank[near.tone] ? item : near;
+      const secondary = primary === item ? near : item;
+      const lines: string[] = [];
+      for (const line of [primary.text, primary.note, secondary.text, secondary.note]) {
+        if (line && !lines.includes(line)) lines.push(line);
+      }
+      near.tip = primary.tip;
+      near.tone = primary.tone;
+      near.lift = Math.max(primary.lift, secondary.lift);
+      near.text = lines[0] ?? primary.text;
+      near.note = lines.length > 1 ? lines.slice(1).join(' · ') : undefined;
+    }
+    const key = `${this.worldRevision}|` + merged.map((l) => `${l.tip.x},${l.tip.y}:${l.text}:${l.note ?? ''}:${l.tone}:${l.lift}`).join(';');
+    if (key !== this.lastPathLabelKey) this.buildPathLabels(key, merged);
     // Hold a readable on-screen size at any zoom.
     const perPx = (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2)) / Math.max(1, this.boardHeight);
     for (const label of this.pathLabelLayer.children) {
@@ -1816,7 +1963,7 @@ export class DioramaEngine {
 
   /** The night before a boss comes, it walks past behind the trees, on the side the path starts. */
   private glimpseBoss(): void {
-    const boss = bossOn(this.sim.day + 1);
+    const boss = bossOn(this.sim.day + 1, this.sim.bosses);
     const tip = this.sim.pathheads?.[0]?.tiles[0];
     if (boss && tip) this.bossInWoods.start(boss, gridToWorld(tip.x, tip.y));
   }
@@ -2008,11 +2155,14 @@ export class DioramaEngine {
     // Update baked 128x128 lightmap & shared shader uniforms ONCE per frame
     const lights = this.sim.getLightSources();
     let lightMapLights = lights;
-    // The board as the Pale Stag will find it: for a moment on the two mornings before, and while its hits are shown
-    if (this.sim.phase !== 'DAY_PHASE') this.stagGlimpse = 0;
-    else if (this.stagGlimpse > 0) this.stagGlimpse -= realDt;
-    if (this.sim.phase === 'DAY_PHASE' && (this.stagGlimpse > 0 || this.sim.hitView === 'boss')) {
-      const out = (this.sim.getSnuffedLanterns?.() ?? []).map((p) => gridToWorld(p.x, p.y));
+    // Dim lights that go out when viewing tonight's boss OR hovering a light-snuffing boss pin.
+    const hudFocus = this.sim.phase === 'DAY_PHASE' ? boardUi.getHudFocus() : null;
+    const bossLightsFocus = this.sim.phase === 'DAY_PHASE' && (this.sim.hitView === 'boss' || hudFocus === 'boss_lights');
+    const snuffedLanterns = bossLightsFocus
+      ? (this.sim.getDimmedLights?.(hudFocus === 'boss_lights') ?? [])
+      : [];
+    if (snuffedLanterns.length > 0) {
+      const out = snuffedLanterns.map((p) => gridToWorld(p.x, p.y));
       lightMapLights = lights.filter((l) => !out.some((p) => Math.hypot(p.x - l.x, p.z - l.z) < 0.5));
     }
     if (this.sim.phase === 'VICTORY') {
@@ -2111,7 +2261,7 @@ export class DioramaEngine {
         this.cachedValidTiles.length = 0;
         this.cachedLinkTiles.length = 0;
         const isRunMode = Boolean(this.sim.getWavePlanPreview);
-        const forStag = selectedCard.tileId === 'lantern' && !!this.sim.planningForStag;
+        const forBossLights = selectedCard.tileId === 'lantern' && !!this.sim.planningForBossLights;
         for (let gy = 0; gy < GRID_SIZE; gy++) {
           for (let gx = 0; gx < GRID_SIZE; gx++) {
             const p = { x: gx, y: gy };
@@ -2130,7 +2280,7 @@ export class DioramaEngine {
                 if (forecast?.routes.length && tile.isConnectedToFire) this.cachedLinkTiles.push(p);
               } else if (selectedCard.tileId === 'lantern') {
                 const links = this.sim.getPreviewLinks?.(p, selectedCard.tileId);
-                if (forStag ? this.sim.lightsStagPath!(p) : isRunMode && (links?.neighborPositions.length ?? 0) >= 2) {
+                if (forBossLights ? this.sim.getBossLanternScore!(p) : isRunMode && (links?.neighborPositions.length ?? 0) >= 2) {
                   this.cachedLinkTiles.push(p);
                 }
               }
@@ -2162,7 +2312,7 @@ export class DioramaEngine {
         this.elapsedTime,
         true,
         selectedCard.tileId === 'path',
-        selectedCard.tileId === 'lantern' && !!this.sim.planningForStag
+        selectedCard.tileId === 'lantern' && !!this.sim.planningForBossLights
       );
     } else {
       this.validTilesCacheKey = '';
@@ -2170,6 +2320,10 @@ export class DioramaEngine {
     }
 
     if (selectedCard && hover && placementCheck && !this.sim.canLiftPath?.(hover)) {
+      const relicPositions = selectedCard.tileId === 'lantern' ? this.getSleepingRelicPositions() : undefined;
+      const pathTiles = selectedCard.tileId === 'beehive' && this.sim.modifier === 'bees'
+        ? this.sim.pathheads?.[0]?.tiles
+        : undefined;
       this.effects.updatePlacementPreview(
         hover,
         selectedCard.tileId,
@@ -2179,10 +2333,37 @@ export class DioramaEngine {
         this.elapsedTime,
         LINK_RANGE,
         previewLinks,
+        undefined,
+        {
+          modifier: this.sim.modifier ?? null,
+          relicPositions,
+          isHighGround: Boolean(this.sim.grid[hover.y]?.[hover.x]?.isCliff),
+          pathTiles,
+          isLit: this.sim.isPlanningPointLit
+            ? (p) => Boolean(this.sim.isPlanningPointLit!(p))
+            : undefined,
+        },
       );
     } else {
       this.effects.updatePlacementPreview(null, null, false, false, this.sim.grid, this.elapsedTime);
     }
+
+    const relicGlint = this.sim.phase === 'DAY_PHASE' && !this.sim.relicAwake && performance.now() < boardUi.getRelicPulseUntil();
+    const activeFocus = bossLightsFocus && snuffedLanterns.length > 0
+      ? 'boss_lights'
+      : hudFocus === 'relics' || relicGlint
+        ? 'relics'
+        : hudFocus === 'bees' && this.sim.modifier === 'bees'
+          ? 'bees'
+          : null;
+    this.effects.updateFocusOverlay(activeFocus, this.sim.grid, this.elapsedTime, realDt, this.reducedMotion, {
+      relicPositions: activeFocus === 'relics' ? this.getSleepingRelicPositions() : undefined,
+      pathTiles: activeFocus === 'bees' ? this.sim.pathheads?.[0]?.tiles : undefined,
+      isLit: activeFocus === 'bees' && this.sim.isPlanningPointLit
+        ? (p) => Boolean(this.sim.isPlanningPointLit!(p))
+        : undefined,
+      snuffedLanterns: activeFocus === 'boss_lights' ? snuffedLanterns : undefined,
+    });
 
     const aiming = selectedCard?.tileId === 'lantern' && hover && (placementCheck?.valid || placementCheck?.tooFar);
     this.effects.strings.aim(
@@ -2805,6 +2986,8 @@ export class DioramaEngine {
     if (boardUi.controls === this.boardControls) {
       boardUi.controls = null;
       boardUi.setArrows([]);
+      boardUi.setRelics([]);
+      boardUi.setHudFocus(null);
     }
     el.removeEventListener('pointermove', this.onPointerMove);
     el.removeEventListener('pointerleave', this.onPointerLeave);

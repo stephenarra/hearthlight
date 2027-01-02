@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { LANTERN_LIGHT_RADIUS, sameTile } from './constants';
-import { MAPS, RUN_MAX_DAYS, STAG_NIGHT, bruteLine, bruteWalk, buildPlan, type Light, type PlacedBuilding } from './rules';
+import { DEFAULT_BOSSES, MAPS, RUN_MAX_DAYS, bruteLine, bruteWalk, buildPlan, type Light, type PlacedBuilding } from './rules';
+
+const STAG_NIGHT = DEFAULT_BOSSES.find((b) => b.kind === 'pale_stag')!.night;
+const BRUTE_NIGHT = DEFAULT_BOSSES.find((b) => b.kind === 'root_brute')!.night;
 import { Sim } from './sim';
 
 const fire = { x: 9, y: 5 };
@@ -31,40 +34,43 @@ describe('the Root Brute', () => {
     expect(plan(tower, [light(4, 5)]).boss!.hits).toEqual([]);
     expect(plan(tower, [light(4, 6)]).boss!.damage).toBeGreaterThan(0);
   });
-  it('updates its outlook for the spot being pointed at, before anything is placed', () => {
+  it('updates its preview for the spot being pointed at on its own day', () => {
     const sim = new Sim(14); sim.forceModifier = 'none'; sim.startGame(14);
     sim.day = STAG_NIGHT;
-    expect(sim.getBruteOutlook()).toBeNull();
-    sim.day = STAG_NIGHT + 1;
-    const now = sim.getBruteOutlook()!;
+    expect(sim.getBossPreview()?.kind).toBe('pale_stag');
+    sim.day = BRUTE_NIGHT;
+    const now = sim.getBossPreview()!;
     const spots = sim.grid.flat().map((t) => t.gridPos);
     const path = sim.handCards.concat(sim.pathCard!).find((c) => c.kind === 'path')!;
     sim.selectCard(path.uid);
     const end = spots.find((p) => sim.canPlaceCard(p, path).valid)!;
     sim.setHoveredTile(end);
-    expect(sim.getBruteOutlook()!.at).toEqual(end);
+    expect(sim.getBossPreview()!.entryLabel!.pos).toEqual(end);
     const tower = sim.handCards.find((c) => c.kind === 'hive' || c.kind === 'acorn')!;
     sim.selectCard(tower.uid);
-    const changes = spots.filter((p) => { if (!sim.canPlaceCard(p, tower).valid) return false; sim.setHoveredTile(p); return sim.getBruteOutlook()!.text !== now.text && sim.hoverInfo!.hints.some((h) => h.includes('Root Brute')); });
+    const changes = spots.filter((p) => { if (!sim.canPlaceCard(p, tower).valid) return false; sim.setHoveredTile(p); return sim.getBossPreview()!.entryLabel!.text !== now.entryLabel!.text && sim.hoverInfo!.hints.some((h) => h.includes('Root Brute')); });
     expect(changes.length).toBeGreaterThan(0);
     sim.setHoveredTile(null);
-    expect(sim.getBruteOutlook()).toEqual(now);
+    expect(sim.getBossPreview()).toEqual(now);
   });
-  it('warns early, but shows its steps only on the day it comes', () => {
+  it('stays quiet on earlier days, signals tomorrow calmly, and shows route only on its night', () => {
     const sim = new Sim(14); sim.forceModifier = 'none'; sim.startGame(14);
-    for (let day = STAG_NIGHT + 1; day < RUN_MAX_DAYS; day++) {
+    for (let day = STAG_NIGHT + 1; day < BRUTE_NIGHT - 1; day++) {
       sim.day = day;
-      expect(sim.getBruteOutlook()).toMatchObject({ line: [], flat: [], text: expect.stringContaining(`Night ${RUN_MAX_DAYS}`) });
+      expect(sim.getBossPreview()).toBeNull();
     }
-    sim.day = RUN_MAX_DAYS;
-    expect(sim.getBruteOutlook()!.line).toEqual(sim.getBruteLine());
-    expect(sim.getBruteLine().length).toBeGreaterThan(0);
+    sim.day = BRUTE_NIGHT - 1;
+    expect(sim.getBossPreview()).toEqual({ kind: 'root_brute', night: BRUTE_NIGHT, alert: 'tomorrow', affected: [], route: [], entryLabel: null });
+    sim.day = BRUTE_NIGHT;
+    const today = sim.getBossPreview()!;
+    expect(today.route).toEqual(bruteLine(sim.pathheads[0].tiles, sim.firePos));
+    expect(today.route.length).toBeGreaterThan(0);
+    expect(today.entryLabel?.text).toContain('Root Brute:');
   });
   it.each(MAPS.map((m) => [m.label, m.seed] as const))('%s: comes alone along its line, and what it flattens stands again after', (_, seed) => {
     const sim = new Sim(seed); sim.startGame(seed);
     const tiles = sim.grid.flat();
-    let line = sim.getBruteLine();
-    expect(line).toEqual([]);
+    expect(sim.getBossPreview()).toBeNull();
     while (sim.phase === 'DAY_PHASE') {
       sim.fireHp = 1e6;
       for (let n = 0; n < 2 && sim.activeCard; n++) {
@@ -73,7 +79,7 @@ describe('the Root Brute', () => {
         for (const c of [...sim.handCards]) { sim.selectCard(c.uid); const pos = spots.find((p) => sim.canPlaceCard(p, sim.activeCard!).valid); if (pos && sim.handleTileLeftClick(pos)) break; }
       }
       sim.setHoveredTile(null);
-      line = sim.getBruteLine();
+      const line = sim.getBossPreview()?.route ?? [];
       const last = sim.day === RUN_MAX_DAYS, before = JSON.stringify(tiles.map((t) => [t.tileId, t.baseLightRadius]));
       sim.ringBell(); sim.drainEvents();
       while ((sim.phase as string) === 'NIGHT_PHASE') {
