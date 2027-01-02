@@ -10,11 +10,12 @@ function playSelectedCard(sim: Sim) {
 }
 
 describe('daily tips', () => {
-  it('steps Day 1 cleanly through 1 -> 2 -> 3', () => {
+  it('opens Day 1 with the Fire/light spotlight, then steps cleanly through 1 -> 2 -> 3', () => {
     const sim = new Sim(MAPS[0].seed);
-    expect(getTip(sim.getRunSnapshot())?.step).toBe(1);
+    expect(getTip(sim.getRunSnapshot())).toMatchObject({ id: 'w-fire', spotlight: 'fire', fireIcon: true });
+    expect(getTip(sim.getRunSnapshot(), ['w-fire'])?.step).toBe(1);
     for (let i = 0; i < PATH_PER_DAY; i++) playSelectedCard(sim);
-    expect(getTip(sim.getRunSnapshot())?.step).toBe(2);
+    expect(getTip(sim.getRunSnapshot(), ['w-fire'])?.step).toBe(2);
     const weapon = sim.handCards.find(c => c.kind === 'acorn' || c.kind === 'hive')!;
     sim.selectCard(weapon.uid);
     const spot = sim.grid.flat().map(t => t.gridPos).find(p => {
@@ -26,7 +27,8 @@ describe('daily tips', () => {
       return check.previewHits().hits.some(h => h.hits.some(x => x.kind === 'acorn' || x.kind === 'hive'));
     })!;
     expect(sim.handleTileLeftClick(spot)).toBe(true);
-    expect(getTip(sim.getRunSnapshot())?.step).toBe(3);
+    expect(getTip(sim.getRunSnapshot(), ['w-fire'])?.step).toBe(3);
+    expect(getTip(sim.getRunSnapshot(), ['w-fire', 'w-start'])).toBeNull();
     expect(getTip(sim.getRunSnapshot(), ['w-start'])).toBeNull();
   });
 
@@ -44,6 +46,8 @@ describe('daily tips', () => {
         expect(seen).not.toContain(tip.id);
         expect(tip.id).not.toMatch(/^w-(modifier|mix|lift|view|ground|hit)/);
         if (day === SPECIAL_RAIDER_FROM) expect(tip.id).toBe(`w-${snap.runRaider}`);
+        if (tip.id === `w-${snap.runRaider}`) expect(tip.spotlight).toBe(snap.runRaider);
+        if (tip.id === 'w-relic') expect(tip.spotlight).toBe('relics');
         seen.push(tip.id);
       }
       expect(seen.indexOf('w-relic')).toBe(1);
@@ -86,6 +90,7 @@ describe('boss schedule and tips', () => {
     expect(getTip({ ...snap, day: first.night - 1 }, seen)).toBeNull();
     expect(getTip({ ...snap, day: first.night }, seen)).toMatchObject({
       id: `w-boss-${first.kind}`,
+      spotlight: first.kind,
       pictures: [first.kind],
       text: expect.stringContaining(BOSS_SPECS[first.kind].plan),
     });
@@ -94,6 +99,7 @@ describe('boss schedule and tips', () => {
     expect(getTip({ ...snap, day: second.night - 1 }, seen)).toBeNull();
     expect(getTip({ ...snap, day: second.night }, seen)).toMatchObject({
       id: `w-boss-${second.kind}`,
+      spotlight: second.kind,
       pictures: [second.kind],
       text: expect.stringContaining(BOSS_SPECS[second.kind].plan),
     });

@@ -37,6 +37,7 @@ import {
   type BoardCamera,
   type BoardControls,
   type Box,
+  type SpotlightId,
 } from './boardView';
 import { getGrassTexture } from './textures';
 import { getLedgeRim, makeWoodlandLedge } from './woodlandLedge';
@@ -51,6 +52,7 @@ import { ShadowMapPass } from './ShadowMapPass';
 import { BOSS_SPECS, IDLE_TEXT, bossOn, isBossKind, type BossSlot, type Modifier } from '../game/rules';
 import type { BossPreview } from '../game/runTypes';
 import { BossInWoods } from './bossInWoods';
+import { SpotlightRaiders } from './spotlightRaiders';
 import { FIRE_PROP_OFFSET, bridgeDeckHeight, structureClearance } from './villageLayout';
 import { StoryCritters } from './storyCritters';
 import { between, onRoad, type AnimalMotion, type Trail } from './animalMotion';
@@ -124,7 +126,7 @@ export interface DioramaSim {
   getLightSources(): LightSource[];
   fireHp: number;
   selectCard?(uid: string | null): void;
-  getMoleSurfaceTiles?(): GridPos[];
+  getMoleSurfaceTiles?(always?: boolean): GridPos[];
   bosses?: readonly BossSlot[];
   getBossPreview?(): BossPreview | null;
   getDimmedLights?(includeUpcoming?: boolean): GridPos[];
@@ -242,6 +244,7 @@ export class DioramaEngine {
   private pathheadArchLayer = new THREE.Group();
   private lastPathheadArchKey = '';
   private previewEnemyLayer = new THREE.Group();
+  private spotlightRaiders!: SpotlightRaiders;
   private previewEnemyVisuals = new Map<string, CritterVisual>();
   private lastPreviewEnemyKey = '';
   private lastTerrainSeed: number | null = null;
@@ -252,6 +255,7 @@ export class DioramaEngine {
   private fireSmokeAnchor: THREE.Vector3 | null = null;
   private lastFireHp = 10;
   private lastSeasonTheme: SeasonTheme | null = null;
+  private wasSpotlight: SpotlightId | null = null;
 
   // Camera shake, and the moment the fight holds still when something heavy lands
   private shakeTimer = 0;
@@ -439,8 +443,17 @@ export class DioramaEngine {
     this.cliffLayer.name = 'painterly_cliff_layer';
     this.pathheadArchLayer.name = 'pathhead_arch_layer';
     this.previewEnemyLayer.name = 'wave_preview_enemy_layer';
+    this.spotlightRaiders = new SpotlightRaiders({
+      uniforms: this.sharedUniforms,
+      place: (pos) => {
+        const { x, z } = gridToWorld(pos.x, pos.y);
+        return new THREE.Vector3(x, this.getElevationAtContinuous(pos.x, pos.y), z);
+      },
+      isLit: (enemy) => this.sim.isEnemyLit?.(enemy) ?? true,
+      arrive: (at) => this.inkWorld.puff(at),
+    });
     this.batchGroup.name = 'static_detail_batches';
-    this.scene.add(this.tileGroup, this.terrainAccents, this.batchGroup, this.cliffLayer, this.pathheadArchLayer, this.unitGroup, this.storyCritters.group, this.previewEnemyLayer, this.inkWorld.root, this.effects.group, this.bossInWoods.card);
+    this.scene.add(this.tileGroup, this.terrainAccents, this.batchGroup, this.cliffLayer, this.pathheadArchLayer, this.unitGroup, this.storyCritters.group, this.previewEnemyLayer, this.spotlightRaiders.group, this.inkWorld.root, this.effects.group, this.bossInWoods.card);
 
     this.rebuildWorld();
     this.updateCameraTransform(0);
@@ -818,19 +831,81 @@ export class DioramaEngine {
     return [this.worldRevision, s.day, s.selectedCardUid, s.playsLeft].join('|');
   }
 
+  private getSpotlightTargets(id: SpotlightId): { tiles: GridPos[]; pad: number } | null {
+    const fire = this.sim.firePos ?? FIRE_POS;
+    const pathTiles = this.sim.pathheads?.[0]?.tiles ?? [];
+    const archTiles = (this.sim.pathheads ?? []).flatMap((th) => th.tiles[0] ? [th.tiles[0]] : []);
+    if (id === 'relics') {
+      const tiles = this.getSleepingRelicPositions();
+      return tiles.length ? { tiles, pad: 1.45 } : null;
+    }
+    if (id === 'fire') {
+      // The clearing's far side too, so the light isn't cut off by the edge of the screen
+      const far = archTiles[0] ? [{ x: 2 * fire.x - archTiles[0].x, y: 2 * fire.y - archTiles[0].y }] : [];
+      return { tiles: [fire, ...archTiles, ...far], pad: 0.7 };
+    }
+    if (id === 'mole') {
+      const moles = this.sim.getMoleSurfaceTiles?.(true) ?? [];
+      return moles.length ? { tiles: [...moles, ...archTiles.slice(0, 1)], pad: 2.2 } : null;
+    }
+    if (id === 'boar') {
+      return archTiles.length ? { tiles: pathTiles.slice(0, 4), pad: 1.9 } : null;
+    }
+    if (id === 'pale_stag') {
+      const snuffed = this.sim.getDimmedLights?.(true) ?? [];
+      if (snuffed.length) return { tiles: [...snuffed, fire], pad: 1.7 };
+      const lanterns = this.sim.grid.flat().filter((t) => t.tileId === 'lantern').map((t) => t.gridPos);
+      return { tiles: [fire, ...lanterns], pad: 1.8 };
+    }
+    if (id === 'root_brute') {
+      const route = this.cachedBossPreview?.route ?? [];
+      return { tiles: [...(route.length ? route : archTiles), fire], pad: 1.5 };
+    }
+    return null;
+  }
+
   private updateBoardFit(width: number, height: number): void {
     this.boardWidth = width;
     this.boardHeight = height;
     const portraitBlend = THREE.MathUtils.clamp((0.85 - this.camera.aspect) / 0.35, 0, 1);
     this.tempOffsetDir.copy(ISO_OFFSET_DIR).lerp(PORTRAIT_OFFSET_DIR, portraitBlend).normalize();
-    const { grid, wavePlan } = this.sim;
+    const { grid } = this.sim;
+    const spotlight = this.sim.phase === 'DAY_PHASE' ? boardUi.getSpotlight() : null;
+    const root = this.container.parentElement ?? document;
+    const spotlightTarget = spotlight ? this.getSpotlightTargets(spotlight) : null;
+    if (spotlightTarget && spotlightTarget.tiles.length > 0) {
+      const { pad, tiles } = spotlightTarget;
+      const tourPoints = tiles.flatMap((pos) => {
+        const { x, z } = gridToWorld(pos.x, pos.y);
+        const top = this.getElevationAtContinuous(pos.x, pos.y) + 1.05;
+        return [
+          new THREE.Vector3(x - pad, 0, z - pad),
+          new THREE.Vector3(x + pad, 0, z + pad),
+          new THREE.Vector3(x - pad, top, z + pad),
+          new THREE.Vector3(x + pad, top, z - pad),
+        ];
+      });
+      const tipBox = root.querySelector('.hud-bottom-zone')?.getBoundingClientRect();
+      const viewport = {
+        left: 24,
+        right: 24,
+        top: 24,
+        bottom: Math.max(120, tipBox?.height ? tipBox.height + 24 : 180),
+      };
+      this.boardFit = fitBoard(tourPoints, this.tempOffsetDir, this.camera.fov, width, height, viewport);
+      this.autoView = toGroundCamera(this.boardFit, this.tempOffsetDir);
+      this.mapDistance = toGroundCamera(
+        fitBoard(getMapBounds(), this.tempOffsetDir, this.camera.fov, width, height, viewport), this.tempOffsetDir).distance;
+      this.arrowAreaAge = 0;
+      return;
+    }
     const card = this.sim.phase === 'DAY_PHASE' ? this.getSelectedCard() : undefined;
     // Phones move in on the light, the path and the marked spots, so things are big enough to see
     const close = Math.min(width, height) <= 520;
     const points = getBoardBounds(grid, pos =>
       Boolean((!close && (this.sim.isPlanningPointLit?.(pos) || (grid[pos.y][pos.x].relic && !this.sim.relicAwake))) || (card && this.checkPlacement(pos, card).valid)),
       this.sim.pathheads, close);
-    const viewport = getBoardViewport(width, height, this.container.parentElement ?? document);
+    const viewport = getBoardViewport(width, height, root);
     this.boardFit = fitBoard(points, this.tempOffsetDir, this.camera.fov, width, height, viewport);
     const whole = toGroundCamera(this.boardFit, this.tempOffsetDir);
     this.autoView = getDefaultCamera(whole, this.tempOffsetDir, this.camera.fov, height,
@@ -937,15 +1012,22 @@ export class DioramaEngine {
       this.userView = null;
       this.fitRevision = '';
     }
+    const spotlight = this.sim.phase === 'DAY_PHASE' ? boardUi.getSpotlight() : null;
+    const spotlightChanged = spotlight !== this.wasSpotlight;
+    this.wasSpotlight = spotlight;
+    if (spotlightChanged) {
+      this.userView = null;
+      this.fitRevision = '';
+    }
     if (this.sim.phase === 'DAY_PHASE' || this.sim.phase === 'NIGHT_PHASE' || this.lookingBackAt) {
       // The panels arrive a moment after the phase changes, and the map fits the room they leave
       const hud = this.container.parentElement;
       const panels = ['.hud-night-bar', '.hud-inspect-bar', '.is-guide', '.hud-forecast', '.hud-tip'].map((name) => Number(!!hud?.querySelector(name))).join('');
-      const revision = (this.sim.phase === 'DAY_PHASE' ? this.placementRevision : 'night') + panels;
+      const revision = (this.sim.phase === 'DAY_PHASE' ? this.placementRevision : 'night') + panels + (spotlight ? `|sp:${spotlight}` : '');
       if (revision !== this.fitRevision && !this.userView) {
-        if ((this.cameraPhase === 'DAY_PHASE' || this.lookingBackAt) && !this.reducedMotion) {
+        if ((this.cameraPhase === 'DAY_PHASE' || this.lookingBackAt || spotlightChanged) && !this.reducedMotion) {
           this.entryStart = time;
-          this.entryDuration = ENTRY_DURATION;
+          this.entryDuration = spotlightChanged ? 0.65 : ENTRY_DURATION;
           this.entryPosition.copy(this.camera.position);
           this.entryTarget.copy(this.cameraTarget);
         }
@@ -1133,6 +1215,7 @@ export class DioramaEngine {
     this.fallen.clear();
     this.inkWorld.clear();
     this.clearWavePreviewFigures();
+    this.spotlightRaiders.clear();
 
     if (sameSeedBase) {
       // Same map seed as already built (e.g. clicking Play from the Title screen):
@@ -1546,7 +1629,7 @@ export class DioramaEngine {
   /** Marks the path tiles towers could hit from the hovered spot. */
   private syncPlanMarks(): void {
     // One heap of turned earth where Moles come up; the rest of the road stays clear.
-    const exits = this.sim.getMoleSurfaceTiles?.() ?? [];
+    const exits = this.sim.getMoleSurfaceTiles?.(boardUi.getSpotlight() === 'mole') ?? [];
     const molePulse = this.sim.phase === 'DAY_PHASE' && boardUi.getHudFocus() === 'mole'
       ? 1 + 0.1 * Math.sin(this.elapsedTime * 7)
       : 1;
@@ -1571,7 +1654,7 @@ export class DioramaEngine {
       this.markLayer.add(this.grip);
     }
     const tip = this.sim.pathheads?.[0]?.tiles[0];
-    this.grip.visible = !!tip && !!this.sim.canLiftPath?.(tip);
+    this.grip.visible = !!tip && !!this.sim.canLiftPath?.(tip) && !boardUi.getSpotlight();
     if (!tip || !this.grip.visible) return;
     const w = gridToWorld(tip.x, tip.y);
     const held = !!this.sim.hoveredTile && sameTile(this.sim.hoveredTile, tip);
@@ -1636,8 +1719,9 @@ export class DioramaEngine {
 
     const { bossKind, groups } = this.sim.wavePlan;
     const hudFocus = this.sim.phase === 'DAY_PHASE' ? boardUi.getHudFocus() : null;
+    const spotlight = this.sim.phase === 'DAY_PHASE' ? boardUi.getSpotlight() : null;
     const hover = this.sim.hoveredTile;
-    const showMolePins = !back && (hudFocus === 'mole' || this.sim.hitView === 'special');
+    const showMolePins = !back && (hudFocus === 'mole' || spotlight === 'mole' || this.sim.hitView === 'special');
 
     const marks: MarkSpec[] = back ? [
       back.stopped
@@ -1660,7 +1744,7 @@ export class DioramaEngine {
     if (!back) {
       // Mole pins are learning/focus aids: show on hover, when inspecting the Mole chip, or viewing Mole hits.
       const named: GridPos[] = [];
-      for (const tile of this.sim.getMoleSurfaceTiles?.() ?? []) {
+      for (const tile of this.sim.getMoleSurfaceTiles?.(spotlight === 'mole') ?? []) {
         if (named.some((p) => Math.abs(p.x - tile.x) + Math.abs(p.y - tile.y) <= 3)) continue;
         named.push(tile);
         if (!showMolePins && !(hover && sameTile(hover, tile))) continue;
@@ -1856,6 +1940,13 @@ export class DioramaEngine {
       rig.mixer.timeScale = 0;
       rig.mixer.update(0);
     }
+  }
+
+  private syncSpotlightRaiders(time: number, dt: number): void {
+    const road = this.sim.phase === 'DAY_PHASE' && boardUi.getSpotlight() === 'fire' ? this.sim.pathheads?.[0]?.tiles : undefined;
+    // Whoever really comes first tonight
+    const kind = Object.keys(this.sim.wavePlan.groups[0]?.enemyCounts ?? {})[0] as EnemyKind | undefined;
+    this.spotlightRaiders.update(road ? [...road, this.sim.firePos ?? FIRE_POS] : null, kind ?? 'weasel', time, dt, this.reducedMotion);
   }
 
   private syncEnemies(time: number, dt: number): void {
@@ -2219,13 +2310,14 @@ export class DioramaEngine {
       Boolean(this.sim.getWavePlanPreview)
     );
     this.syncWavePreviewFigures(this.elapsedTime, realDt);
+    this.syncSpotlightRaiders(this.elapsedTime, realDt);
     this.syncEdgeArrows();
     this.syncPathLabels();
     this.syncHitMarks();
     this.syncPlanMarks();
     this.syncPathheadArches(displayWavePlan);
 
-    if (this.sim.phase === 'DAY_PHASE' && selectedCard) {
+    if (this.sim.phase === 'DAY_PHASE' && selectedCard && !boardUi.getSpotlight()) {
       const frontier = Boolean(this.sim.isFrontierMode?.());
       const overlayKey = `${this.placementRevision}|${selectedCard?.tileId}|${this.sim.links.length}|${this.sim.wavePlan.day}|${frontier ? 1 : 0}`;
       if (overlayKey !== this.validTilesCacheKey) {
@@ -2320,21 +2412,40 @@ export class DioramaEngine {
       this.effects.updatePlacementPreview(null, null, false, false, this.sim.grid, this.elapsedTime);
     }
 
+    const spotlight = this.sim.phase === 'DAY_PHASE' ? boardUi.getSpotlight() : null;
     const relicGlint = this.sim.phase === 'DAY_PHASE' && !this.sim.relicAwake && performance.now() < boardUi.getRelicPulseUntil();
-    const activeFocus = bossLightsFocus && snuffedLanterns.length > 0
-      ? 'boss_lights'
-      : hudFocus === 'relics' || relicGlint
+    const archPositions = (this.sim.pathheads ?? []).flatMap((th) => th.tiles[0] ? [th.tiles[0]] : []);
+    const molePositions = this.sim.getMoleSurfaceTiles?.(spotlight === 'mole') ?? [];
+    const stagSnuffed = spotlight === 'pale_stag' ? (this.sim.getDimmedLights?.(true) ?? []) : [];
+    const activeFocus = spotlight === 'fire'
+      ? 'fire'
+      : spotlight === 'relics'
         ? 'relics'
-        : hudFocus === 'bees' && this.sim.modifier === 'bees'
-          ? 'bees'
-          : null;
+        : spotlight === 'mole'
+          ? 'mole'
+          : spotlight === 'boar'
+            ? 'boar'
+            : spotlight === 'root_brute'
+              ? 'root_brute'
+              : spotlight === 'pale_stag' && stagSnuffed.length > 0
+                ? 'boss_lights'
+                : bossLightsFocus && snuffedLanterns.length > 0
+                  ? 'boss_lights'
+                  : hudFocus === 'relics' || relicGlint
+                    ? 'relics'
+                    : hudFocus === 'bees' && this.sim.modifier === 'bees'
+                      ? 'bees'
+                      : null;
     this.effects.updateFocusOverlay(activeFocus, this.sim.grid, this.elapsedTime, realDt, this.reducedMotion, {
       relicPositions: activeFocus === 'relics' ? this.getSleepingRelicPositions() : undefined,
       pathTiles: activeFocus === 'bees' ? this.sim.pathheads?.[0]?.tiles : undefined,
       isLit: activeFocus === 'bees' && this.sim.isPlanningPointLit
         ? (p) => Boolean(this.sim.isPlanningPointLit!(p))
         : undefined,
-      snuffedLanterns: activeFocus === 'boss_lights' ? snuffedLanterns : undefined,
+      snuffedLanterns: activeFocus === 'boss_lights' ? (spotlight === 'pale_stag' ? stagSnuffed : snuffedLanterns) : undefined,
+      firePos: activeFocus === 'fire' ? (this.sim.firePos ?? FIRE_POS) : undefined,
+      archPositions: activeFocus === 'fire' || activeFocus === 'boar' || activeFocus === 'root_brute' ? archPositions : undefined,
+      molePositions: activeFocus === 'mole' ? molePositions : undefined,
     });
 
     const aiming = selectedCard?.tileId === 'lantern' && hover && (placementCheck?.valid || placementCheck?.tooFar);
@@ -2483,6 +2594,7 @@ export class DioramaEngine {
 
   private mapInputBlocked(): boolean {
     if (this.interactionBlocked) return true;
+    if (this.sim.phase === 'DAY_PHASE' && boardUi.getSpotlight()) return true;
     return Array.from(document.querySelectorAll<HTMLElement>('dialog[open], [role="dialog"], [role="alertdialog"]'))
       .some((dialog) => dialog.getAttribute('aria-hidden') !== 'true' && dialog.getClientRects().length > 0);
   }
@@ -2959,6 +3071,7 @@ export class DioramaEngine {
       boardUi.controls = null;
       boardUi.setArrows([]);
       boardUi.setHudFocus(null);
+      boardUi.setSpotlight(null);
     }
     el.removeEventListener('pointermove', this.onPointerMove);
     el.removeEventListener('pointerleave', this.onPointerLeave);
@@ -2989,6 +3102,7 @@ export class DioramaEngine {
       disposeObject3D(vis.group);
     }
     this.previewEnemyVisuals.clear();
+    this.spotlightRaiders.clear();
     this.tileCache.clear();
     this.enemyVisuals.clear();
     this.inkWorld.free();

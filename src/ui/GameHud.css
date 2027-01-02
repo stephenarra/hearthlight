@@ -805,6 +805,40 @@ button.pick:hover { background-color: #b7873824; }
 }
 .hud-tip .hud-text { flex: none; white-space: nowrap; }
 .hud-tip.has-items { flex-direction: column; align-items: stretch; gap: 8px; padding: 10px 12px 10px 14px; max-width: min(100%, 700px); }
+.hud-tip.is-spotlight {
+  flex-direction: column;
+  align-items: stretch;
+  padding: 12px 14px;
+  gap: 10px;
+  max-width: min(100%, 700px);
+  box-shadow: 0 12px 32px #29223a2b, 0 2px 0 #94663854;
+}
+.hud-tip.is-spotlight .tip-lead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.hud-tip.is-spotlight .tip-fire-badge {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  border: 1.5px solid #a5591680;
+  background: radial-gradient(circle, #fff3cc, #f6dfb2);
+}
+.hud-tip.is-spotlight .spotlight-ok {
+  flex: none;
+  min-height: 36px;
+  padding: 6px 18px;
+  font-size: 16px;
+  white-space: nowrap;
+}
+.hud-bottom-zone.is-spotlight {
+  padding-bottom: clamp(10px, 2.2vh, 22px);
+}
 .tip-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .tip-items { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
 .tip-item {

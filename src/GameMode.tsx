@@ -1,4 +1,5 @@
 import './GameMode.css';
+import { boardUi } from './render/boardView';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AudioEngine } from './game/audio';
 import { getDailyLabel, getDailySeed } from './game/constants';
@@ -543,7 +544,7 @@ export const GameMode: React.FC<GameModeProps> = ({ onExit }) => {
   useEffect(() => {
     const keyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey || event.shiftKey ||
-        status !== 'ready' || showRunStamp || inspecting.current || document.querySelector('dialog[open], :popover-open')) return;
+        status !== 'ready' || showRunStamp || inspecting.current || boardUi.getSpotlight() || document.querySelector('dialog[open], :popover-open')) return;
       const el = event.target;
       if (el instanceof HTMLElement && el.closest('input, textarea, select, [contenteditable]')) return;
       const key = event.key.toLowerCase();

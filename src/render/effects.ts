@@ -2042,9 +2042,9 @@ export class EffectsManager {
 
   }
 
-  /** Ephemeral hover/handoff overlay tying HUD chips directly to the 3D board. */
+  /** Ephemeral hover/handoff/spotlight overlay tying HUD chips & onboarding beats directly to the 3D board. */
   public updateFocusOverlay(
-    mode: 'boss_lights' | 'relics' | 'bees' | null,
+    mode: 'boss_lights' | 'relics' | 'bees' | 'fire' | 'mole' | 'boar' | 'root_brute' | null,
     grid: TileNode[][],
     time: number,
     realDt: number,
@@ -2054,15 +2054,25 @@ export class EffectsManager {
       pathTiles?: readonly GridPos[];
       isLit?: (p: GridPos) => boolean;
       snuffedLanterns?: readonly GridPos[];
+      firePos?: GridPos;
+      archPositions?: readonly GridPos[];
+      molePositions?: readonly GridPos[];
     },
   ): void {
+    const posKey = (list?: readonly GridPos[]) => (list ?? []).map((p) => `${p.x},${p.y}`).join(';');
     const key = mode === 'relics'
-      ? `relics|${(opts.relicPositions ?? []).map((p) => `${p.x},${p.y}`).join(';')}`
+      ? `relics|${posKey(opts.relicPositions)}`
       : mode === 'bees'
         ? `bees|${(opts.pathTiles ?? []).map((p) => `${p.x},${p.y}:${opts.isLit?.(p) ? 1 : 0}`).join(';')}`
         : mode === 'boss_lights'
-          ? `boss_lights|${(opts.snuffedLanterns ?? []).map((p) => `${p.x},${p.y}`).join(';')}`
-          : '';
+          ? `boss_lights|${posKey(opts.snuffedLanterns)}`
+          : mode === 'fire'
+            ? `fire|${opts.firePos ? `${opts.firePos.x},${opts.firePos.y}` : ''}|${posKey(opts.archPositions)}`
+            : mode === 'mole'
+              ? `mole|${posKey(opts.molePositions)}`
+              : mode === 'boar' || mode === 'root_brute'
+                ? `${mode}|${posKey(opts.archPositions)}`
+                : '';
 
     if (key !== this.focusCacheKey) {
       this.focusCacheKey = key;
@@ -2070,30 +2080,48 @@ export class EffectsManager {
       this.clearGroup(this.focusGroup);
       const boardEdge = (grid.length * TILE_SIZE) / 2;
 
-      if (mode === 'relics' && opts.relicPositions?.length) {
-        opts.relicPositions.forEach((rp, idx) => {
-          const rw = gridToWorld(rp.x, rp.y);
-          const haloMat = new THREE.MeshBasicMaterial({
-            map: this.bloomTex,
-            color: new THREE.Color('#d4922d'),
-            transparent: true,
-            opacity: 0.78,
-            side: THREE.DoubleSide,
-            depthWrite: false,
-            depthTest: false,
-          });
-          haloMat.userData.sharedTexture = true;
-          const halo = new THREE.Mesh(this.bloomRingGeo, haloMat);
-          halo.position.set(rw.x, this.getTileTopY(grid, rp.x, rp.y) + 0.085, rw.z);
-          halo.scale.setScalar(1.28);
-          halo.renderOrder = 14;
-          halo.userData.sharedGeometry = true;
-          halo.userData.sharedTexture = true;
-          halo.raycast = () => {};
-          this.focusGroup.add(halo);
-          this.focusPulseMeshes.push({ mesh: halo, mat: haloMat, phase: idx * 0.9, baseOpacity: 0.72, baseScale: 1.24 });
-          this.focusGroup.add(buildDrapedDashedCircle(rw, 0.76, boardEdge, 0.1, '#a86a19', 0.96, 28));
+      const addHalo = (
+        pos: GridPos,
+        haloColor: string,
+        ringColor: string,
+        radius: number,
+        scale: number,
+        opacity: number,
+        phase: number,
+        lift = 0.09,
+        renderOrder = 14,
+      ) => {
+        const w = gridToWorld(pos.x, pos.y);
+        const haloMat = new THREE.MeshBasicMaterial({
+          map: this.bloomTex,
+          color: new THREE.Color(haloColor),
+          transparent: true,
+          opacity,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+          depthTest: false,
         });
+        haloMat.userData.sharedTexture = true;
+        const halo = new THREE.Mesh(this.bloomRingGeo, haloMat);
+        halo.position.set(w.x, this.getTileTopY(grid, pos.x, pos.y) + lift, w.z);
+        halo.scale.setScalar(scale);
+        halo.renderOrder = renderOrder;
+        halo.userData.sharedGeometry = true;
+        halo.userData.sharedTexture = true;
+        halo.raycast = () => {};
+        this.focusGroup.add(halo);
+        this.focusPulseMeshes.push({ mesh: halo, mat: haloMat, phase, baseOpacity: opacity * 0.92, baseScale: scale });
+        this.focusGroup.add(buildDrapedDashedCircle(w, radius, boardEdge, lift + 0.015, ringColor, 0.96, 26));
+      };
+
+      if (mode === 'relics' && opts.relicPositions?.length) {
+        opts.relicPositions.forEach((rp, idx) => addHalo(rp, '#d4922d', '#a86a19', 0.76, 1.24, 0.78, idx * 0.9));
+      } else if (mode === 'fire') {
+        if (opts.firePos) addHalo(opts.firePos, '#e0a238', '#b06d18', 1.5, 2.3, 0.7, 0);
+      } else if (mode === 'mole' && opts.molePositions?.length) {
+        opts.molePositions.forEach((mp, idx) => addHalo(mp, '#d4922d', '#a86a19', 0.72, 1.18, 0.68, idx * 0.7));
+      } else if ((mode === 'boar' || mode === 'root_brute') && opts.archPositions?.length) {
+        opts.archPositions.forEach((ap, idx) => addHalo(ap, '#b84b3e', '#8c3a32', 0.84, 1.24, 0.5, idx * 0.7));
       } else if (mode === 'bees' && opts.pathTiles?.length && opts.isLit) {
         for (const p of opts.pathTiles) {
           const lit = opts.isLit(p);
@@ -2108,29 +2136,7 @@ export class EffectsManager {
           this.focusGroup.add(mark);
         }
       } else if (mode === 'boss_lights' && opts.snuffedLanterns?.length) {
-        opts.snuffedLanterns.forEach((lp, idx) => {
-          const lw = gridToWorld(lp.x, lp.y);
-          const ringMat = new THREE.MeshBasicMaterial({
-            map: this.bloomTex,
-            color: new THREE.Color('#c85b4c'),
-            transparent: true,
-            opacity: 0.34,
-            side: THREE.DoubleSide,
-            depthWrite: false,
-            depthTest: false,
-          });
-          ringMat.userData.sharedTexture = true;
-          const halo = new THREE.Mesh(this.bloomRingGeo, ringMat);
-          halo.position.set(lw.x, this.getTileTopY(grid, lp.x, lp.y) + 0.11, lw.z);
-          halo.scale.setScalar(0.92);
-          halo.renderOrder = 15;
-          halo.userData.sharedGeometry = true;
-          halo.userData.sharedTexture = true;
-          halo.raycast = () => {};
-          this.focusGroup.add(halo);
-          this.focusPulseMeshes.push({ mesh: halo, mat: ringMat, phase: idx * 0.7, baseOpacity: 0.32, baseScale: 0.92 });
-          this.focusGroup.add(buildDrapedDashedCircle(lw, 0.72, boardEdge, 0.12, '#e27462', 0.96, 24));
-        });
+        opts.snuffedLanterns.forEach((lp, idx) => addHalo(lp, '#c85b4c', '#e27462', 0.72, 0.92, 0.34, idx * 0.7, 0.11, 15));
       }
     }
 

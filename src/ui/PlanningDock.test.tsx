@@ -19,13 +19,19 @@ function playSelectedCard(sim: Sim) {
 }
 
 describe('planning controls', () => {
-  it.each(MAPS.map((m) => [m.label, m.seed] as const))('%s: the first day takes three steps, each staying until it is done', (_, seed) => {
+  it.each(MAPS.map((m) => [m.label, m.seed] as const))('%s: the first day opens with the Fire spotlight, then three steps, each staying until it is done', (_, seed) => {
     const sim = new Sim(seed);
-    const tip = (seen: string[] = []) => getTip(sim.getRunSnapshot(), seen);
-    const html = (seenTips: string[] = []) => renderToStaticMarkup(<PlanningDock {...({ snap: sim.getRunSnapshot(), tips: true, seenTips } as unknown as GameHudProps)} />);
-    expect(html()).toContain('Raiders walk this path to your fire');
+    const tip = (seen: string[] = ['w-fire']) => getTip(sim.getRunSnapshot(), seen);
+    const html = (seenTips: string[] = ['w-fire']) =>
+      renderToStaticMarkup(<PlanningDock {...({ snap: sim.getRunSnapshot(), tips: true, seenTips } as unknown as GameHudProps)} />);
+    const intro = html([]);
+    expect(intro).toContain('is-spotlight');
+    expect(intro).toContain('Keep the Fire lit for');
+    expect(intro).toContain('Got it');
+    expect(intro).not.toContain('Start night');
+    expect(html()).toContain('Make the path longer');
     expect(html()).not.toContain('Got it');
-    expect(renderDock(sim)).not.toContain('Raiders walk this path to your fire');
+    expect(renderDock(sim)).not.toContain('Make the path longer');
     expect(tip(['w-start'])).toBeNull();
     for (let left = PATH_PER_DAY; left > 0; left--) {
       expect(tip()).toMatchObject({ step: 1, text: expect.stringContaining(`${left} to go`) });
@@ -49,12 +55,12 @@ describe('planning controls', () => {
       day.selectCard(weapon(day));
       day.setHoveredTile(spot);
       // Pointing at a spot is not placing: the screen must not change under the pointer
-      expect(guideStep(day.getRunSnapshot(), true)).toBe(2);
+      expect(guideStep(day.getRunSnapshot(), true, ['w-fire'])).toBe(2);
       expect(day.handleTileLeftClick(spot)).toBe(true);
-      const step = getTip(day.getRunSnapshot())?.step;
+      const step = getTip(day.getRunSnapshot(), ['w-fire'])?.step;
       const hits = day.previewHits().hits.some((h) => h.hits.some((x) => x.kind === 'acorn' || x.kind === 'hive'));
       expect(step).toBe(hits ? 3 : 2);
-      expect(guideStep(day.getRunSnapshot(), true)).toBe(hits ? null : 2);
+      expect(guideStep(day.getRunSnapshot(), true, ['w-fire'])).toBe(hits ? null : 2);
       seenSteps.add(step);
     }
     expect(seenSteps).toContain(3);
@@ -89,9 +95,9 @@ describe('planning controls', () => {
   it('never holds a new player who has used every play', () => {
     for (const { seed } of MAPS) {
       const sim = new Sim(seed);
-      expect(guideStep(sim.getRunSnapshot(), true)).toBe(1);
-      expect(guideStep({ ...sim.getRunSnapshot(), playsLeft: 0 }, true)).toBeNull();
-      expect(guideStep(sim.getRunSnapshot(), false)).toBeNull();
+      expect(guideStep(sim.getRunSnapshot(), true, ['w-fire'])).toBe(1);
+      expect(guideStep({ ...sim.getRunSnapshot(), playsLeft: 0 }, true, ['w-fire'])).toBeNull();
+      expect(guideStep(sim.getRunSnapshot(), false, ['w-fire'])).toBeNull();
     }
   });
 

@@ -9,9 +9,9 @@ import {
 import type { Card, Snapshot } from '../game/runTypes';
 import type { GameHudProps } from './GameHud';
 import { getTip, guideStep } from './tips';
-import { MoonIcon, Portrait, ResetCameraIcon, TileCardArt } from './icons';
+import { EnemyGlyph, FireIcon, MoonIcon, Portrait, ResetCameraIcon, TileCardArt } from './icons';
 import { RELICS } from '../game/rules';
-import { boardUi } from '../render/boardView';
+import { boardUi, type SpotlightId } from '../render/boardView';
 
 export { getCardFamily, type CardFamily };
 
@@ -114,7 +114,11 @@ function readyForNight(s: Snapshot) {
 /** Upright phones leave the card's words out of the tray. Tapping a card shows them for a while, or until it is played. */
 const CARD_WORDS_MS = 5000;
 
-export function PlanningDock(allProps: GameHudProps) {
+export function PlanningDock(allProps: GameHudProps & {
+  /** Something else is on top, so a spotlight waits its turn. */
+  covered?: boolean;
+  onSpotlight?: (id: SpotlightId | null) => void;
+}) {
   const [asked, setAsked] = useState<{ uid: string; left: string } | null>(null);
   const left = (now: Snapshot) => `${now.pathLeft}|${now.playsLeft}`;
   useEffect(() => {
@@ -132,9 +136,9 @@ export function PlanningDock(allProps: GameHudProps) {
   const info = s.hoverInfo;
   const hint = props.enemyInfo || info?.hints.join(' · ') || info?.reason || '';
   const found = props.tips ? getTip(s, props.seenTips) : null;
-  // The dock is made new each day, so closing today's tip doesn't bring up another
+  // The dock is made new each day, so closing today's tip doesn't bring up another (except Day 1 intro -> Path step)
   const [todaysTip] = useState(found?.id);
-  const tip = found?.id === todaysTip ? found : null;
+  const tip = (s.day === 1 && todaysTip === 'w-fire') || found?.id === todaysTip ? found : null;
   const guide = guideStep(s, props.tips, props.seenTips);
   // The moment a relic wakes, say what the player just won
   const [asleepAtDawn] = useState(!s.relicAwake);
@@ -144,6 +148,37 @@ export function PlanningDock(allProps: GameHudProps) {
     || card && asked?.uid === card.uid && asked.left === left(s) && <div role="status" className="map-note card-words paper">
       {getCardShortDesc(card, s.modifier, s.relicAwake)} <span className="target-note">{instruction(s, card)}</span>
     </div>;
+  // Only the dock knows whether a card is really on screen, so it says when the rest of the HUD steps aside
+  const spotlight = tip?.spotlight && !woke && !allProps.covered && !props.showRunStamp ? tip.spotlight : null;
+  const { onSpotlight } = allProps;
+  useLayoutEffect(() => {
+    onSpotlight?.(spotlight);
+    return () => onSpotlight?.(null);
+  }, [spotlight, onSpotlight]);
+  // Visual spotlight beats (Fire/light, sleeping relics, special raiders, bosses) stand alone until "Got it"
+  if (spotlight && tip) return (
+    <div className="hud-bottom-zone is-planning is-spotlight">
+      <div role="note" className={`hud-tip is-spotlight paper${tip.items ? ' has-items' : ''}${!tip.step && tip.id.startsWith('w-boss-') ? ' is-boss-tip' : ''}`}>
+        <div className="tip-head">
+          <div className="tip-lead">
+            {tip.fireIcon && <span className="tip-fire-badge" aria-hidden="true"><FireIcon size={34} /></span>}
+            {tip.enemy && <EnemyGlyph kind={tip.enemy} size={42} />}
+            {tip.pictures && <span className="tip-pictures">{tip.pictures.map(name => <Portrait key={name} name={name} size={44} />)}</span>}
+            <span>{tip.text}</span>
+          </div>
+          <button className="storybook-btn storybook-btn--bell spotlight-ok" onClick={() => props.onDismissTip?.(tip.id)}>Got it</button>
+        </div>
+        {tip.items && (
+          <div className="tip-items">
+            {tip.items.map(item => <div key={item.name} className="tip-item">
+              <Portrait name={item.picture} size={40} />
+              <div><strong>{item.name}</strong><small>{item.text}</small></div>
+            </div>)}
+          </div>
+        )}
+      </div>
+    </div>
+  );
   // A new player's first job fills the screen on its own
   if (guide === 1 && tip) return (
     <div className="hud-bottom-zone is-planning">

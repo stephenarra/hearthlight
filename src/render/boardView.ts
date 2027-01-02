@@ -451,6 +451,7 @@ export interface BoardControls {
   focus(worldX: number, worldZ: number): void;
 }
 
+export type SpotlightId = 'fire' | 'relics' | 'mole' | 'boar' | 'pale_stag' | 'root_brute';
 export type HudFocus = 'boss_lights' | 'relics' | 'bees' | 'mole' | null;
 
 /** Link between the 3D board and the map buttons drawn by the HUD. */
@@ -458,6 +459,7 @@ let arrows: EdgeArrow[] = [];
 let arrowKey = '[]';
 let moved = false;
 let hudFocus: HudFocus = null;
+let spotlight: SpotlightId | null = null;
 let relicPulseUntil = 0;
 const listeners = new Set<() => void>();
 export const boardUi = {
@@ -472,6 +474,10 @@ export const boardUi = {
   getHudFocus: () => hudFocus,
   setHudFocus(next: HudFocus) {
     hudFocus = next;
+  },
+  getSpotlight: () => spotlight,
+  setSpotlight(next: SpotlightId | null) {
+    spotlight = next;
   },
   getRelicPulseUntil: () => relicPulseUntil,
   pulseRelics(ms = 2200) {

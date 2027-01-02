@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { fireLoss, getEnemyFireDamage, getEnemyName, isFireLow } from '../game/rules';
 import { isBossKind, MODIFIERS, RELICS, RELIC_TEXT, RAIDER_TEXT, GLOWROOT, SPECIAL_RAIDER_ADVICE, SPECIAL_RAIDER_FROM, SPECIAL_RAIDER_NAME, damageShort, type Modifier, type RunChoice } from '../game/rules';
 import type { HitChoice, Snapshot } from '../game/runTypes';
@@ -12,7 +12,7 @@ import { Title, SoundButton } from './Title';
 import { NightRibbon } from './NightRibbon';
 import { ModifierGlyph, ModifierStamp, RelicStamp } from './RuleStamp';
 import { RunStamp } from './RunStamp';
-import { boardUi } from '../render/boardView';
+import { boardUi, type SpotlightId } from '../render/boardView';
 import './GameHud.css';
 
 export interface GameHudProps {
@@ -190,6 +190,7 @@ export function GameHud(props: GameHudProps) {
   const rootOff = s.relicAwake === 'root' && pathLen > GLOWROOT.path;
   // On the first day the forecast, modifier, relics and timeline wait until there is something to read in them
   const guided = day && !!guideStep(s, props.tips, props.seenTips);
+  const [spotlightId, setSpotlightId] = useState<SpotlightId | null>(null);
   const openMenu = (open: boolean) => {
     setMenu(open);
     props.onMenuChange(open);
@@ -198,6 +199,10 @@ export function GameHud(props: GameHudProps) {
   // While the map is being dragged, everything laid over the painting steps aside.
   const layer = useRef<HTMLDivElement>(null);
   useEffect(() => () => { boardUi.setHudFocus(null); }, []);
+  const showSpotlight = useCallback((id: SpotlightId | null) => {
+    boardUi.setSpotlight(id);
+    setSpotlightId(id);
+  }, []);
   useEffect(() => {
     let from: { x: number; y: number } | null = null;
     const set = (looking: boolean) => layer.current?.toggleAttribute('data-looking', looking);
@@ -213,7 +218,7 @@ export function GameHud(props: GameHudProps) {
     <div ref={layer} className={'hud-hud-layer' + (night ? ' is-night' : '')}>
       {s.phase === 'TITLE' ? <Title {...props} /> : day || night ? (
         <>
-          <header className="hud-top-bar">
+          {!spotlightId && <header className="hud-top-bar">
             <div className="hud-stats-strip paper ui-tnum">
               <NightRibbon snap={s} onForecastOpen={props.onForecastOpen} guided={guided} />
               <span className={'hud-fire-chip' + (isFireLow(s.fireHp, s.fireMaxHp) ? ' hud-danger' : '')} title="Lose all fire health and you lose.">
@@ -286,9 +291,9 @@ export function GameHud(props: GameHudProps) {
                 <CompassDotsIcon size={26} /> <span>Menu</span>
               </button>
             </div>
-          </header>
-          <MapControls onFit={props.onResetCamera} />
-          {day ? <PlanningDock key={s.day} {...props} /> : <NightStrip {...props} />}
+          </header>}
+          {!spotlightId && <MapControls onFit={props.onResetCamera} />}
+          {day ? <PlanningDock key={s.day} {...props} covered={menu} onSpotlight={showSpotlight} /> : <NightStrip {...props} />}
           {menu && <Menu {...props} close={() => openMenu(false)} />}
           {props.showRunStamp && day && <RunStamp snap={s} onBegin={() => {
             if (!s.relicAwake && s.relics.length > 0) boardUi.pulseRelics(2400);

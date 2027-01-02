@@ -2014,8 +2014,9 @@ export class Sim implements DioramaSim {
   }
 
   /** Where Moles come up on the path; empty unless the run raider is the Mole. */
-  getMoleSurfaceTiles(): GridPos[] {
-    if (!this.showsMoles) return [];
+  /** `always`: where they would come up, even on a day when none are about to get through. */
+  getMoleSurfaceTiles(always = false): GridPos[] {
+    if (!always && !this.showsMoles) return [];
     const seen = new Map<string, GridPos>();
     for (const th of this.pathheads) {
       const tile = th.tiles[this.getMoleSurfaceIndex(th.tiles.length)];

@@ -173,7 +173,7 @@ Where raiders come out of the wood.
 - **Shape:** an arch of twisted dead branches, a little under a tile high.
 - **Parts:** six strands wound together, roots at each foot, and bare clawing twigs. One small dull red rag.
 - **Colors:** bare grey-brown wood.
-- **Dark and night:** never glows.
+- **Dark and night:** never glows. While unlit by day it wears one dark slate-blue wash, `#2f415e`, so it stands out from the ink map without looking lit.
 - **Picture:** none needed.
 - **Never:** built, sawn, symmetrical, or leafy.
 - **3D:** `buildPathheadArch` in `src/render/pathheadArch.ts`
@@ -193,7 +193,7 @@ Where raiders come out of the wood.
 ---
 
 # Relics
-Two pieces of the great tree that fell. They are grown or broken, never built.
+Two pieces of the great tree that fell. They are grown or broken, never built. While asleep in the dark they wear the same slate-blue wash as the Raiders' gate, with every drawn line still showing.
 
 ## Ember Heart
 A stump with a coal in it that never went out. Once it wakes, light burns raiders.
